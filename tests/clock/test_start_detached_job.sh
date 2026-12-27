@@ -41,6 +41,28 @@ MASTER_LOG_DIR=$W/h SERVICE_RESULT=success "$L" abc
 ok "helper: success logs nothing" "! cat $W/h/master.jsonl 2>/dev/null | grep -q job.failed"
 MASTER_LOG_DIR=$W/h SERVICE_RESULT=timeout EXIT_STATUS=TERM "$L" abc
 ok "helper: timeout logs one line" "[ \$(cat $W/h/master.jsonl | grep -c 'job.failed') = 1 ] && cat $W/h/master.jsonl | grep -q 'detached run: timeout'"
+# #3379: last journal line of a failed run (fake journalctl).
+printf '#!/bin/sh\necho "$*" > %s/jargs\necho noise\necho "step failed: X"\n' "$W" > "$W/fj"; chmod +x "$W/fj"
+jrun() { env MASTER_LOG_DIR="$W/j" MASTER_LOG_JOURNAL=0 JOURNALCTL="$W/fj" "$@" "$L" abc; }
+# Fresh log dir per case: master-log folds repeats (master.state).
+newj() { rm -rf "$W/j" "$W/jargs"; mkdir "$W/j"; }
+newj
+jrun SERVICE_RESULT=exit-code EXIT_STATUS=1 INVOCATION_ID=abc123
+ok "helper: failed run adds last journal line" "grep job.failed $W/j/master.jsonl | grep -q '\"detached run: exit-code (status 1): step failed: X\"'"
+ok "helper: journal read by invocation id" "grep -q '_SYSTEMD_INVOCATION_ID=abc123' $W/jargs"
+newj
+jrun SERVICE_RESULT=success INVOCATION_ID=abc123
+ok "helper: success reads no journal, no line" "[ ! -e $W/jargs ] && ! grep -qs job.failed $W/j/master.jsonl"
+newj
+jrun SERVICE_RESULT=exit-code EXIT_STATUS=1
+ok "helper: no INVOCATION_ID, no suffix" "grep -q '\"detached run: exit-code (status 1)\"' $W/j/master.jsonl"
+newj
+jrun JOURNALCTL=/bin/false SERVICE_RESULT=exit-code EXIT_STATUS=1 INVOCATION_ID=x
+ok "helper: failing journal read, no suffix" "grep -q '\"detached run: exit-code (status 1)\"' $W/j/master.jsonl"
+newj
+printf '#!/bin/sh\nprintf "%%0300d\\n" 0\n' > "$W/fl"; chmod +x "$W/fl"
+jrun JOURNALCTL="$W/fl" SERVICE_RESULT=exit-code EXIT_STATUS=1 INVOCATION_ID=x
+ok "helper: message cut to 200" "[ \$(grep -o '\"msg\": *\"[^\"]*' $W/j/master.jsonl | sed 's/.*\"//' | wc -c) = 201 ]"
 # Live test.
 unset SYSTEMD_RUN SYSTEMCTL
 if systemctl --user is-active --quiet default.target 2>/dev/null || systemctl --user show-environment >/dev/null 2>&1; then
