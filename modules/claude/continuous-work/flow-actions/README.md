@@ -3,6 +3,8 @@
 
 When an alarm of tools/flow-line fires, it runs `$FLOW_ACTIONS_DIR/ACTION ALARM` if that file is executable (#1654), and again every 15 min while the alarm stays on. Every ACTION here is a one-line shell file that calls `run-flow-action.sh`. Part of #1728. The parent README is ../README.md.
 
+Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on a 15 min tick. Lines here that give a job's own period are facts, not a wait rule.
+
 Each action starts its stage without waiting, does nothing if the stage already runs, exits 0 and logs one line to `~/.local/state/claude-setup/flow-actions.log`.
 
 ## Files
