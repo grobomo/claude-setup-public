@@ -37,8 +37,9 @@ out=$(plan good); rc=$?
 ok "plan builds (rc $rc)" '[ $rc = 0 ]' || printf '%s\n' "$out" | tail -5
 copied=$(awk '/^for f in console_runner.py/{g=1} g{print} g&&/; do$/{exit}' "$D/$I" | sed 's/^for f in //; s/; do$//' | sed 's|[\\]||g' | tr '\n' ' ')
 ok "installer copy list found (got: $copied)" '[ -n "$copied" ]'
-want_files="$I tools/render-consent wiki/legal/assisted-setup-consent.template.md $(cd "$D" && ls wiki/legal/consent-profiles/*.json) $(for c in $copied; do echo "$M/$c"; done)"
+want_files="$I $M/start-console-session.sh tools/render-consent wiki/legal/assisted-setup-consent.template.md $(cd "$D" && ls wiki/legal/consent-profiles/*.json) $(for c in $copied; do echo "$M/$c"; done)"
 # the installer must still copy these three kinds from the repo (else this list is stale)
+ok "installer still copies start-console-session.sh" 'grep -q "install -m 0755 .\$HERE/start-console-session.sh" "$D/$I"'
 ok "installer still copies render-consent, template, profiles" 'grep -q "tools/render-consent" "$D/$I" && grep -q "assisted-setup-consent.template.md" "$D/$I" && grep -q "consent-profiles/\*.json" "$D/$I"'
 for f in $want_files; do
   want=$(sha256sum "$D/$f" | cut -d' ' -f1)
@@ -48,7 +49,7 @@ ok "no other gsu-file lines" '[ "$(grep -c "^gsu-file " "$D/$S")" = "$(echo $wan
 cmds=$(grep -v '^#' "$D/$S" | grep -v '^gsu-file ' | grep .)
 ok "dry run first, then the bare run" '[ "$cmds" = "/opt/claude-setup/$I --dry-run
 /opt/claude-setup/$I" ]'
-ok "nothing is enabled or started" '! grep -v "^#" "$D/$S" | grep -Eq "enable|start|systemctl|podman"'
+ok "nothing is enabled or started" '! grep -v "^#" "$D/$S" | grep -v "^gsu-file " | grep -Eq "enable|start|systemctl|podman"'
 while read -r c; do
   ok "command allowlisted: $c" 'grep -qxF "${c%% *}" "$D/$A"'
 done <<< "$cmds"

@@ -57,7 +57,9 @@ nolink() {
 LEGAL=$LIB/wiki/legal
 for p in "$STATE" "$ETC" "$ETC/image.conf" "$LIB" "$LIB/console_runner.py" \
   "$LIB/Containerfile" "$LIB/run_survey.py" "$LIB/run_change.py" "$LIB/fake_console.py" \
-  "$LIB/pw_driver.py" "$LIB/log_sender.py" "$LIB/providers" "$LIB/providers/fake-console.json" "$LIB/tools" \
+  "$LIB/pw_driver.py" "$LIB/log_sender.py" "$LIB/survey_summary.py" \
+  "$LIB/change_summary.py" "$LIB/credential_intake.py" \
+  "$LIB/start-console-session.sh" "$LIB/providers" "$LIB/providers/fake-console.json" "$LIB/tools" \
   "$LIB/tools/render-consent" "$LEGAL" \
   "$LEGAL/assisted-setup-consent.template.md" "$LEGAL/consent-profiles"; do
   nolink "$p"
@@ -70,7 +72,8 @@ if [ "$DRY" = 1 ]; then
   say "would create $STATE (0700, owner $USERN)"
   say "would write $ETC/image.conf: IMAGE=$FROM"
   say "would copy console_runner.py, Containerfile, run_survey.py, run_change.py,"
-  say "  fake_console.py, pw_driver.py, log_sender.py, providers/,"
+  say "  fake_console.py, pw_driver.py, log_sender.py, survey_summary.py,"
+  say "  change_summary.py, credential_intake.py, start-console-session.sh (0755), providers/,"
   say "  render-consent and consent profiles to $LIB"
   exit 0
 fi
@@ -104,9 +107,11 @@ printf '# written by install-console-runner.sh (#1304)\nIMAGE=%s\n' "$FROM" > "$
 chmod 0644 "$tmp"
 mv -f "$tmp" "$ETC/image.conf"
 for f in console_runner.py Containerfile run_survey.py run_change.py fake_console.py \
-  pw_driver.py log_sender.py providers/fake-console.json; do
+  pw_driver.py log_sender.py survey_summary.py change_summary.py credential_intake.py \
+  providers/fake-console.json; do
   install -m 0644 "$HERE/$f" "$LIB/$f"
 done
+install -m 0755 "$HERE/start-console-session.sh" "$LIB/start-console-session.sh"
 # run_survey.py finds render-consent at $LIB/tools (ROOT = $LIB, so the
 # template and profiles sit under $LIB/wiki/legal).
 install -m 0755 "$REPO/tools/render-consent" "$LIB/tools/render-consent"
