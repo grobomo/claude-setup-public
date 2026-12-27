@@ -192,8 +192,8 @@ rm -f "$T/l1.ran" "$T/sdrun.args"; : > "$T/l2.active"
 F_COLLECT="queued 1: #71 new issue" F_PENDING="#72" sh "$D/run-secretary.sh"; rc=$?
 check "U2 L2 unit active: no second one started (#3440)" '[ $rc -eq 0 ] && [ ! -e "$T/sdrun.args" ] && [ ! -e "$T/l1.ran" ]'
 rm -f "$T/l2.active" "$T/board.ran"; n0=$(grep -c . "$LOG")
-SECRETARY_MARGIN=1 SECRETARY_MAX_SEC=4 F_RELAY_SLEEP=2 F_QA_SLEEP=6 sh "$D/run-secretary.sh" 2>/dev/null
-check "U3 qa-close cap is at most the time left (#3440)" 'tail -n +$((n0+1)) $LOG | grep -qE "qa-close skipped: timed out after [12] s"'
+SECRETARY_MARGIN=1 SECRETARY_MAX_SEC=9 F_RELAY_SLEEP=2 F_QA_SLEEP=20 sh "$D/run-secretary.sh" 2>/dev/null
+check "U3 qa-close cap is at most the time left (#3440)" 'tail -n +$((n0+1)) $LOG | grep -qE "qa-close skipped: timed out after [1-6] s"'
 # #3493: each step after relay gets the time left minus a margin.
 rm -f "$T/board.ran"; n0=$(grep -c . "$LOG"); s0=$(date +%s)
 SECRETARY_MAX_SEC=30 F_QA_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
