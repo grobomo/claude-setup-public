@@ -95,7 +95,7 @@ with sync_playwright() as p:
     s = page.evaluate(state)
     check("at the bottom: no jump button", not s["jv"], s)
     EXTRA[0] = 1  # a new message while at the bottom
-    wait_js(page, "document.querySelectorAll('#comments .c').length>=15")
+    wait_js(page, "document.getElementById('comments').textContent.includes('new message 0')")
     page.wait_for_timeout(300)
     s = page.evaluate(state)
     check("new message at the bottom: stays at the end, no button, no badge",
@@ -110,7 +110,7 @@ with sync_playwright() as p:
     check("button is round and >= 44 px", s0["w"] >= 44 and s0["h"] >= 44 and abs(s0["w"] - s0["h"]) < 1, s0)
     for k in (1, 2):
         EXTRA[0] = 1 + k
-        wait_js(page, "document.querySelectorAll('#comments .c').length>=%d" % (15 + k))
+        wait_js(page, "document.getElementById('comments').textContent.includes('new message %d')" % k)
         page.wait_for_timeout(300)
         s = page.evaluate(state)
         check("new message %d while scrolled up: place kept" % k, abs(s["top"] - s0["top"]) <= 2, (s, s0))
