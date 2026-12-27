@@ -10,6 +10,7 @@ What each file in this folder does and when it runs. `tests/test_readmes_name_th
 
 ## Workflows (workflows/)
 
+- `console-runner-real.yml` -- runs Part B of the console runner driver test with real Playwright and Chrome; a skip fails (#1501). On PRs that touch the runner, or by hand.
 - `apply-pending-approvals.yml` -- applies the queued fleet requests in wiki/queue/deploy-requests.json (#453). Manual start only.
 - `check-flip-live.yml` -- a PR labeled flip-live may change only the one mode line (#1212). On PR open, push, label.
 - `check-heartbeat.yml` -- dead man's switch: alerts when the server heartbeat is too old (#46). Every 3 h, or by hand.
