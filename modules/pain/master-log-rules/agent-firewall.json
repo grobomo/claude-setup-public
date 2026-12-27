@@ -1,3 +1,3 @@
 {"part":"agent-firewall","rules":[
-{"kind":"agent-firewall.denied","level":2}
+{"kind":"agent-firewall.denied","level":2,"expected":true}
 ]}
