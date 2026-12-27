@@ -50,6 +50,25 @@ def _seq(line, default):
         return default
 
 
+def own_session(local, received):
+    """The part of a received file that holds this session's chain.
+    A copy can hold several sessions, each starting again at seq 1
+    (prev = 64 zeros). Start at the first received line equal to the
+    first local line and stop where the next session begins (a later
+    line with seq 1). No such first line: empty list (compare then
+    names seq 1)."""
+    try:
+        start = received.index(local[0])
+    except ValueError:
+        return []
+    end = len(received)
+    for j in range(start + 1, len(received)):
+        if _seq(received[j], 0) == 1:
+            end = j
+            break
+    return received[start:end]
+
+
 def compare(local, received):
     """None when the two line lists match, else the first seq that
     differs (a dropped last line names its seq, an extra line the
@@ -80,10 +99,11 @@ def check(argv):
         print("check: local log is empty (%s): nothing to compare" % a.local,
               file=sys.stderr)
         return 2
-    seq = compare(local, received)
+    seq = compare(local, own_session(local, received))
     if seq is not None:
         print("MISMATCH: first differing seq %s (local %d lines, "
-              "received %d)" % (seq, len(local), len(received)))
+              "received %d)" % (seq, len(local),
+                           len(own_session(local, received))))
         return 1
     try:
         last = json.loads(local[-1])["hash"]
