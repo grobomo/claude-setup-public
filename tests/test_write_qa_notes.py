@@ -809,5 +809,50 @@ class WriteQaNotes(unittest.TestCase):
         self.assertLess(peak_mb, LIMIT_MB, "peak %.0f MB" % peak_mb)
 
 
+REPO = os.path.join(HERE, "..")
+RETIRED_DIR = os.path.join(REPO, "modules", "claude", "continuous-work",
+                           "retired-units.d")
+# #3436: nothing runs check-manager-session.py since #2619 (a gap the
+# manager must decide), so its line rightly resolves to no runner.
+NO_RUNNER = {"check-manager-session"}
+
+
+def unresolved(folder):
+    """#3436: retired-units.d lines whose NEW gives no runner: neither a
+    .timer/.service unit nor a clock-lane job (lane_runner finds none)."""
+    import importlib.machinery, importlib.util
+    ld = importlib.machinery.SourceFileLoader("wqn3436", TOOL)
+    w = importlib.util.module_from_spec(importlib.util.spec_from_loader("wqn3436", ld))
+    ld.exec_module(w)
+    bad = []
+    for name in sorted(os.listdir(folder)):
+        for line in open(os.path.join(folder, name)):
+            p = line.split()
+            if len(p) < 3 or p[0].startswith("#"):
+                continue
+            runner, _ = w.lane_runner(p[0], p[1])
+            if not runner:
+                bad.append(p[0])
+    return bad
+
+
+class RetiredLinesResolve(unittest.TestCase):  # #3436
+    def test_real_folder_every_line_has_a_runner(self):
+        self.assertEqual(sorted(set(unresolved(RETIRED_DIR)) - NO_RUNNER), [])
+        self.assertEqual(unresolved(RETIRED_DIR), sorted(NO_RUNNER))
+
+    def test_temp_copy_with_bad_new_fails(self):
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t)
+        d = os.path.join(t, "r")
+        shutil.copytree(RETIRED_DIR, d)
+        with open(os.path.join(d, "pain-spotcheck"), "w") as f:
+            f.write("pain-spotcheck pain-scorer 3211\n")
+        with open(os.path.join(d, "zz-bogus"), "w") as f:
+            f.write("zz-bogus no-such-job 3436\n")
+        self.assertIn("pain-spotcheck", unresolved(d))
+        self.assertIn("zz-bogus", unresolved(d))
+
+
 if __name__ == "__main__":
     unittest.main()
