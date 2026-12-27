@@ -23,7 +23,15 @@ exist, not you; WORKER_USERS overrides, space list) it runs
 loggedIn and loginExpiresAt like the claude-auth row. A worker that
 cannot be read (sudo refused, no JSON) is one 'skipped (WHY)' info
 line, never a problem.
-Env: TOKEN_INVENTORY, CLAUDE_BIN, GH, WARN_DAYS (default 10),
+Setup-token logins (#3503): a worker whose login lives only in
+~/.config/claude-setup/claude-oauth-token (login-claude-with-setup-token.sh)
+looks LOGGED OUT unless that token is loaded. So the worker command loads
+it as CLAUDE_CODE_OAUTH_TOKEN (the value never leaves the worker's shell)
+and prints the file's mtime; the expiry is that date + 365 days.
+--all then prints "renewal batches" from RENEW_GROUPS (default
+"A=claude,claude2 B=claude3,claude4 C=claude5,claude6"): due date = 5 days
+before the first expiry in the group; a user not read on this host is unknown.
+Env: TOKEN_INVENTORY, RENEW_GROUPS, CLAUDE_BIN, GH, WARN_DAYS (default 10),
      WORKER_USERS, AS_WORKER (path of tools/as-worker),
      STATE_DIR, SCAN_ROOTS (colon list, relative to $HOME), NOW (test).
 Master log (#2922, part of #1728): one line per finding class to
@@ -116,6 +124,13 @@ def live_check(kind):
     return True, None, ""
 
 
+def me_name():
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return ""
+
+
 def workers():
     if "WORKER_USERS" in os.environ:
         names = os.environ["WORKER_USERS"].split()
@@ -129,11 +144,27 @@ def workers():
     return [n for n in names if n != me and re.fullmatch(r"claude[2-9]", n)]
 
 
-def worker_logins(problems, info):
+TOKEN_FILE = ".config/claude-setup/claude-oauth-token"
+TOKEN_DAYS = 365
+RENEW_LEAD = 5
+# Runs as the worker (through as-worker): load the setup-token if there is
+# one, print its mtime on a first line, then the auth status.
+WORKER_SH = ('f="$HOME/' + TOKEN_FILE + '"; if [ -r "$f" ]; then '
+             'echo "TOKEN_MTIME $(stat -c %Y "$f")"; '
+             'export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$f")"; fi; '
+             'exec "$0" auth status')
+
+
+def worker_logins(problems, info, exps):
     """#3380: each worker's own claude login, read through as-worker."""
     for w in workers():
         name = f"{w} login"
-        rc, out = run([AS_WORKER, w, "token-inventory", CLAUDE, "auth", "status"])
+        rc, out = run([AS_WORKER, w, "token-inventory", "sh", "-c", WORKER_SH, CLAUDE])
+        tok = None
+        m = re.match(r"TOKEN_MTIME (\d+)\n", out)
+        if m:
+            out = out[m.end():]
+            tok = dt.date.fromtimestamp(int(m.group(1))) + dt.timedelta(days=TOKEN_DAYS)
         try:
             d = json.loads(out)
             if not isinstance(d, dict):
@@ -149,9 +180,11 @@ def worker_logins(problems, info):
             exp = dt.date.fromisoformat(exp[:10]) if exp else None
         except ValueError:
             exp = None
+        exp = tok or exp
         if not exp:
             info.append(f"{name}: expires unknown")
             continue
+        exps[w] = exp
         left = (exp - today()).days
         if left < 0:
             problems.append(f"{name}: EXPIRED {exp}")
@@ -160,8 +193,24 @@ def worker_logins(problems, info):
         info.append(f"{name}: expires {exp} ({left} days)")
 
 
+def renewal_batches(exps, known):
+    """Lines for --all: per group the due date, or unknown."""
+    groups = os.environ.get("RENEW_GROUPS", "A=claude,claude2 B=claude3,claude4 C=claude5,claude6")
+    out = ["renewal batches:"]
+    for g in groups.split():
+        label, _, members = g.partition("=")
+        users = [u for u in members.split(",") if u]
+        parts = [f"{u} {exps[u]}" if u in exps else f"{u} unknown"
+                 + ("" if u in known else " (not on this host)") for u in users]
+        got = [exps[u] for u in users if u in exps]
+        due = f"renew by {min(got) - dt.timedelta(days=RENEW_LEAD)}" if got else "due unknown"
+        out.append(f"  {label}: {due} ({', '.join(parts)})")
+    return out
+
+
 def check(rows):
     problems, info, listed, ignores = [], [], set(), []
+    exps = {}
     for r in rows:
         if r["kind"] == "ignore":
             ignores.append(expand(r["path"]))
@@ -190,6 +239,8 @@ def check(rows):
         e = r["expires"]
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", e):
             exp = dt.date.fromisoformat(e)
+        if exp and r["check"] == "claude-auth":
+            exps[me_name()] = exp
         if exp:
             left = (exp - today()).days
             if left < 0:
@@ -199,7 +250,8 @@ def check(rows):
             info.append(f"{r['name']}: expires {exp} ({left} days)")
         else:
             info.append(f"{r['name']}: expires {e or 'unknown'}")
-    worker_logins(problems, info)
+    worker_logins(problems, info, exps)
+    info.extend(renewal_batches(exps, set(workers()) | {me_name()}))
     for root in ROOTS:
         for d, dirs, files in os.walk(os.path.join(HOME, root)):
             dirs[:] = [x for x in dirs if x not in (".git", "node_modules", "__pycache__")]
