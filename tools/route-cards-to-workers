@@ -966,6 +966,39 @@ def pin_card(x, n):
     return x["number"] == n or f"pin-of-{n}" in x.get("labels", [])
 
 
+PIN_STEP_LINE = "PIN-STEP: all steps wait on the user or a review"
+
+
+def ticks_path():
+    hb = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
+                                             "router-heartbeat.json"))
+    return env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(hb), TICKS_NAME))
+
+
+def pinned_min(w, n, now):
+    """#3580: minutes worker w has been "pinned to #n" without a break:
+    from the oldest row of the newest unbroken run of such rows in the
+    router tick log (log_ticks) to now. 0 when the newest row of w is
+    something else or the log is unreadable."""
+    first = None
+    try:
+        with open(ticks_path(), encoding="ascii", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict) or r.get("w") != w:
+                    continue
+                if r.get("state") == "pinned" and r.get("why") == f"pinned to #{n}":
+                    first = r.get("t") if first is None else first
+                else:
+                    first = None
+    except OSError:
+        return 0
+    return max(0, (now - first) // 60) if isinstance(first, int) else 0
+
+
 def p0_dir():
     return env("STATE_DIR", STATE)
 
@@ -1338,6 +1371,10 @@ def db():
         c.execute("ALTER TABLE splits ADD COLUMN made INTEGER DEFAULT 0")  # #1593
     if "plan" not in [r[1] for r in c.execute("PRAGMA table_info(splits)")]:
         c.execute("ALTER TABLE splits ADD COLUMN plan TEXT")  # #2497: Plan hash at start
+    # #3580: pin-step runs (own table like splits: card N stays free)
+    c.execute("CREATE TABLE IF NOT EXISTS pin_steps(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+              " card INTEGER, worker TEXT, started INTEGER, pid INTEGER, st INTEGER,"
+              " state TEXT, ended INTEGER DEFAULT 0)")
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
         c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
     if "cap_head" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
@@ -3859,6 +3896,7 @@ class Router:
             self.free(card, worker)
             if pick:  # free() does not move the card (#382)
                 self.act("move", card, "Queued")
+        ok = self.stop_pin_steps(only, pick) and ok  # #3580
         if not pick:
             ok = self.stop_splits(only) and ok
         if not pick:  # --stop-all, --stop-one: no notice outlives it (#554)
@@ -3887,6 +3925,106 @@ class Router:
             print(f"#{card} {worker}: P0 grace, {g['until'] - now} s left to save its work")
             return True
         return False
+
+    def stop_pin_steps(self, only=None, pick=None):
+        """#3580: stop running pin-step runs (of worker `only`, or those
+        pick(card, worker) picks: the P0 pass keeps a worker's run on its
+        own pin card, as for routes). Rows end as 'stopped'; the work is
+        saved first. False if a stop failed (row kept)."""
+        ok = True
+        for id_, card, worker, pid, st in self.c.execute(
+                "SELECT id, card, worker, pid, st FROM pin_steps WHERE state='running'").fetchall():
+            if (only and worker != only) or (pick and not pick(card, worker)):
+                continue
+            print(f"pin-step #{card} {worker}: stop")
+            self.save_wip(worker, card, pid, st)
+            try:
+                self.stop(worker, f"pin-step-{card}", pid, st)
+            except HostDown as e:
+                print(f"  NOT stopped: {e}; row kept")
+                ok = False
+                continue
+            if not self.dry:
+                self.c.execute("UPDATE pin_steps SET state='stopped', ended=? WHERE id=?",
+                               (int(time.time()), id_))
+        return ok
+
+    def pin_step_check(self, now):
+        """#3580: a pin-step run that ended: 'done' (a PR of the worker for
+        the card, asked fresh, #2062), 'waiting' (its output has
+        PIN_STEP_LINE) or 'stuck' (neither: no new pin-step for
+        PIN_STEP_RETRY_MIN). Both 'waiting' and 'stuck' hold the next one."""
+        out = env("ROUTE_OUT") or os.path.join(STATE, "routes")
+        for id_, card, worker, pid, st, started in self.c.execute(
+                "SELECT id, card, worker, pid, st, started FROM pin_steps"
+                " WHERE state='running'").fetchall():
+            if pid and alive(pid, st):
+                print(f"pin-step #{card} {worker}: running (pid {pid})")
+                continue
+            got = self.prs(worker, card, since=started, fresh=True) or []
+            try:
+                with open(os.path.join(out, f"pin-step-{card}.out"), errors="replace") as f:
+                    said = PIN_STEP_LINE in f.read()
+            except OSError:
+                said = False
+            state = ("done" if any(p.get("state") in ("OPEN", "MERGED") for p in got)
+                     else "waiting" if said else "stuck")
+            print(f"pin-step #{card} {worker}: ended, {state}")
+            if not self.dry:
+                self.c.execute("UPDATE pin_steps SET state=?, ended=? WHERE id=?",
+                               (state, now, id_))
+
+    def pin_step(self, w, n, now, cards):
+        """#3580 (plan 3498 Part C): worker w is pinned to n, has no
+        startable pin card and its tick rows said "pinned" for at least
+        PIN_STEP_AFTER_MIN: start one pin-step run on n (route-start
+        --pin-step). Also during a P0: p0_held lets the pin card of its
+        own worker through. Not after a 'stuck' or 'waiting' end for
+        PIN_STEP_RETRY_MIN. Local workers only (no remote verb, as splits).
+        True if it started."""
+        if env("ROUTE_PIN_STEP", "on") == "off":
+            return False
+        x = next((c for c in cards if c["number"] == n), None)
+        if not x or x.get("state") != "OPEN":
+            print(f"pin-step #{n} {w}: card not open; no pin-step")
+            return False
+        if self.p0_held(x, w):
+            print(f"pin-step #{n} {w}: held until the P0 ends")
+            return False
+        m = pinned_min(w, n, now)
+        after = int(env("PIN_STEP_AFTER_MIN", "10"))
+        if m < after:
+            print(f"pin-step #{n} {w}: pinned {m} min, pin-step after {after}")
+            return False
+        last = self.c.execute("SELECT state, ended FROM pin_steps WHERE worker=? AND card=?"
+                              " ORDER BY id DESC LIMIT 1", (w, n)).fetchone()
+        wait = int(env("PIN_STEP_RETRY_MIN", "60")) * 60
+        if last and last[0] in ("stuck", "waiting") and now - (last[1] or 0) < wait:
+            print(f"pin-step #{n} {w}: last one ended {last[0]};"
+                  f" next in {(wait - now + last[1]) // 60} min")
+            return False
+        if self.where(w) or worker_stopped(w) or os.path.exists(stop_file()):
+            print(f"pin-step #{n} {w}: remote or stopped; no pin-step")
+            return False
+        print(f"pin-step #{n} {w}: pinned {m} min, no startable pin card -> pin-step run")
+        if self.dry:
+            return False
+        why = start_hold(now, self.dry)
+        if why:
+            print(f"pin-step #{n} {w}: not started: {why}")
+            return False
+        cur = self.c.execute("INSERT INTO pin_steps(card, worker, started, pid, st, state)"
+                             " VALUES(?,?,?,0,0,'running')", (n, w, now))
+        try:
+            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
+                                   w, "--pin-step", n).split()[-2:])
+            self.c.execute("UPDATE pin_steps SET pid=?, st=? WHERE id=?", (pid, st, cur.lastrowid))
+            return True
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            print(f"pin-step #{n} {w}: start failed: {e}")
+            self.c.execute("UPDATE pin_steps SET state='failed', ended=? WHERE id=?",
+                           (now, cur.lastrowid))
+            return False
 
     def stop_splits(self, only=None, keep=None):
         """#556: stop running split runs (of worker `only`, or all, except
@@ -4974,6 +5112,8 @@ class Router:
             "SELECT worker FROM routes WHERE state='running'")}
         busy |= {w for (w,) in self.c.execute(  # #556: a split run keeps its worker
             "SELECT worker FROM splits WHERE state='running'")}
+        busy |= {w for (w,) in self.c.execute(  # #3580: so does a pin-step run
+            "SELECT worker FROM pin_steps WHERE state='running'")}
         cap = int(env("ROUTE_MAX_OPEN_PRS", "0") or 0)  # #1174: 0 = no cap
         by = {x["number"]: x for x in cards}
         waiting = {}
@@ -5052,6 +5192,9 @@ class Router:
                 v["state"] = "exam-failed"
                 continue
             if not any(self.may(w, x, p0) for x in pool):
+                if pin is not None and self.pin_step(w, pin, now, cards):  # #3580
+                    v["why"] = f"pin-step #{pin}"
+                    continue
                 if pin is not None:  # #3384: no split, no fix of another PR
                     print(f"{w}: pinned to #{pin}, nothing to start: pinned")
                     v["state"] = "pinned"
@@ -5352,6 +5495,7 @@ def main(a):
         step("twin_refile", r.twin_refile)
         step("split_check", r.split_check, cards, p0, int(time.time()))
         step("split_adopt", r.split_adopt, cards, p0, int(time.time()))  # #3349
+        step("pin_step_check", r.pin_step_check, int(time.time()))  # #3580
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row
         step("exam_alert", exam_fail_card, w, dry)

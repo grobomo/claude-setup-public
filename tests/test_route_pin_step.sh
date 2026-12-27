@@ -1,0 +1,114 @@
+#!/bin/bash
+# Offline tests for #3580 (plan 3498 Part C): a worker pinned to N whose
+# tick rows said "pinned" for PIN_STEP_AFTER_MIN gets one pin-step run on
+# N, also during a P0; a run that ended with no PR and no PIN-STEP line
+# holds the next one for PIN_STEP_RETRY_MIN. Plus the route-start prompt.
+# S=path overrides the router, RS= route-start (mutations).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+RS=${RS:-"$D/tools/route-start"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: ${OUT: -1500}"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/PIN" "$T/out"
+sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
+sh_ cards 'cat "$RT/cards.json"'
+sh_ prs 'if [ "$1" = --open ]; then echo "[]"; exit; fi
+cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
+# fake start: a live process 4N with start time 777
+sh_ start 'echo "start $*" >>"$RT/log"; n=${!#}; d=$RT/proc/4$n; mkdir -p "$d"
+printf "4$n (a) b) S 1 4$n 4$n 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+echo "4$n 777"'
+sh_ stop 'echo "stop $*" >>"$RT/log"; rm -rf "$RT/proc/$3"'
+for c in act secretary unblock; do sh_ $c 'echo "act $*" >>"$RT/log"'; done
+sh_ review 'echo "verdict: changes"'
+sh_ save 'echo saved'
+chmod +x "$T"/bin/*
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export ROUTE_SPLIT_KICK=off ROUTE_P0_SPLIT=off
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
+export EXAM=$T/exam ROUTE_P0_GRACE_S=0; mkdir -p "$EXAM/results"
+printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+export PIN_STEP_AFTER_MIN=10 PIN_STEP_RETRY_MIN=60
+TK=$STATE_DIR/router-worker-ticks.jsonl
+echo 20 >"$STATE_DIR/PIN/claude2"
+
+r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+reset() { rm -rf "$T/routes.db" "$T/proc"/* "$T/out"/* "$STATE_DIR/P0"; : >"$T/log"; }
+# ticks M: claude2 "pinned to #20" rows from M min ago to 1 min ago
+ticks() { now=$(date +%s); : >"$TK"; for a in "$1" 1; do
+  printf '{"t":%s,"w":"claude2","state":"pinned","why":"pinned to #20"}\n' $((now - a*60)) >>"$TK"; done; }
+db() { python3 -I -c 'import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone())' "$T/routes.db" "$1"; }
+q='"prio":0,"pin":false,"state":"OPEN"'
+C20="{\"number\":20,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]}"
+P0C="{\"number\":1728,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]},{\"number\":21,\"status\":\"Queued\",$q,\"labels\":[\"worker-ok\",\"p0-of-1728\"]}"
+p0() { printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"; }
+
+# N in Now (no startable pin card), no P0
+echo "[$C20]" >"$T/cards.json"
+reset; ticks 9; r
+chk "A1 9 min pinned: no pin-step" '[[ $LOG != *"--pin-step"* ]] && [[ $OUT == *"pinned 9 min, pin-step after 10"* ]]'
+reset; ticks 11; r
+chk "A2 11 min pinned: one pin-step run on N" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
+r
+chk "A3 next tick: the run is alive, no second start" '[ "$(grep -c -- "--pin-step" "$T/log")" = 1 ] && [[ $OUT == *"pin-step #20 claude2: running"* ]]'
+
+# P0 active (a startable p0 card claude2 may not take)
+echo "[$C20,$P0C]" >"$T/cards.json"
+reset; p0; ticks 11; r
+chk "P1 P0 active: pin-step starts (p0_held lets it through)" '[[ $LOG == *"start claude2 --pin-step 20"* ]]'
+r
+chk "P2 P0 pass keeps the pin-step run" '[[ $LOG != *"stop claude2 pin-step-20"* ]] && [ "$(db "SELECT state FROM pin_steps")" = "('"'"'running'"'"',)" ]'
+rm -f "$STATE_DIR/PIN/claude2"; r; echo 20 >"$STATE_DIR/PIN/claude2"
+chk "P3 unpinned during the P0: the P0 pass stops it" '[[ $LOG == *"stop claude2 pin-step-20"* ]]'
+
+# Loop guard: the run ends with no PR and no line -> stuck, 60 min wait
+echo "[$C20]" >"$T/cards.json"
+reset; ticks 11; r; rm -rf "$T/proc"/*; echo "did nothing" >"$T/out/pin-step-20.out"
+r
+chk "R1 ended with no PR, no line: stuck" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'stuck'"'"',)" ]'
+ticks 11; r
+chk "R2 no new pin-step within PIN_STEP_RETRY_MIN" '[ "$(grep -c -- "--pin-step" "$T/log")" = 1 ] && [[ $OUT == *"last one ended stuck"* ]]'
+PIN_STEP_RETRY_MIN=0 r
+chk "R3 after the wait: a new pin-step" '[ "$(grep -c -- "--pin-step" "$T/log")" = 2 ]'
+reset; ticks 11; r; rm -rf "$T/proc"/*
+echo "PIN-STEP: all steps wait on the user or a review" >"$T/out/pin-step-20.out"; r
+chk "R4 the line: waiting" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'waiting'"'"',)" ]'
+reset; ticks 11; r; rm -rf "$T/proc"/*
+printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; r; rm -f "$T/prs/20"
+chk "R5 a PR: done, and a new pin-step may start" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
+
+# route-start --pin-step: the prompt lists the files of open pin PRs
+cat >"$T/bin/gh" <<G
+#!/bin/bash
+case "\$1 \$2" in
+  "api user") echo owner ;;
+  "issue view") echo '{"state":"OPEN","title":"t","body":"b","comments":[]}' ;;
+  "issue list") echo '[{"number":30,"title":"pin sub"}]' ;;
+  "pr list") echo '[{"number":5,"title":"#30 x","headRefName":"claude2/30-x"},{"number":6,"title":"#20 y (part of #20)","headRefName":"claude2/20-y"}]' ;;
+  "pr diff") [ "\$3" = 5 ] && echo tools/a-file; [ "\$3" = 6 ] && echo tools/b-file; true ;;
+  *) exit 1 ;;
+esac
+G
+printf '#!/bin/bash\necho "$*" >>"%s/launch.log"\n' "$T" >"$T/bin/aw"
+chmod +x "$T/bin/gh" "$T/bin/aw"
+printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' >"$T/board.env"
+OUT=$(env -u ROUTE_PROC GH="$T/bin/gh" BOARD_CONFIG="$T/board.env" BOARD_CMD="" AS_WORKER="$T/bin/aw" ROUTE_SCOPE='' \
+  ROUTE_OWNER=owner python3 -I "$RS" claude2 --pin-step 20 2>&1); rc=$?
+PF=$T/out/pin-step-20.prompt
+chk "S1 route-start --pin-step launches key pin-step-20" '[ $rc = 0 ] && grep -q route-pin-step-20 "$T/launch.log"'
+chk "S2 prompt lists the pin-of-N PR files" 'grep -q "#30 pin sub -- tools/a-file" "$PF" && grep -q "PR 6 .* -- tools/b-file" "$PF"'
+chk "S3 prompt names the end line" 'grep -q "PIN-STEP: all steps wait on the user or a review" "$PF"'
+
+echo "passed $P failed $F"; [ "$F" = 0 ]
