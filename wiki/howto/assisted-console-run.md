@@ -1,0 +1,134 @@
+# How to run an assisted console session (#3518)
+<!-- Index: Assisted console run: VPS B steps in run order, each with Check and Undo (#3518, pin of #1199) -->
+
+The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Each step has one command block (at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs the user and manager": a worker never runs it. The gsu part of the install is a separate steps file (#3512). Placeholders in angle brackets: never write a real address, key or credential on this page.
+
+Run the scripts from `modules/console-runner` (installed copy: `/usr/local/lib/console-runner`).
+
+### 1. Dry-run the install
+
+```
+CR_ROOT=$(mktemp -d) \
+  sh install-console-runner.sh \
+  --dry-run
+```
+
+Check: it prints the plan and exits 0; nothing is written.
+Undo: nothing changed; remove the temp dir.
+
+### 2. Install in a gsu window
+
+```
+sh install-console-runner.sh
+```
+
+Needs the user and manager: root, only in a gsu window (wiki/howto/approval-queue-gsu.md), no arguments.
+Check: `getent passwd console-runner` shows `/usr/sbin/nologin`; `/var/lib/console-runner` is `drwx------`.
+Undo: no script yet (see Open); the manager queues a gsu step that removes the user and its paths.
+
+### 3. Take the credential
+
+```
+python3 -I credential_intake.py \
+  intake --path <tmpfs-dir>/cred
+```
+
+Needs the user and manager: the user types the real credential, hidden, at the terminal; it is never in argv or env.
+Check: the file exists, mode 0600; the log says it deletes in 7200 s.
+Undo: step 10 (`credential_intake.py delete`) removes it.
+
+### 4. Print the consent line
+
+```
+tools/render-consent no-billing
+```
+
+Check: the last line is `I accept terms no-billing vVERSION sha256:FIRST12`; the customer reads the page and sends exactly that line back.
+Undo: nothing is stored; if the customer does not accept, stop here.
+
+### 5. Run the survey
+
+```
+start-console-session.sh survey \
+  --driver playwright \
+  --provider providers/<name>.json \
+  --profile no-billing \
+  --accepted '<consent line>' \
+  --server-id <ID> --ip <IP> \
+  --hostname <HOST> --base <URL> \
+  --render-consent <path>
+```
+
+Needs the user and manager: root (one runuser call, one podman run). The survey only reads: no click, no typing.
+Check: exit 0; the last line of `actions.jsonl` in the printed session dir is `survey done`. Exit 2 means a wrong consent line: nothing was written.
+Undo: remove the session dir (`rm -r` as root); a survey changed nothing at the provider.
+
+### 6. Get the customer's survey ok line
+
+```
+tail -n 1 <session>/actions.jsonl
+```
+
+Check: send the customer the survey summary; they answer `survey ok ID HASH12`, where HASH12 is the first 12 characters of `hash` in that last line.
+Undo: if the answer differs, ask again; step 8 refuses a wrong line.
+
+### 7. Print the change line
+
+```
+python3 -I run_change.py \
+  --print-line --server-id <ID> \
+  --pubkey-file <key.pub>
+```
+
+Check: one line (add this SSH key to the server); the customer approves exactly that line.
+Undo: it only prints; nothing to undo.
+
+### 8. Run the change
+
+```
+start-console-session.sh change \
+  --driver playwright \
+  --provider providers/<name>.json \
+  --ip <IP> --hostname <HOST> \
+  --base <URL> --server-id <ID> \
+  --pubkey-file <key.pub> \
+  --survey <session> \
+  --survey-ok '<survey ok line>' \
+  --approved '<change line>'
+```
+
+Needs the user and manager: root, and the live credential from step 3 is in use.
+Check: exit 0 and a last audit line that ends the change; exit 2 means a wrong line or survey: nothing clicked or typed.
+Undo: the customer removes the added key in their provider console (see Open).
+
+### 9. Check the log copy
+
+```
+python3 -I log_sender.py check \
+  --local <session>/actions.jsonl \
+  --received <syslog-copy>
+```
+
+Check: exit 0 and one line with the count and the last hash; exit 1 names the first differing seq.
+Undo: read only; nothing to undo.
+
+### 10. Delete the credential
+
+```
+python3 -I credential_intake.py \
+  delete --path <tmpfs-dir>/cred
+```
+
+Needs the user and manager: the file belongs to the runner user, so root removes it.
+Check: the file is gone and the log says it was deleted.
+Undo: none; the user types a new credential (step 3) if it is needed again.
+
+## Open
+
+No script covers these yet:
+
+- Uninstall of `install-console-runner.sh` (user, state dir, `/etc` and code copy): step 2 has no script Undo.
+- Removing the added SSH key at the provider (step 8 Undo): the customer does it by hand.
+- Fetching the received syslog copy from the log host for step 9.
+- Sending the survey summary and relaying the customer's lines (steps 4, 6, 7): by hand.
+- Removing old session dirs after a run.

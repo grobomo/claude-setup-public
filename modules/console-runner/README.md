@@ -4,6 +4,7 @@ Audited runner for a provider console (plan phase 2.3, decision
 0109). Tested only against a fake console, no real provider.
 
 First steps: `bash tests/test_console_runner.sh`.
+Run order of a real session, with Check and Undo for each step: [assisted-console-run](../../wiki/howto/assisted-console-run.md) (#3518).
 
 - `console_runner.py`: the safety core. Target lock, URL lock,
   deny list, approved-element check, hash-chained action log with

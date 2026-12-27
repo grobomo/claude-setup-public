@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# #3518: wiki/howto/assisted-console-run.md keeps its shape: an Index
+# line, 10 numbered steps in run order, each with one command block
+# (<= 38 columns), a Check: and an Undo: line; a step that needs root
+# or a real credential says "Needs the user and manager"; every
+# --flag in a block exists in the script it names; an Open part; the
+# module README links the page. PAGE overrides the page (mutations).
+# Usage: bash tests/test_assisted_console_run_doc.sh
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+M=$D/modules/console-runner
+PAGE_DEFAULT=$D/wiki/howto/assisted-console-run.md
+fails=0
+# shellcheck disable=SC2016
+FENCE='/^```$/,/^```$/p'
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+T=$(mktemp -d); dir=$(mktemp -d)
+trap 'rm -rf "$dir" "$T"' EXIT
+
+# check_page FILE: print FAIL lines, return 1 on any
+check_page() {
+  local f=$1 rc=0 n=0 step
+  grep -q '^<!-- Index: ' "$f" || { echo "FAIL no Index line"; rc=1; }
+  grep -q '^## Open' "$f" || { echo "FAIL no Open part"; rc=1; }
+  # steps: split on "### N. " headings, stop at "## Open"
+  rm -rf "${dir:?}"/*
+  awk -v d="$dir" '
+    /^## Open/ {cur=""}
+    /^### [0-9]+\. / {n++; cur=sprintf("%s/s%02d", d, n)}
+    cur != "" {print > cur}' "$f"
+  for step in "$dir"/s*; do
+    [ -f "$step" ] || continue
+    n=$((n + 1))
+    grep -q '^```$' "$step" || { echo "FAIL step $n: no command block"; rc=1; }
+    grep -q '^Check: ' "$step" || { echo "FAIL step $n: no Check: line"; rc=1; }
+    grep -q '^Undo: ' "$step" || { echo "FAIL step $n: no Undo: line"; rc=1; }
+    local long
+    long=$(awk '/^```$/ {b=!b; next} b && length($0) > 38 {print length($0)": "$0}' "$step")
+    [ -z "$long" ] || { echo "FAIL step $n: line over 38 columns: $long"; rc=1; }
+    # root / credential steps
+    if grep -qE 'start-console-session\.sh|credential_intake\.py|^sh install-console-runner\.sh$' "$step" &&
+       ! grep -q 'Needs the user and manager' "$step"; then
+      echo "FAIL step $n: needs root or a credential but lacks 'Needs the user and manager'"; rc=1
+    fi
+    # flags: each --flag must be named in the script the block runs
+    local script flags fl
+    case $(sed -n "$FENCE" "$step") in
+      *start-console-session.sh\ survey*) script=run_survey.py ;;
+      *start-console-session.sh\ change*) script=run_change.py ;;
+      *credential_intake.py*) script=credential_intake.py ;;
+      *log_sender.py*) script=log_sender.py ;;
+      *run_change.py*) script=run_change.py ;;
+      *install-console-runner.sh*) script=install-console-runner.sh ;;
+      *) script= ;;
+    esac
+    if [ -n "$script" ]; then
+      flags=$(sed -n "$FENCE" "$step" | grep -oE -- '--[a-z][a-z-]*' | sort -u)
+      for fl in $flags; do
+        grep -qE -- "(${fl}|\"${fl#--}\")" "$M/$script" ||
+          { echo "FAIL step $n: $fl is not in $script"; rc=1; }
+      done
+    fi
+  done
+  [ "$n" -eq 10 ] || { echo "FAIL expected 10 steps, found $n"; rc=1; }
+  return $rc
+}
+
+out=$(check_page "${PAGE:-$PAGE_DEFAULT}"); rc=$?
+[ -z "$out" ] || echo "$out"
+if [ $rc = 0 ]; then ok "page shape"; else bad "page shape"; fi
+
+PAGE_USED=${PAGE:-$PAGE_DEFAULT}
+if grep -q 'howto/assisted-console-run.md' "${README:-$M/README.md}"; then
+  ok "README links the page"; else bad "README links the page"; fi
+
+# the order of the 10 commands
+order=$(awk '
+  /^### [0-9]+\. /{blk=""; inb=0; n++}
+  /^```$/ {inb=!inb; if (!inb) print n": "blk; next}
+  inb {blk=blk" "$0}' "$PAGE_USED" | sed 's/ *[\\]//g' | tr -s ' ')
+i=0
+exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "tail -n 1" "run_change.py --print-line" "start-console-session.sh change" "log_sender.py check" "credential_intake.py delete")
+for e in "${exp[@]}"; do
+  i=$((i + 1))
+  echo "$order" | grep -E "^$i: " | grep -qF -- "$e" ||
+    { bad "step $i runs: $e"; continue; }
+done
+[ "$fails" = 0 ] && ok "run order"
+
+# negative cases: copies of the page that must fail
+if [ -z "${PAGE:-}" ]; then
+  neg() { # name sed-expr
+    sed "$2" "$PAGE_DEFAULT" > "$T/p.md"
+    if check_page "$T/p.md" >/dev/null; then bad "mutant passes: $1"
+    else ok "mutant fails: $1"; fi
+  }
+  neg "one step without Undo:" '0,/^Undo: /s/^Undo: /Redo: /'
+  neg "39-column command line" '0,/^CR_ROOT=/s/$/                                   /'
+  neg "flag the script lacks" 's/--dry-run/--bogus-flag/'
+  neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
+fi
+echo "failures: $fails"
+[ "$fails" = 0 ]
