@@ -10,7 +10,7 @@ python3 -I - "$D/modules/console-runner" "$T" <<'PY'
 import os, sys, re, urllib.request, urllib.parse
 sys.path.insert(0, sys.argv[1])
 from console_runner import AuditLog, Runner, Stop, verify_chain
-from fake_console import FakeConsole, _P
+from fake_console import FakeConsole, _P, BUTTONS
 from pw_driver import PlaywrightDriver, BlockedRequest, launch_options
 from log_sender import SyslogSink, lines_from_syslog
 T = sys.argv[2]
@@ -226,7 +226,7 @@ t("A14 page is sent as text/html (Chrome would sniff text/plain)",
 fm = re.search(r'<form method="post" action="([^"]*)">', page)
 t("A15 buttons are in a form that posts to the page's own URL",
   fm and fm.group(1) == "/servers/srv-1"
-  and page.count('<button name="do"') == 3, page)
+  and page.count('<button name="do"') == len(BUTTONS), page)
 r2 = urllib.request.urlopen(urllib.request.Request(
     c.base + "/servers/srv-1", data=b"do=Reboot", method="POST"))
 t("A16 a form click is recorded and answers the same page",
