@@ -1,6 +1,11 @@
 #!/bin/sh
 # Run one survey or change session in the box (#3496, part of #1199).
 # Usage: start-console-session.sh survey|change [FLAGS for the script]
+#        start-console-session.sh prune [--dry-run] --profile FILE
+# prune removes the session.* dirs under /var/lib/console-runner whose
+# newest file is older than the profile's retention_days (#3549). It needs
+# no image.conf, no /dev/log and calls no podman. A symlink named
+# session.* is never followed or removed.
 # One runuser call (user console-runner) around one podman run of the
 # IMAGE in /etc/console-runner/image.conf (digest only, never a tag).
 # The code dir is mounted read-only; a new 0700 session dir under
@@ -16,10 +21,12 @@ USERN=console-runner
 PODMAN=${PODMAN:-podman}
 RUNUSER=${RUNUSER:-runuser}
 die() { echo "$NAME: $*" >&2; exit 1; }
-case "${1:-}" in
+MODE=${1:-}
+case "$MODE" in
   survey) SCRIPT=run_survey.py ;;
   change) SCRIPT=run_change.py ;;
-  *) echo "usage: $NAME.sh survey|change [flags]" >&2; exit 2 ;;
+  prune) SCRIPT= ;;
+  *) echo "usage: $NAME.sh survey|change [flags] | prune [--dry-run] --profile FILE" >&2; exit 2 ;;
 esac
 shift
 if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
@@ -27,6 +34,38 @@ if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
 fi
 if [ -n "$ROOT" ] && { [ ! -d "$ROOT" ] || [ -L "$ROOT" ]; }; then
   die "CR_ROOT must be a real directory"
+fi
+STATE=$ROOT/var/lib/console-runner
+if [ "$MODE" = prune ]; then
+  DRY=0; PROFILE=
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) DRY=1; shift ;;
+      --profile) [ $# -ge 2 ] || { echo "$NAME: --profile needs a file" >&2; exit 2; }
+        PROFILE=$2; shift 2 ;;
+      *) echo "$NAME: prune: unknown argument $1" >&2; exit 2 ;;
+    esac
+  done
+  [ -f "$PROFILE" ] || { echo "$NAME: prune needs --profile FILE" >&2; exit 2; }
+  DAYS=$(python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1])).get("retention_days")
+if isinstance(d,int) and not isinstance(d,bool) and d>0: print(d)' "$PROFILE" 2>/dev/null) || DAYS=
+  [ -n "$DAYS" ] || { echo "$NAME: no valid retention_days in $PROFILE" >&2; exit 2; }
+  [ -d "$STATE" ] && [ ! -L "$STATE" ] || die "bad state dir $STATE"
+  NOW=$(date +%s)
+  # -type d does not match a symlink, so a session.* link is skipped
+  find "$STATE" -mindepth 1 -maxdepth 1 -type d -name 'session.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]' -print |
+  while IFS= read -r d; do
+    # newest mtime of any file inside (the dir itself if empty); find does not follow symlinks
+    newest=$(find "$d" -type f -printf '%T@\n' | sort -n | tail -n 1)
+    [ -n "$newest" ] || newest=$(stat -c %Y "$d")
+    newest=${newest%.*}
+    if [ $((NOW - newest)) -gt $((DAYS * 86400)) ]; then
+      if [ "$DRY" = 1 ]; then echo "$NAME: would remove $(basename "$d")"
+      else rm -rf -- "$d" && echo "$NAME: removed $(basename "$d")"; fi
+    fi
+  done
+  exit 0
 fi
 CONF=$ROOT/etc/console-runner/image.conf
 CODE=$ROOT/usr/local/lib/console-runner
