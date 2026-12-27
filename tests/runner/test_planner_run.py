@@ -82,6 +82,21 @@ class T(unittest.TestCase):
         self.assertIn("skip: posted", r2.stdout)
         self.assertEqual(self.posted(), p)
 
+    def stamp(self, age):
+        os.makedirs(os.path.join(self.d, "st"), exist_ok=True)
+        self.write("st/planner-last-post", str(time.time() - age))
+
+    def test_stamp_897s_old_posts_thanks_to_slack(self):
+        self.stamp(897)  # #3390: a 15-min tick a few s early
+        r = self.tick()
+        self.assertIn("posted 4 item(s) on #1728", r.stdout, r.stderr)
+
+    def test_stamp_600s_old_skips(self):
+        self.stamp(600)
+        r = self.tick()
+        self.assertIn("skip: posted 600s ago", r.stdout, r.stderr)
+        self.assertEqual(self.posted(), "")
+
     def test_items_filtered_ordered_capped(self):
         out = self.tick("--dry-run").stdout
         self.assertIn("\n[L4 planner] Plan:", "\n" + out)
