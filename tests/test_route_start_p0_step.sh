@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034,SC2016  # vars are read in eval'd check strings
 # #3556: route-start --split hands each split run one free delegate
 # step key (p0_step.py). Fake gh, stubbed launch, temp feed and claims.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
