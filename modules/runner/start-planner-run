@@ -669,17 +669,41 @@ def tick(p0, state_dir, dry, now=None):
         return rc
 
 
+STABLE_FACT_KINDS = ("card", "delegate")  # #3589: facts that are input
+
+
+def stable_feed_text(body):
+    """#3589: the feed minus the churn. A JSON feed row counts by its
+    key (a unit row's failure count and 'last:' text, a feed-error row's
+    seconds change every tick); a card or delegate row also by its fact.
+    Every other line (card rows, comments) counts as written."""
+    out = []
+    for line in body.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            r = None
+        if isinstance(r, dict) and "key" in r:
+            keep = [r.get("key"), r.get("kind")]
+            if r.get("kind") in STABLE_FACT_KINDS:
+                keep += [r.get("fact"), r.get("card")]
+            line = json.dumps(keep)
+        out.append(line)
+    return "\n".join(out)
+
+
 def input_key(feed):
-    """#3555: hash of the feed (card rows, feed rows incl. delegate keys,
-    newest #N comments) and the main head sha."""
+    """#3555, #3589: hash of the stable feed parts (card rows, feed row
+    keys, card and delegate facts, newest #N comments) and the main
+    head sha."""
     try:
         head = run(env("PLANNER_MAIN_HEAD_CMD",
                        f"git -C {REPO} rev-parse origin/main")).strip()
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         head = ""
-    with open(feed, "rb") as f:
-        body = f.read()
-    return hashlib.sha256(body + b"\0" + head.encode()).hexdigest()[:16]
+    with open(feed, encoding="utf-8", errors="replace") as f:
+        body = stable_feed_text(f.read())
+    return hashlib.sha256((body + "\0" + head).encode()).hexdigest()[:16]
 
 
 def last_empty_input(state_dir):

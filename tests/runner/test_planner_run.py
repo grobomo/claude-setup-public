@@ -130,6 +130,60 @@ class T(unittest.TestCase):
         self.assertNotIn("no new input", r.stdout)
         self.assertIn("nothing to post", r.stdout)
 
+    def set_feed(self, rows):
+        """#3589: the feed collector prints a file of JSON rows."""
+        feeds = self.write("feeds-%d.md" % len(os.listdir(self.d)), "".join(
+            json.dumps(r, sort_keys=True) + "\n" for r in rows))
+        fcmd = self.write("fc-%d" % len(os.listdir(self.d)),
+                          f"#!/bin/sh\necho {feeds}\n")
+        os.chmod(fcmd, 0o755)
+        self.env["PLANNER_FEEDS_CMD"] = fcmd
+
+    def base_rows(self, fails=2, last="err a", secs=3):
+        return [
+            {"key": "unit-b.service", "kind": "unit", "source": "units",
+             "fact": f"failed {fails} times in 24 h; last: {last}"},
+            {"key": "feed-error-ci", "kind": "feed-error", "source": "ci",
+             "fact": f"TimeoutExpired: timed out after {secs} seconds"},
+            {"key": "dl-1", "kind": "delegate", "source": "d",
+             "fact": "look at backups"}]
+
+    def empty_then(self, rows2, comment=None, head=None):
+        self.empty_env()
+        self.set_feed(self.base_rows())
+        r1 = self.tick()
+        self.assertIn("nothing to post", r1.stdout, r1.stderr)
+        self.set_feed(rows2)
+        if comment:
+            self.env["PLANNER_COMMENTS_CMD"] = "echo '\n[comment by x]\n%s'" % comment
+        if head:
+            self.env["PLANNER_MAIN_HEAD_CMD"] = "echo " + head
+        return self.tick()
+
+    def test_churn_only_feed_change_starts_no_draft(self):
+        """#3589 (1): count, 'last:' text and error seconds are not input."""
+        r = self.empty_then(self.base_rows(fails=5, last="err b", secs=9))
+        self.assertIn("no new input since the last empty draft", r.stdout)
+        self.assertEqual(self.posted(), "")
+
+    def test_one_more_delegate_key_starts_a_draft(self):
+        rows = self.base_rows() + [{"key": "dl-2", "kind": "delegate",
+                                    "source": "d", "fact": "x"}]
+        self.assertNotIn("no new input", self.empty_then(rows).stdout)
+
+    def test_delegate_fact_change_starts_a_draft(self):
+        rows = self.base_rows()
+        rows[2]["fact"] = "look at restores"
+        self.assertNotIn("no new input", self.empty_then(rows).stdout)
+
+    def test_one_more_comment_starts_a_draft(self):
+        r = self.empty_then(self.base_rows(), comment="a new comment")
+        self.assertNotIn("no new input", r.stdout)
+
+    def test_only_main_head_differs_starts_a_draft(self):
+        r = self.empty_then(self.base_rows(), head="fff999")
+        self.assertNotIn("no new input", r.stdout)
+
     def test_items_filtered_ordered_capped(self):
         out = self.tick("--dry-run").stdout
         self.assertIn("\n[L4 planner] Plan:", "\n" + out)
