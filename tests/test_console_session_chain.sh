@@ -61,7 +61,8 @@ last=${OK: -1}; [ "$last" = 0 ] && new=1 || new=0
 chg "${OK%?}$new" "$T/bad"
 rc=$?
 t "changed survey ok exits 2" "$([ $rc = 2 ]; echo $?)" "$rc"
-t "changed survey ok adds no sink line" "$([ "$(wc -l <"$SINK")" = "$before" ]; echo $?)"
+after=$(wc -l <"$SINK")
+t "changed survey ok adds no sink line" "$([ "$after" = "$before" ]; echo $?)" "$after"
 t "changed survey ok writes no log" "$([ ! -e "$T/bad" ]; echo $?)"
 
 chg "$OK" "$T/change"
