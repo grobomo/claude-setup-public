@@ -10,6 +10,9 @@ Read only, each call has a timeout, no file is written. Sources (commands):
   PAIN_BOARD_CACHE    optional: a cards-json file (same list as PAIN_BOARD_CMD);
                       read instead of the board when at most PAIN_BOARD_CACHE_MAX_S
                       (90) seconds old and a JSON list; else PAIN_BOARD_CMD (#3494)
+  PAIN_BOARD_STALE_MAX_S  (600) when the board call fails or times out, use the
+                      PAIN_BOARD_CACHE file if at most this old; one stderr line
+                      names the cache age (#3562)
   PAIN_PRODUCER_TIMEOUT   seconds per call (20)
   PAIN_BOARD_TIMEOUT      seconds for the PAIN_BOARD_CMD call (50)
   PAIN_PRODUCER_DEADLINE  seconds for the whole producer (55): a call's timeout
@@ -37,7 +40,16 @@ START = time.monotonic()
 DEADLINE = float(os.environ.get("PAIN_PRODUCER_DEADLINE", "55"))
 
 
+class SoftFail(Exception):
+    pass
+
+
+SOFT = False  # True while the board call may fall back to a stale cache
+
+
 def fail(msg):
+    if SOFT:
+        raise SoftFail(msg)
     sys.stderr.write("state-mismatch: %s\n" % msg)
     sys.exit(1)
 
@@ -74,20 +86,21 @@ def run(name, required=True):
     return out
 
 
-def cached_cards():
-    """#3494: the fresh cards file named by PAIN_BOARD_CACHE, else None."""
+def cached_cards(mx_env="PAIN_BOARD_CACHE_MAX_S", dflt="90"):
+    """The cards file named by PAIN_BOARD_CACHE if at most mx_env seconds
+    old (#3494; the stale limit is #3562). Returns (cards, age) or None."""
     path = os.environ.get("PAIN_BOARD_CACHE")
     if not path:
         return None
     try:
-        mx = float(os.environ.get("PAIN_BOARD_CACHE_MAX_S") or "90")
+        mx = float(os.environ.get(mx_env) or dflt)
         age = time.time() - os.path.getmtime(path)
         if age > mx:
             return None
         cards = json.loads(pathlib.Path(path).read_text())
     except (OSError, ValueError):
         return None
-    return cards if isinstance(cards, list) else None
+    return (cards, age) if isinstance(cards, list) else None
 
 
 def load(name):
@@ -99,9 +112,22 @@ def load(name):
 
 try:
     hub = load("PAIN_HUB_TASKS_CMD")
-    cards = cached_cards()
-    if cards is None:
-        cards = load("PAIN_BOARD_CMD")
+    fresh = cached_cards()
+    if fresh:
+        cards = fresh[0]
+    else:
+        SOFT = True
+        try:
+            cards = load("PAIN_BOARD_CMD")
+        except SoftFail as e:
+            SOFT = False
+            old = cached_cards("PAIN_BOARD_STALE_MAX_S", "600")
+            if old is None:
+                fail(str(e))
+            sys.stderr.write("state-mismatch: %s; using PAIN_BOARD_CACHE %ds old\n"
+                             % (e, old[1]))
+            cards = old[0]
+        SOFT = False
     blocks = {int(x) for x in run("PAIN_STATUS_BLOCKS_CMD").split()}
     line = run("PAIN_TASK_LINE_CMD", False).strip()
     if not isinstance(hub.get("tasks"), list) or not isinstance(cards, list):

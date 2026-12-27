@@ -72,6 +72,17 @@ PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" >/dev/null 2>&1
 chk "cache bad JSON: one board call" '[ "$(wc -l <"$T/calls")" = 1 ]'
 rm -f "$T/calls"; "$P/state-mismatch" >/dev/null 2>&1
 chk "cache unset: one board call" '[ "$(wc -l <"$T/calls")" = 1 ]'
+# #3562: board call fails or times out -> stale cache (PAIN_BOARD_STALE_MAX_S, 600)
+printf '#!/bin/bash\nsleep 6\n' >"$T/bin/boardslow"; printf '#!/bin/bash\nexit 1\n' >"$T/bin/boardfail"
+chmod +x "$T/bin/boardslow" "$T/bin/boardfail"
+echo '[{"number":7,"status":"Now","labels":[]}]' >"$CF"
+stale() { PAIN_BOARD_CMD=$1 PAIN_BOARD_TIMEOUT=2 PAIN_BOARD_CACHE="$CF" "${@:2}" "$P/state-mismatch" >"$T/so" 2>"$T/se"; echo $?; }
+touch -d '300 seconds ago' "$CF"
+chk "stale: timeout + 300 s cache -> exit 0, cards, age line" '[ "$(stale boardslow)" = 0 ] && grep -q "\"card\": 7" "$T/so" && [ "$(wc -l <"$T/se")" = 1 ] && grep -qE "30[0-9]s old" "$T/se"'
+chk "stale: board exit 1 + 300 s cache -> exit 0, cards" '[ "$(stale boardfail)" = 0 ] && grep -q "\"card\": 7" "$T/so"'
+chk "stale: STALE_MAX_S=100 refuses 300 s cache" '[ "$(PAIN_BOARD_STALE_MAX_S=100 stale boardslow)" = 1 ] && grep -q "timed out after" "$T/se" && [ ! -s "$T/so" ]'
+touch -d '700 seconds ago' "$CF"
+chk "stale: 700 s cache -> exit 1, timed out after" '[ "$(stale boardslow)" = 1 ] && grep -q "timed out after" "$T/se" && [ ! -s "$T/so" ]'
 export PAIN_BOARD_CMD=boardjson
 
 # unread-attachment
