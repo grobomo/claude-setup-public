@@ -28,3 +28,6 @@ Each is a 10 s launcher: `modules/phase5/start-clock-job` checks the switch, the
 ## Board follower (#2650)
 Same launcher. Test: tests/test_clock_job_board-follow.sh.
 - `board-follow`: modules/ingest/follow.py follow (board -> hub, one pass), every 5 min, no switch gate, 120 s cap, nice 10; REPO comes from board.env.
+
+## Planner run (#3527)
+- `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every 5 min, 10 s launcher.
