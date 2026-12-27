@@ -48,6 +48,28 @@ class T(unittest.TestCase):
         self.assertEqual(self.run_it().stdout.strip(), "would raise a (exit 1)")
         self.assertEqual(self.run_it(PAIN_DETECT_LIVE="1").stdout, "")
 
+    def test_live_list_names_sensors(self):
+        for n in ("idle-with-work", "bad-post"):
+            sensor(self.s, n, 'test "$PAIN_RAISE" = 1')
+        for n in ("idle-with-work", "bad-post"):  # fresh inputs: else "unknown", not run
+            open(os.path.join(self.i, n), "w").write("[]")
+        r = self.run_it(PAIN_DETECT_LIVE_LIST="idle-with-work")
+        self.assertEqual(r.stdout.strip(), "would raise bad-post (exit 1)")
+
+    def test_live_list_unset_or_empty(self):
+        sensor(self.s, "idle-with-work", 'test -z "$PAIN_RAISE"')
+        open(os.path.join(self.i, "idle-with-work"), "w").write("[]")
+        self.assertEqual(self.run_it().stdout, "")
+        self.assertEqual(self.run_it(PAIN_DETECT_LIVE_LIST="").stdout, "")
+
+    def test_live_all_beats_list(self):
+        for n in ("idle-with-work", "bad-post"):
+            sensor(self.s, n, 'test "$PAIN_RAISE" = 1')
+        for n in ("idle-with-work", "bad-post"):
+            open(os.path.join(self.i, n), "w").write("[]")
+        r = self.run_it(PAIN_DETECT_LIVE="1", PAIN_DETECT_LIVE_LIST="idle-with-work")
+        self.assertEqual(r.stdout, "")
+
     def test_stale_input(self):
         sensor(self.s, "ci-failing", "touch %s/ran" % self.tmp.name)
         p = os.path.join(self.i, "ci-failing")

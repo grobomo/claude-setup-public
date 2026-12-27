@@ -24,6 +24,7 @@ for s in modules/pain/apply_restarts.py tools/fill-pain-inputs tools/run-pain-de
 done
 printf '#!/bin/bash\n[ -e "%s/active" ]\n' "$T" > "$T/systemctl"
 printf '#!/bin/bash\necho "$*" >> "%s/starts"; touch "%s/active"\n' "$T" "$T" > "$T/systemd-run"
+sed -i "s|^exit 0|echo \"\${PAIN_DETECT_LIVE_LIST:-unset}\" >> $T/ll\nexit 0|" "$T/tools/run-pain-detectors"
 chmod +x "$T/systemctl" "$T/systemd-run"
 K=$T/modules/clock/user-jobs-fast.d/pain-restarts
 L="env SYSTEMCTL=$T/systemctl SYSTEMD_RUN=$T/systemd-run"
@@ -41,6 +42,7 @@ rm -f "$T/steps"
 "$K" --pass 2>"$T/err"; rc=$?
 [ $rc = 0 ] && [ "$(tr '\n' ' ' < "$T/steps")" = "apply_restarts.py fill-pain-inputs run-pain-detectors write-pain-readings " ] \
   && ok "--pass runs the 4 steps in order, exit 0" || no "--pass order (rc=$rc)"
+grep -qx 'idle-with-work' "$T/ll" && ok "--pass hands PAIN_DETECT_LIVE_LIST=idle-with-work" || no "live list"
 rm -f "$T/steps"
 STUB_FAIL=fill-pain-inputs "$K" --pass 2>"$T/err"; rc=$?
 if [ $rc != 0 ] && [ "$(wc -l < "$T/steps")" = 4 ] && [ "$(wc -l < "$T/err")" = 1 ] \
