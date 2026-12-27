@@ -1690,7 +1690,12 @@ def updates(sid):
                 elif r[0] == "done":
                     new.append((r[4], "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
                 elif r[0] == "deferred":
-                    new.append((r[4], "The secretary set it aside" + (": " + note[:RELAY_MAX] if note else ".")))
+                    # #3574: say where it went; a dl- key = the planner files it
+                    if re.search(r"\bdl-[0-9a-f]{8}\b", note):
+                        msg = "Handed to the planner, which files the card: " + note[:RELAY_MAX]
+                    else:
+                        msg = "The secretary noted it" + (": " + note[:RELAY_MAX] if note else ".")
+                    new.append((r[4], msg))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))

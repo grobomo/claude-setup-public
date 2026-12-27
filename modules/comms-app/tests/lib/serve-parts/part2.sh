@@ -213,6 +213,13 @@ check "U13 every event has ts; given at 2020-01-02T03:04:05Z -> 1577934245 (#136
 python3 -c "import json,sys; w=json.load(open(sys.argv[1])); w[sys.argv[2]][\"events\"].append({\"at\":\"01-02 03:04 CST\",\"text\":\"OLDEV\"}); json.dump(w,open(sys.argv[1],\"w\"))" "$W" "$SID"
 check "U14 old event saved without ts gets one from its label (#136)" 'up | python3 -c "import json,sys,time; e=[x for x in json.load(sys.stdin)[\"events\"] if x[\"text\"]==\"OLDEV\"][0]; t=time.localtime(e[\"ts\"]); assert (t.tm_mon,t.tm_mday,t.tm_hour,t.tm_min)==(1,2,3,4), e"'
 check "U12 chat page: sid kept in localStorage, polls updates, update bubble" 'J=$(curl -s $U/chat.js); [[ "$J" == *"localStorage.getItem(\"sid\")"* && "$J" == *"api/chat/updates/"* && "$J" == *"setInterval(poll,20000)"* && "$J" == *"\"update\""* ]]'
+# #3574: a deferred item says where it went (planner key or plain note)
+sq "update items set status='deferred', note='to the planner: dl-0123abcd', closed_at='2020-01-02T03:04:05Z' where id=5"; out=$(ev)
+check "U15 deferred, note has a dl- key: handed to the planner (#3574)" '[[ "$out" == *"Handed to the planner, which files the card: to the planner: dl-0123abcd"* ]]'
+sq "update items set status='given' where id=5"; ev >/dev/null; sq "update items set status='deferred', note='not now, ask later' where id=5"; out=$(ev)
+check "U15a deferred, no key: the secretary noted it: NOTE (#3574)" '[[ "$out" == *"The secretary noted it: not now, ask later"* && "$out" != *"set it aside"* ]]'
+sq "update items set status='given' where id=5"; ev >/dev/null; sq "update items set status='deferred', note=null where id=5"; out=$(ev)
+check "U15b deferred, empty note: the secretary noted it. (#3574)" '[ "$(echo "$out" | tail -n1)" = "The secretary noted it." ]'
 check "Q8 screen unit: clean text no flags; bad samples flagged" 'python3 -I -c "
 import importlib.util as u,sys
 s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
