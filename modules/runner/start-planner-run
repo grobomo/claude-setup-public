@@ -497,12 +497,15 @@ def has_private_data(text):
 
 
 def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
-            now=None):
-    """#3348: one planner-ticks.jsonl row per tick."""
+            now=None, draft_s=None):
+    """#3348: one planner-ticks.jsonl row per tick; draft_s (#3546) on
+    every row that ran a draft."""
     os.makedirs(state_dir, exist_ok=True)
     row = {"t": int(time.time() if now is None else now), "result": result,
            "why": why, "keys": list(keys), "adopted": list(adopted),
            "tokens": tokens}
+    if draft_s is not None:
+        row["draft_s"] = int(draft_s)
     with open(os.path.join(state_dir, "planner-ticks.jsonl"), "a",
               encoding="utf-8") as f:  # plain-write: append-only log row
         f.write(json.dumps(row) + "\n")
@@ -551,7 +554,31 @@ def read_cards():
 
 
 TICK_BUDGET_S = 2040  # #3507: RuntimeMaxSec 2100 less 60 s
-MIN_CHAIN_DRAFT_S = 300  # #3507: no second draft with less than this
+CHAIN_FLOOR_ROWS = 20  # #3546: newest tick rows with draft_s
+CHAIN_FLOOR_MIN_ROWS = 5
+CHAIN_FLOOR_DEFAULT_S = 900  # #3546: fewer rows than that
+
+
+def chain_floor(state_dir):
+    """#3546: no second draft with less time left than the p90 (nearest
+    rank) of draft_s over the newest CHAIN_FLOOR_ROWS rows holding one."""
+    vals = []
+    try:
+        with open(os.path.join(state_dir, "planner-ticks.jsonl"),
+                  encoding="utf-8") as f:
+            for line in f:
+                try:
+                    v = json.loads(line).get("draft_s")
+                except (ValueError, AttributeError):
+                    continue
+                if isinstance(v, (int, float)):
+                    vals.append(v)
+    except OSError:
+        pass
+    vals = sorted(vals[-CHAIN_FLOOR_ROWS:])
+    if len(vals) < CHAIN_FLOOR_MIN_ROWS:
+        return CHAIN_FLOOR_DEFAULT_S
+    return int(vals[(len(vals) * 9 + 9) // 10 - 1])
 
 
 def tick(p0, state_dir, dry, now=None):
@@ -564,12 +591,18 @@ def tick(p0, state_dir, dry, now=None):
         return rc
     left = (TICK_BUDGET_S - (time.monotonic() - t0)
             - REVISE_TIMEOUT_S - 2 * SHORT_TIMEOUT_S - 2 * CARDS_TIMEOUT_S)
-    if left < MIN_CHAIN_DRAFT_S:
-        print(f"no second draft: {int(left)} s left")
+    need = chain_floor(state_dir)
+    if left < need:
+        print(f"no second draft: {int(left)} s left, p90 draft {need} s")
         return rc
     print("posted and still starved? second draft")
-    return tick_once(p0, state_dir, dry, None if now is None else now + 1,
-                     chain=True, draft_s=min(DRAFT_TIMEOUT_S, int(left)))
+    try:
+        return tick_once(p0, state_dir, dry, None if now is None else now + 1,
+                         chain=True, draft_s=min(DRAFT_TIMEOUT_S, int(left)))
+    except subprocess.TimeoutExpired as e:
+        # #3546: the first post stands; a cut second draft is no failure
+        print(f"second draft cut: timed out after {int(e.timeout)} s")
+        return rc
 
 
 def last_posted_keys(state_dir):
@@ -594,7 +627,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
               out=None):
     """Runs one tick and writes its one tick row (not on --dry-run)."""
     res = {"result": "error", "why": "", "keys": [], "adopted": [],
-           "tokens": None}
+           "tokens": None, "draft_s": None}
     try:
         return _tick(p0, state_dir, dry, now, res, chain, draft_s)
     except Exception as e:
@@ -605,7 +638,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
             out.append(res["result"])
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
-                    res["adopted"], res["tokens"], now)
+                    res["adopted"], res["tokens"], now, res["draft_s"])
 
 
 def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
@@ -653,14 +686,18 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + len(pins))
     print(f"asking for at most {n_ask} item(s)")
+    cap = draft_s or DRAFT_TIMEOUT_S
+    d0 = time.monotonic()
     try:
         out = run(env("PLANNER_DRAFT_CMD", default_draft(p0, feed, n_ask, pins)),
-                  timeout=draft_s or DRAFT_TIMEOUT_S)
+                  timeout=cap)
     except subprocess.TimeoutExpired:
         # #3365: name the cause in the tick row, not the raw command
-        res["why"] = (f"draft timed out after {DRAFT_TIMEOUT_S} s"
+        res["draft_s"] = cap  # #3546
+        res["why"] = (f"draft timed out after {cap} s"
                       f" (feed {os.path.getsize(feed)} bytes)")
         raise
+    res["draft_s"] = time.monotonic() - d0  # #3546
     items, res["tokens"] = parse_items(out)
     if res["tokens"]:
         print(f"tokens: in {res['tokens']['in']} out {res['tokens']['out']}")

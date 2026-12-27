@@ -312,9 +312,10 @@ class T(unittest.TestCase):
         self.assertEqual(self.tick().returncode, 1)   # error
         res = [x["result"] for x in self.rows()]
         self.assertEqual(res, ["posted", "skip", "not-starved", "error"])
-        for x in self.rows():
-            self.assertEqual(set(x), {"t", "result", "why", "keys",
-                                      "adopted", "tokens"})
+        base = {"t", "result", "why", "keys", "adopted", "tokens"}
+        for x in self.rows():  # #3546: draft_s only where a draft ran
+            ran = x["result"] == "posted"
+            self.assertEqual(set(x), base | ({"draft_s"} if ran else set()))
         self.assertEqual(self.rows()[0]["keys"], ["B21", "B20", "B25", "B26"])
 
     def test_dry_run_writes_no_row(self):
