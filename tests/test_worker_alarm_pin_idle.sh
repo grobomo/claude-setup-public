@@ -59,4 +59,23 @@ run
 chk "I4 a busy tick 5 min ago breaks the run: no line" '! has PIN-IDLE'
 reset; ticks 11; sed -i 's/pinned to #20/pinned to #21/' "$ROUTE_WORKER_TICKS"; run
 chk "I5 card 21 not open: no line" '! has PIN-IDLE'
+# I6/I7 (#3529): the real gh path looks the card up in REPO (board),
+# never PUBLIC_REPO (PR repo). Stub gh logs its args, prints OPEN.
+mkdir -p "$T/bin"
+printf '#!/bin/bash\necho "$*" >>"%s/gh.log"\necho OPEN\n' "$T" >"$T/bin/gh"
+chmod +x "$T/bin/gh"
+reset; ticks 11; : >"$T/gh.log"
+OUT=$(env -u ALARM_CARD_STATE_CMD PATH="$T/bin:$PATH" REPO=board/x \
+  PUBLIC_REPO=pub/y ALARM_NOW=$NOW python3 "$S" 2>&1)
+GHLOG=$(cat "$T/gh.log")
+chk "I6 gh path: line for w6, gh -R board/x, no pub/y" 'has "PIN-IDLE: w6 pinned to open card #20" && grep -qF -- "-R board/x" <<<"$GHLOG" && ! grep -qF pub/y <<<"$GHLOG"'
+reset; ticks 11; : >"$T/gh.log"
+OUT=$(env -u ALARM_CARD_STATE_CMD -u REPO PATH="$T/bin:$PATH" \
+  BOARD_CONFIG=$T/missing.env PUBLIC_REPO=pub/y ALARM_NOW=$NOW \
+  python3 "$S" 2>&1 >/dev/null)
+ERR=$OUT
+OUT=$(env -u ALARM_CARD_STATE_CMD -u REPO PATH="$T/bin:$PATH" \
+  BOARD_CONFIG=$T/missing.env PUBLIC_REPO=pub/y ALARM_NOW=$NOW \
+  python3 "$S" 2>/dev/null)
+chk "I7 no REPO: no line, one stderr line naming REPO" '! has PIN-IDLE && [ "$(grep -c REPO <<<"$ERR")" = 1 ] && [ ! -s "$T/gh.log" ]'
 echo "$P passed, $F failed"; [ "$F" = 0 ]

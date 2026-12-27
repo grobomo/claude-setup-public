@@ -638,6 +638,19 @@ def low_supply(now, workers, rows):
                                   f"causes: {top}")}
 
 
+_NO_REPO_SAID = []
+
+
+def _board_repo():
+    """REPO from env or board.env, via tools/board_repo.py (#768)."""
+    sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+    try:
+        from board_repo import board_repo
+    finally:
+        sys.path.pop(0)
+    return board_repo()
+
+
 def card_open(n):
     """#3521: True when card n is open. ALARM_CARD_STATE_CMD (CMD N
     prints OPEN or CLOSED) or gh issue view. Unknown (gh fails): False,
@@ -645,8 +658,16 @@ def card_open(n):
     cmd = shlex.split(env("ALARM_CARD_STATE_CMD", "gh issue view")) + [str(n)]
     if not os.environ.get("ALARM_CARD_STATE_CMD"):
         cmd += ["--json", "state", "-q", ".state"]
-        if os.environ.get("PUBLIC_REPO"):
-            cmd += ["-R", os.environ["PUBLIC_REPO"]]
+        # #3529: cards live in the board repo (REPO), not PUBLIC_REPO
+        # (the PR repo). Unknown: say so once, no lookup, no line.
+        repo = _board_repo()
+        if not repo:
+            if not _NO_REPO_SAID:
+                _NO_REPO_SAID.append(1)
+                print("worker-alarm: PIN-IDLE skipped: no board repo "
+                      "(set REPO or REPO= in BOARD_CONFIG)", file=sys.stderr)
+            return False
+        cmd += ["-R", repo]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
