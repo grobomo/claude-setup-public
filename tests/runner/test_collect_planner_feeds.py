@@ -158,6 +158,23 @@ class T(unittest.TestCase):
         self.assertTrue(f["unit-backup.service"].endswith(
             "; last: pain-restarts: step failed: X"), f)
 
+    def test_last_line_from_failed_run_not_newer_run(self):
+        """#3429: a newer run's line is not the failure's."""
+        self.unitlog("echo 'pain-restarts: step failed: X'\n"
+                     "echo 'u.service: Failed with result exit-code'\n"
+                     "echo 'fresh ci-failing'\n")
+        f = self.facts()
+        self.assertTrue(f["unit-backup.service"].endswith(
+            "; last: pain-restarts: step failed: X"), f)
+
+    def test_two_failed_runs_use_the_newest(self):
+        self.unitlog("echo 'err old'\n"
+                     "echo 'u.service: Failed with result a'\n"
+                     "echo 'err new'\n"
+                     "echo 'u.service: Failed with result b'\n")
+        self.assertTrue(self.facts()["unit-backup.service"].endswith(
+            "; last: err new"))
+
     def test_only_info_lines_keeps_newest(self):
         self.unitlog("echo 'older info'\necho 'fresh unread-attachment'\n")
         f = self.facts()

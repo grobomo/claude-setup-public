@@ -24,7 +24,9 @@ Sources, each one replaceable command (env, run without a shell):
   unitlog   PLANNER_FEED_UNITLOG_CMD  prints a unit's journal, the unit
             name is added as the last argument; its newest error line
             (not "Failed with result", cut to 200 chars) is added to
-            the unit row as "; last: LINE" (#3371). No line, a failure
+            the unit row as "; last: LINE" (#3371), read from the
+            unit's newest failed run: the lines up to its last
+            "Failed with result", not a newer run's (#3429). No line, a failure
             or a timeout (UNITLOG_S each, UNITLOGS_S for all units
             together, #3381): the row keeps its count only.
   pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
@@ -184,6 +186,12 @@ def last_error(unit, until):
     except Exception:  # no why is better than no unit row
         return None
     lines = [ln.strip() for ln in lines if ln.strip()]
+    # Take the newest failed run: the lines up to its last "Failed with
+    # result", back to the one before it. A newer run's lines after it
+    # are not its failure (#3429). No such line: read it all.
+    ends = [i for i, ln in enumerate(lines) if "Failed with result" in ln]
+    if ends:
+        lines = lines[(ends[-2] + 1 if len(ends) > 1 else 0):ends[-1]]
     # -p err keeps only systemd's generic lines, so read it all and
     # skip systemd's own (#3400); a lone "Failed to start" still counts.
     noise = ("Failed with result", "Main process exited", "Starting ",
