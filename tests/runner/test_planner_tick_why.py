@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -28,6 +29,7 @@ class T(unittest.TestCase):
         m = load()
         m.DRAFT_TIMEOUT_S = 1
         d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
         cards = [{"number": 1, "state": "OPEN", "status": "Queued",
                   "labels": [], "title": "x"}]
         cf = os.path.join(d, "cards.json")
