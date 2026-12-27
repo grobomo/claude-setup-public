@@ -17,6 +17,10 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   Test: tests/test_console_survey.sh
 - `providers/`: per-provider
   profiles (`fake-console.json`).
+- `survey_summary.py` (#3542): prints a survey session's target, page
+  count and the line `survey ok ID HASH12` for the customer. Exit 2
+  (no ok line) if the log chain is broken or does not end in
+  `survey done`. Test: `bash tests/test_console_survey_summary.sh`.
 - `README.md`: this page.
 - `tests/`: the module's own tests.
 

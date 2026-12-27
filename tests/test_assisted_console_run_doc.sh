@@ -52,6 +52,7 @@ check_page() {
       *credential_intake.py*) script=credential_intake.py ;;
       *log_sender.py*) script=log_sender.py ;;
       *run_change.py*) script=run_change.py ;;
+      *survey_summary.py*) script=survey_summary.py ;;
       *install-console-runner.sh*) script=install-console-runner.sh ;;
       *) script= ;;
     esac
@@ -81,7 +82,7 @@ order=$(awk '
   /^```$/ {inb=!inb; if (!inb) print n": "blk; next}
   inb {blk=blk" "$0}' "$PAGE_USED" | sed 's/ *[\\]//g' | tr -s ' ')
 i=0
-exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "tail -n 1" "run_change.py --print-line" "start-console-session.sh change" "log_sender.py check" "credential_intake.py delete")
+exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "log_sender.py check" "credential_intake.py delete")
 for e in "${exp[@]}"; do
   i=$((i + 1))
   echo "$order" | grep -E "^$i: " | grep -qF -- "$e" ||
