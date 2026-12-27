@@ -367,6 +367,24 @@ def fixing_sha(answer, commits):
     return None
 
 
+def opinion_text(answer, commits):
+    """#3470: the answer as the say text: a sha-like word the recent
+    commits do not have is dropped (the model made it up), and each
+    line starts with "I think" (an opinion, not a fact)."""
+    shown = {ln.split(" ", 1)[0] for ln in (commits or "").splitlines()}
+
+    def keep(m):
+        w = m.group(0)
+        sha_like = any(c.isdigit() for c in w) and any(c.isalpha() for c in w)
+        return w if not sha_like or w[:7] in shown else ""
+    out = []
+    for ln in (answer or "").splitlines():
+        ln = " ".join(re.sub(r"\b[0-9a-f]{7,40}\b", keep, ln).split())
+        if ln:
+            out.append(ln if ln.startswith("I think") else "I think " + ln)
+    return "\n".join(out)
+
+
 def kept_commit(answer, commits):
     """#3424: kept-output path whose file holds the commit line of the
     fixing sha (see fixing_sha), or None."""
@@ -932,7 +950,8 @@ def main(argv):
         src = wiki_link(v.get("source"), shown)
         if src:
             lines.append("From the wiki: " + src)
-        lines.append("Answer (Claude will check it):\n" + answer)
+        lines.append("Answer (Claude will check it):\n"
+                     + (opinion_text(answer, commits) or answer))
     elif mode == "ask":
         lines.append("No confident answer; back to Claude.")
     if in_flags:
