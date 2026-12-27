@@ -72,11 +72,16 @@ t1=$(date +%s); sleep 2
 ok W1 '[ $rc -eq 1 ] && [ $((t1-t0)) -lt 15 ]'
 ok W2 'grep -q "^No code pasted in" "$T/out"'
 ok W3 '[ ! -e "$F" ] && [ -z "$(ls -A "$T/h/.config/claude-setup")" ]'
-ok W4 '! pgrep -f "$T/claude" >/dev/null'
+# pgrep is missing in minimal containers: then skip, not a false pass
+ok W4 '! command -v pgrep >/dev/null || ! pgrep -f "$T/claude" >/dev/null'
 ok W5 'grep -q "LOGIN_WAIT_S:-600" "$S"'
 # the setup-token child is gone after the timeout (--foreground does
 # not kill it; script closing the pty does, SIGHUP)
-ok W6 '[ -s "$T/pid" ] && ! kill -0 "$(cat "$T/pid")" 2>/dev/null'
+# a zombie (dead, not reaped by a bare container init) still answers
+# kill -0, so read the state from /proc: gone or Z = dead
+alive() { kill -0 "$1" 2>/dev/null &&
+  [ "$(sed 's/^.*) //;s/ .*//' "/proc/$1/stat" 2>/dev/null)" != Z ]; }
+ok W6 '[ -s "$T/pid" ] && ! alive "$(cat "$T/pid")"'
 # under a real pty (script -qec): the tty read path, as in gsu
 rm -f "$F"; rm -rf "$T/h"; mkdir "$T/h"
 (sleep 3; echo pty-code) | LOGIN_HOME=$T/h CLAUDE=$T/claude \
