@@ -55,8 +55,8 @@ class Loc:
     def all_inner_texts(s): return list(s._items())
     def click(s):
         urllib.request.urlopen(urllib.request.Request(
-            s.p.url.rstrip("/") + "/do/" + urllib.parse.quote(s.name),
-            data=b"", method="POST"))
+            s.p.url, data=urllib.parse.urlencode({"do": s.name}).encode(),
+            method="POST"))
     def fill(s, v): s.p.filled[s.name] = v
 
 
@@ -215,6 +215,24 @@ try:
       not getattr(e._page, "closed", False))
 except AttributeError as ex:
     t("A12 early page event does not raise", False, ex)
+
+# ---- A14/A15: the fake console is browser-safe (#3403)
+c = FakeConsole()
+r1 = urllib.request.urlopen(c.base + "/servers/srv-1")
+page = r1.read().decode()
+t("A14 page is sent as text/html (Chrome would sniff text/plain)",
+  r1.headers.get("Content-Type", "").startswith("text/html"),
+  r1.headers.get("Content-Type"))
+fm = re.search(r'<form method="post" action="([^"]*)">', page)
+t("A15 buttons are in a form that posts to the page's own URL",
+  fm and fm.group(1) == "/servers/srv-1"
+  and page.count('<button name="do"') == 3, page)
+r2 = urllib.request.urlopen(urllib.request.Request(
+    c.base + "/servers/srv-1", data=b"do=Reboot", method="POST"))
+t("A16 a form click is recorded and answers the same page",
+  c.clicks == ["/servers/srv-1/do/Reboot"]
+  and r2.read().decode() == page, c.clicks)
+c.close()
 
 # ---- A: sender
 got = []
