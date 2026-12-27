@@ -32,7 +32,7 @@ printf '%s\n' '```' 'echo hi > x' '```' '```' 'rm x' '```' > "$T/gone.md"
 bash "$R" "$T/gone.md" >/dev/null 2>&1 || bad "a later block removed x but run failed"
 # the real page leaves nothing (needs the network: only when it is reachable)
 if curl -fsS -m 5 -o /dev/null https://claude.ai/install.sh 2>/dev/null; then
-  out=$(bash "$R" 2>&1) || bad "real page failed: $(echo "$out" | tail -3)"
+  out=$(bash "$R" 2>&1) || bad "real page failed: $(echo "$out" | grep -v '^ok block' | tr '\n' ' ' | cut -c1-600)"
 fi
 [ $f = 0 ] && echo "ok run-quickstart-blocks"
 exit $f
