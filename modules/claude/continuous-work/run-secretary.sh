@@ -30,6 +30,10 @@ RETRY_SLEEP=${RETRY_SLEEP:-5}
 # Error text of a blip: gh's "HTTP %d: %s" (5xx) and Go net errors
 # (strings in the gh binary), timeout(1) exit 124, sqlite busy.
 BLIP='HTTP 5[0-9][0-9]|i/o timeout|TLS handshake timeout|connection reset by peer|connection refused|unexpected EOF|no such host|network is unreachable|context deadline exceeded|database is locked|timed out after|Something went wrong while executing your query'
+# #3558: a rate limit (gh "API rate limit exceeded", our "secondary
+# rate limit" guard, exit 75) is skipped at once: a retry 5 s later
+# only spends more of the quota.
+RATE='rate limit'
 # step NAME CMD...: run CMD (60 s cap), once more on failure. Sets
 # out (its output). Returns 0 ok, 1 real failure (logged, rc=1),
 # 2 skipped blip (logged). A real failure on either try is real.
@@ -56,6 +60,9 @@ step() {
     [ $_e -eq 124 ] && _w="timed out after $_s s"
     [ -n "$_w" ] || _w="exit $_e, no output"
     if [ $_e -eq 124 ] && [ -n "$_nr" ]; then
+      log "$_n skipped: $_w (not retried)"; skipped="$skipped${skipped:+; }$_n: $_w"; return 2
+    fi
+    if printf '%s\n%s\n' "$out" "$_w" | grep -qi "$RATE"; then
       log "$_n skipped: $_w (not retried)"; skipped="$skipped${skipped:+; }$_n: $_w"; return 2
     fi
     printf '%s\n%s\n' "$out" "$_w" | grep -qE "$BLIP" || break

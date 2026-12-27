@@ -19,9 +19,13 @@ if cmd == "collect" and os.environ.get("F_COLLECT_SLEEP"): time.sleep(float(os.e
 if cmd == "collect":
     if os.environ.get("F_COLLECT_FAIL"): print("secretary: gh api failed: HTTP 404: Not Found", file=sys.stderr); sys.exit(1)
     if os.environ.get("F_COLLECT_124"): sys.exit(124)
+    if os.environ.get("F_COLLECT_RATE"):  # #3558
+        blips("collect"); print("gh: API rate limit exceeded for user ID 1", file=sys.stderr); sys.exit(1)
     if blips("collect"): print("secretary: gh api repos/o/r/issues failed: HTTP 502: Bad Gateway", file=sys.stderr); sys.exit(1)
     print(os.environ.get("F_COLLECT", "queued 0"))
 elif cmd == "relay":
+    if os.environ.get("F_RELAY_RATE"):  # #3558
+        print("gh blocked by a GitHub secondary rate limit for 300 more seconds", file=sys.stderr); sys.exit(75)
     if os.environ.get("F_RELAY_BLIP"):
         print("relay: sent 0, failed 1\nrelay: last error: read tcp: connection reset by peer"); sys.exit(1)
     print(os.environ.get("F_RELAY", "relay: sent 0, failed 0"))
@@ -219,5 +223,12 @@ check "S2 slow relay: pass ends in 25 s, relay skipped (#3513)" '[ $e -le 25 ] &
 rm -f "$T/collect.calls"; n0=$(grep -c . "$LOG")
 F_BLIPS=1 sh "$D/run-secretary.sh" 2>/dev/null; rc=$?
 check "S3 HTTP 502 once: second try runs, no collect skip (#3513)" '[ $rc -eq 0 ] && [ "$(cat $T/collect.calls)" = 2 ] && ! tail -n +$((n0+1)) $LOG | grep -q "collect skipped"'
+# #3558: a rate limit is skipped at once, exit 0, no retry, no last-ok.
+rm -f "$T"/*.calls "$T/st/secretary-last-ok"; n0=$(grep -c . "$LOG")
+F_COLLECT_RATE=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "RL1 collect rate limit: exit 0, called once, skipped, no last-ok (#3558)" '[ $rc -eq 0 ] && [ "$(cat $T/collect.calls)" = 1 ] && grep "^secretary: skipped: collect:" "$T/err" | grep -q "rate limit" && tail -n +$((n0+1)) $LOG | grep -q "collect skipped: .*(not retried)$" && [ ! -e $T/st/secretary-last-ok ]'
+n0=$(grep -c . "$LOG")
+F_RELAY_RATE=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "RL2 relay secondary rate limit (exit 75): exit 0, skipped (#3558)" '[ $rc -eq 0 ] && tail -n +$((n0+1)) $LOG | grep -q "relay skipped: .*rate limit.*(not retried)$"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
