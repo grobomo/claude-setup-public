@@ -1,5 +1,5 @@
 #!/bin/sh
-# run-secretary-l2.sh L1 REF...: L2 triage of each issue REF, one after
+# run-secretary-l2.sh LEVEL REF...: L2 triage of each issue REF, one after
 # another. Started by run-secretary.sh as its own unit (#3440), so a slow
 # L2 never holds the 2-min secretary pass. Exit 3 (daily cap) is quiet.
 L1=$1; shift
