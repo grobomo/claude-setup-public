@@ -5589,8 +5589,8 @@ function pin(){var B=$("box");if(PIN=="end")B.scrollTop=B.scrollHeight;else if(P
 if(window.ResizeObserver)new ResizeObserver(pin).observe($("box"));
 ["touchstart","wheel","pointerdown","keydown"].forEach(function(e){$("box").addEventListener(e,function(){PIN=null},{passive:true})});
 $("comments").addEventListener("load",pin,true);
-// #3415: scrolled up, a new message keeps the place (open_ gets st);
-// a round button jumps to the end, its badge counts the new ones.
+// #3415: scrolled up, a new message keeps the place (open_ gets st),
+// a round button jumps to the end, its badge counts the new ones
 var JUMPN=0;
 function jupd(){var B=$("box"),J=$("jump"),N=$("jumpn"),up=!$("modal").hidden&&B.scrollHeight-B.scrollTop-B.clientHeight>=40;if(!up)JUMPN=0;
  J.hidden=!up;N.hidden=!JUMPN;N.textContent=JUMPN>99?"99+":JUMPN;
