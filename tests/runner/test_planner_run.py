@@ -72,7 +72,7 @@ class T(unittest.TestCase):
     def posted(self):
         return open(self.posts).read() if os.path.exists(self.posts) else ""
 
-    def test_starved_posts_once_then_quiet_for_5_min(self):
+    def test_starved_posts_again_next_tick_no_age_skip(self):
         r = self.tick()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("posted 4 item(s) on #1728", r.stdout)
@@ -80,23 +80,47 @@ class T(unittest.TestCase):
         self.assertIn("--as L4 planner #1728 -F", p)
         self.assertTrue(p.startswith("Plan: no p0-of-1728 card is startable"))
         r2 = self.tick()
-        self.assertIn("skip: posted", r2.stdout)
-        self.assertEqual(self.posted(), p)
+        self.assertNotIn("skip: posted", r2.stdout)
 
     def stamp(self, age):
         os.makedirs(os.path.join(self.d, "st"), exist_ok=True)
         self.write("st/planner-last-post", str(time.time() - age))
 
-    def test_stamp_297s_old_posts_thanks_to_slack(self):
-        self.stamp(297)  # #3390: a 5-min tick a few s early (#3526)
+    def test_stamp_30s_old_starts_a_draft(self):
+        self.stamp(30)  # #3555: no post-age skip
         r = self.tick()
         self.assertIn("posted 4 item(s) on #1728", r.stdout, r.stderr)
+        self.assertNotIn("skip: posted", r.stdout)
 
-    def test_stamp_200s_old_skips(self):
-        self.stamp(200)
-        r = self.tick()
-        self.assertIn("skip: posted 200s ago", r.stdout, r.stderr)
+    def empty_env(self):
+        self.env["PLANNER_MAIN_LOG_CMD"] = "echo " + " ".join(
+            f"B{n}" for n in range(20, 27))
+        self.env["PLANNER_MAIN_HEAD_CMD"] = "echo abc123"
+
+    def test_no_new_input_after_empty_draft_starts_no_draft(self):
+        self.empty_env()
+        r1 = self.tick()
+        self.assertIn("nothing to post", r1.stdout, r1.stderr)
+        r2 = self.tick()
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertIn("no new input since the last empty draft", r2.stdout)
         self.assertEqual(self.posted(), "")
+        r3 = self.tick()  # still quiet: the skip row is not the newest draft
+        self.assertIn("no new input since the last empty draft", r3.stdout)
+
+    def test_new_main_head_or_delegate_row_starts_a_draft(self):
+        self.empty_env()
+        self.tick()
+        self.env["PLANNER_MAIN_HEAD_CMD"] = "echo def456"
+        r = self.tick()
+        self.assertNotIn("no new input", r.stdout)
+        feeds = self.write("feeds.md", "row dl-1 delegate\n")
+        fcmd = self.write("fc", f"#!/bin/sh\necho {feeds}\n")
+        os.chmod(fcmd, 0o755)
+        self.env["PLANNER_FEEDS_CMD"] = fcmd
+        r = self.tick()  # a delegate row was added after the empty row
+        self.assertNotIn("no new input", r.stdout)
+        self.assertIn("nothing to post", r.stdout)
 
     def test_items_filtered_ordered_capped(self):
         out = self.tick("--dry-run").stdout
@@ -311,11 +335,12 @@ class T(unittest.TestCase):
         self.env["PLANNER_CARDS_CMD"] = "false"
         self.assertEqual(self.tick().returncode, 1)   # error
         res = [x["result"] for x in self.rows()]
-        self.assertEqual(res, ["posted", "skip", "not-starved", "error"])
+        self.assertEqual(res, ["posted", "empty", "not-starved", "error"])
         base = {"t", "result", "why", "keys", "adopted", "tokens"}
         for x in self.rows():  # #3546: draft_s only where a draft ran
             ran = x["result"] == "posted"
-            self.assertEqual(set(x), base | ({"draft_s"} if ran else set()))
+            extra = ({"draft_s", "input"} if ran or x["result"] == "empty" else set())
+            self.assertEqual(set(x), base | extra)
         self.assertEqual(self.rows()[0]["keys"], ["B21", "B20", "B25", "B26"])
 
     def test_dry_run_writes_no_row(self):

@@ -31,7 +31,7 @@ EOF2
 chmod +x "$T/say" "$T/rev"
 go() {  # $1 = how many posts the fake refuses
   rm -rf "$T/ps" "$T/n" "$T/posted.md"
-  env REFUSE="$1" CLAIM_GATE_HOOK=/nonexistent \
+  env REFUSE="$1" PLANNER_CHAIN=0 CLAIM_GATE_HOOK=/nonexistent \
     PLANNER_CARDS_CMD="cat $T/cards.json" \
     PLANNER_DRAFT_CMD="cat $T/items.json" \
     PLANNER_MAIN_LOG_CMD="cat $T/log" PLANNER_POST_CMD="$T/say" \
