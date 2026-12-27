@@ -1,0 +1,59 @@
+#!/bin/bash
+# follow-up add|list|due: check an announced fix after a delay (#3522, part of #1728).
+#   follow-up add --card N --claim TEXT --check CMD --due ISO_UTC
+#   follow-up list
+#   follow-up due     run each due, unposted check; post one line on the card
+# Records: $FOLLOWUP_DIR (default $STATE_DIR/follow-up) /fu-*.rec, one
+# key=value per line; "posted=1" is set after the post, so a second
+# due run posts nothing. due time: ISO UTC like 2026-12-28T10:00:00Z.
+# Hooks (each gets its args appended; defaults in brackets):
+#   FOLLOWUP_KEEP_CMD  [tools/keep-output]: prints the kept file path
+#   FOLLOWUP_POST_CMD  [gh issue comment]: CARD TEXT (a stub in tests)
+#   FOLLOWUP_ITEM_CMD  [tools/secretary add-local desk-urgent]: TITLE BODY
+here=$(dirname "$(readlink -f "$0")")
+S=${STATE_DIR:-$HOME/.local/state/claude-setup}
+D=${FOLLOWUP_DIR:-$S/follow-up}
+usage() { echo "usage: follow-up add --card N --claim TEXT --check CMD --due ISO_UTC | list | due" >&2; exit 2; }
+epoch() { date -u -d "$1" +%s 2>/dev/null; }
+keep() { if [ -n "${FOLLOWUP_KEEP_CMD:-}" ]; then $FOLLOWUP_KEEP_CMD "$@"; else "$here/keep-output" "$@"; fi; }
+post() { if [ -n "${FOLLOWUP_POST_CMD:-}" ]; then $FOLLOWUP_POST_CMD "$@"
+  else gh issue comment "$1" --body "$2"; fi; }
+item() { if [ -n "${FOLLOWUP_ITEM_CMD:-}" ]; then $FOLLOWUP_ITEM_CMD "$@"
+  else "$here/secretary" add-local desk-urgent "$@"; fi; }
+field() { sed -n "s/^$2=//p" "$1" | head -1; }
+cmd=${1:-}; [ $# -ge 1 ] && shift
+case $cmd in
+add)
+  card='' claim='' check='' due=''
+  while [ $# -ge 2 ]; do case $1 in
+    --card) card=$2;; --claim) claim=$2;; --check) check=$2;; --due) due=$2;; *) usage;; esac; shift 2; done
+  [ $# = 0 ] && [ -n "$card" ] && [ -n "$claim" ] && [ -n "$check" ] && [ -n "$due" ] || usage
+  case $card in *[!0-9]*) echo "follow-up: --card must be a number" >&2; exit 2;; esac
+  case "$claim$check" in *$'\n'*) echo "follow-up: one line only" >&2; exit 2;; esac
+  epoch "$due" >/dev/null || { echo "follow-up: bad --due: $due" >&2; exit 2; }
+  mkdir -p "$D" || exit 2
+  f=$(mktemp "$D/fu-XXXXXX.rec") || exit 2
+  printf 'card=%s\nclaim=%s\ncheck=%s\ndue=%s\nposted=0\n' "$card" "$claim" "$check" "$due" >"$f"
+  echo "$f";;
+list)
+  for f in "$D"/fu-*.rec; do [ -f "$f" ] || continue
+    printf '%s card=%s due=%s posted=%s claim=%s\n' "$(basename "$f")" "$(field "$f" card)" \
+      "$(field "$f" due)" "$(field "$f" posted)" "$(field "$f" claim)"; done;;
+due)
+  now=$(date -u +%s)
+  for f in "$D"/fu-*.rec; do [ -f "$f" ] || continue
+    [ "$(field "$f" posted)" = 0 ] || continue
+    t=$(epoch "$(field "$f" due)") || continue
+    [ "$t" -le "$now" ] || continue
+    card=$(field "$f" card); claim=$(field "$f" claim); check=$(field "$f" check)
+    kept=$(keep bash -c "$check" 2>/dev/null); rc=$?
+    if [ $rc = 0 ]; then verdict=met; else verdict=missed; fi
+    # Mark posted first: a crash after the post must not post twice.
+    sed -i 's/^posted=0$/posted=1/' "$f"
+    post "$card" "[follow-up] $verdict: $claim (check exit $rc, output: $kept)" || echo "follow-up: post failed for $f" >&2
+    if [ $verdict = missed ]; then
+      item "follow-up missed on #$card: $claim" "check exit $rc, output: $kept" || echo "follow-up: item failed for $f" >&2
+    fi
+  done;;
+*) usage;;
+esac
