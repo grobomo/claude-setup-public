@@ -67,7 +67,10 @@ step() {
   fi
   rc=1; log "$_n FAILED: $_w"; fail="$fail${fail:+; }$_n: $_w"; return 1
 }
-step collect python3 -I "$SEC" collect; c=$out
+# #3513: collect and relay get their cap from room() too (at most
+# STEP_T), and -t: a timeout is skipped, not run twice; a blip
+# (HTTP 502) still gets its one retry.
+c=; room collect "${STEP_T:-60}" && { step collect -t "$bt" python3 -I "$SEC" collect; c=$out; }
 [ $rc -eq 0 ] && [ -z "$skipped" ] && cok=1
 # one line per repo now ("OWNER/NAME: queued N"); keep only news
 c=$(printf '%s\n' "$c" | grep -vE '(^|: )queued 0$|^repo discovery: 0 new$' | paste -sd ';' -)
@@ -75,7 +78,7 @@ c=$(printf '%s\n' "$c" | grep -vE '(^|: )queued 0$|^repo discovery: 0 new$' | pa
 # #3413: relay right after collect, so a slow qa-close never delays
 # Claude's replies. #1076 QA notes: own unit qa-notes.timer since
 # #1378 (a 10-min run here held the relay).
-step relay python3 -I "$SEC" relay && case "$out" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$out" ;; esac
+room relay "${STEP_T:-60}" && step relay -t "$bt" python3 -I "$SEC" relay && case "$out" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$out" ;; esac
 # #167: close Verify cards whose 48 h watch passed with no reply. Only
 # after a good collect, so a reply that just arrived is seen first.
 BOARD=${BOARD-$HERE/../../../tools/board}

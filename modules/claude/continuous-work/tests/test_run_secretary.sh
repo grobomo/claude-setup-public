@@ -15,6 +15,7 @@ def blips(name):  # #835: fail with a blip the first N calls
     k = int(open(f).read()) if os.path.exists(f) else 0
     open(f, "w").write(str(k + 1))
     return k < int(os.environ.get("F_BLIPS", "0"))
+if cmd == "collect" and os.environ.get("F_COLLECT_SLEEP"): time.sleep(float(os.environ["F_COLLECT_SLEEP"]))  # #3513
 if cmd == "collect":
     if os.environ.get("F_COLLECT_FAIL"): print("secretary: gh api failed: HTTP 404: Not Found", file=sys.stderr); sys.exit(1)
     if os.environ.get("F_COLLECT_124"): sys.exit(124)
@@ -146,7 +147,7 @@ check "B2 blip twice: exit 0, skipped line in journal and log, no last-ok (#835)
 check "B3 collect skipped: qa-close not run (#835)" '[ ! -e "$T/board.ran" ]'
 rm -f "$T"/*.calls
 F_COLLECT_124=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
-check "B4 timeout (exit 124): named, retried, skipped (#835)" '[ $rc -eq 0 ] && grep -q "skipped: collect: timed out after 60 s" "$T/err"'
+check "B4 timeout (exit 124): named, skipped, not retried (#835, #3513)" '[ $rc -eq 0 ] && grep -q "skipped: collect: timed out after 60 s" "$T/err"'
 F_RELAY_BLIP=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
 check "B5 relay blip: skipped with its reason (#835)" '[ $rc -eq 0 ] && grep -q "skipped: relay: relay: last error: read tcp: connection reset by peer" "$T/err"'
 F_RELAY="relay: sent 0, failed 1" sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
@@ -208,5 +209,15 @@ check "M3 TERM during L2 capped: killed by TERM in L2 capped (#3493)" '[ $rc -eq
 n0=$(grep -c . "$LOG"); s0=$(date +%s)
 SECRETARY_MAX_SEC=12 F_CAPPED_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
 check "M4 slow L2 capped: capped by the time left, line names it (#3493)" '[ $e -le 12 ] && tail -n +$((n0+1)) $LOG | grep -q "L2 capped skipped"'
+# #3513: collect and relay get their cap from the time left too.
+n0=$(grep -c . "$LOG"); s0=$(date +%s)
+SECRETARY_MAX_SEC=30 F_COLLECT_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
+check "S1 slow collect: pass ends in 25 s, collect skipped, no TERM (#3513)" '[ $e -le 25 ] && tail -n +$((n0+1)) $LOG | grep -q "collect skipped" && ! tail -n +$((n0+1)) $LOG | grep -q "killed by TERM"'
+n0=$(grep -c . "$LOG"); s0=$(date +%s)
+SECRETARY_MAX_SEC=30 F_COLLECT_SLEEP=15 F_RELAY_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
+check "S2 slow relay: pass ends in 25 s, relay skipped (#3513)" '[ $e -le 25 ] && tail -n +$((n0+1)) $LOG | grep -q "relay skipped" && ! tail -n +$((n0+1)) $LOG | grep -q "killed by TERM"'
+rm -f "$T/collect.calls"; n0=$(grep -c . "$LOG")
+F_BLIPS=1 sh "$D/run-secretary.sh" 2>/dev/null; rc=$?
+check "S3 HTTP 502 once: second try runs, no collect skip (#3513)" '[ $rc -eq 0 ] && [ "$(cat $T/collect.calls)" = 2 ] && ! tail -n +$((n0+1)) $LOG | grep -q "collect skipped"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
