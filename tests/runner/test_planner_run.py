@@ -72,7 +72,7 @@ class T(unittest.TestCase):
     def posted(self):
         return open(self.posts).read() if os.path.exists(self.posts) else ""
 
-    def test_starved_posts_once_then_quiet_for_30_min(self):
+    def test_starved_posts_once_then_quiet_for_5_min(self):
         r = self.tick()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("posted 4 item(s) on #1728", r.stdout)
@@ -87,15 +87,15 @@ class T(unittest.TestCase):
         os.makedirs(os.path.join(self.d, "st"), exist_ok=True)
         self.write("st/planner-last-post", str(time.time() - age))
 
-    def test_stamp_897s_old_posts_thanks_to_slack(self):
-        self.stamp(897)  # #3390: a 15-min tick a few s early
+    def test_stamp_297s_old_posts_thanks_to_slack(self):
+        self.stamp(297)  # #3390: a 5-min tick a few s early (#3526)
         r = self.tick()
         self.assertIn("posted 4 item(s) on #1728", r.stdout, r.stderr)
 
-    def test_stamp_600s_old_skips(self):
-        self.stamp(600)
+    def test_stamp_200s_old_skips(self):
+        self.stamp(200)
         r = self.tick()
-        self.assertIn("skip: posted 600s ago", r.stdout, r.stderr)
+        self.assertIn("skip: posted 200s ago", r.stdout, r.stderr)
         self.assertEqual(self.posted(), "")
 
     def test_items_filtered_ordered_capped(self):
@@ -180,10 +180,12 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(self.posted(), "")
 
-    def heartbeat(self, standby, routed, age_s=60):
-        """#2731: a router heartbeat with `standby` p0-standby workers."""
-        hb = {"time": int(time.time()) - age_s,
-              "workers": {f"w{i}": {"state": "p0-standby"} for i in range(standby)},
+    def heartbeat(self, standby, routed, age_s=60, busy=0):
+        """#2731: a router heartbeat with `standby` p0-standby workers
+        and `busy` running ones (#3526)."""
+        ws = {f"w{i}": {"state": "p0-standby"} for i in range(standby)}
+        ws.update({f"b{i}": {"state": "running"} for i in range(busy)})
+        hb = {"time": int(time.time()) - age_s, "workers": ws,
               "routes": [{"card": n, "worker": "w0", "state": "running"} for n in routed]}
         self.env["PLANNER_ROUTER_STATE"] = self.write("hb.json", json.dumps(hb))
 
@@ -197,7 +199,7 @@ class T(unittest.TestCase):
         self.queued(2302)
         self.heartbeat(2, [2302])
         r = self.tick("--dry-run")
-        self.assertIn("starved: 0 startable, 2 standby + 5 spare = 7 needed", r.stdout)
+        self.assertIn("starved: 0 startable, 2 standby + 5 spare, 2 workers + 2 = 7 needed", r.stdout)
         self.assertNotIn("not starved", r.stdout)
         self.assertIn("no p0-of-1728 card is startable", r.stdout)
 
@@ -205,13 +207,28 @@ class T(unittest.TestCase):
         self.queued(*range(2302, 2309))
         self.heartbeat(2, [])
         r = self.tick("--dry-run")
-        self.assertIn("not starved: 7 startable, 2 standby + 5 spare = 7 needed", r.stdout)
+        self.assertIn("not starved: 7 startable, 2 standby + 5 spare, 2 workers + 2 = 7 needed", r.stdout)
 
     def test_one_short_of_target_is_starved(self):
         self.queued(*range(2302, 2308))
         self.heartbeat(2, [])
         r = self.tick("--dry-run")
         self.assertIn("starved: 6 startable, 2 standby", r.stdout)
+
+    def test_six_cards_for_five_busy_workers_is_starved(self):
+        # #3526, decision 0246: floor = max(5 + 2, 0 + 5) = 7
+        self.queued(*range(2302, 2308))
+        self.heartbeat(0, [], busy=5)
+        r = self.tick("--dry-run")
+        self.assertIn("starved: 6 startable, 0 standby + 5 spare,"
+                      " 5 workers + 2 = 7 needed", r.stdout)
+        self.assertNotIn("not starved", r.stdout)
+
+    def test_seven_cards_for_five_busy_workers_is_not_starved(self):
+        self.queued(*range(2302, 2309))
+        self.heartbeat(0, [], busy=5)
+        r = self.tick("--dry-run")
+        self.assertIn("not starved: 7 startable", r.stdout)
 
     def test_old_or_missing_router_state_keeps_old_rule(self):
         self.queued(2302)
@@ -248,11 +265,12 @@ class T(unittest.TestCase):
         self.assertEqual(mod.need_items(5, 0), 10)
         self.assertEqual(mod.need_items(5, 3), 7)
         self.assertEqual(mod.need_items(9, 0), 10)
+        self.assertEqual(mod.need_items(0, 3, 5), 4)  # #3526: 5 + 2 - 3
         self.assertEqual(mod.MAX_ITEMS, 10)
         many = [{"step": f"Z{i}", "title": "t", "files": ["f"], "accept": "a"}
                 for i in range(12)]
         self.assertEqual(len(mod.pick(many, [], [])), 10)
-        self.assertEqual(mod.WINDOW_S, 900)
+        self.assertEqual(mod.WINDOW_S, 300)  # #3526
 
     def test_adopt_kept_only_for_feed_card(self):
         items = [{"step": "K1", "adopt": 2300}, {"step": "K2", "adopt": 99999,

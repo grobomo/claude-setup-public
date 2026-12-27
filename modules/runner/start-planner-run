@@ -10,15 +10,16 @@ One tick:
    and the router heartbeat (PLANNER_ROUTER_STATE, #2731). Supply =
    worker_card.split_supply (open, Queued, p0-of-N, not manager, not
    blocked, not routed, not a parent). Not starved when supply >= the
-   p0-standby workers + SPLIT_SPARE; then nothing else happens. No
+   floor max(all workers + 2, p0-standby workers + SPLIT_SPARE)
+   (decision 0246); then nothing else happens. No
    heartbeat, or one older than 15 min: any supply means not starved;
- 2 at most one post per 30 min (STATE_DIR/planner-last-post);
+ 2 at most one post per 5 min (STATE_DIR/planner-last-post);
  3 writes the feed file STATE_DIR/planner-feed.md (#3348): the card
    rows of this tick, the rows of the file whose path
    collect-planner-feeds prints (PLANNER_FEEDS_CMD, #3356; missing,
    failing or unreadable: "feeds: none"), the newest 40 comments of #N
    (PLANNER_COMMENTS_CMD) and the newest user items (comments with a
-   user reaction). NEED = standby + SPLIT_SPARE - supply, 1..10;
+   user reaction). NEED = floor - supply, 1..10;
  4 runs the planner (PLANNER_DRAFT_CMD; it prints a JSON list of items
    {step, title, files, accept, bleed, adopt, pain}); the default runs
    claude -p (Opus, max effort, no MCP, no settings) with
@@ -65,7 +66,8 @@ import claim_gate  # noqa: E402  #2758: kept-output dir
 import board_repo  # noqa: E402  #3457: OWNER/NAME for open-ask
 HIDE = "would hide the open question"  # tools/secretary
 ASK_MARK = re.compile(r"<!--\s*ask:[^>]*-->")
-WINDOW_S = 900  # #3348: one post per 15 min (was 30)
+WINDOW_S = 300  # #3526: one post per 5 min (was 15, #3348)
+FLOOR_EXTRA = 2  # #3526, decision 0246: all workers + 2
 # #3390: a 15-min clock tick lands a few s early (897 s), so
 # allow 60 s of slack or every second tick is a skip.
 SLACK_S = 60
@@ -112,7 +114,8 @@ def startable(cards, p0, taken=()):
 
 
 def router_state():
-    """#2731: (routed card numbers, count of p0-standby workers, note).
+    """#2731: (routed card numbers, (p0-standby workers, all workers),
+    note).
     Read from the router heartbeat (PLANNER_ROUTER_STATE). Missing,
     unreadable or older than STATE_MAX_AGE_S: (None, None, why) and the
     caller keeps the old rule."""
@@ -124,8 +127,9 @@ def router_state():
             hb = json.load(f)
         age = time.time() - float(hb["time"])
         routed = {int(r["card"]) for r in hb.get("routes") or []}
-        standby = sum(1 for v in (hb.get("workers") or {}).values()
-                      if (v or {}).get("state") == "p0-standby")
+        ws = list((hb.get("workers") or {}).values())
+        standby = (sum(1 for v in ws if (v or {}).get("state") == "p0-standby"),
+                   len(ws))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None, None, "router state missing"
     if age > STATE_MAX_AGE_S:
@@ -335,10 +339,16 @@ def memory_dir():
         os.path.expanduser("~/.claude/projects"), slug, "memory"))
 
 
-def need_items(standby, supply):
-    """#3348: items to ask for: standby + SPLIT_SPARE - supply, 1..10."""
-    return max(1, min(MAX_ITEMS, (standby or 0) + worker_card.SPLIT_SPARE
-                      - supply))
+def floor(standby, workers=0):
+    """#3526, decision 0246: startable cards wanted:
+    max(all workers + 2, standby + SPLIT_SPARE)."""
+    return max((workers or 0) + FLOOR_EXTRA,
+               (standby or 0) + worker_card.SPLIT_SPARE)
+
+
+def need_items(standby, supply, workers=0):
+    """#3348: items to ask for: floor - supply, 1..10."""
+    return max(1, min(MAX_ITEMS, floor(standby, workers) - supply))
 
 
 def default_draft(p0, feed_path="", need=MAX_ITEMS, pins=()):
@@ -599,7 +609,8 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
 def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     now = time.time() if now is None else now
     cards = json.loads(read_cards())
-    routed, standby, why = router_state()
+    routed, counts, why = router_state()
+    standby, workers = counts or (None, None)
     starved_line = "starved"
     ok = startable(cards, p0, routed or ())
     pins = missing_pins(cards, routed)  # #3439
@@ -610,15 +621,17 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             print(f"not starved: startable #{ok[0]} ({why}; old rule)")
             return 0
     else:
-        need = standby + worker_card.SPLIT_SPARE
+        need = floor(standby, workers)
         if len(ok) >= need and not pins:
             res.update(result="not-starved", why=f"{len(ok)} startable >= {need}")
             print(f"not starved: {len(ok)} startable, {standby} standby"
-                  f" + {worker_card.SPLIT_SPARE} spare = {need} needed"
+                  f" + {worker_card.SPLIT_SPARE} spare, {workers}"
+                  f" workers + {FLOOR_EXTRA} = {need} needed"
                   f" (first #{ok[0]})")
             return 0
         starved_line = (f"starved: {len(ok)} startable, {standby} standby"
-                        f" + {worker_card.SPLIT_SPARE} spare = {need} needed")
+                        f" + {worker_card.SPLIT_SPARE} spare, {workers}"
+                  f" workers + {FLOOR_EXTRA} = {need} needed")
         if pins:
             starved_line += f"; pinned with no pin-of-N card: {pins}"
         print(starved_line)
@@ -634,8 +647,8 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     os.makedirs(state_dir, exist_ok=True)
     feed = os.path.join(state_dir, "planner-feed.md")
     feed_cards = write_feed(feed, cards, p0, now)
-    starving = routed is None or len(ok) < standby + worker_card.SPLIT_SPARE
-    n_ask = need_items(standby, len(ok)) if starving else 0
+    starving = routed is None or len(ok) < floor(standby, workers)
+    n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + len(pins))
     print(f"asking for at most {n_ask} item(s)")
     try:
