@@ -28,7 +28,10 @@ what already exists and prints one actionable line per problem:
   DISK         remote host root disk at or above ALARM_DISK_PCT
                (90); from the router's host-stats files (#3410)
   LOW-BUSY     worker under 80% busy over 3 h while worker-ok
-               cards were Queued the whole window; shows the top
+               cards were Queued in at least 90% (share rule,
+               ALARM_LOWBUSY_QUEUED_PCT) of the tick rows of
+               the window (no tick log: queued since the
+               window start); shows the top
                2 lost-time causes. In `check` too (#1489);
                folded into ALL IDLE when that fires (#1404).
                #1521: 2+ workers whose top cause is the same
@@ -874,7 +877,13 @@ def busy_rows(now, qok):
                 str(x.get("host") or x["worker"]), 0)) + 1
                 for x in c["rows"] if x.get("unreadable")}
     bad = sorted(h for h, n in c["unread"].items() if n >= 2)
-    return c, bad, bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
+    whole = bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
+    # #3566: a readable tick log that covers the window decides by share
+    rows = tick_log(now, hours)
+    if rows and now - int(rows[0]["t"]) >= hours * 3600 - 900:
+        pct = int(env("ALARM_LOWBUSY_QUEUED_PCT", "90"))
+        whole = 100 * sum(1 for r in rows if r["queued_ok"] > 0) >= pct * len(rows)
+    return c, bad, whole
 
 
 FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all", "merge-backlog")

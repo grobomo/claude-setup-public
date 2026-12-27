@@ -100,6 +100,28 @@ chk "RB4 RECOVER_MIN=0: old behaviour, fleet line" 'has "LOW-BUSY fleet: claude2
 export ROUTE_WORKER_TICKS=$T/none
 reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/in-review",100]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/in-review",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
 chk "L15 #1572 in-review fleet line: waits on merges" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby/in-review 210m: P0 work waits on merges" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
+# #3566: LOW-BUSY by the share of tick rows with queued_ok > 0
+sh() { python3 -c 'import json,sys
+p,n,gap=sys.argv[1:4]; n=int(n); t0=int(sys.argv[4])
+with open(p,"w") as f:
+    for i in range(n):
+        q=0 if gap!="-" and i in [int(x) for x in gap.split(",")] else 3
+        f.write(json.dumps({"t":t0+i*60,"w":"claude2","state":"idle","why":"","queued_ok":q})+"\n")' "$ROUTE_WORKER_TICKS" "$@"; }
+sb() { export ROUTE_WORKER_TICKS=$T/sticks.jsonl; rm -f "$STATE_DIR"/*.busy; reset; busy 49; lb 7; }
+sb; NOW=$((T0+11000)); lb 7; sh 181 90 $((NOW-10800)); run show
+chk "S1 one empty row in 181: LOW-BUSY line" 'has "LOW-BUSY claude2 49%"'
+sb; NOW=$((T0+11000)); lb 7; sh 181 "$(seq -s, 0 5 180)" $((NOW-10800)); run show
+chk "S2 20% rows empty: no LOW-BUSY" '! has LOW-BUSY'
+sb; NOW=$((T0+11000)); lb 7; sh 181 90 $((NOW-10800)); ALARM_LOWBUSY_QUEUED_PCT=100 run show
+chk "S3 share 100 and one empty row: none" '! has LOW-BUSY'
+sb; run show; NOW=$((T0+11000)); lb 7; : >"$ROUTE_WORKER_TICKS"; run show
+chk "S4 empty tick log: queued-since stamp decides" 'has "LOW-BUSY claude2 49%"'
+sb; run show; NOW=$((T0+11000)); lb 7; sh 20 - $((NOW-1200)); run show
+chk "S5 log shorter than the window: stamp decides" 'has "LOW-BUSY claude2 49%"'
+chk "S6 usage names the share rule" 'python3 "$S" --help 2>&1 | grep -q ALARM_LOWBUSY_QUEUED_PCT || grep -q "share rule" "$S"'
+export ROUTE_WORKER_TICKS=$T/none
+: >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
+
 export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 
