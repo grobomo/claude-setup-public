@@ -211,8 +211,10 @@ out=$(FAKE_CLOSE_FAIL=1 QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1); rc=$?
 check "QC7 failing gh close: run stops, that row stays" '[ $rc -ne 0 ] && grep -q "^$first	" "$BOARD_QA" && [ "$(state $first)" = OPEN ] && [ ! -s "$BOARD_QA.closes" ]'
 out=$(QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1); rc=$?
 check "QC8 cap 3 of 5 due: oldest 3 closed, 2 stay due, message" '[ $rc -eq 0 ] && [ "$(state $first)" = CLOSED ] && [ "$(state $third)" = CLOSED ] && [ "$(state $fourth)" = OPEN ] && grep -q "^$last	" "$BOARD_QA" && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
+qc9n=$(calls | wc -l)
 out=$(QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1)
 check "QC9 same hour again: nothing more closed" '[ "$(state $fourth)" = OPEN ] && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
+check "QC9b cap used up: no project listing call (#3376)" '[ "$(calls | sed -n "$((qc9n+1)),\$p" | grep -c "items(first")" -eq 0 ]'
 python3 - "$BOARD_QA.closes" <<'PY'
 import sys,time
 open(sys.argv[1],"w").write("".join("%d\n" % (time.time()-3700) for _ in range(3)))

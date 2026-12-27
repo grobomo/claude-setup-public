@@ -1329,6 +1329,9 @@ class Board:
                 qa_set(n, None)
         due_rows = sorted((r for r in rows if r[0] not in logs and r[1].isdigit() and int(r[1]) <= now),
                           key=lambda r: int(r[1]))
+        if due_rows and len(times) >= cap:  # #3376: cap used up: no board listing
+            print(f"qa-close: {len(due_rows)} left for later (cap)")
+            return
         for i, (n, due, _) in enumerate(due_rows):
             if by_n is None:
                 by_n = {str(i.get("content", {}).get("number")): i for i in self.items()}
