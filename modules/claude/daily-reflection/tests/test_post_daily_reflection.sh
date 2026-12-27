@@ -571,5 +571,47 @@ for nm, txt in (("real", real), ("old fenced", old)):
           and not any(x.startswith("```") for x in texts)
           and (nm != "real" or (all(len(x) >= 20 for x in texts)
                and all(cc.whole_line_copy(x, ev12, tx) for x in texts))))
+# #3478: a same-metric note cites its card; a Not filed reason is
+# the first stderr line, never a tail cut mid-path
+import json as js
+def mk3478(name, prop, score):
+    dd = os.path.join(t, name); os.makedirs(dd)
+    for n in ("facts.md", "patterns.md"):
+        open(os.path.join(dd, n), "w").write("x")
+    open(os.path.join(dd, "proposals.md"), "w").write(prop)
+    if score:
+        open(os.path.join(dd, "scorecard.md"), "w").write(score)
+    return dd
+said = {}
+def same_metric(cmd, **kw):
+    if cmd[1] == "cards-json":
+        return types.SimpleNamespace(returncode=0, stderr="",
+            stdout=js.dumps([{"number": 812, "state": "OPEN",
+                "title": "Reflection: scorecard: workers idle 5 min"}]))
+    if cmd[1] == "say":
+        said[cmd[2]] = open(cmd[4]).read()
+    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+dd = mk3478("2027-02-01", "intro only",
+            "- OVER: workers idle 42 min; limit 30\n")
+rc = p.main([dd, T], same_metric)
+note = said.get("o/r#812", "")
+ev = note.rpartition("\nEvidence:\n")[2]
+check("#3478 same-metric note on #812 has an Evidence entry o/r#812",
+      rc == 0 and "\n2. o/r#812\n" in "\n" + ev
+      and ev.startswith("1. "))
+long = ("/home/u/state/kept-output/" + "a" * 150 + ".txt")
+def bad_board(cmd, **kw):
+    if cmd[1] == "add":
+        return types.SimpleNamespace(returncode=1, stdout="",
+            stderr="board: refused: too long\nsee " + long + "\n")
+    if cmd[1] == "say":
+        said["main"] = open(cmd[4]).read()
+    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+dd = mk3478("2027-02-02", "## 1. Delta\n\nd", "")
+rc = p.main([dd, T], bad_board)
+com = said.get("main", "")
+check("#3478 Not filed holds the first stderr line, no partial path",
+      rc == 0 and "Not filed:\n- Delta: board: refused: too long\n"
+      in com + "\n" and "aaaa" not in com)
 sys.exit(1 if fails else 0)
 EOF
