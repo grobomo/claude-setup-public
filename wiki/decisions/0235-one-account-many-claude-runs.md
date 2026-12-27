@@ -1,4 +1,5 @@
 # 0235: one login per role for parallel claude -p runs (#3385)
+<!-- Index: 0235 One login per role for parallel claude -p runs || draft -->
 
 Topics: workers
 Status: draft
