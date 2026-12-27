@@ -126,6 +126,19 @@ Needs the user and manager: the file belongs to the runner user, so root removes
 Check: the file is gone and the log says it was deleted.
 Undo: none; the user types a new credential (step 3) if it is needed again.
 
+### 11. Prune old session dirs
+
+```
+start-console-session.sh prune \
+  --dry-run --profile <profile.json>
+start-console-session.sh prune \
+  --profile <profile.json>
+```
+
+Needs the user and manager: root (it removes dirs under `/var/lib/console-runner`). Run the `--dry-run` line first and read the list; the profile's `retention_days` sets the age.
+Check: the dry run names the session dirs older than `retention_days`; after the second run they are gone, newer ones stay.
+Undo: none for a removed dir; the dry run is how you check first.
+
 ## Open
 
 No script covers these yet:
@@ -133,4 +146,3 @@ No script covers these yet:
 - Removing the added SSH key at the provider (step 8 Undo): the customer does it by hand.
 - Fetching the received syslog copy from the log host for step 9.
 - Sending the survey summary and relaying the customer's lines (steps 4, 6, 7): by hand.
-- Removing old session dirs after a run.
