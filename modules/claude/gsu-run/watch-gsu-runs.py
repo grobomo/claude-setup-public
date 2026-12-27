@@ -60,15 +60,17 @@ AFTER = os.environ.get("APPROVAL_QUEUE_CMD",
 AFTER_STATE = os.path.join(os.path.dirname(STATE), "gsu-after-seen")
 BOARD = os.environ.get("BOARD_CMD",
                        os.path.join(HERE, "../../../tools/board"))
+PROMPT = "Enter. Your typing is not shown here (on purpose)."  # login prompt (#3486)
 COVERS = re.compile(r"^Covers:[ \t]*(.*)$", re.M)
 
 
 def failure(lines):
     """-> text naming the failed step, or None."""
-    kind, step, aborted = {}, None, None
+    kind, step, aborted, last = {}, None, None, ""
     for l in lines:
         m = STEP.match(l)
         if m:
+            last = ""
             kind[m.group(1)] = m.group(2)
             step = m.group(1)
             continue
@@ -80,7 +82,13 @@ def failure(lines):
             continue
         m = DONE.match(l)
         if m and m.group(1) != "0":
-            aborted = f"run ended during step {step} (exit {m.group(1)}, no step result: aborted?)"
+            if last == PROMPT:  # #3486: ended at the typed-input prompt
+                aborted = (f"run stopped while waiting for typed input in step "
+                           f"{step} (exit {m.group(1)}, no step result)")
+            else:
+                aborted = f"run ended during step {step} (exit {m.group(1)}, no step result: aborted?)"
+        elif l.strip():
+            last = l.strip()
         if l.startswith("== STOPPED"):
             return l[3:].strip()
     return aborted

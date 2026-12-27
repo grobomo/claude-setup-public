@@ -5,7 +5,8 @@ starve.
 usage: start-planner-run [--dry-run] [--p0 N] [--state-dir DIR]
 
 One tick:
- 1 reads the board (PLANNER_CARDS_CMD, default tools/board cards-json)
+ 1 reads the board (PLANNER_CARDS_CMD, default tools/board cards-json;
+   two timeouts: the router's cache PLANNER_CARDS_CACHE if <= 600 s, #3495)
    and the router heartbeat (PLANNER_ROUTER_STATE, #2731). Supply =
    worker_card.split_supply (open, Queued, p0-of-N, not manager, not
    blocked, not routed, not a parent). Not starved when supply >= the
@@ -495,16 +496,41 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
         f.write(json.dumps(row) + "\n")
 
 
+CARDS_CACHE_MAX_S = 600  # #3495: same limit as the router's (#1586)
+
+
+def cached_cards(err):
+    """#3495: the router's cards-json cache (PLANNER_CARDS_CACHE) after
+    both tries timed out. At most CARDS_CACHE_MAX_S old and valid JSON:
+    its text and one 'stale cards' line. Else re-raise err (tick row
+    says error)."""
+    cp = env("PLANNER_CARDS_CACHE", os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "cards-json-cache.json"))
+    try:
+        age = time.time() - os.path.getmtime(cp)
+        with open(cp, encoding="utf-8") as f:
+            text = f.read()
+        json.loads(text)
+    except (OSError, ValueError):
+        raise err
+    if age > CARDS_CACHE_MAX_S:
+        raise err
+    print(f"stale cards: both tries timed out, using cache {int(age)}s old")
+    return text
+
+
 def read_cards():
     """#3399: a board read that times out gets one retry; a second
-    timeout raises, so the tick row says error."""
+    timeout falls back to a fresh router cache (#3495), else raises,
+    so the tick row says error."""
     cmd = env("PLANNER_CARDS_CMD", f"{REPO}/tools/board cards-json")
     for n in (1, 2):
         try:
             out = run(cmd, timeout=CARDS_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as e:
             if n == 2:
-                raise
+                return cached_cards(e)
             print(f"cards: try 1 timed out after {CARDS_TIMEOUT_S} s,"
                   " retrying")
             continue

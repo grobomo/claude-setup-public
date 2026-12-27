@@ -52,6 +52,28 @@ chk "state-mismatch: default tool missing -> exit 3" '[ "$(mkdir -p "$T/tr/modul
 export FAKE_boardjson='not json'
 chk "state-mismatch: bad board JSON -> producer fails" '[ "$(sm)" = prod ]'
 
+# #3494: PAIN_BOARD_CACHE. The logging fake counts board calls.
+printf '#!/bin/bash\necho x >> "%s/calls"\nprintf "%%s\\n" "$FAKE_boardjson"\n' "$T" >"$T/bin/boardlog"
+chmod +x "$T/bin/boardlog"
+export PAIN_BOARD_CMD=boardlog FAKE_boardjson='[{"number":9,"status":"Queued","labels":[]}]' FAKE_blocks=""
+CF="$T/cards.json"
+echo '[{"number":7,"status":"Now","labels":[]}]' >"$CF"; touch -d '30 seconds ago' "$CF"
+rm -f "$T/calls"
+c1=$(PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" 2>/dev/null); export c1 c2 c3
+chk "cache 30 s old: cached cards used, no board call" '[[ "$c1" = *\"card\":\ 7* ]] && [ ! -e "$T/calls" ]'
+touch -d '200 seconds ago' "$CF"; rm -f "$T/calls"
+c2=$(PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" 2>/dev/null); export c1 c2 c3
+chk "cache 200 s old: one board call" '[[ "$c2" = *\"card\":\ 9* ]] && [ "$(wc -l <"$T/calls")" = 1 ]'
+rm -f "$T/calls"
+c3=$(PAIN_BOARD_CACHE="$CF" PAIN_BOARD_CACHE_MAX_S=300 "$P/state-mismatch" 2>/dev/null); export c1 c2 c3
+chk "PAIN_BOARD_CACHE_MAX_S=300 keeps 200 s cache" '[[ "$c3" = *\"card\":\ 7* ]] && [ ! -e "$T/calls" ]'
+echo 'not json' >"$CF"; rm -f "$T/calls"
+PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" >/dev/null 2>&1
+chk "cache bad JSON: one board call" '[ "$(wc -l <"$T/calls")" = 1 ]'
+rm -f "$T/calls"; "$P/state-mismatch" >/dev/null 2>&1
+chk "cache unset: one board call" '[ "$(wc -l <"$T/calls")" = 1 ]'
+export PAIN_BOARD_CMD=boardjson
+
 # unread-attachment
 export PAIN_ATTACHMENTS_CMD=attach
 NOW=$(date +%s)
