@@ -43,7 +43,7 @@ t "5 two cards: exactly one gsu-totp, plan accepted" '[ "$(grep -c "^\$ gsu-totp
 # #3448: the ask names the gsu-totp step; a plan without one has no line
 out=$($Q ask "$T/p20" 2>&1); printf '%s\n' "$out" > "$T/a20"
 k=$(grep '^\$ gsu-' "$T/p20" | grep -v '^\$ gsu-limit \|^\$ gsu-file ' | grep -n '^\$ gsu-totp ' | cut -d: -f1)
-t "6 totp plan: ask has USER ACTION REQUIRED with step $k" 'grep -qx "USER ACTION REQUIRED:" "$T/a20" && grep -q "^gsu step $k asks for the$" "$T/a20" && grep -q claude-approve "$T/a20"'
+t "6 totp plan: ask has USER ACTION REQUIRED with step $k" 'grep -qx "USER ACTION REQUIRED:" "$T/a20" && grep -q "^gsu step $k asks for the$" "$T/a20" && grep -qx "entry claude-setup (approver) ready." "$T/a20"'
 t "7 every new ask line fits 38 columns" '! sed -n "/^USER ACTION/,/Authenticator/p" "$T/a20" | awk "length>38{f=1} END{exit !f}"'
 $Q plan 21 > "$T/p21" 2>/dev/null
 out=$($Q ask "$T/p21" 2>&1)

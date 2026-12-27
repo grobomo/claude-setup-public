@@ -1123,8 +1123,8 @@ def totp_lines(plan):
         return []
     return ["USER ACTION REQUIRED:",
             f"gsu step {', '.join(want)} asks for the",
-            "6-digit code. Have the claude-approve",
-            "entry of the Authenticator app ready."]
+            "6-digit code. Have the Authenticator",
+            "entry claude-setup (approver) ready."]
 
 
 def queue_text(cards, run, plan=None):
