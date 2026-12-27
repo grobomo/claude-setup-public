@@ -62,4 +62,18 @@ K0=$(cat "$STATE_DIR/twin-refused.json" 2>/dev/null); SEC0=$(cat "$T/sec.log" 2>
 chk "T12 made-0 item names the not-twin answer" '[[ $SEC0 == *"add-local p0"*"split made 0"*"starts with not-twin"* ]]'
 chk "T13 made-0 item does not ask to run board" '[[ $SEC0 != *"tools/board"* && $SEC0 != *"drop it"* ]]'
 chk "T14 made-0 card is kept" '[[ $K0 == *"Fix Two (part of #9)"* ]]'
+# other answer ("drop") drops the row, no re-file
+rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*
+echo '[{"head":"Fix Two","title":"Fix Two (part of #9)","twin":42,"body":"b","labs":[],"t":'$(date +%s)'}]' >"$STATE_DIR/twin-refused.json"
+chk "T14b row kept before the drop answer" 'grep -q "Fix Two" "$STATE_DIR/twin-refused.json"'
+rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*
+echo "drop: not worth it" >"$T/answer"; N=$(grep -c -- "--not-twin" "$T/board.log")
+python3 -I "$S" >>"$T/run.log" 2>&1
+chk "T15 drop answer removes the row" '! grep -q "Fix Two" "$STATE_DIR/twin-refused.json"'
+chk "T16 drop answer files nothing" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = "$N" ]'
+# old row (t=1, no answer) drops after 48 h
+rm -f "$T/answer"
+echo '[{"head":"x","title":"Old","twin":1,"body":"b","labs":[],"t":1}]' >"$STATE_DIR/twin-refused.json"
+python3 -I "$S" >>"$T/run.log" 2>&1
+chk "T17 row older than 48 h dropped" '! grep -q Old "$STATE_DIR/twin-refused.json"'
 echo "passed $P failed $F"; [ "$F" = 0 ]

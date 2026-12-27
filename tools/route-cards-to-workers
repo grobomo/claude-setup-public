@@ -374,7 +374,9 @@ SPLIT_BODY_MAX = 3000
 # #3550: the one answer that re-files twin-refused cards
 TWIN_ANSWER = ("Check the twin. If it is not a twin, defer this item with a "
                "note that starts with not-twin and the router files the "
-               "cards; with any other note they stay kept.")
+               "cards; with any other note (or after 48 hours) the router "
+               "drops them.")
+TWIN_MAX_AGE = 48 * 3600  # #3550: a kept twin row older than this is dropped
 
 
 def plan_card_body(plan, title):
@@ -4083,7 +4085,8 @@ class Router:
             body, labs = self.twin_kept.get(t, (None, None))
             if body is None:
                 continue
-            rows.append({"head": head, "title": t, "twin": w, "body": body, "labs": labs})
+            rows.append({"head": head, "title": t, "twin": w, "body": body, "labs": labs,
+                         "t": int(time.time())})
         try:
             self.twin_store(rows)
         except OSError as e:
@@ -4092,20 +4095,34 @@ class Router:
     def twin_refile(self):
         """#3550 (part of #1728): a kept card whose p0 item the manager
         deferred with a note starting "not-twin" is filed once with
-        --not-twin, then dropped from the state file."""
+        --not-twin, then dropped from the state file. Any other deferred
+        note drops the row, and so does age over 48 h."""
         rows = self.twin_load()
         if not rows or self.dry:
             return
         left = []
+        stamped = False
+        now = int(time.time())
         for r in rows:
+            if not isinstance(r.get("t"), (int, float)):
+                r["t"] = now  # row from before "t": start its 48 h now
+                stamped = True
+            elif now - r["t"] > TWIN_MAX_AGE:
+                print(f"twin: drop {r['title']} (older than 48 h)")
+                stamped = True
+                continue
             try:
                 ans = run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")),
                           "answer-of", "p0", r["head"]).strip().lower()
             except (RuntimeError, subprocess.SubprocessError, OSError, KeyError):
                 left.append(r)
                 continue
+            if not ans:
+                left.append(r)  # no deferred answer yet
+                continue
             if not ans.startswith("not-twin"):
-                left.append(r)
+                print(f"twin: drop {r['title']} (answer: {ans[:40]})")
+                stamped = True
                 continue
             print(f"twin: re-file {r['title']} (not a twin of #{r['twin']})")
             try:
@@ -4115,7 +4132,7 @@ class Router:
             except RuntimeError as e:
                 print(f"  WARNING: twin re-file failed: {e}")
                 left.append(r)
-        if len(left) != len(rows):
+        if stamped or len(left) != len(rows):
             try:
                 self.twin_store(left)
             except OSError:
