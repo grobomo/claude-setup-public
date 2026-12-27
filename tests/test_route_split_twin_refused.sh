@@ -21,10 +21,10 @@ echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":[
 printf 'Card #9: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4] Plan: one\n' >"$T/card.txt"
 rm -rf "$T/proc"/*; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
 echo '{"claude3": 1}' >"$STATE_DIR/p0-standby-seen.json"
-python3 -I "$S" >/dev/null 2>&1
+python3 -I "$S" >>"$T/run.log" 2>&1
 rm -rf "$T/proc"/*
 printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Foo\\", \\"body\\": \\"Plan: x\\"}]}\\n```"}' >"$T/out/split-9.out"
-python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >/dev/null 2>&1
+python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >>"$T/run.log" 2>&1
 OUT=$(cat "$T/sec.log" 2>/dev/null)
 chk "T1 item names title and twin" '[[ $OUT == *"Fix Foo (part of #9) refused as twin of #42"* ]]'
 chk "T2 item says made 0 of 1" '[[ $OUT == *"split made 0 of 1"* ]]'
@@ -34,8 +34,26 @@ sh_ board 'if [ -e "$RT/b1" ]; then echo "#42 looks like a twin: Same thing" >&2
 chmod +x "$T"/bin/*
 python3 -I "$S" >/dev/null 2>&1; rm -rf "$T/proc"/*
 printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix One\\", \\"body\\": \\"Plan: x\\"}, {\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
-python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >/dev/null 2>&1
+python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >>"$T/run.log" 2>&1
 OUT=$(cat "$T/sec.log" 2>/dev/null); M=$(cat "$STATE_DIR/split-empty.json" 2>/dev/null)
 chk "T3 item names 2nd title and twin" '[[ $OUT == *"Fix Two (part of #9) refused as twin of #42"* ]]'
 chk "T4 no back-off mark after a refusal" '[[ $M != *"plan"* ]]'
+# #3471: two passes, same refusal each pass; second pass sees the first item open
+sh_ board 'case "$*" in *"Fix Two"*) echo "#42 looks like a twin: Same thing" >&2; exit 3;; esac; echo "#777"'
+sh_ secretary 'echo "$*" >>"$RT/sec.log"
+[ "$1" = add-local ] && [ -n "$OPENS" ] && : >"$RT/open"
+[ "$1" = has-open ] && { [ -e "$RT/open" ] && echo open || echo none; }; exit 0'
+chmod +x "$T"/bin/*
+two_pass() {
+  rm -f "$T/sec.log" "$STATE_DIR/split-empty.json" "$T/routes.db"; rm -rf "$T/proc"/*
+  for _ in 1 2; do
+    python3 -I "$S" >>"$T/run.log" 2>&1; rm -rf "$T/proc"/*
+    printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix One\\", \\"body\\": \\"Plan: x\\"}, {\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+    python3 -I "$S" >>"$T/run.log" 2>&1; rm -rf "$T/proc"/*
+  done
+}
+rm -f "$T/open"; two_pass
+chk "T5 no open item -> add-local per pass" '[ "$(grep -c "^add-local p0.*refused as twin" "$T/sec.log")" -ge 2 ]'
+rm -f "$T/open"; OPENS=1 two_pass
+chk "T6 item open -> one add-local only" '[ "$(grep -c "^add-local p0.*refused as twin" "$T/sec.log")" = 1 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

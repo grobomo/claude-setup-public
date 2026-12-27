@@ -4013,14 +4013,27 @@ class Router:
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
 
+    def p0_open(self, title):
+        """#3471: True if the secretary lists an open p0 item with this exact
+        title (the earlier pass already queued it). Unknown -> False."""
+        try:
+            return run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")),
+                       "has-open", "p0", title).strip() == "open"
+        except (RuntimeError, subprocess.SubprocessError, OSError):
+            return False
+
     def split_refused(self, n, worker, made, refused):
         """#3461 (part of #1728): a split that filed some cards while the
         board refused others as twins still says so in one p0 item (title
         and twin number), since split_empty only runs when nothing was made."""
         lst = "; ".join(f"{t} refused as twin of #{w}" for t, w in refused)
+        head = f"P0 #{n}: split made {len(made)}, refused: {lst}"[:200]
+        if self.p0_open(head):  # #3471: one open item per title
+            print(f"split #{n}: refused-twin p0 item already open")
+            return
         try:
             run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
-                f"P0 #{n}: split made {len(made)}, refused: {lst}"[:200],
+                head,
                 f"The board refused as a twin: {lst}. Check the twin, then file "
                 f"with --not-twin or drop it. The split run of {worker} filed "
                 f"{' '.join(made)}.")
@@ -4297,6 +4310,9 @@ class Router:
                         f"or drop the card from the Plan. ")
             if parts:
                 head = f"P0 #{n}: split made 0 of {asked}: {'; '.join(parts)}"[:200]
+            if self.p0_open(head):  # #3471: one open item per title
+                print(f"split #{n}: p0 item already open")
+                return True
             run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
                 head,
                 f"{why}The split run of {worker} proposed no cards while {', '.join(idle)} "

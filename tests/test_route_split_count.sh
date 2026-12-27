@@ -85,7 +85,7 @@ mk 27 Verify ""; sed -i 's/\]$/,{"number":300,"status":"Queued","prio":0,"pin":f
 end_split '{\"cards\": []}'
 chk "E1 empty split, worker in p0-standby -> one p0 item for the manager" \
   '[ "$(grep -c "^add-local p0 P0 #9: split found nothing; write P0 cards" "$T/sec.log")" = 1 ]'
-chk "E2 the next tick does not queue it again" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 1 ]'
+chk "E2 the next tick does not queue it again" '[ "$(grep -c "^add-local.*split found nothing" "$T/sec.log")" = 1 ]'
 r; rm -rf "$T/proc"/*; : >"$T/sec.log"; echo '{}' >"$STATE_DIR/p0-standby-seen.json"
 printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"
 OUT=$(python3 -I "$S" 2>&1)
