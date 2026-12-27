@@ -420,6 +420,7 @@ def new_flags(peek=False):
     No mark yet (first run, #393): only rows from the last hour, so the old history is not replayed. Kind "done" (nothing to
     do) is marked seen but not shown, unless the router saved a claim-gate
     refusal in it ("refused", #2076): then the manager must look.
+    Kind "answer" (#3375) is marked seen and never shown.
     peek=True: the mark is not moved."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_FLAGS", os.path.join(st, "worker-flags.jsonl"))
@@ -449,6 +450,8 @@ def new_flags(peek=False):
         if seen_line not in lines and t <= seen_t:
             continue
         last = (t, l)
+        if r.get("kind") == "answer":  # #3375: marked seen, not shown
+            continue
         if r.get("kind") != "done" or r.get("refused"):  # #2076: a refused done needs me
             rows.append(r)
     if last and not peek:

@@ -44,6 +44,11 @@ class T(unittest.TestCase):
         self.put(self.row(9, kind="flag"), self.row(10), self.row(11, refused="bad"))
         self.assertEqual([r["card"] for r in self.m.new_flags()], [9, 11])
 
+    def test_answer_row_marked_seen_not_shown(self):
+        self.put(self.row(12, kind="answer"), self.row(13, kind="flag"))
+        self.assertEqual([r["card"] for r in self.m.new_flags()], [13])
+        self.assertEqual(self.m.new_flags(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
