@@ -14,6 +14,7 @@ if [ "\$1" = -p ]; then
   [ "\$CLAUDE_CODE_OAUTH_TOKEN" = "$TOK" ] && echo ok && exit 0
   exit 3
 fi
+[ "\$FAKE_HANG" = 1 ] && { echo 'https://claude.example/h'; while :; do sleep 1; done; }
 [ "\$FAKE_NOTOKEN" = 1 ] && { echo nope; exit 1; }
 printf '\033[2K\033[1GWelcome \033[1mClaude\033[0m\r\n'
 printf 'Browser did not open? Use: '
@@ -63,4 +64,14 @@ ok N2 '[ -z "$(ls -A "$T/h/.config/claude-setup")" ]'
 # claude missing: exit 2
 LOGIN_HOME=$T/h CLAUDE=$T/nope sh "$S" </dev/null >/dev/null 2>&1; rc=$?
 ok M1 '[ $rc -eq 2 ]'
+# no code pasted: stops after LOGIN_WAIT_S, nothing saved, no process
+rm -f "$F"; t0=$(date +%s)
+timeout -k 2 30 env FAKE_HANG=1 LOGIN_WAIT_S=3 LOGIN_HOME="$T/h" CLAUDE="$T/claude" sh "$S" \
+  </dev/null >"$T/out" 2>&1; rc=$?
+t1=$(date +%s); sleep 2
+ok W1 '[ $rc -eq 1 ] && [ $((t1-t0)) -lt 15 ]'
+ok W2 'grep -q "^No code pasted in" "$T/out"'
+ok W3 '[ ! -e "$F" ] && [ -z "$(ls -A "$T/h/.config/claude-setup")" ]'
+ok W4 '! pgrep -f "$T/claude" >/dev/null'
+ok W5 'grep -q "LOGIN_WAIT_S:-600" "$S"'
 echo "passed $p, failed $f"; [ $f -eq 0 ]
