@@ -2,7 +2,7 @@
 <!-- Index: 0127 Refresh slot: after 2 refreshes, merge when main moved only in other files (#1523) -->
 
 Topics: workers testing
-Status: proposed (2026-12-19, card #1523)
+Status: superseded by 0136 2026-12-27 (manager, follows #3402: the refresh cap now defaults to 0, so the slot is retired, tools/hand-merge-pr:541); was proposed (2026-12-19, card #1523)
 
 ## Context
 

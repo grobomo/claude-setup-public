@@ -2,7 +2,7 @@
 <!-- Index: 0131 Protected OK carry || the Manager: OK review survives clean main-merges -->
 Topics: security workers
 
-Status: proposed (#1543). Extends 0068; supersedes nothing.
+Status: accepted 2026-12-27 (manager, follows #3402: the guard loads tools/carry-pr-ok, modules/claude/continuous-work/guard-protected-merge.py:152); was proposed (#1543). Extends 0068; supersedes nothing.
 
 ## Context
 After a main-merge (merge-chain, update-branch) the head sha changes and the review "Manager: OK" names the old sha. Protected PRs 1254 and 1265 stopped each time and the manager re-checked by hand that the diff was unchanged (#1420). #1334 carried the review by patch-id, which ignores where a line sits and lets own commits after the OK through. #1317 already carries the local .ok file with stricter rules (tools/carry-pr-ok).

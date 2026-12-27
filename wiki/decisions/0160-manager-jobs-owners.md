@@ -2,7 +2,7 @@
 <!-- Index: 0160 Manager jobs owners table || no job without an owner or pain route (#1830) -->
 Topics: workers
 
-Status: proposed, awaits the manager's confirmation on #1728.
+Status: accepted 2026-12-27 (manager, follows #3402: the owners table exists, wiki/howto/manager-jobs-owners.md:1); was proposed, awaits the manager's confirmation on #1728.
 
 ## Context
 Phase 6 step 5 stops the manager session. Its jobs (reviews, decisions, cards, Plan comments, approvals, sudo plans, freeze list) have no owner outside it (plan rebuild-phase-6, risks).

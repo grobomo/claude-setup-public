@@ -2,7 +2,7 @@
 <!-- Index: 0136 The pipeline runs without the manager || every stage automatic, one merger, auto-review approves outside tier S (#1420) -- proposed -->
 
 Topics: workers
-Status: proposed (2026-12-19, P0 #1420)
+Status: accepted 2026-12-27 (manager, follows #3402: auto-approve is live, tools/review-worker-pr:371); was proposed (2026-12-19, P0 #1420)
 
 ## Context
 
