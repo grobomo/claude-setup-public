@@ -182,5 +182,47 @@ check "N4 only the changed card is asked again" '[ "$(sent)" = "dispatch #140 " 
 rm -rf "$T/st/dispatch"
 sed -i 's/"number": 120, "status": "Queued", "prio": 3/"number": 120, "status": "Queued", "prio": 1/' "$T/cards.json"; run
 check "N5 priority still first, then newest" '[ "$(sent)" = "dispatch #120 dispatch #140 " ]'
+# #2084: repeated exit 5 parks a card (marker + one local item)
+cat > "$T/sec" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/sec.log"
+EOF
+chmod +x "$T/sec"; export SECRETARY="$T/sec"
+cat > "$T/disp" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/disp.log"
+n=\$(echo "\$2" | tr -d '#')
+echo "say refused for \$n" >&2
+if [ -e "$T/rc.\$n" ]; then exit "\$(cat "$T/rc.\$n")"; fi
+exit 1
+EOF
+rm -rf "$T/st/dispatch" "$T"/rc.* "$T/sec.log"
+cat > "$T/cards.json" <<'EOF'
+[{"number":31,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["manager"]},
+ {"number":32,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":["manager"]},
+ {"number":33,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":["manager"]}]
+EOF
+cat > "$T/issues.json" <<'EOF'
+[{"number":31,"title":"P","body":"p","labels":["manager"]},
+ {"number":32,"title":"Q","body":"q","labels":["manager"]},
+ {"number":33,"title":"R","body":"r","labels":["manager"]}]
+EOF
+echo 5 > "$T/rc.31"; echo 5 > "$T/rc.32"
+export DISPATCH_PER_RUN=1
+run; run
+check "E1 two exit-5 runs: retried, no marker, no item" '[ "$(sent)" = "dispatch #31 " ] && [ ! -e "$T/st/dispatch/31" ] && [ ! -e "$T/sec.log" ]'
+run
+check "E2 third exit 5: parked (marker, one item with error text)" '[ -e "$T/st/dispatch/31" ] && [ "$(wc -l < "$T/sec.log")" = 1 ] && grep -q "add-local alert Dispatch parked #31" "$T/sec.log" && grep -q "say refused for 31" "$T/sec.log"'
+check "E3 parked run: next card gets the freed slot" '[ "$(sent)" = "dispatch #31 dispatch #32 " ]'
+rm -f "$T/rc.32"; run
+check "E4 parked card skipped, no second item" '[ "$(sent)" = "dispatch #32 " ] && [ "$(wc -l < "$T/sec.log")" = 1 ]'
+sed -i 's/"body":"p"/"body":"p edited"/' "$T/issues.json"; run
+check "E5 edited card is retried, count reset" '[ "$(sent)" = "dispatch #31 " ] && grep -q "\"count\": 1" "$T/st/dispatch/31.err"'
+rm -f "$T/rc.31"; run
+check "E6 a later answer clears the count" '[ "$(sent)" = "dispatch #31 " ] && [ ! -e "$T/st/dispatch/31.err" ]'
+echo 5 > "$T/rc.31"; sed -i "s/p edited/p e2/" "$T/issues.json"; run; run
+sed -i "s/p e2/p e3/" "$T/issues.json"; run
+check "E7 2 errors, edit, 1 error: not parked (count per hash)" '[ "$(wc -l < "$T/sec.log")" = 1 ] && grep -q "\"count\": 1" "$T/st/dispatch/31.err"'
+unset DISPATCH_PER_RUN
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
