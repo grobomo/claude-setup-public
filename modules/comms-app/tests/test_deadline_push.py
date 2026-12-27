@@ -25,6 +25,7 @@ atexit.register(shutil.rmtree, d, True)
 os.environ["STATE_DIR"] = st = os.path.join(d, "st")
 os.makedirs(st)
 import deadline_push as dp  # noqa: E402
+real_pending = dp.pending_cards
 dp.pending_cards = lambda: None  # no board here (#2256)
 
 SUB = {"endpoint": "https://push.example/s1", "keys": {"p256dh": "x", "auth": "y"}}
@@ -202,6 +203,30 @@ try:
 finally:
     p.terminate()
     p.wait(10)
+
+# saved cards list (#3599)
+dp.pending_cards = real_pending
+calls = []
+dp._board_rows = lambda: calls.append(1) or [{"number": 99, "status": "Pending approval"}]
+cp = os.path.join(d, "cards.json")
+os.environ["DEADLINE_CARDS_COPY"] = cp
+
+
+def put(text, age):
+    open(cp, "w").write(text)
+    os.utime(cp, (time.time() - age,) * 2)
+
+
+put(json.dumps([{"number": 7, "status": "Pending approval"}, {"number": 8, "status": "Done"}]), 60)
+check("fresh copy: cards read from it, board not called", dp.pending_cards() == {7} and calls == [])
+put(json.dumps([{"number": 7, "status": "Pending approval"}]), 400)
+check("old copy: board read once and used", dp.pending_cards() == {99} and len(calls) == 1)
+os.remove(cp)
+check("missing copy: board read once", dp.pending_cards() == {99} and len(calls) == 2)
+put('{"number": 7}', 10)
+check("copy not a list: board read once", dp.pending_cards() == {99} and len(calls) == 3)
+del os.environ["DEADLINE_CARDS_COPY"]
+check("copy defaults to STATE_DIR/cards-json-cache.json", dp.cards_copy_path() == os.path.join(st, "cards-json-cache.json"))
 
 print(f"failed {fails}")
 sys.exit(1 if fails else 0)

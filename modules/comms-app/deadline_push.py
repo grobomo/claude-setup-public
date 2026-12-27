@@ -201,15 +201,45 @@ def send_push(sub, payload, pem):
         return 0
 
 
-def pending_cards():
-    """Card numbers whose board status is Pending approval; None if the board cannot be read."""
+COPY_MAX_AGE = 180  # seconds: a saved cards list younger than this is trusted (#3599)
+
+
+def cards_copy_path():
+    return os.environ.get("DEADLINE_CARDS_COPY") or _p("cards-json-cache.json")
+
+
+def _copy_rows():
+    """The router's saved cards list if it is fresh and a JSON list, else None."""
+    try:
+        path = cards_copy_path()
+        if not 0 <= time.time() - os.path.getmtime(path) < COPY_MAX_AGE:
+            return None
+        with open(path) as f:
+            rows = json.load(f)
+        return rows if isinstance(rows, list) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _board_rows():
+    """Cards read from the board; None if it cannot be read."""
     try:
         r = subprocess.run([sys.executable, "-I", BOARD, "cards-json"], capture_output=True, text=True, timeout=60)
         rows = json.loads(r.stdout)
-        if r.returncode:
-            return None
-        return {c["number"] for c in rows if c.get("status") == "Pending approval" and c.get("number")}
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return None if r.returncode else rows
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return None
+
+
+def pending_cards():
+    """Card numbers whose board status is Pending approval; None if no cards can be read.
+    A fresh saved copy of the cards list is read first; the board only when it is stale."""
+    rows = _copy_rows()
+    if rows is None:
+        rows = _board_rows()
+    try:
+        return None if rows is None else {c["number"] for c in rows if c.get("status") == "Pending approval" and c.get("number")}
+    except (TypeError, KeyError, AttributeError):
         return None
 
 
