@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""P0 step picker (#3547, part of #1728): one different free delegate
+step key per standby worker.
+
+  python3 -I p0_step.py pick --workers w1,w2,w3 [--feed F] [--claims F]
+                             [--ticks F]
+
+Prints one "WORKER KEY" line per worker that got a key, and records
+each claim in the claims file (JSON lines {key, worker, t}).
+A key is free when it is a delegate row of the planner feed and:
+  - no claim younger than P0_STEP_LEASE_S (default 3600) holds it,
+  - no other feed row (title or fact) names it,
+  - no posted row of planner-ticks.jsonl holds it.
+Expired claims are dropped when the file is rewritten, so a key is
+never in the claims file twice. The whole read-pick-write runs under
+an flock on CLAIMS.lock, so runs started together never share a key.
+No free key: prints nothing, exit 0. Bad usage: exit 2. Stdlib only.
+Defaults come from env P0_STEP_FEED, P0_STEP_CLAIMS, P0_STEP_TICKS.
+"""
+import argparse
+import fcntl
+import json
+import os
+import sys
+import time
+
+
+def read_jsonl(path):
+    rows = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict):
+                    rows.append(r)
+    except OSError:
+        pass
+    return rows
+
+
+def posted_keys(ticks):
+    out = set()
+    for r in read_jsonl(ticks):
+        if r.get("result") == "posted":
+            out.update(str(k) for k in r.get("keys") or [])
+    return out
+
+
+def pick(workers, feed, claims, ticks, lease, now):
+    rows = read_jsonl(feed)
+    keys = []
+    for r in rows:
+        k = r.get("key")
+        if r.get("kind") == "delegate" and k and k not in keys:
+            keys.append(k)
+    others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
+                      for r in rows if r.get("kind") != "delegate")
+    posted = posted_keys(ticks)
+    lock = open(claims + ".lock", "a")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        live = [c for c in read_jsonl(claims)
+                if isinstance(c.get("t"), (int, float))
+                and now - c["t"] < lease]
+        taken = {c.get("key") for c in live}
+        free = [k for k in keys
+                if k not in taken and k not in posted and k not in others]
+        out = []
+        for w, k in zip(workers, free):
+            live.append({"key": k, "worker": w, "t": int(now)})
+            out.append((w, k))
+        tmp = claims + ".tmp.%d" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as f:
+            for c in live:
+                f.write(json.dumps(c) + "\n")
+        os.replace(tmp, claims)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+    return out
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="p0_step.py")
+    ap.add_argument("cmd", choices=["pick"])
+    ap.add_argument("--workers", required=True)
+    ap.add_argument("--feed", default=os.environ.get("P0_STEP_FEED"))
+    ap.add_argument("--claims", default=os.environ.get("P0_STEP_CLAIMS"))
+    ap.add_argument("--ticks", default=os.environ.get("P0_STEP_TICKS", ""))
+    a = ap.parse_args(argv)
+    if not a.feed or not a.claims:
+        print("need --feed and --claims (or P0_STEP_FEED/_CLAIMS)",
+              file=sys.stderr)
+        return 2
+    try:
+        lease = float(os.environ.get("P0_STEP_LEASE_S", "3600"))
+    except ValueError:
+        lease = 3600.0
+    workers = [w for w in a.workers.split(",") if w]
+    for w, k in pick(workers, a.feed, a.claims, a.ticks, lease, time.time()):
+        print(w, k)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
