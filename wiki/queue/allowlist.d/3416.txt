@@ -1,0 +1,4 @@
+# Pain scorer install (#3416): files pinned by wiki/queue/3416.steps.
+file-prefix /opt/claude-setup/modules/pain/ 0755
+file-prefix /opt/claude-setup/modules/pain/scorer/ 0755
+/opt/claude-setup/modules/pain/install-pain-scorer.sh
