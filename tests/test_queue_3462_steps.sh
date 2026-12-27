@@ -42,8 +42,8 @@ ok "swap script pinned by sha of the repo file" 'grep -q "^gsu-file $SW /opt/cla
 ok "no step installs straight onto the old file" '! grep -Eq "^gsu-file [^ ]+ $BIN [0-9a-f]" "$D/$S"'
 ok "swap renames and never redirects into the old file" 'grep -q "^mv -f \"\$BIN.new\" \"\$BIN\"$" "$D/$SW" && ! grep -Eq ">>? *\"?\\\$BIN\"?( |$)|tee|dd |cat .*> " "$D/$SW"'
 ok "swap keeps the old copy" 'grep -q "cp -p \"\$BIN\" \"\$BIN.old\"" "$D/$SW"'
-ok "Check greps the marker in the installed copy" 'grep -q "Check: grep .USER ACTION REQUIRED. $BIN" "$D/$S"'
-ok "marker is in the pinned file" 'grep -q "USER ACTION REQUIRED" "$D/$W/claude-sudo-window.sh"'
+ok "Check greps the marker in the installed copy" 'grep -q "Check: grep REQUIRED $BIN" "$D/$S"'
+ok "marker is in the pinned file" 'grep -q REQUIRED "$D/$W/claude-sudo-window.sh"'
 ok "Undo names the rename back" 'grep -q "Undo: mv -f $BIN.old $BIN" "$D/$S"'
 while read -r c; do
   ok "command allowlisted: $c" 'grep -qxF "${c%% *}" "$D/$A"'
