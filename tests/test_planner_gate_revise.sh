@@ -63,7 +63,7 @@ go 0
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
   r=$("$M" modules/runner/start-planner-run \
-    'if code == 2 and GATE_REFUSED in err:' 'if False:' -- \
+    'refused = refused_lines(err)' 'refused = None; return 0' -- \
     env PGR_MUT=1 bash tests/test_planner_gate_revise.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: drop revise caught" \
     || no "mutation: drop revise caught"
