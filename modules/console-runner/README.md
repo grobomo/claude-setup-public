@@ -37,6 +37,11 @@ First steps: `bash tests/test_console_runner.sh`.
   one approved line (`--approved`, equal to what `--print-line` prints).
   Wrong line or survey: exit 2, nothing clicked, typed or written.
   Test: `bash tests/test_console_change.sh`.
+- `start-console-session.sh`: `survey|change [flags]` (#3496) runs one
+  session: one runuser call for `console-runner` around one podman
+  run of the pinned image, code mounted read-only, a new 0700 session
+  dir as `--out`. Exit 1 on a tag image or without root. Test:
+  `bash tests/test_console_session_start.sh`.
 - `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
 - `pw_driver.py` (#1295): the real browser driver. Playwright and
   headless chromium, a fresh incognito profile per session, no
@@ -71,6 +76,3 @@ Unset, the driver launches Playwright's own chromium as before.
    `ls -ld /var/lib/console-runner` shows `drwx------ console-runner`.
 4. Images and server addresses are not in this repo: use placeholders
    like `<provider-host>` in any notes.
-
-Not built yet: pulling and running the image as the runner user (a
-later card).
