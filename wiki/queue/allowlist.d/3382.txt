@@ -1,0 +1,3 @@
+# Renew Claude logins (#3382): files pinned by wiki/queue/3382.steps.
+file-prefix /opt/claude-setup/modules/claude/second-claude-user/ 0755
+/opt/claude-setup/modules/claude/second-claude-user/renew-claude-logins-root.sh
