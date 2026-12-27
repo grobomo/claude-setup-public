@@ -50,12 +50,19 @@ chk "(a) P0: new card has label p0-of-99 and suffix" '[[ $BL == *"PR 7 (part of 
 chk "(c) heal: open revert card gets label and suffix" '[[ $(cat "$T/gh.log") == *"issue edit 5 -R o/board --add-label p0-of-99"*"PR 3 (part of #99)"* ]]'
 : >"$T/gh.log"; run 0 2 "Fix x (#7)"
 chk "(c) second run: no edit" '! grep -q "issue edit" "$T/gh.log"'
-chk "(a2) heal calls name the board repo, not the public one" '[ "$(grep -c "^gh \(issue\|label\).*-R o/board" "$T/gh.log")" = 2 ] && ! grep -E "^gh (issue|label)" "$T/gh.log" | grep -q "o/p"'
+# second run: issue list only; label create skipped by its marker (#3405)
+chk "(a2) heal calls name the board repo, not the public one" '[ "$(grep -c "^gh \(issue\|label\).*-R o/board" "$T/gh.log")" = 1 ] && ! grep -E "^gh (issue|label)" "$T/gh.log" | grep -q "o/p"'
 chk "(b2) check-runs call still names PUBLIC_REPO" 'grep -q "^gh api repos/o/p/commits/" "$T/gh.log"'
 # REPO missing: no heal, rc 0
 printf "PUBLIC_REPO=o/p\n" >"$T/board2.env"; rm -rf "$T/st/main-red" "$T/healed"; : >"$T/gh.log"
 OUT=$(env RT="$T" BOARD_CONFIG="$T/board2.env" STATE_DIR="$T/st" BOARD_CMD="$T/bin/board" PAIN_CMD="$T/bin/pain" PATH="$T/bin:$PATH" PEND=0 FAIL=2 SHA="$SHA" SUBJ="Fix x (#7)" bash "$M" 2>&1); RC=$?
 chk "(c2) REPO missing: no issue edit or list, rc 0" '[ $RC = 0 ] && ! grep -qE "^gh (issue|label)" "$T/gh.log"'
+# #3405: label create once per repo+label (marker); an empty STATE_DIR makes it again.
+rm -rf "$T/st" "$T/healed"; mkdir -p "$T/st"; echo '{"card": 99}' >"$T/st/P0"; : >"$T/gh.log"
+run 0 2 "Fix x (#7)"; run 0 2 "Fix x (#7)"
+chk "(d) two runs with a P0: one label create" '[ "$(grep -c "^gh label create" "$T/gh.log")" = 1 ]'
+rm -rf "$T/st"; mkdir -p "$T/st"; echo '{"card": 99}' >"$T/st/P0"; run 0 2 "Fix x (#7)"
+chk "(d2) empty STATE_DIR: label create again" '[ "$(grep -c "^gh label create" "$T/gh.log")" = 2 ]'
 rm -rf "$T/st" "$T/healed" "$T/gh.log"; run 0 2 "Fix x (#7)"
 chk "(b) no P0: plain title, no p0-of label" '[[ $BL != *"part of"* ]] && [[ $BL != *p0-of* ]] && ! grep -q "issue edit" "$T/gh.log"'
 echo "$P passed, $F failed"; [ "$F" = 0 ]

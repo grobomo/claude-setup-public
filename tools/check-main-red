@@ -37,7 +37,11 @@ except Exception: pass' "${STATE_DIR:-$HOME/.local/state/claude-setup}/P0" 2>/de
 lab=; sfx=
 if [ -n "$p0" ] && [ -n "$BR" ]; then # heal open revert cards lacking p0-of-N (idempotent)
   lab="p0-of-$p0"; sfx=" (part of #$p0)"
-  timeout 30 gh label create "$lab" -R "$BR" --force >/dev/null 2>&1
+  # #3405: create the label once per repo and label (marker), not every tick.
+  lm="$SD/label.${BR//\//_}.$lab"
+  if [ ! -e "$lm" ] && timeout 30 gh label create "$lab" -R "$BR" --force >/dev/null 2>&1; then
+    mkdir -p "$SD" && : >"$lm"
+  fi
   while IFS=$'\t' read -r n t; do
     [[ $n =~ ^[0-9]+$ ]] || continue
     timeout 30 gh issue edit "$n" -R "$BR" --add-label "$lab" \
