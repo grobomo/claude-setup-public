@@ -116,6 +116,10 @@ echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 echo "kept P1" > "$T/prio.out"; echo 3 > "$T/prio.rc"
 run '#9'
 check "field already set: reply only suggests, shows yours" '[ $rc = 0 ] && grep -q "Suggested priority P2 (kept yours: P1)" "$T/sec.log"'
+echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
+run '#9'
+PF=$(tail -1 "$T/sec.log" | sed 's/^Evidence: o\/r#9 //; s/|$//')
+check "P: Evidence holds a kept file with the set-issue-priority output" 'case "$PF" in "$T"/st/kept-output/*.txt) grep -q "^set P2" "$PF" && grep -q "^[$] set-issue-priority o/r#9 P2" "$PF";; *) false;; esac'
 echo "error: x" > "$T/prio.out"; echo 1 > "$T/prio.rc"
 run '#9'
 check "helper error: plain suggestion, still posted" '[ $rc = 0 ] && grep -q "Suggested priority P2\." "$T/sec.log"'
@@ -407,7 +411,9 @@ rm -f "$T/gh.log"; L1_COMMITS=0 run '#9'
 check "C4 off switch: no API call, (none)" '[ $rc = 0 ] && ! grep -q "commits" "$T/gh.log" && ! grep -q COMMITMARK "$T/stdin"'
 # #3408: a fixing sha from the recent commits ends the reply as Evidence
 echo '{"related":[],"priority":"P2","urgent":false,"answer":"Fixed in abc1234."}' > "$T/answer"; run '#9'
-check "E1 known sha: last line Evidence REF SHA" '[ $rc = 0 ] && [ "$(tail -1 "$T/sec.log")" = "Evidence: o/r#9 abc1234|" ]'
+check "E1 known sha: Evidence holds a kept file, no bare sha" '[ $rc = 0 ] && tail -1 "$T/sec.log" | grep -q "^Evidence: o/r#9 $T/st/kept-output/.*[.]txt|$" && ! grep -q "Evidence:.* abc1234" "$T/sec.log"'
+KF=$(tail -1 "$T/sec.log" | sed 's/^Evidence: o\/r#9 //; s/|$//')
+check "E1b kept file holds the commit line" 'grep -q "^abc1234 Fix VPN join steps COMMITMARK" "$KF"'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":"Fixed in fed9876."}' > "$T/answer"; run '#9'
 check "E2 sha not in recent commits: Evidence has no sha" '[ $rc = 0 ] && grep -q fed9876 "$T/sec.log" && ! grep -q "Evidence: o/r#9 " "$T/sec.log"'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
