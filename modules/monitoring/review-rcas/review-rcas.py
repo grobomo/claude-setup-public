@@ -99,8 +99,9 @@ def track_open(open_names, now, path=None):
 
 
 def run(cmd, **kw):
+    kw.setdefault("timeout", 120)  # #1824: a caller's timeout wins
     return subprocess.run(cmd, capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL, timeout=120, **kw)
+                          stdin=subprocess.DEVNULL, **kw)
 
 
 def parse_classes(text, pages):
@@ -197,6 +198,14 @@ def main(argv, runner=run, now=None):
                         "stops the class.\n")
                 r = runner([BOARD, "add", "Queued", title[:120], body],
                            env=env)
+                tw = re.search(r"#(\d+) looks like a twin",
+                               (r.stderr or "") + (r.stdout or ""))
+                if r.returncode and tw:
+                    # #1824: the twin check is right; skip, go on.
+                    print(f"skipped: twin of #{tw.group(1)} ({name})")
+                    lines.append(f"- {name}: {len(rcas)} RCAs, skipped: "
+                                 f"twin of #{tw.group(1)}")
+                    continue
                 if r.returncode:
                     raise RuntimeError("board add: "
                                        + r.stderr.strip()[-200:])
