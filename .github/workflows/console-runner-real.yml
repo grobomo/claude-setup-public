@@ -1,0 +1,46 @@
+name: console-runner-real
+# #1501 (manager step #1731): run the console
+# runner driver's Part B with real Playwright
+# and the runner's installed Chrome. A skip
+# of Part B fails the job.
+on:
+  pull_request:
+    paths:
+      - "modules/console-runner/**"
+      - "tests/test_console_runner_driver.sh"
+      - ".github/workflows/console-runner-real.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: console-runner-real-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  part-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Same pins as take-screenshots.yml (decision 0034).
+      - name: Install playwright (pinned by hash, no browser download)
+        run: |
+          printf '%s\n' \
+            'playwright==1.65.3 --hash=sha256:e1615b0858acfc20ca2b81bfdb74a0792a5e614889f296300d222446a55a77bf' \
+            'greenlet==3.5.6 --hash=sha256:975736b002ed080d124cf81a79cb7e05cb26d6b3f5c7a7b651c0fcce70353aa1' \
+            > "$RUNNER_TEMP/req.txt"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/req.txt"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - run: google-chrome --version
+      - name: Run Part B for real (a skip fails)
+        env:
+          CONSOLE_RUNNER_CHANNEL: chrome
+          CONSOLE_RUNNER_REQUIRE_B: "1"
+        # shell: bash adds pipefail, so the test's
+        # exit code survives the tee. bash -e
+        # ignores "! cmd", so the skip check is an if.
+        shell: bash
+        run: |
+          bash tests/test_console_runner_driver.sh | tee "$RUNNER_TEMP/out.txt"
+          if grep -q "SKIP part B" "$RUNNER_TEMP/out.txt"; then exit 1; fi
+          grep -q "ok   B" "$RUNNER_TEMP/out.txt"
