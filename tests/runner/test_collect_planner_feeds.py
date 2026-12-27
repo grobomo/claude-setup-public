@@ -150,6 +150,20 @@ class T(unittest.TestCase):
         self.assertTrue(f["unit-lone.service"].endswith(
             "; last: Failed to start u.service - d"), f)
 
+    def test_failure_line_beats_newer_info_line(self):
+        """#3418: an info echo after the failure does not hide it."""
+        self.unitlog("echo 'pain-restarts: step failed: X'\n"
+                     "echo 'fresh unread-attachment'\n")
+        f = self.facts()
+        self.assertTrue(f["unit-backup.service"].endswith(
+            "; last: pain-restarts: step failed: X"), f)
+
+    def test_only_info_lines_keeps_newest(self):
+        self.unitlog("echo 'older info'\necho 'fresh unread-attachment'\n")
+        f = self.facts()
+        self.assertTrue(f["unit-backup.service"].endswith(
+            "; last: fresh unread-attachment"), f)
+
     def test_unit_without_error_line_keeps_fact(self):
         self.unitlog('echo "u: Failed with result y"\n')
         f = self.facts()
