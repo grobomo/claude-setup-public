@@ -84,6 +84,11 @@ c4,_=m.lookup('https://example.com/p9')
 assert c4==429 and res==[200]*3, (c4,res)
 print('ok')" "$S" 2>&1)
 check "LP1 failed run retried once; 2 fails -> 502, later tap runs; 3 parallel answer, 4th 429" '[ "${out##*$'"'"'\n'"'"'}" = ok ]'
+# #3442: pages carry LOOKUP_PARALLEL; lookup() turns a tap away only at that many running
+LPP=$(free_port); LOOKUP_PARALLEL=2 PORT=$LPP python3 -I "$S" > "$T/log-lp" 2>&1 & LPPID=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$LPP/ && break; sleep 0.3; done
+LP2P=$(curl -s http://127.0.0.1:$LPP/); LP2C=$(curl -s http://127.0.0.1:$LPP/chat); LP2J=$(curl -s http://127.0.0.1:$LPP/app.js); kill $LPPID
+check "LP2 app and chat pages carry LOOKUP_PARALLEL (2); lookup() blocks only at that many running, no single LK flag (#3442)" '[[ "$LP2P" == *"data-par=\"2\""* && "$LP2C" == *"data-par=\"2\""* && "$LP2J" == *"if(LK>=(+document.body.dataset.par||1))"* && "$LP2J" == *"LK++;"* && "$LP2J" == *"LK--;"* && "$LP2J" != *"if(LK){"* && "$LP2J" != *"LK=1;"* ]]'
 J=$(curl -s $U/app.js)
 check "LS4 UI: Saved date + 44px Summarize again button posting again:true" '[[ "$J" == *"Summarize again"* && "$J" == *"again:!!again"* && "$J" == *"Saved "* ]]&& grep -q "lkagain{min-height:44px" "$S"'
 # #243: pictures in the chat
