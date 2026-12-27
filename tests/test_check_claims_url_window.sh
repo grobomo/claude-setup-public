@@ -4,7 +4,6 @@
 # Usage: bash tests/test_check_claims_url_window.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-pass=0; fail=0
 out=$(python3 -I - "$ROOT/tools/check-claims" <<'PY'
 import importlib.machinery as m, importlib.util as u, sys
 l = m.SourceFileLoader("cc", sys.argv[1])
