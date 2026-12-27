@@ -574,10 +574,10 @@ def set_priority(rp, num, prio, why=""):
                           r.returncode))
     if r.returncode == 0:
         # #1268 (#245 phase 8, failure point 4): a priority change is
-        # commented "OLD -> NEW because WHY" so the user can override.
-        # L2 only fills an empty field, so OLD is always "none".
-        return (f"Priority none -> {use} because {('I think ' + why) if why else 'no reason given'}"
-                " (change it any time)."
+        # commented "OLD -> NEW" so the user can override. L2 only fills
+        # an empty field, so OLD is always "none". #3565: the reason WHY
+        # is the caller's own "I think: WHY." line (droppable on refusal).
+        return (f"Priority none -> {use} (change it any time)."
                 + (" L2 suggests P0: your call." if prio == "P0" else ""))
     if out.startswith("kept "):
         return f"Suggested priority {prio} (kept yours: {out[5:]})."
@@ -944,6 +944,11 @@ def main(argv):
         sentence = set_priority(rp, num, v["priority"], pri_why)
     sentence = sentence or f"Suggested priority {v['priority']}."
     lines = [sentence.rstrip(".") + (", URGENT" if v["urgent"] else "") + "."]
+    # #3565: the priority reason is a guess, so it gets its own line
+    think = (f"I think: {pri_why.rstrip('.')}."
+             if pri_why and sentence.startswith("Priority none ->") else "")
+    if think:
+        lines.append(think)
     if related:
         lines.append("Related: " + " ".join(related))
     if answer:
@@ -956,10 +961,20 @@ def main(argv):
         lines.append("No confident answer; back to Claude.")
     if in_flags:
         lines.append("Input screen: " + ", ".join(in_flags))
+    kept = KEPT + [kept_commit(answer, commits)]
     try:
-        act("reply", ref, lambda: say_l2(
-            TAG_SUPPORT, ref, "\n".join(lines),
-            KEPT + [kept_commit(answer, commits)]), mode)
+        try:
+            act("reply", ref, lambda: say_l2(
+                TAG_SUPPORT, ref, "\n".join(lines), kept), mode)
+        except subprocess.CalledProcessError as e:
+            # #3565: the evidence gate may refuse the unprovable "I
+            # think:" guess; post once more without it (a second
+            # refusal is raised and logged as before)
+            if not think or "refused by the evidence gate" not in err_text(e):
+                raise
+            lines.remove(think)
+            act("reply", ref, lambda: say_l2(
+                TAG_SUPPORT, ref, "\n".join(lines), kept), mode)
         if v["urgent"]:
             # remind refuses past times; "now" cut to the minute is past
             when = (datetime.datetime.now() + datetime.timedelta(minutes=1)

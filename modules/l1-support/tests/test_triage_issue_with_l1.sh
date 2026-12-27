@@ -40,6 +40,12 @@ printf '%s|' "\$@" >> "$T/sec.log"; echo >> "$T/sec.log"
 if [ "\$1" = remind ] && [ "\$(date -d "\$3" +%s)" -le "\$(date +%s)" ]; then exit 2; fi
 [ -e "$T/sec.fail" ] && exit 1
 # #704: a refusal like the real "say" (die(..., 2): text on stderr)
+# #3565: an evidence-gate refusal: sec.gate1 refuses a say with an
+# "I think:" line, sec.gate2 refuses every say
+if [ "\$1" = say ]; then
+  case "\$5" in *"I think:"*) [ -e "$T/sec.gate1" ] && { echo "refused by the evidence gate: guess" >&2; exit 2; } ;; esac
+  [ -e "$T/sec.gate2" ] && { echo "refused by the evidence gate: guess" >&2; exit 2; }
+fi
 [ -e "$T/sec.refuse" ] && { echo "refused: REFUSEMARK text check" >&2; exit 2; }
 exit 0
 EOF
@@ -101,14 +107,20 @@ iss "Add a dark theme" "Please add it."
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
 run '#9'
-check "empty field: helper called, reply says Set" '[ $rc = 0 ] && grep -qx "o/r#9 P2" "$T/prio.log" && grep -q "Priority none -> P2 because no reason given (change it any time)" "$T/sec.log"'
+check "empty field: helper called, reply says Set" '[ $rc = 0 ] && grep -qx "o/r#9 P2" "$T/prio.log" && grep -q "Priority none -> P2 (change it any time)\." "$T/sec.log" && ! grep -q "I think:" "$T/sec.log"'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null,"priority_why":"users blocked"}' > "$T/answer"
 echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
 run '#9'
-check "reason shown: none -> P2 because I think WHY" 'grep -q "Priority none -> P2 because I think users blocked (change" "$T/sec.log"'
+check "reason on its own line: I think: WHY. (#3565)" 'grep -qx "say|--as|L2 support|o/r#9|Priority none -> P2 (change it any time)." "$T/sec.log" && grep -qx "I think: users blocked." "$T/sec.log" && ! grep -q because "$T/sec.log"'
+touch "$T/sec.gate1"; : > "$T/st/l1.log"
+run '#9'; rm "$T/sec.gate1"
+check "gate refuses the guess: posted again without I think:, exit 0 (#3565)" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 2 ] && [ "$(grep -c "I think:" "$T/sec.log")" = 1 ] && tail -1 "$T/sec.log" | grep -q "^Evidence:" && [ "$(grep -c "\"posted\": true" "$T/st/l1.log")" = 1 ] && ! grep -q "\"posted\": false" "$T/st/l1.log"'
+touch "$T/sec.gate2"; : > "$T/st/l1.log"
+run '#9'; rm "$T/sec.gate2"
+check "gate refuses both says: exit 1, refusal logged (#3565)" '[ $rc = 1 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 2 ] && tail -1 "$T/st/l1.log" | grep -q "\"posted\": false" && tail -1 "$T/st/l1.log" | grep -q "refused by the evidence gate"'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null,"priority_why":"x\u00e9"}' > "$T/answer"
 run '#9'
-check "non-ASCII reason dropped" 'grep -q "because no reason given" "$T/sec.log"'
+check "non-ASCII reason dropped" 'grep -q "Priority none -> P2 (change it any time)\." "$T/sec.log" && ! grep -q "I think:" "$T/sec.log"'
 echo '{"related":[],"priority":"P0","urgent":true,"answer":null}' > "$T/answer"
 run '#9'
 check "P0: L2 sets P1 only, says it suggests P0" '[ $rc = 0 ] && grep -qx "o/r#9 P1" "$T/prio.log" && grep -q "suggests P0" "$T/sec.log" && grep -q URGENT "$T/sec.log"'
