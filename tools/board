@@ -2658,6 +2658,14 @@ COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "focus", "agent", "ensure-
                        "archive-done"}
 
 
+def plan_key_title(title, body):
+    """#3472: a body line 'Why: planner draft KEY' puts KEY at the start of the title."""
+    m = re.search(r"^Why: planner draft (\S+)[ \t]*$", body, re.M)
+    if m and not title.startswith(m.group(1)):
+        return f"{m.group(1)}: {title}"
+    return title
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
@@ -2713,6 +2721,7 @@ def main(a):
         pos, labels = add_args(a[1:])
         duty("board-add")  # #1134
         body = pos[2] if len(pos) == 3 else ""
+        pos[1] = plan_key_title(pos[1], body)  # #3472
         if NOT_TWIN:  # #1641: the override and its reason stay on the card
             body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"
         else:
