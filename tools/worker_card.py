@@ -289,7 +289,7 @@ def open_parents(cards):
     return out
 
 
-SPLIT_SPARE = 2  # #2731: split target = standby workers + this many spare cards
+SPLIT_SPARE = 5  # #2731: split target = standby workers + this many spare cards; 5 per decision 0241
 
 
 def split_supply(cards, p0, taken):

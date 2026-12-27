@@ -196,21 +196,21 @@ class T(unittest.TestCase):
         self.queued(2302)
         self.heartbeat(2, [2302])
         r = self.tick("--dry-run")
-        self.assertIn("starved: 0 startable, 2 standby + 2 spare = 4 needed", r.stdout)
+        self.assertIn("starved: 0 startable, 2 standby + 5 spare = 7 needed", r.stdout)
         self.assertNotIn("not starved", r.stdout)
         self.assertIn("no p0-of-1728 card is startable", r.stdout)
 
     def test_enough_unrouted_cards_is_not_starved(self):
-        self.queued(2302, 2303, 2304, 2305)
+        self.queued(*range(2302, 2309))
         self.heartbeat(2, [])
         r = self.tick("--dry-run")
-        self.assertIn("not starved: 4 startable, 2 standby + 2 spare = 4 needed", r.stdout)
+        self.assertIn("not starved: 7 startable, 2 standby + 5 spare = 7 needed", r.stdout)
 
     def test_one_short_of_target_is_starved(self):
-        self.queued(2302, 2303, 2304)
+        self.queued(*range(2302, 2308))
         self.heartbeat(2, [])
         r = self.tick("--dry-run")
-        self.assertIn("starved: 3 startable, 2 standby", r.stdout)
+        self.assertIn("starved: 6 startable, 2 standby", r.stdout)
 
     def test_old_or_missing_router_state_keeps_old_rule(self):
         self.queued(2302)
@@ -243,12 +243,14 @@ class T(unittest.TestCase):
 
     def test_need_items(self):
         mod = SourceFileLoader("spr5", START).load_module()
-        self.assertEqual(mod.need_items(3, 1), 4)
-        self.assertEqual(mod.need_items(9, 0), 8)
-        self.assertEqual(mod.MAX_ITEMS, 8)
+        self.assertEqual(mod.worker_card.SPLIT_SPARE, 5)  # 0241
+        self.assertEqual(mod.need_items(5, 0), 10)
+        self.assertEqual(mod.need_items(5, 3), 7)
+        self.assertEqual(mod.need_items(9, 0), 10)
+        self.assertEqual(mod.MAX_ITEMS, 10)
         many = [{"step": f"Z{i}", "title": "t", "files": ["f"], "accept": "a"}
                 for i in range(12)]
-        self.assertEqual(len(mod.pick(many, [], [])), 8)
+        self.assertEqual(len(mod.pick(many, [], [])), 10)
         self.assertEqual(mod.WINDOW_S, 900)
 
     def test_adopt_kept_only_for_feed_card(self):
