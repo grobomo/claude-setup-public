@@ -191,6 +191,12 @@ def src_cards(_):
 FAIL_RE = re.compile(r"fail|error|traceback|exception|timed out|time limit", re.I)
 
 
+# subprocess errors print the whole argv list ("Command '[...]' timed
+# out after N seconds"): cut it, keep the tail (#3590).
+ARGV_RE = re.compile(
+    r"Command '\[.*?\]'(?= (?:timed out|returned non-zero))")
+
+
 def last_error(unit, until):
     """(newest error line or None, result word or None) (#3371, #3541).
     The result word is WORD of the newest "Failed with result WORD".
@@ -229,7 +235,7 @@ def last_error(unit, until):
            and not ln.startswith("fresh ")]
     for pick in (bad, job, own):
         if pick:
-            return pick[-1][:200], word
+            return ARGV_RE.sub("Command", pick[-1])[:200], word
     return None, word
 
 
