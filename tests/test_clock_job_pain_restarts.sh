@@ -46,6 +46,12 @@ STUB_FAIL=fill-pain-inputs "$K" --pass 2>"$T/err"; rc=$?
 if [ $rc != 0 ] && [ "$(wc -l < "$T/steps")" = 4 ] && [ "$(wc -l < "$T/err")" = 1 ] \
   && grep -q 'fill-pain-inputs' "$T/err"; then
   ok "failing step: later steps run, one stderr line, non-zero exit"; else no "failing step (rc=$rc)"; fi
+# #3432: last line of combined output names the failed steps; none when all pass
+o=$(STUB_FAIL=fill-pain-inputs "$K" --pass 2>&1); rc=$?
+[ $rc = 1 ] && [ "$(echo "$o" | tail -n 1)" = "pain-restarts: failed steps: fill-pain-inputs" ] \
+  && ok "failed pass: summary is the last line, exit 1" || no "summary line (rc=$rc o=$o)"
+o=$("$K" --pass 2>&1); rc=$?
+[ $rc = 0 ] && ! echo "$o" | grep -q 'failed steps' && ok "clean pass: no summary line" || no "clean pass (rc=$rc)"
 grep -q "^py -I $T/tools/run-pain-detectors\$" "$T/argv" \
   && ok "run-pain-detectors started by python3 -I" || no "run-pain-detectors argv"
 rm -f "$T/cwds" "$T/dd"

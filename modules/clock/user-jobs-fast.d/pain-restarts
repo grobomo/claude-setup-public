@@ -21,11 +21,14 @@ if [ "${1:-}" = --pass ]; then
   mod=$(cd "$root/modules/pain" && pwd)
   tl=$(cd "$root/tools" && pwd)
   rc=0
-  step() { "$@" || { echo "pain-restarts: step failed: $*" >&2; rc=1; }; }
+  failed=""
+  # #3432: remember each failed step's file name for the last line.
+  step() { "$@" || { echo "pain-restarts: step failed: $*" >&2; rc=1; failed="$failed${failed:+,}$(basename "${!#}")"; }; }
   step /usr/bin/python3 -I "$mod/apply_restarts.py"
   step /bin/bash "$tl/fill-pain-inputs"
   step /usr/bin/python3 -I "$tl/run-pain-detectors"
   step /usr/bin/python3 -I "$tl/write-pain-readings"
+  [ -z "$failed" ] || echo "pain-restarts: failed steps: $failed"
   exit $rc
 fi
 unit=pain-restarts-pass
