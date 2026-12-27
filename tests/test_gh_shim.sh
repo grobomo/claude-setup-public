@@ -112,5 +112,22 @@ check "S25 stderr copied, exit 3 kept" '[ "$out" = E-OUT ] && [ $rc = 3 ]'
 out=$(cd "$ROOT/tools" && python3 -X importtime -c "import runpy,sys;sys.argv=[\"gh\"];sys.path.insert(0,\".\");
 import gh_limit" 2>&1 | grep -cE "\| +subprocess$")
 check "S26 gh_limit import does not load subprocess" '[ "$out" = 0 ]'
+# #3560: primary limit seen through the shim: only the spent resource is blocked
+cat > "$T/real/gh" <<'STUB'
+#!/bin/sh
+if [ "$1 $2" = "api rate_limit" ]; then
+  r=$(( $(date +%s) + 600 ))
+  echo "{\"resources\":{\"core\":{\"remaining\":0,\"reset\":$r},\"graphql\":{\"remaining\":50,\"reset\":$r}}}"; exit 0
+fi
+echo "$*" >> "$COUNT"
+[ "$1" = api ] && { echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1; }
+echo ran
+STUB
+: > "$COUNT"; rm -f "$T/state/blocked-until" "$T/state/blocked-core"
+PATH=$P gh api repos/o/r/issues >/dev/null 2>&1
+out=$(PATH=$P gh api repos/o/r/pulls 2>&1); rc=$?
+check "S30 REST call during the core block: rc 75 names the limit, real gh not called again" '[ $rc = 75 ] && echo "$out" | grep -q "primary rate limit on core" && [ "$(wc -l < $COUNT)" = 1 ] && [ ! -e $T/state/blocked-until ]'
+out=$(PATH=$P gh pr list 2>&1); rc=$?
+check "S31 pr list (graphql) still runs during the core block" '[ $rc = 0 ] && [ "$out" = ran ]'
 echo "passed $pass, failed $fail"
 [ $fail = 0 ]
