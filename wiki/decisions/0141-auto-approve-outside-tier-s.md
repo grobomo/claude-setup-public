@@ -1,7 +1,7 @@
 # 0141: The auto-review approves outside tier S
 <!-- Index: 0141 Auto-approve outside tier S || the review writes the .ok for tier P and none; tier S and merge path wait (#1592) -->
 Topics: workers
-Status: proposed (card #1592, P0 #1420 step A3)
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/review-worker-pr:11); was proposed (card #1592, P0 #1420 step A3)
 
 ## Context
 

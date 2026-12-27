@@ -2,7 +2,7 @@
 <!-- Index: 0221 Pain predicted rewards || proposed, extends 0212, part of #1728 -->
 Topics: monitoring
 
-Status: proposed 2026-12-25 (card #3064, part of #1728). Extends decision 0212 (wiki/decisions/0212-pain-positive-signals.md), which is not edited and still holds in full. Plan: the "Prediction step" section of wiki/plans/pain-positive-signals.md.
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/fill-pain-inputs:55); was proposed 2026-12-25 (card #3064, part of #1728). Extends decision 0212 (wiki/decisions/0212-pain-positive-signals.md), which is not edited and still holds in full. Plan: the "Prediction step" section of wiki/plans/pain-positive-signals.md.
 
 ## Context
 0212 gives each sensor a signed margin and code-verified good events. A raw margin or count does not say if a day is better or worse than usual, and a fixed target is either too easy or too hard as load changes.

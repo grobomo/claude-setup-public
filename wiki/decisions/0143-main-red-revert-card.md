@@ -2,7 +2,7 @@
 <!-- Index: 0143 Main-red revert card || tools/check-main-red files one card per red main head after a PR merge (#1592) -->
 
 Topics: workers
-Status: proposed (card #1592, P0 #1420 step A3; split from decision 0141)
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, modules/claude/continuous-work/run-merge-sweep.sh:11); was proposed (card #1592, P0 #1420 step A3; split from decision 0141)
 
 ## Context
 

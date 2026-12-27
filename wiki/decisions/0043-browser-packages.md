@@ -1,7 +1,7 @@
 # 0043: Browser packages for online browsing (#187)
 <!-- Index: 0043: Browser packages (#187) || superseded by 0044 -->
 
-Status: proposed (needs the user's yes on #187 before install)
+Status: superseded by [0044](0044-browser-container-built.md) (#3402 backlog sweep; in part where the newer record says so); was proposed (needs the user's yes on #187 before install)
 
 ## Context
 #187 needs a browser Claude can drive, with the user's logins, in a container. Plan: wiki/plans/online-browsing.md.

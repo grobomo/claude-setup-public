@@ -1,7 +1,7 @@
 # 0092: A starved worker gets standing work, filed by the router (#953, part of #946)
 <!-- Index: 0092: standing work for starved workers (#953) || proposed -->
 
-Status: proposed.
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/file-standing-card:37); was proposed.
 
 ## Context
 A worker in no-cards for STARVE_MIN minutes raises "starved" (#403). Only the manager reacts, so workers sit idle when the manager is slow (#946).

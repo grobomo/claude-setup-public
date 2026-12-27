@@ -2,7 +2,7 @@
 <!-- Index: 0139 Manager cards live in their own repo || own numbers; the router never sees them (#1420 B9) -- proposed -->
 
 Topics: workers
-Status: proposed (2026-12-19, P0 #1420, phase B9 of [pipeline-rebuild-1420.md](../plans/pipeline-rebuild-1420.md))
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/board:160); was proposed (2026-12-19, P0 #1420, phase B9 of [pipeline-rebuild-1420.md](../plans/pipeline-rebuild-1420.md))
 
 ## Context
 

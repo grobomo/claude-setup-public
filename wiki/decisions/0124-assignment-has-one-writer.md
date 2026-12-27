@@ -3,7 +3,7 @@
 
 Topics: workers board-and-github
 
-Status: proposed. Supersedes the task-line parts of [0094](0094-now-grace-period.md) (Now follows task lines; the grace period applies to task lines). Updates [RCA 0014](../rca/0014-now-column-four-writers.md). Plan: [assignment-one-source](../plans/assignment-one-source.md).
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/assignment.py:19); was proposed. Supersedes the task-line parts of [0094](0094-now-grace-period.md) (Now follows task lines; the grace period applies to task lines). Updates [RCA 0014](../rca/0014-now-column-four-writers.md). Plan: [assignment-one-source](../plans/assignment-one-source.md).
 
 ## Context
 "Who works on which card" is stored in about 7 places: task lines, `board sync-now` and `focus`, `record-claude-status.py`, the router tick, `route-act`, `tools/doing`, and four comms-app consumers that patch over mismatches. RCA 0014 found the same thing in December: the first fix "tied ONE writer ... did not remove the others". 0094 then added a 30-minute grace period on top of the task-line rule, which hides stale lines instead of removing them.

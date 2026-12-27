@@ -2,7 +2,7 @@
 <!-- Index: 0151 Web Push on own code, not pywebpush -->
 Topics: comms-app
 
-Status: proposed (worker claude6; the manager accepts or supersedes)
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, modules/comms-app/deadline_push.py:22); was proposed (worker claude6; the manager accepts or supersedes)
 
 ## Context
 Decision 0150 chose Web Push for two deadline events. Global rules 6 and 7 ask for a comparison before a push library is added.
