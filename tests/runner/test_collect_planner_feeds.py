@@ -224,6 +224,23 @@ class T(unittest.TestCase):
             + newer + "fresh ci-failing\n")
         self.assertTrue(fact.partition("; result:")[0].endswith("; last: pain-restarts: step failed: X"), fact)
 
+    def argv_fact(self, tail):
+        line = ("start-planner-run: Command '['claude', '-p', 'PROMPTMARK "
+                + "x" * 600 + "']' " + tail)
+        return self.fake_journalctl(
+            line + "\nu.service: Failed with result exit-code\n")
+
+    def test_argv_cut_timed_out(self):
+        """#3590: the prompt in a subprocess argv stays out of the fact."""
+        fact = self.argv_fact("timed out after 1500 seconds")
+        self.assertIn("timed out after 1500 seconds", fact)
+        self.assertNotIn("PROMPTMARK", fact)
+
+    def test_argv_cut_non_zero_exit(self):
+        fact = self.argv_fact("returned non-zero exit status 3.")
+        self.assertIn("returned non-zero exit status 3", fact)
+        self.assertNotIn("PROMPTMARK", fact)
+
     def test_timed_out_line_beats_older_fresh_echo(self):
         """#3455: a detector timeout is the failure, not the echo."""
         to = "run-pain-detectors: session-overrun timed out after 10s"
