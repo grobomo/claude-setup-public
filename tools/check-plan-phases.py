@@ -68,6 +68,12 @@ def main(argv):
                       " planner finds no #N (it will re-propose it): add the card,"
                       " e.g. 'built: #N'" % (os.path.basename(f), label))
                 mark += 1
+        nph = len(re.findall(r"(?m)^## Phases", text))
+        if nph > 1:
+            print("FAIL wiki/plans/%s: %d '## Phases' headings; keep one" % (
+                os.path.basename(f), nph))
+            bad += 1
+            continue
         sec = re.search(r"(?ms)^## Phases[^\n]*\n(.*?)(?=^## |\Z)", text)
         if sec and (phases(text) or sec.group(1).strip()):
             continue
