@@ -1,0 +1,34 @@
+#!/bin/bash
+# install-deadman-ping-key (#3563, part of #1728): on the VPS, append the one
+# forced-command line for ~/.ssh/deadman-ping.pub to authorized_keys, once.
+#
+#   install-deadman-ping-key [HOST]     HOST defaults to $DEADMAN_HOST
+# env: DEADMAN_VPS_REPO  repo path on the VPS (the command is
+#          REPO/modules/deadman/deadman-record)
+#      DEADMAN_PING_PUB  public key file (default ~/.ssh/deadman-ping.pub)
+# Only an ed25519 key is accepted. Exit 2 on bad input (one stderr
+# line, no ssh call); else the exit code of ssh.
+die() { echo "install-deadman-ping-key: $*" >&2; exit 2; }
+host=${1:-$DEADMAN_HOST}
+repo=$DEADMAN_VPS_REPO
+pub=${DEADMAN_PING_PUB:-$HOME/.ssh/deadman-ping.pub}
+[ -n "$host" ] || die "no target: give HOST or set DEADMAN_HOST"
+[ -n "$repo" ] || die "DEADMAN_VPS_REPO is not set"
+case $host in -*) die "bad target" ;; esac
+[[ $repo =~ ^/[A-Za-z0-9_./-]+$ ]] || die "DEADMAN_VPS_REPO must be an absolute path of safe characters"
+[ -f "$pub" ] || die "no public key file $pub"
+[ "$(wc -l <"$pub")" -le 1 ] || die "key file must be one line"
+read -r type blob _ <"$pub"
+[ "$type" = ssh-ed25519 ] || die "only ssh-ed25519 keys are accepted"
+[[ $blob =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key data"
+# The remote script reaches sh on stdin; only checked values are in it.
+# shellcheck disable=SC2087  # client-side expansion is the point
+ssh -T -o BatchMode=yes "$host" 'sh -s' <<REMOTE
+umask 077
+mkdir -p ~/.ssh && chmod 700 ~/.ssh || exit 1
+f=~/.ssh/authorized_keys
+touch "\$f" && chmod 600 "\$f" || exit 1
+if grep -qF -- '$blob' "\$f"; then echo "already present"; exit 0; fi
+echo 'command="$repo/modules/deadman/deadman-record",restrict ssh-ed25519 $blob deadman-ping' >>"\$f"
+echo "added"
+REMOTE
