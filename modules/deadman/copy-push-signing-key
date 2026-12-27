@@ -1,0 +1,19 @@
+#!/bin/bash
+# copy-push-signing-key (#3570, part of #1728): copy the VAPID private key
+# to the VPS as ~/.config/claude-vps/vapid-private.pem (mode 0600) over ssh
+# stdin, so the key text is never in argv or the output.
+#
+#   copy-push-signing-key [USERVPS] [KEYFILE]
+# USERVPS defaults to $DEADMAN_HOST; KEYFILE to ./vapid-private.pem.
+# A symlink or non-file source is refused. Exit 1 for that, 2 for bad
+# input (no ssh call in both); else ssh's exit code.
+host=${1:-$DEADMAN_HOST}
+key=${2:-vapid-private.pem}
+[ -n "$host" ] || { echo "copy-push-signing-key: no target: give USERVPS or set DEADMAN_HOST" >&2; exit 2; }
+case $host in -*) echo "copy-push-signing-key: bad target" >&2; exit 2 ;; esac
+if [ -L "$key" ] || [ ! -f "$key" ]; then
+  echo "copy-push-signing-key: $key must be a regular file, not a symlink" >&2
+  exit 1
+fi
+ssh -T -o BatchMode=yes "$host" \
+  'umask 077; d=~/.config/claude-vps; mkdir -p "$d" && cat >"$d/vapid-private.pem.new" && mv -f "$d/vapid-private.pem.new" "$d/vapid-private.pem"' <"$key"

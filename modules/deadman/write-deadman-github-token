@@ -1,0 +1,23 @@
+#!/bin/bash
+# write-deadman-github-token (#3570, part of #1728): type a GitHub token
+# once; it goes to the VPS as ~/.config/claude-vps/github-token (mode 0600)
+# over ssh stdin. It is never in argv, the output or a file here.
+#
+#   write-deadman-github-token [USERVPS]   default: $DEADMAN_HOST
+# The token is read from the terminal without echo (or from stdin when
+# that is a pipe). Exit 2 on bad input (no ssh call); else ssh's exit code.
+die() { echo "write-deadman-github-token: $*" >&2; exit 2; }
+host=${1:-$DEADMAN_HOST}
+[ -n "$host" ] || die "no target: give USERVPS or set DEADMAN_HOST"
+case $host in -*) die "bad target" ;; esac
+if [ -t 0 ]; then
+  printf 'GitHub token (hidden): ' >&2
+  IFS= read -rs token
+  echo >&2
+else
+  IFS= read -r token
+fi
+[ -n "$token" ] || die "empty token"
+[[ $token =~ ^[A-Za-z0-9_.-]+$ ]] || die "token has odd characters"
+printf '%s\n' "$token" | ssh -T -o BatchMode=yes "$host" \
+  'umask 077; d=~/.config/claude-vps; mkdir -p "$d" && cat >"$d/github-token.new" && mv -f "$d/github-token.new" "$d/github-token"'
