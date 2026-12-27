@@ -7,8 +7,8 @@ reaches 2 the watchdog calls start-repair with the failed check names, then rese
 counter, so a lasting fault asks again every second run (lock and cap decide, E5, E6).
 env: WATCHDOG_CHECKS (default: checks.d beside this file), WATCHDOG_STATE
      (default /var/lib/watchdog), START_REPAIR (default: start-repair beside this file).
-Master log (#2932): a check going ok -> fail writes alarms.fired (level 2), fail -> ok writes
-alarms.cleared (level 1); best effort, MASTER_LOG_CMD overrides the writer (tests). The open
+Master log (#2932): a check going ok -> fail writes alarm.fired (level 2), fail -> ok writes
+alarm.cleared (level 1); best effort, MASTER_LOG_CMD overrides the writer (tests). The open
 set is kept in STATE/open.json (state.json keeps its shape).
 Exit 0 always unless the state cannot be written (1): a failed check is data, not an error.
 """
@@ -60,10 +60,10 @@ def main():
         print("%s: %s %s" % (name, "ok" if ok else "fail", why))
         if not ok and name not in opened:
             opened.add(name)
-            master_log("alarms", "alarms.fired", 2, name, why or "check failed")
+            master_log("alarms", "alarm.fired", 2, name, why or "check failed")
         elif ok and name in opened:
             opened.discard(name)
-            master_log("alarms", "alarms.cleared", 1, name, "check ok again")
+            master_log("alarms", "alarm.cleared", 1, name, "check ok again")
         counts[name] = 0 if ok else counts.get(name, 0) + 1
         if counts[name] >= FAILS:
             due.append(name)
