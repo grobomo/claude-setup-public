@@ -116,11 +116,8 @@ f=$(yml ponly 'on:
 run "$f"
 check "13 paths on one event only passes" '[ $rc -eq 0 ]'
 
-# vps-idempotence.yml differs on purpose until the manager adds its own
-# path to push paths (PR "Needs the manager", #1450): tolerate it only.
 cd "$ROOT" && run
-out=$(printf '%s\n' "$out" | grep -v '^.github/workflows/vps-idempotence.yml: push and pull_request paths differ')
-check "7 repo workflows are clean" '[ -z "$out" ]'
+check "7 repo workflows are clean" '[ $rc -eq 0 ] && [ -z "$out" ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
