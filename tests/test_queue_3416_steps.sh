@@ -1,7 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # eval strings use the vars
 # wiki/queue/3416.steps (#3416, part of #1728): each gsu-file line carries
-# the sha256 of that file in the repo, the installer is pinned, nothing
+# the sha256 of that file in the repo, the installer is pinned, tick.py and
+# every module it imports from its folder are pinned (#2649), nothing
 # enables or starts pain-scorer.timer, every command is allowlisted, and
 # approval-queue builds the plan (and refuses a wrong sha).
 set -u
@@ -38,7 +39,34 @@ while read -r kw src dest sha; do
   n=$((n+1))
   ok "$src pinned at its own hash" '[ "$(sha256sum "$D/$src" | cut -d" " -f1)" = "$sha" ]'
 done < "$D/$S"
-ok "seven files pinned (got $n)" '[ "$n" = 7 ]'
+ok "fourteen files pinned (got $n)" '[ "$n" = 14 ]'
+# lesson 2649: every module tick.py imports from its own folder (transitively) is pinned
+mods=$(python3 -I - "$D/modules/pain/scorer" <<'PY'
+import ast, os, sys
+d = sys.argv[1]
+loc = {f[:-3] for f in os.listdir(d) if f.endswith(".py")}
+seen, todo = set(), ["tick"]
+while todo:
+    m = todo.pop()
+    if m in seen:
+        continue
+    seen.add(m)
+    for n in ast.walk(ast.parse(open(os.path.join(d, m + ".py")).read())):
+        if isinstance(n, ast.Import):
+            names = [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            names = [n.module]
+        else:
+            continue
+        todo += [x.split(".")[0] for x in names if x.split(".")[0] in loc]
+print(" ".join(sorted(seen)))
+PY
+)
+ok "tick.py imports found (got: $mods)" '[ -n "$mods" ] && [ "$mods" != tick ]'
+for m in $mods; do
+  ok "scorer module $m.py pinned into /opt" 'grep -q "^gsu-file modules/pain/scorer/$m.py /opt/claude-setup/modules/pain/scorer/$m.py [0-9a-f]\{64\}$" "$D/$S"'
+done
+ok "pinned scorer files alone import tick" 'python3 -I "$T/good/modules/pain/scorer/tick.py" --help >/dev/null 2>&1'
 ok "installer is pinned" 'grep -q "^gsu-file $I /opt/claude-setup/$I [0-9a-f]\{64\}$" "$D/$S"'
 ok "timer is never enabled or started" '! grep -v "^#" "$D/$S" | grep -Eq "enable|start|systemctl"'
 while read -r c; do
