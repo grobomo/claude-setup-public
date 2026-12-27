@@ -62,5 +62,5 @@ modules/phase5/verdict_mirror.py|exempt|fixed "Manager: OK on SHA" review, poste
 tools/post-daily-briefing|via-secretary|daily brief, L4 service voice (#2544)
 modules/phase5/events_export.py|mention|kind tuples only, posts nothing
 modules/claude/role-agents/close-recovered-ci-cards.py|via-secretary|CI role recovered-card note through say
-modules/runner/start-planner-run|via-secretary|plan post adds its own Evidence part: kept starved line + plan lines (gated-voice-ok: a plan is not a result claim, #2758, #3522)
+modules/runner/start-planner-run|via-secretary|plan post: gated L4 planner voice + own Evidence part (kept starved line + plan lines), so the gate passes it (gated-voice-ok, #2758, #3525)
 tools/follow-up|exempt|fixed "[follow-up] met/missed" line built by the script; it carries the check exit code and kept output as its evidence (#3522)
