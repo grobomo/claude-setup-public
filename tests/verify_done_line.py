@@ -8,7 +8,6 @@ T = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, T, True)
 fails = 0
 SHA = "5e1f" * 10
-URL = "https://example.test/o/p/pull/7"
 STEPS = "How to test #99:\n1. Open the app.\nTap ok if it works, problem if not."
 
 
@@ -37,9 +36,9 @@ def script(name, text):
 body = os.path.join(T, "body.txt")
 open(body, "w").write("## How to test\n1. Open the app.\n\nTap ok if it works, problem if not.\n")
 gh = script("gh", "#!/bin/sh\ncase \"$*\" in\n"
-            "*url,mergeCommit*) echo '{\"url\":\"%s\",\"mergeCommit\":{\"oid\":\"%s\"}}';;\n"
+            "*mergeCommit*) echo '{\"mergeCommit\":{\"oid\":\"%s\"}}';;\n"
             "*) python3 -c 'import json,sys;print(json.dumps({\"body\":open(sys.argv[1]).read()}))' %s;;\nesac\n"
-            % (URL, SHA, body))
+            % (SHA, body))
 argv = os.path.join(T, "board.argv")
 board_fake = script("board", "#!/bin/sh\nprintf '%s\\0' \"$@\" >" + argv + "\ncp \"$4\" " + T + "/steps.txt\n")
 os.environ.update(STATE_DIR=T, PAIN_CMD="true", BOARD_CMD="")
@@ -52,6 +51,16 @@ with contextlib.redirect_stdout(io.StringIO()):
     sw.verify("PR 7", "7", "99")
 args = open(argv).read().split("\0")
 done = args[args.index("--done") + 1] if "--done" in args else ""
+
+# retry: a board that refuses --done must be called again without it
+calls = os.path.join(T, "calls")
+flaky = script("flaky", "#!/bin/sh\necho \"$*\" >>" + calls + "\ncase \"$*\" in *--done*) exit 2;; esac\n")
+sw.board = flaky
+with contextlib.redirect_stdout(io.StringIO()):
+    sw.verify("PR 7", "7", "99")
+rows = [x for x in open(calls).read().splitlines() if x.startswith("verify")]
+check("5 --done refused: verify retried once without it",
+      len(rows) == 2 and "--done" in rows[0] and "--done" not in rows[1], rows)
 
 posted = []
 board.secretary_say = lambda n, text, what: posted.append(text)
@@ -66,9 +75,9 @@ def post(done_text):
     b._status, b._found = {}, None
     board.qa_set = lambda *a: None
     board.qa_hours = lambda: 48
-    note, steps, no_test = board.verify_args(sys.argv[3:])
+    note, steps, no_test, dn = board.verify_args(sys.argv[3:])
     with contextlib.redirect_stdout(io.StringIO()):
-        b.verify("99", note, steps, no_test, board.verify_args.done)
+        b.verify("99", note, steps, no_test, dn)
     return posted[0] if posted else ""
 
 
@@ -78,8 +87,8 @@ check("1 sweep passes --done with PR 7 and the merge sha",
 check("2 comment starts 'Done: merged PR 7 as SHA'",
       text.startswith("Done: merged PR 7 as " + SHA), text)
 lines = text.splitlines()
-check("3 then Evidence: PR URL, then the test steps",
-      lines[1].startswith("Evidence: " + URL) and "How to test" in text.split("Evidence:")[1], text)
+check("3 then Evidence: the merge sha, then the test steps",
+      lines[1] == "Evidence: " + SHA and "How to test" in text.split("Evidence:")[1], text)
 plain = post("")
 check("4 no --done: only the test steps", plain.startswith("How to test #99") and "Done:" not in plain, plain)
 print(("FAIL" if fails else "OK") + f": {fails} failure(s)")

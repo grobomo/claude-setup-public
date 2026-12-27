@@ -239,7 +239,7 @@ def die(msg, code=1):
 
 def verify_args(rest):
     """#396: [NOTE] [--test FILE] [--test-text TEXT] [--no-test REASON]
-    -> (note, steps, no_test reason). Bad shape: usage error, exit 2."""
+    -> (note, steps, no_test reason, done line). Bad shape: usage error, exit 2."""
     note, steps, no_test, i = "", "", "", 0
     done = ""
     while i < len(rest):
@@ -264,8 +264,7 @@ def verify_args(rest):
             note, i = x, i + 1
         else:
             die("usage: board verify N [NOTE] --test FILE", 2)
-    verify_args.done = done  # #3425: read by the verify call below
-    return note, steps, no_test
+    return note, steps, no_test, done
 
 
 def conf():
@@ -2709,8 +2708,8 @@ def main(a):
     elif cmd == "qa-close" and len(a) == 1:
         b.qa_close()
     elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
-        note, steps, no_test = verify_args(a[2:])
-        b.verify(a[1].lstrip("#"), note, steps, no_test, verify_args.done)
+        note, steps, no_test, done = verify_args(a[2:])
+        b.verify(a[1].lstrip("#"), note, steps, no_test, done)
     elif cmd == "block" and len(a) >= 3 and a[1].lstrip("#").isdigit() \
             and len([x for x in a[2:] if x != "--manual"]) == 1:
         b.block(a[1].lstrip("#"), [x for x in a[2:] if x != "--manual"][0],
