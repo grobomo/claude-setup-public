@@ -65,8 +65,8 @@ touch -d '200 seconds ago' "$CF"; rm -f "$T/calls"
 c2=$(PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" 2>/dev/null)
 chk "cache 200 s old: one board call" '[[ "$c2" = *\"card\":\ 9* ]] && [ "$(wc -l <"$T/calls")" = 1 ]'
 rm -f "$T/calls"
-c2=$(PAIN_BOARD_CACHE="$CF" PAIN_BOARD_CACHE_MAX_S=300 "$P/state-mismatch" 2>/dev/null)
-chk "PAIN_BOARD_CACHE_MAX_S=300 keeps 200 s cache" '[[ "$c2" = *\"card\":\ 7* ]] && [ ! -e "$T/calls" ]'
+c3=$(PAIN_BOARD_CACHE="$CF" PAIN_BOARD_CACHE_MAX_S=300 "$P/state-mismatch" 2>/dev/null)
+chk "PAIN_BOARD_CACHE_MAX_S=300 keeps 200 s cache" '[[ "$c3" = *\"card\":\ 7* ]] && [ ! -e "$T/calls" ]'
 echo 'not json' >"$CF"; rm -f "$T/calls"
 PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" >/dev/null 2>&1
 chk "cache bad JSON: one board call" '[ "$(wc -l <"$T/calls")" = 1 ]'
