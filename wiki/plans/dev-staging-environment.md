@@ -2,7 +2,7 @@
 <!-- Index: Dev and staging environment plan (#3411) || compares podman staging, separate host, CI-only, decision 0115 as is -->
 Topics: deploy-and-services
 
-Status: research and plan, 2026-12-26. Part of #1728. Installs nothing. Decision: [0237](../decisions/0237-dev-staging-environment.md).
+Status: draft (research and plan), 2026-12-26. Part of #1728. Installs nothing. Decision: [0237](../decisions/0237-dev-staging-environment.md).
 
 ## Question
 Decision 0115 gives a `prod` branch and a second prod checkout, but no place to run a release candidate against a prod-shaped tree with fake outside services before the user taps deploy. What is the smallest environment that gives that?
