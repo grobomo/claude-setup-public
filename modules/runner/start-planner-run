@@ -68,6 +68,7 @@ SLACK_S = 60
 MAX_ITEMS = 8   # #3348: the brief and render change together
 DRAFT_TIMEOUT_S = 1500  # #3365: clock job RuntimeMaxSec is 2100: 600 s headroom
 SHORT_TIMEOUT_S = 60   # every other subprocess
+CARDS_TIMEOUT_S = SHORT_TIMEOUT_S  # #3399: per try; 2 tries at most
 REVISE_TIMEOUT_S = 300  # #3367: one reword call after a gate refusal
 # #3367: draft + revise + two posts must stay under RuntimeMaxSec 2100
 assert DRAFT_TIMEOUT_S + REVISE_TIMEOUT_S + 2 * SHORT_TIMEOUT_S < 2100
@@ -395,6 +396,23 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
         f.write(json.dumps(row) + "\n")
 
 
+def read_cards():
+    """#3399: a board read that times out gets one retry; a second
+    timeout raises, so the tick row says error."""
+    cmd = env("PLANNER_CARDS_CMD", f"{REPO}/tools/board cards-json")
+    for n in (1, 2):
+        try:
+            out = run(cmd, timeout=CARDS_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            if n == 2:
+                raise
+            print(f"cards: try 1 timed out after {CARDS_TIMEOUT_S} s,"
+                  " retrying")
+            continue
+        print(f"cards: try {n} gave the cards")
+        return out
+
+
 def tick(p0, state_dir, dry, now=None):
     """Runs one tick and writes its one tick row (not on --dry-run)."""
     res = {"result": "error", "why": "", "keys": [], "adopted": [],
@@ -412,7 +430,7 @@ def tick(p0, state_dir, dry, now=None):
 
 def _tick(p0, state_dir, dry, now, res):
     now = time.time() if now is None else now
-    cards = json.loads(run(env("PLANNER_CARDS_CMD", f"{REPO}/tools/board cards-json")))
+    cards = json.loads(read_cards())
     routed, standby, why = router_state()
     starved_line = "starved"
     ok = startable(cards, p0, routed or ())
