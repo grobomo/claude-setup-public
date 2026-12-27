@@ -133,7 +133,8 @@ BOARD_NOW (command printing "N NAME" lines, #219; default
 record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
 issue TAB last-note-epoch; BOARD_QA.closes: qa-close times), QA_HOURS, QA_NOTE_HOURS,
-QA_CLOSE_PER_HOUR (qa-close cap per rolling hour, default 60, #2990).
+QA_CLOSE_PER_HOUR (qa-close cap per rolling hour, default 120, #2990, #3394),
+QA_WRITE_BUDGET (qa-close stops at this many content writes in the last hour, default 400, #3394).
 """
 import fcntl
 import getpass
@@ -1317,11 +1318,16 @@ class Board:
     def qa_close(self):
         """#167: close each due QA watch whose card still sits in Verify
         (a user reply moves it to Queued first: secretary collect).
-        #2990: oldest due first, at most QA_CLOSE_PER_HOUR (60) closes or
+        #2990: oldest due first, at most QA_CLOSE_PER_HOUR (120) closes or
         Queued moves per rolling hour (times in QA.closes); the rest stay
-        due. A failed gh call stops the run and keeps that row."""
+        due. #3394: also a write budget: a close is 3 content writes
+        (comment, close, project item-edit), a Queued move 1; stop when the
+        last hour's writes in calls.tsv plus this run's reach
+        QA_WRITE_BUDGET (400 of GitHub's 500/h). A failed gh call stops the run and keeps that row."""
         now, by_n, logs = time.time(), None, log_issues(self.c["REPO"])
-        cap = int(os.environ.get("QA_CLOSE_PER_HOUR", "60"))  # card LW, #2990: 60/h drains Verify
+        cap = int(os.environ.get("QA_CLOSE_PER_HOUR", "120"))  # #3394: 120/h hard cap
+        budget = int(os.environ.get("QA_WRITE_BUDGET", "400"))
+        used = gh_limit.content_writes(path=os.environ.get("QA_CALLS_LOG"))  # counted once: our own calls are added below
         times = [t for t in close_times() if t > now - 3600]
         rows = qa_rows()
         for n, due, _ in rows:
@@ -1329,7 +1335,7 @@ class Board:
                 qa_set(n, None)
         due_rows = sorted((r for r in rows if r[0] not in logs and r[1].isdigit() and int(r[1]) <= now),
                           key=lambda r: int(r[1]))
-        if due_rows and len(times) >= cap:  # #3376: cap used up: no board listing
+        if due_rows and (len(times) >= cap or used + 3 > budget):  # #3376: cap used up: no board listing
             print(f"qa-close: {len(due_rows)} left for later (cap)")
             return
         for i, (n, due, _) in enumerate(due_rows):
@@ -1339,17 +1345,19 @@ class Board:
             if it is None or it.get("status") != "Verify":
                 qa_set(n, None)  # moved on: a free drop, no write
                 continue
-            if len(times) >= cap:
+            if len(times) >= cap or used + 3 > budget:
                 left = sum(1 for r in due_rows[i:] if (by_n.get(r[0]) or {}).get("status") == "Verify")
                 print(f"qa-close: {left} left for later (cap)")
                 break
             if user_spoke_last(self.c["REPO"], n):
                 self.set_status(it["id"], QUEUED)
+                used += 1
                 snapshot_set(n, QUEUED, it.get("title"))
                 print(f"#{n} -> {QUEUED} (user replied; not closed)")
             else:
                 gh("issue", "close", "-R", self.c["REPO"], n, "-c", "[claude] " + QA_CLOSE_NOTE)  # skipped by the secretary
                 self.set_status(it["id"], "Done")
+                used += 3
                 snapshot_set(n, "Done", it.get("title"))
                 print(f"#{n} -> Done ({QA_CLOSE_NOTE})")
             times.append(time.time())

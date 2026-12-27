@@ -167,6 +167,35 @@ def log_call(caller, args, sub="-", parent="?"):
                        f"\t{sub or '-'}\t{parent or '?'}")
 
 
+# #3394: calls.tsv "first two args" that make a content-generating request
+WRITE_CALLS = {"issue close", "issue create", "issue comment", "issue edit",
+               "issue reopen", "pr create", "pr merge", "pr comment", "pr edit",
+               "pr close", "pr review", "label create", "label edit",
+               "project item-edit", "project item-add", "project item-create",
+               "api --method", "api -X"}
+
+
+def content_writes(window=3600, path=None, now=None):
+    """#3394: how many content-generating gh calls calls.tsv logged in the last
+    window seconds (GitHub allows 500/h, secondary limit). An api call with
+    --method counts even if it was a GET: it errs on the safe side. 0 if the
+    log is off or missing."""
+    path = path or (CALLS_LOG if ENABLED else None)
+    if not path:
+        return 0
+    cut = (time.time() if now is None else now) - window
+    n = 0
+    try:
+        with open(path) as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t")
+                if len(c) >= 3 and c[0].isdigit() and int(c[0]) > cut and c[2] in WRITE_CALLS:
+                    n += 1
+    except OSError:
+        return 0
+    return n
+
+
 def note_hit(err, caller, args, attempt=0):
     """On a secondary-limit answer in err (stderr text): log the hit and write
     the shared block-until mark. Returns True if err was a limit answer.

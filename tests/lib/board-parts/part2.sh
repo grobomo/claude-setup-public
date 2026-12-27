@@ -221,17 +221,41 @@ open(sys.argv[1],"w").write("".join("%d\n" % (time.time()-3700) for _ in range(3
 PY
 out=$(QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1)
 check "QC10 an hour later: the rest close, no cap line" '[ "$(state $fourth)" = CLOSED ] && [ "$(state $last)" = CLOSED ] && [[ "$out" != *"left for later"* ]] && ! grep -q "^$last	" "$BOARD_QA"'
-# #3280 (card LW): no QA_CLOSE_PER_HOUR set -> default cap 60.
+# #3394: no QA_CLOSE_PER_HOUR set -> default cap 120 (closes >60 in one run).
 cp "$STATE" "$T/qc11.state"; cp "$BOARD_QA" "$T/qc11.qa"; cp "$BOARD_QA.closes" "$T/qc11.cl"
 rm -f "$BOARD_QA.closes"; : > "$BOARD_QA"; ids=""
 for k in $(seq 1 62); do
-  c=$($B add Queued "cap60 card $k" | grep -o '#[0-9]*' | head -1 | tr -d '#'); ids="$ids $c"
+  c=$($B add Queued "cap120 card $k" | grep -o '#[0-9]*' | head -1 | tr -d '#'); ids="$ids $c"
   $B move $c Verify --user-asked >/dev/null 2>&1 || $B move $c Verify >/dev/null
   printf '%s\t%s\tcap\n' $c $(( $(date +%s) - 1000 + k )) >> "$BOARD_QA"
 done
 set -- $ids; c1=$1; c60=${60}; c61=${61}; c62=${62}
 out=$(env -u QA_CLOSE_PER_HOUR $B qa-close 2>&1); rc=$?
-check "QC11 default cap: 60 of 62 closed, 2 left" '[ $rc -eq 0 ] && [ "$(grep -c "> Done" <<<"$out")" -eq 60 ] && [ "$(state $c1)" = CLOSED ] && [ "$(state $c60)" = CLOSED ] && [ "$(state $c61)" = OPEN ] && [ "$(state $c62)" = OPEN ] && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
+check "QC11 default cap 120: all 62 due closed (>60), no cap line" '[ $rc -eq 0 ] && [ "$(grep -c "> Done" <<<"$out")" -eq 62 ] && [ "$(state $c1)" = CLOSED ] && [ "$(state $c60)" = CLOSED ] && [ "$(state $c62)" = CLOSED ] && [[ "$out" != *"left for later"* ]]'
+# #3394: write budget. 391 writes in the last hour (+ 50 an hour old, not counted), budget 400:
+# a close is 3 writes, so 3 closes fit (391 -> 400) and the other 2 stay due.
+rm -f "$BOARD_QA.closes"; : > "$BOARD_QA"; ids=""
+for k in $(seq 1 5); do
+  c=$($B add Queued "budget card $k" | grep -o '#[0-9]*' | head -1 | tr -d '#'); ids="$ids $c"
+  $B move $c Verify --user-asked >/dev/null 2>&1 || $B move $c Verify >/dev/null
+  printf '%s\t%s\tcap\n' $c $(( $(date +%s) - 1000 + k )) >> "$BOARD_QA"
+done
+set -- $ids; b1=$1; b3=$3; b4=$4; b5=$5
+python3 - "$T/qc12.calls" <<'PY'
+import sys,time
+n=int(time.time())
+rows=["%d\tw\tissue close\t-\t?" % (n-60) for _ in range(300)]
+rows+=["%d\tw\tproject item-edit\t-\t?" % (n-60) for _ in range(91)]
+rows+=["%d\tw\tissue close\t-\t?" % (n-3700) for _ in range(50)]
+rows+=["%d\tw\tissue view\t-\t?" % (n-60) for _ in range(99)]
+open(sys.argv[1],"w").write("\n".join(rows)+"\n")
+PY
+out=$(env -u QA_CLOSE_PER_HOUR QA_CALLS_LOG=$T/qc12.calls $B qa-close 2>&1); rc=$?
+check "QC12 write budget 400, 391 used: 3 close, 2 stay due, cap line" '[ $rc -eq 0 ] && [ "$(state $b1)" = CLOSED ] && [ "$(state $b3)" = CLOSED ] && [ "$(state $b4)" = OPEN ] && grep -q "^$b5	" "$BOARD_QA" && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
+# the fake gh does not log; the real one does: add the 3 closes' 9 writes
+python3 -c 'import sys,time; open(sys.argv[1],"a").write("".join("%d\tw\tissue close\t-\t?\n" % time.time() for _ in range(9)))' "$T/qc12.calls"
+out=$(env -u QA_CLOSE_PER_HOUR QA_CALLS_LOG=$T/qc12.calls $B qa-close 2>&1)
+check "QC12b budget still used up: nothing more closed" '[ "$(state $b4)" = OPEN ] && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
 cp "$T/qc11.state" "$STATE"; cp "$T/qc11.qa" "$BOARD_QA"; cp "$T/qc11.cl" "$BOARD_QA.closes"
 n=$($B add Queued "Reflection: q" | grep -o '#[0-9]*' | head -1 | tr -d '#')
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"][sys.argv[2]]["body"]="Approve?\n\n<!-- ask: yes|no -->"; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$n"
