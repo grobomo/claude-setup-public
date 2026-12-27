@@ -327,7 +327,7 @@ run_steps() {
       gsu-pause)
         box "STEP $i: READ THIS" "$cmd"; say "Press Enter when done."
         read -r _ || true; echo "== step $i: pause shown: $cmd" >> "$1/run.log"; continue ;;
-      gsu-totp) box "STEP $i: CODE NEEDED" "$cmd" "Type the code from your phone."
+      gsu-totp) box "STEP $i: CODE NEEDED" "$cmd" "Type the 6-digit code of the" "claude-approve entry (Authenticator app)."
         echo "== step $i (gsu-totp): $cmd" >> "$1/run.log"
         why=""; rc=0
         totp_step "$TOTP_LIB" "$TOTP_ETC/secret" "$TOTP_VAR" "g${1##*/}-$i" "gsu run ${1##*/} step $i: $cmd" || rc=$?
@@ -680,6 +680,10 @@ UNITEOF
     [ "$nrun" -gt 0 ] && [ "$nsudo" -gt 0 ] && q="$q, then open a $MIN-minute window for $U?"
     [ "$nrun" -gt 0 ] && [ "$nsudo" -eq 0 ] && q="$q (no window: the plan has no \$ sudo lines)?"
     notes_before "$P"
+    # #3450: a gsu-totp step needs the phone: say so before yes
+    if grep -q '^\$ gsu-totp ' "$P"; then
+      box "USER ACTION REQUIRED" "This plan asks for a code." "Open the Authenticator app and find" "the entry named claude-approve."
+    fi
     say "" "$LINE" "$q" "Type yes:"
     read -r ans || ans=""
     # v6: a stop file left from before must not stop this run

@@ -154,6 +154,7 @@ check "19d gsu-important: boxed before yes and after the run, never run" '[ $rc 
 plan '$ gsu-user-action sudo -iu claude2\n$ gsu-run echo ua-step\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "19d2 gsu-user-action (#119): before yes + YOUR TURN after, never run" '[ $rc -eq 0 ] && [ "$(printf "%s" "$out" | grep -c "!! sudo -iu claude2")" -eq 2 ] && [[ "$out" == *"YOU WILL DO"*"Type yes"*ua-step*"YOUR TURN (do this now)"* ]] && ! grep -q "gsu-user-action" "$(LD)/steps.txt"'
+check "19d3 plan with no gsu-totp step: no USER ACTION box" '[[ "$out" != *"USER ACTION REQUIRED"* ]]'
 plan '$ gsu-important will not show\n$ gsu-run true\n'
 out=$(echo no | $B grant 1 2>&1)
 check "19e gsu-important: after no, shown once only (before yes)" '[ "$(printf "%s" "$out" | grep -c "!! will not show")" -eq 1 ]'
@@ -172,6 +173,7 @@ check "21c boundary plan without gsu-totp: refused before yes" '[ $rc -eq 1 ] &&
 plan '$ gsu-totp pairing test\n$ gsu-run touch /etc/cswtest-after-totp\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "21d gsu-totp with no TOTP install: fails closed, rest skipped, audited" '[ $rc -eq 4 ] && [[ "$out" == *"TOTP not installed"* ]] && [ ! -e /etc/cswtest-after-totp ]'
+check "21d2 gsu-totp plan: USER ACTION REQUIRED box before Type yes, CODE NEEDED names claude-approve" '[[ "$out" == *"USER ACTION REQUIRED"*"claude-approve"*"Type yes"* ]] && [[ "$out" == *"CODE NEEDED"*"claude-approve entry"* ]]'
 AUD
 check "21e audit says TOTP refused" 'grep -q "TOTP refused" "$S/sudo-audit-latest.md"'
 rm -f "$S/sudo-plan.md"; ln -s /etc/shadow "$S/sudo-plan.md"; chown -h $U: "$S/sudo-plan.md"
