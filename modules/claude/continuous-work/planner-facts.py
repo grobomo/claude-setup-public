@@ -3,8 +3,10 @@
 usage: planner-facts.py STATE_DIR CARDS_CACHE
 Prints: - Planner 24h: P0 cards N (planner P, manager M, adopted A); delegate
 open D (oldest Xm); last tick RESULT at HH:MM TZ
-Sources: CARDS_CACHE (the board's cards-v2.json: open cards labelled
-p0-of-1728; manager = also labelled manager, planner = the others, N = both),
+Sources: STATE_DIR/claude-work.log ('split: #1728 by W: #A' lines under 24 h
+old name the cards filed) with CARDS_CACHE (the board's cards-v2.json, open or
+closed): planner = title names a key of a planner-ticks.jsonl row, manager =
+the others, N = both,
 STATE_DIR/route-adopted.jsonl (rows {"t"}: adopted in the last 24 h),
 delegate.jsonl (tools/delegate rows {"key", "t", "text", "evidence"}: a line is
 open while no card in CARDS_CACHE, open or closed, names its key in the title),
@@ -13,7 +15,11 @@ read from $PLANNER_STATE_DIR, else ~/.local/state/planner-run, the writer's
 default; not from STATE_DIR).
 A missing or unreadable file shows "unknown" for its part. Never fails:
 any error prints the line with unknown parts and exits 0."""
-import json, os, sys, time
+import json, os, re, sys, time
+
+
+def planner_dir():
+    return os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
 
 
 def rows(path):
@@ -43,11 +49,21 @@ def main(sd, cache):
     def cards():
         with open(cache, encoding="utf-8") as f:
             items = json.load(f)["items"]
-        def names(c):
-            return [x.get("name") if isinstance(x, dict) else x for x in c.get("labels") or []]
-        p0 = [c for c in items if c.get("state") == "OPEN" and "p0-of-1728" in names(c)]
-        mgr = sum(1 for c in p0 if "manager" in names(c))
-        return "P0 cards %d (planner %d, manager %d" % (len(p0), len(p0) - mgr, mgr)
+        nums = set()
+        try:
+            with open(os.path.join(sd, "claude-work.log"), encoding="utf-8", errors="replace") as f:
+                for ln in f:
+                    m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) split: #1728 by [^:]*: (.*)", ln)
+                    if m and now - time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) <= 86400:
+                        nums.update(int(x) for x in re.findall(r"#(\d+)", m.group(2)))
+        except OSError:
+            pass
+        keys = set()
+        for r in part(lambda: rows(os.path.join(planner_dir(), "planner-ticks.jsonl"))) or []:
+            keys.update(k for k in r.get("keys") or [] if isinstance(k, str) and k)
+        mine = [c for c in items if c.get("number") in nums]
+        pl = sum(1 for c in mine if any(k in str(c.get("title") or "") for k in keys))
+        return "P0 cards %d (planner %d, manager %d" % (len(mine), pl, len(mine) - pl)
 
     def adopted():
         return str(sum(1 for r in rows(os.path.join(sd, "route-adopted.jsonl")) if now - r["t"] <= 86400))
@@ -60,8 +76,7 @@ def main(sd, cache):
         return "%d%s" % (len(op), " (oldest %dm)" % ((now - min(op)) // 60) if op else "")
 
     def tick():
-        pd = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
-        r = max(rows(os.path.join(pd, "planner-ticks.jsonl")), key=lambda r: r["t"])
+        r = max(rows(os.path.join(planner_dir(), "planner-ticks.jsonl")), key=lambda r: r["t"])
         return "%s at %s" % (str(r.get("result") or "unknown")[:20],
                              time.strftime("%H:%M %Z", time.localtime(r["t"])))
 
