@@ -14,3 +14,5 @@ Each job says what it does on its line 2 (`# Clock user job (#N): ...`), so addi
 A job that needs to run more often than every 15 min goes in the 1-minute lane, [../user-jobs-fast.d](../user-jobs-fast.d/README.md) (decision 0198).
 
 More jobs move here in later cards.
+
+Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on a 15 min tick.
