@@ -12,10 +12,12 @@ the request says range "today"; tap Chat about this, the chat panel
 opens with the summary in the question box.
 PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
+import atexit
 import datetime as dt
 import importlib.util
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -33,6 +35,7 @@ def check(name, ok, got=None):
 
 
 T = tempfile.mkdtemp(prefix="case-sum-")
+atexit.register(shutil.rmtree, T, True)
 fake = os.path.join(T, "claude")  # fake Haiku: keeps its stdin, answers JSON
 with open(fake, "w") as f:
     f.write("#!/bin/sh\ncat > \"%s/haiku-in\"\necho '{\"result\":\"- did X today\"}'\n" % T)
@@ -156,8 +159,8 @@ with sync_playwright() as p:
     page.route("**/api/case-summary", fake_sum)
     page.goto(base + "/")
     page.wait_for_selector("#list li")
-    page.click("#list li:not(.grp)")
-    page.wait_for_selector("#comments .c")
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
     page.click("#sumb")
     labels = page.eval_on_selector_all("#sumout .smenu button", "e=>e.map(x=>x.textContent)")
     check("menu: four ranges", labels == ["All time", "Today", "Last week", "Since last summary"], labels)

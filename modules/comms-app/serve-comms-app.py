@@ -1917,7 +1917,7 @@ ACTION_WORDS = {
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
     "feedread": "Read an update", "pin": "Pinned", "unpin": "Unpinned",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
-    "picture": "Added a picture", "lookup": "Looked up a link",
+    "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
     "resume": "Resumed all Claudes", "gsu-plan-ok": "Approved the admin plan",
     "browser tap": "Tapped in the browser view", "browser keys": "Typed in the browser view"}
