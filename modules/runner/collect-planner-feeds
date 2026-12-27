@@ -42,7 +42,9 @@ Sources, each one replaceable command (env, run without a shell):
   ci        PLANNER_FEED_CI_CMD     gh run list JSON for main; failed
             runs on the newest head sha -> ci-WORKFLOW
   delegate  PLANNER_FEED_DELEGATE_CMD (default: read
-            STATE_DIR/delegate.jsonl, see tools/delegate) -> its key
+            STATE_DIR/delegate.jsonl, see tools/delegate) -> its key.
+            A later "done" row for a key drops it; so does a key named
+            in any title of the cards hand-over, any state (#3581).
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
 Planner unit (#3364): every command runs with cwd = this repo (gh needs
@@ -158,9 +160,13 @@ STEP_RE = re.compile(r"Manager step from PR \d+:")
 STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 
 
+CARD_TITLES = []       # every title src_cards saw, any state (#3581)
+
+
 def src_cards(_):
     out = []
     for c in json.loads(run("CARDS")):
+        CARD_TITLES.append(c.get("title") or "")
         labels = set(c.get("labels") or [])
         title = c.get("title") or ""
         if (c.get("state") == "OPEN" and c.get("status") == "Queued"
@@ -349,15 +355,17 @@ def src_delegate(state):
                 text = f.read()
         except FileNotFoundError:
             return []
-    out, seen = [], set()
+    out = {}
     for line in text.splitlines():
         if not line.strip():
             continue
         d = json.loads(line)
-        if d["key"] not in seen:
-            seen.add(d["key"])
-            out.append(row(d["key"], "delegate", d["text"], "delegate.jsonl"))
-    return out
+        if d.get("done"):
+            out.pop(d["key"], None)  # a later text row re-adds it
+        elif d["key"] not in out:
+            out[d["key"]] = row(d["key"], "delegate", d["text"],
+                                "delegate.jsonl")
+    return list(out.values())
 
 
 SOURCES = (("plan", src_plan), ("cards", src_cards), ("units", src_units),
@@ -391,7 +399,9 @@ def collect(state, now):
                         "%s: %s" % (type(e).__name__, e), "titles"))
         titles = []
     return [r for r in rows if r["kind"] == "feed-error"
-            or not named(r["key"], titles)]
+            or not named(r["key"], titles)
+            and not (r["kind"] == "delegate"
+                     and named(r["key"], CARD_TITLES))]
 
 
 def main(argv=None):
