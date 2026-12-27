@@ -595,6 +595,43 @@ class HubCursorTest(unittest.TestCase):
         self.assertEqual(len(self.lines()), 2)
         self.assertEqual(x.read_cursor(self.out)[0], 1)
 
+    def test_pass_budget_stops_paging_then_resumes(self):
+        import contextlib
+        import io
+        import time
+        for i in range(6000):
+            self.add("task.created", task_id="t-%d" % i)
+        real = self.get
+
+        def slow(path):
+            if "limit=0" not in path:
+                time.sleep(1)
+            return real(path)
+        old = os.environ.get("EXPORT_PASS_MAX_S")
+        os.environ["EXPORT_PASS_MAX_S"] = "2"
+        err = io.StringIO()
+        t = time.monotonic()
+        try:
+            with contextlib.redirect_stderr(err):
+                x.export_from_hub(self.out, slow, [], [])
+        finally:
+            if old is None:
+                del os.environ["EXPORT_PASS_MAX_S"]
+            else:
+                os.environ["EXPORT_PASS_MAX_S"] = old
+        self.assertLess(time.monotonic() - t, 4)
+        self.assertIn("EXPORT_PASS_MAX_S", err.getvalue())
+        self.assertEqual(len(self.lines()), 2000)
+        self.assertEqual(x.read_cursor(self.out)[0], 2000)
+        x.export_from_hub(self.out, self.get, [], [])
+        self.assertEqual(len(self.lines()), 6000)
+        self.assertEqual(len(set(self.lines())), 6000)
+        self.assertEqual(x.read_cursor(self.out)[0], 6000)
+
+    def test_default_budget_at_most_100(self):
+        os.environ.pop("EXPORT_PASS_MAX_S", None)
+        self.assertLessEqual(x.pass_budget(), 100)
+
     def test_bad_cursor_starts_at_zero(self):
         open(x.cursor_path(self.out), "w").write("{not json")
         self.assertEqual(x.read_cursor(self.out), (0, {}))

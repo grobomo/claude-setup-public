@@ -42,6 +42,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 
 JOURNAL_TASK = "phase5-events"
@@ -321,11 +322,28 @@ HUB_TYPES = ("task.created", "task.claimed", "lease.released", "lease.expired",
 EVENTS_PAGE = 1000  # = hub EVENTS_MAX (modules/hub/routes.py), the largest page
 
 
-def fetch_hub_events(get, after=0, limit=EVENTS_PAGE):
+EXPORT_PASS_MAX_S = 100  # default seconds a run may page hub /events (#3501)
+
+
+def pass_budget():
+    """Seconds for one paging pass: $EXPORT_PASS_MAX_S, else 100."""
+    try:
+        return float(os.environ.get("EXPORT_PASS_MAX_S", EXPORT_PASS_MAX_S))
+    except ValueError:
+        return float(EXPORT_PASS_MAX_S)
+
+
+def fetch_hub_events(get, after=0, limit=EVENTS_PAGE, budget=None):
     """Mapped hub events after id `after`, oldest first, and the last id
     seen: get(path) -> (status, body). Only HUB_TYPES rows are kept, so
-    memory holds the mapped rows, not the 1M heartbeats (#3312)."""
+    memory holds the mapped rows, not the 1M heartbeats (#3312).
+    Paging stops once `budget` seconds (default pass_budget()) are spent:
+    the rows read are returned with the last id read, so the next run
+    goes on from there (#3501, part of #1728). One page is always read."""
     out = []
+    if budget is None:
+        budget = pass_budget()
+    start = time.monotonic()
     while True:
         st, body = get("/events?after=%d&limit=%d" % (after, limit))
         if st != 200:
@@ -335,6 +353,10 @@ def fetch_hub_events(get, after=0, limit=EVENTS_PAGE):
         if page:
             after = page[-1]["id"]
         if len(page) < limit:
+            return out, after
+        if time.monotonic() - start >= budget:
+            print("events export: EXPORT_PASS_MAX_S budget of %gs spent; stopped at hub event id %d,"
+                  " the rest is read next run" % (budget, after), file=sys.stderr)
             return out, after
 
 
