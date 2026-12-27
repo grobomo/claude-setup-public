@@ -31,6 +31,7 @@ c = FakeConsole()
 
 def survey(name, sid, ip, accepted=line):
     d = os.path.join(T, name)
+    sink = os.path.join(T, name + ".sink")
     r = subprocess.run(
         [sys.executable, "-I", os.path.join(M, "run_survey.py"),
          "--driver", "fake",
@@ -39,14 +40,16 @@ def survey(name, sid, ip, accepted=line):
          "--server-id", sid, "--ip", ip,
          "--hostname", "web1.example.test", "--base", c.base,
          "--render-consent", os.path.join(D, "tools", "render-consent"),
-         "--out", d], capture_output=True, text=True)
+         "--sink-file", sink, "--out", d], capture_output=True,
+        text=True)
     p = os.path.join(d, "actions.jsonl")
     lines = open(p).read().splitlines() if os.path.exists(p) else None
-    return r, lines
+    sl = open(sink).read().splitlines() if os.path.exists(sink) else None
+    return r, lines, sl
 
 
 try:
-    r, lines = survey("ok", "srv-1", "203.0.113.10")
+    r, lines, sl = survey("ok", "srv-1", "203.0.113.10")
     t("good run exits 0", r.returncode == 0, (r.returncode, r.stderr))
     t("chain verifies", bool(lines) and verify_chain(lines))
     acts = [json.loads(x)["action"] for x in lines or []]
@@ -58,19 +61,25 @@ try:
       not any(a.startswith(("click", "type")) for a in acts), acts)
     t("no click or type reached the console",
       c.clicks == [] and c.typed == [], (c.clicks, c.typed))
+    t("sink copy holds every actions.jsonl line in order",
+      bool(lines) and sl == lines, (sl, lines))
+    t("sink copy passes verify_chain", bool(sl) and verify_chain(sl))
 
-    r, lines = survey("mm", "srv-2", "203.0.113.10")
+    r, lines, sl = survey("mm", "srv-2", "203.0.113.10")
     acts = [json.loads(x)["action"] for x in lines or []]
     t("wrong IP exits 1", r.returncode == 1, r.returncode)
     t("STOP line says target mismatch on ip",
       any(a.startswith("STOP") and "target mismatch on ip" in a
           for a in acts), acts)
     t("stopped chain still verifies", bool(lines) and verify_chain(lines))
+    t("STOP line reaches the sink", bool(sl) and sl == lines and
+      any("STOP" in json.loads(x)["action"] for x in sl), sl)
 
-    r, lines = survey("bad", "srv-1", "203.0.113.10",
+    r, lines, sl = survey("bad", "srv-1", "203.0.113.10",
                       accepted=line[:-1] + "0")
     t("wrong --accepted exits 2", r.returncode == 2, r.returncode)
     t("wrong --accepted writes no actions.jsonl", lines is None)
+    t("wrong --accepted writes nothing to the sink", sl is None)
 finally:
     c.close()
 sys.exit(1 if fails else 0)

@@ -89,7 +89,17 @@ if python3 -I "$T/survey.py" "$D" "$L" "$T/run" 2>"$T/serr" &&
 then ok "installed run_survey.py runs a fake survey"
 else bad "installed run_survey.py runs a fake survey: $(head -c 300 "$T/serr")"; fi
 
-for n in run_survey.py tools/render-consent providers; do
+for f in pw_driver.py log_sender.py; do
+  if [ -f "$L/$f" ]; then ok "install copies $f (#3475)"
+  else bad "install copies $f (#3475)"; fi
+done
+mkdir "$T/dry"
+if inst "$T/dry" --dry-run && grep -q "log_sender.py" "$T/out" &&
+  grep -q "pw_driver.py" "$T/out"
+then ok "dry-run text names pw_driver.py and log_sender.py"
+else bad "dry-run text names pw_driver.py and log_sender.py"; fi
+
+for n in run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
   mkdir -p "$T/s_$n"; rm -rf "$T/s_$n"; mkdir -p "$T/s_$n/usr/local/lib/console-runner/$(dirname "$n")"
   ln -s "$T/victim" "$T/s_$n/usr/local/lib/console-runner/$n"
   if ! inst "$T/s_$n" && grep -q "refusing symlink" "$T/err" &&
