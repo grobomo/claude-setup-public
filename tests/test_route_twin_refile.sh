@@ -64,7 +64,7 @@ chk "T13 made-0 item does not ask to run board" '[[ $SEC0 != *"tools/board"* && 
 chk "T14 made-0 card is kept" '[[ $K0 == *"Fix Two (part of #9)"* ]]'
 # other answer ("drop") drops the row, no re-file
 rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*
-echo '[{"head":"Fix Two","title":"Fix Two (part of #9)","twin":42,"body":"b","labs":[],"t":'$(date +%s)'}]' >"$STATE_DIR/twin-refused.json"
+echo '[{"head":"Fix Two","title":"Fix Two (part of #9)","twin":42,"body":"b","labs":[],"t":'"$(date +%s)"'}]' >"$STATE_DIR/twin-refused.json"
 chk "T14b row kept before the drop answer" 'grep -q "Fix Two" "$STATE_DIR/twin-refused.json"'
 rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*
 echo "drop: not worth it" >"$T/answer"; N=$(grep -c -- "--not-twin" "$T/board.log")
