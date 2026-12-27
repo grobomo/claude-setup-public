@@ -47,4 +47,20 @@ reset; plan "[L4 planner]"; ROUTE_CARD_CAP=0 tick
 chk "A15 cap 0 adopts nothing" '! grep -q "^adopt " <<<"$ACT" && [[ $OUT == *"adopt #20 refused: card cap reached"* ]]'
 reset; ROUTE_CARD_CAP=1 tick
 chk "A16 cap 1 adopts one" '[[ $(grep -c "^adopt " <<<"$ACT") == 1 ]]'
+# #3368: a Plan made by start-planner-run's render() numbers its items.
+R=$D/modules/runner/start-planner-run
+rplan() { python3 -I - "$R" "$1" >"$T/rp.txt" <<'PY'
+import sys
+from importlib.machinery import SourceFileLoader
+m = SourceFileLoader("spr", sys.argv[1]).load_module()
+print(sys.argv[2] + " " + m.render([{"adopt": 20, "step": "Step two"},
+      {"step": "S", "title": "t", "files": ["f"], "accept": "a"}], 9))
+PY
+  printf 'Card #9: t\n\n[comment by u]\n%s' "$(cat "$T/rp.txt")" >"$T/card.txt"; }
+reset; rplan "[L4 planner]"; tick
+chk "A17 render() plan: numbered line" 'grep -q "^1\. Adopt: #20 (key Step two)" "$T/rp.txt"'
+chk "A18 render() plan adopts #20" '[[ $(grep -c "^adopt 20 9$" <<<"$ACT") == 1 ]]'
+chk "A19 key with space kept" 'grep -q "\"card\": 20, \"key\": \"Step two\"" "$J"'
+reset; printf 'Card #9: t\n\n[comment by u]\n[L4 planner] Plan: x\n1. Adopt: #20 (key )\nx Adopt: #20 (key a)\n' >"$T/card.txt"; tick
+chk "A20 empty key or junk prefix ignored" '! grep -q "^adopt " <<<"$ACT"'
 echo "passed $P failed $F"; [ "$F" = 0 ]
