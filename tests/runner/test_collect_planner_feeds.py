@@ -163,6 +163,18 @@ class T(unittest.TestCase):
         cards = [k for k in self.keys() if k.startswith("card-")]
         self.assertEqual(cards, ["card-10", "card-19"])
 
+    def test_manager_step_card_row(self):
+        step = "Manager step from PR 9: x"
+        cs = [dict(card(9, labels=["manager"]), title=step, body="b" * 500),
+              dict(card(30, labels=["manager"]), title="Other", body="z"),
+              dict(card(31, labels=["manager", "blocked"]), title=step)]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "CARDS2", json.dumps(cs))
+        rows = [r for r in self.feed() if r["card"] in (9, 30, 31)]
+        self.assertEqual([r["key"] for r in rows], ["manager-step-9"])
+        self.assertEqual(rows[0]["kind"], "manager-step")
+        self.assertEqual(rows[0]["fact"], step + " | " + "b" * 300)
+
     def test_cooldown_2h_dropped_25h_back(self):
         self.titles([{"title": "Fix unit-backup.service flaps",
                       "createdAt": iso(2)}])
