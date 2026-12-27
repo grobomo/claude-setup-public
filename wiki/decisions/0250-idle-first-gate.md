@@ -25,4 +25,5 @@ Community opinion, not official docs. Reddit via the broker (#3032), r/Experienc
 - Blocked work should be raised and cleared the same day; sitting blocked for days is the main red flag (strong agreement, top comments 64 and 19 points). Supports gating own work on an idle line.
 - Make the unblocking ask small (mock it, cut scope) rather than waiting (strong agreement). Matches allowing tools/delegate and tools/follow-up while gated.
 - A tech lead is not a manager; check role and authority first (contested). Not a concern here: the manager role owns the board (decision 0069).
+Reddit search link, not reviewed (the broker returned summaries, not thread URLs): https://www.reddit.com/r/ExperiencedDevs/search/?q=unblock+teammates+before+own+work&restrict_sr=1
 Stack Exchange: not read (search tools refuse the domain). Search link, not reviewed: https://workplace.stackexchange.com/search?q=manager+unblock+team+first
