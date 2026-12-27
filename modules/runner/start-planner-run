@@ -156,9 +156,11 @@ def pinned_cards():
 
 
 def missing_pins(cards, routed):
-    """#3439: sorted pinned cards with no startable pin-of-N card."""
+    """#3439: sorted pinned cards with fewer than PIN_SPARE startable
+    pin-of-N cards (#3530: one spare, so the next pin card is ready)."""
     return sorted(n for n in pinned_cards()
-                  if not worker_card.pin_supply(cards, n, set(routed or ())))
+                  if len(worker_card.pin_supply(cards, n, set(routed or ())))
+                  < worker_card.PIN_SPARE)
 
 
 def tag_pins(items, missing, starved):

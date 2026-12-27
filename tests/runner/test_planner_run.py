@@ -417,7 +417,7 @@ class T(unittest.TestCase):
 
     def test_draft_timeout_leaves_headroom_under_runtime_max(self):
         mod = SourceFileLoader("spr6", START).load_module()
-        job = open(os.path.join(REPO, "modules", "clock", "user-jobs.d",
+        job = open(os.path.join(REPO, "modules", "clock", "user-jobs-fast.d",
                                 "planner-run")).read()
         import re
         mx = int(re.search(r"RuntimeMaxSec=(\d+)", job).group(1))

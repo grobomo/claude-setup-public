@@ -42,7 +42,7 @@ ITEMS = [{"step": "S1", "title": "first thing", "files": ["a"],
 
 
 class PinItems(unittest.TestCase):
-    def tick(self, cards, pinned=20, items=ITEMS, standby=0):
+    def tick(self, cards, pinned=20, items=ITEMS, standby=0, routes=()):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         cf = os.path.join(d, "cards.json")
@@ -53,7 +53,7 @@ class PinItems(unittest.TestCase):
         for i in range(standby):
             w[f"s{i}"] = {"state": "p0-standby"}
         hb = os.path.join(d, "hb.json")
-        wj(hb, {"time": time.time(), "routes": [], "workers": w})
+        wj(hb, {"time": time.time(), "routes": [{"card": r} for r in routes], "workers": w})
         os.environ.update(
             PLANNER_CARDS_CMD="cat " + cf, PLANNER_ROUTER_STATE=hb,
             PLANNER_FEEDS_CMD="true", PLANNER_COMMENTS_CMD="true",
@@ -73,11 +73,30 @@ class PinItems(unittest.TestCase):
     def test_startable_pin_card_gives_no_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
                          card(30, ["worker-ok", "pin-of-20"]),
+                         card(36, ["worker-ok", "pin-of-20"]),
                          card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"]),
                          card(33, ["p0-of-1728"]), card(34, ["p0-of-1728"]),
                          card(35, ["p0-of-1728"])])
         self.assertNotIn("pin-of-20)", out)
         self.assertIn("not starved", out)
+
+    def test_one_startable_pin_card_still_missing(self):  # #3530
+        out = self.tick([card(20, ["worker-ok"], "Now"),
+                         card(30, ["worker-ok", "pin-of-20"])])
+        self.assertEqual(out.count("(pin-of-20)"), 1, out)
+
+    def test_two_startable_pin_cards_not_missing(self):  # #3530
+        out = self.tick([card(20, ["worker-ok"], "Now"),
+                         card(30, ["worker-ok", "pin-of-20"]),
+                         card(36, ["worker-ok", "pin-of-20"])])
+        self.assertNotIn("(pin-of-20)", out)
+
+    def test_routed_pin_card_does_not_count(self):  # #3530
+        out = self.tick([card(20, ["worker-ok"], "Now"),
+                         card(30, ["worker-ok", "pin-of-20"]),
+                         card(36, ["worker-ok", "pin-of-20"])],
+                        routes=[36])
+        self.assertEqual(out.count("(pin-of-20)"), 1, out)
 
     def test_not_starved_posts_only_the_pin_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
