@@ -1,8 +1,9 @@
 #!/bin/bash
-# shellcheck disable=SC2016,SC2034  # eval strings use the vars
+# shellcheck disable=SC2016,SC2034,SC2317  # eval strings use the vars
 # wiki/queue/2728.steps (#2728, card MP of #1728): the plan builds,
-# pins all five files at their hashes, runs the cgroup check before
-# the root installer, and fails without the modules/runner/ prefix.
+# pins all six files at their hashes, installs the no-pam-session
+# sudoers file before the cgroup check, runs the check before the
+# root installer, and fails without the modules/runner/ prefix.
 set -u
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
@@ -32,13 +33,49 @@ plan() {
 }
 out=$(plan good); rc=$?
 ok "plan builds (rc $rc)" '[ $rc = 0 ]' || printf '%s\n' "$out" | tail -5
-ok "five gsu-file lines" '[ "$(grep -c "^gsu-file " "$D/$S")" = 5 ]'
+ok "six gsu-file lines" '[ "$(grep -c "^gsu-file " "$D/$S")" = 6 ]'
+V=modules/runner/sudoers-runner-no-pam-session.draft
 for f in modules/runner/install-runner-units-root.sh \
     modules/runner/runner.service.draft modules/runner/runner.timer.draft \
+    modules/runner/sudoers-runner-no-pam-session.draft \
     tests/live/check-runner-run-cgroup.sh tools/as-worker; do
   h=$(sha256sum "$D/$f" | cut -d' ' -f1)
-  ok "$f pinned at its hash" 'grep -qx "gsu-file $f /opt/claude-setup/$f $h" "$D/$S"'
+  dst=/opt/claude-setup/$f
+  [ "$f" = "$V" ] && dst=/etc/sudoers.d/runner-no-pam-session
+  ok "$f pinned at its hash" 'grep -qx "gsu-file $f $dst $h" "$D/$S"'
 done
+# visudo lives in sbin and CI images may lack it: skip, say so
+VS=$(PATH="$PATH:/usr/sbin:/sbin" command -v visudo || true)
+if [ -n "$VS" ]; then
+  # visudo -cf on a copy: exit 0 is the only pass. "out:" lines survive
+  # run-local-tests' failure filter (it keeps FAIL and "out:" lines).
+  vcheck() {
+    local t; t=$(mktemp); cp "$1" "$t"; chmod 440 "$t"
+    vo=$("$VS" -cf "$t" 2>&1); vr=$?; rm -f "$t"
+    printf '%s\n' "$vo" | sed 's/^/       out: visudo: /'
+  }
+  vver=$("$VS" --version 2>&1 | head -1); echo "       out: visudo version: $vver"
+  vcheck "$D/$V"
+  if [ $vr -ne 0 ] && printf '%s' "$vver" | grep -qi "sudo-rs"; then
+    echo "skip: visudo here is sudo-rs (rc $vr); it is not the sudo the draft targets, syntax unchecked"
+  else
+    ok "sudoers draft passes visudo -cf (rc $vr)" '[ $vr -eq 0 ]'
+    # mutation: a misspelled option must fail visudo
+    MV=$(mktemp); sed 's/!pam_session/!pam_sesion/' "$D/$V" > "$MV"
+    vcheck "$MV"; rm -f "$MV"
+    ok "mutation: misspelled option fails visudo" '[ $vr -ne 0 ]'
+  fi
+else
+  echo "skip: visudo not installed; sudoers syntax unchecked"
+fi
+ok "sudoers draft: one Defaults> line, !pam_session, workers" '[ "$(grep -c "^Defaults>" "$D/$V")" = 1 ] && grep -Eq "^Defaults>claude2,claude3,claude4,claude5 !pam_session$" "$D/$V"'
+# line number of the gsu-file step for the sudoers file vs the check
+ln() { grep -n "$1" "${2:-$D/$S}" | head -1 | cut -d: -f1; }
+ok "sudoers install comes before the cgroup check" '[ "$(ln "^gsu-file $V")" -lt "$(ln "^/opt.*check-runner-run-cgroup")" ]'
+ok "installer runs after the cgroup check" '[ "$(ln "^/opt.*check-runner-run-cgroup")" -lt "$(ln "^/opt.*install-runner-units-root")" ]'
+mv=$(mktemp); awk '/^gsu-file modules.runner.sudoers/{s=$0;next} {print} /^\/opt.*check-runner-run-cgroup/{print s}' "$D/$S" > "$mv"
+ok "mutation: sudoers install moved after the check is caught" '[ "$(ln "^gsu-file $V" "$mv")" -gt "$(ln "^/opt.*check-runner-run-cgroup" "$mv")" ]'
+rm -f "$mv"
 C=/opt/claude-setup/tests/live/check-runner-run-cgroup.sh
 I=/opt/claude-setup/modules/runner/install-runner-units-root.sh
 ok "both run lines are planned" 'printf "%s\n" "$out" | grep -q "check-runner-run-cgroup.sh claude claude2" && printf "%s\n" "$out" | grep -q "install-runner-units-root.sh claude"'

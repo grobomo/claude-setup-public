@@ -1,0 +1,2 @@
+# Runner (#3383, part of #1728): no PAM session when sudo runs a command AS a worker account, so the command stays in the runner's cgroup (check-runner-run-cgroup.sh). Install: wiki/queue/2728.steps.
+Defaults>claude2,claude3,claude4,claude5 !pam_session
