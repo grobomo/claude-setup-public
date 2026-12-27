@@ -30,6 +30,11 @@ Sources, each one replaceable command (env, run without a shell):
             STATE_DIR/delegate.jsonl, see tools/delegate) -> its key
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
+Planner unit (#3364): every command runs with cwd = this repo (gh needs
+a git repo), the titles call names the board repo (-R, as tools/board),
+pain gets PAIN_INPUTS_DIR=/run/pain-inputs (decision 0186) unless set,
+and the whole run keeps under DEADLINE_S (start-planner-run kills it
+at 60 s): each command gets only the time left.
 A source that fails (exit, timeout, bad output) gives one row of kind
 feed-error; the run still exits 0. Exit 2 only if the feed file cannot
 be written. Stdlib only.
@@ -48,6 +53,12 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 DAY = 86400
+DEADLINE_S = 50        # start-planner-run SHORT_TIMEOUT_S is 60
+PAIN_BUDGET_S = 20     # run-pain-detectors PAIN_DETECT_BUDGET
+PAIN_INPUTS = "/run/pain-inputs"  # decision 0186
+START = time.monotonic()
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import board_repo  # noqa: E402  the repo tools/board reads (#1689)
 DROP_LABELS = {"blocked", "manager"}
 # Card NQ (#3356, #1728): file-role-cards.py labels role cards manager;
 # a "role:" label keeps the card (blocked and the statuses still drop it).
@@ -66,10 +77,24 @@ DEFAULTS = {
 }
 
 
+def default_cmd(name):
+    cmd = DEFAULTS[name]
+    if name == "TITLES" and board_repo.board_repo():
+        cmd += " -R " + board_repo.board_repo()
+    return cmd
+
+
 def run(name):
-    cmd = os.environ.get("PLANNER_FEED_%s_CMD" % name) or DEFAULTS[name]
+    cmd = os.environ.get("PLANNER_FEED_%s_CMD" % name) or default_cmd(name)
+    env = dict(os.environ)
+    env.setdefault("PAIN_INPUTS_DIR", PAIN_INPUTS)
+    env.setdefault("PAIN_DETECT_BUDGET", str(PAIN_BUDGET_S))
+    env.setdefault("PAIN_DETECT_TIMEOUT", "5")
+    left = DEADLINE_S - (time.monotonic() - START)
+    if left < 1:
+        raise RuntimeError("no time left (%d s run cap)" % DEADLINE_S)
     p = subprocess.run(shlex.split(cmd), capture_output=True, text=True,
-                       timeout=300, errors="replace")
+                       timeout=left, errors="replace", cwd=REPO, env=env)
     if p.returncode:
         tail = " ".join(p.stderr.strip().splitlines()[-3:])
         raise RuntimeError("%s exit %d %s" % (cmd.split()[0], p.returncode, tail))
@@ -172,7 +197,7 @@ def src_cases(_):
         if c.get("state") == "closed":
             continue
         out.append(row("case-%s" % c["id"], "case",
-                       "%s case %s, state %s: %.80s" % (
+                       "%s case %s, state %s: %.200s" % (
                            c.get("kind"), c["id"], c.get("state"),
                            c.get("text") or ""), "hub"))
     return out

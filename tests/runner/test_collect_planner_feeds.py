@@ -161,6 +161,51 @@ class T(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("cases: skipped", p.stderr)
 
+    def test_planner_unit_defaults(self):
+        """#3364: cwd /, default ci, titles and pain commands, a gh that
+        fails outside a git repo: no feed-error rows."""
+        bin_ = os.path.join(self.d, "bin")
+        os.mkdir(bin_)
+        log = os.path.join(self.d, "gh.log")
+        gh = os.path.join(bin_, "gh")
+        with open(gh, "w") as f:
+            f.write("#!/bin/sh\necho \"$*\" >> %s\n"
+                    "git rev-parse --git-dir >/dev/null 2>&1 || exit 1\n"
+                    "echo '[]'\n" % log)
+        os.chmod(gh, 0o755)
+        sensors = os.path.join(self.d, "sensors")
+        os.mkdir(sensors)
+        for k in ("CI", "TITLES", "PAIN"):
+            del self.env["PLANNER_FEED_%s_CMD" % k]
+        self.env.pop("PAIN_INPUTS_DIR", None)
+        self.env.update(PATH=bin_ + os.pathsep + self.env["PATH"],
+                        PAIN_SENSOR_DIR=sensors, REPO="owner/board",
+                        BOARD_CONFIG=os.path.join(self.d, "none.env"))
+        t0 = time.monotonic()
+        p = subprocess.run([FEEDS, "--state-dir", self.state], env=self.env,
+                           cwd="/", capture_output=True, text=True,
+                           timeout=60)
+        self.assertLess(time.monotonic() - t0, 60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(p.stdout.strip()) as f:
+            rows = [json.loads(l) for l in f]
+        errs = [r for r in rows if r["kind"] == "feed-error"]
+        self.assertEqual(errs, [])
+        with open(log) as f:
+            calls = f.read()
+        self.assertIn("run list", calls)
+        self.assertIn("issue list", calls)
+        self.assertIn("-R owner/board", calls)
+
+    def test_case_fact_keeps_200_chars(self):
+        text = "x" * 150 + "TAIL" + "y" * 100
+        self.env["PLANNER_FEED_CASES_CMD"] = "cat " + self.write(
+            "CASES3", json.dumps({"cases": [
+                {"id": "c-9", "kind": "k", "state": "open", "text": text}]}))
+        fact = [r for r in self.feed() if r["key"] == "case-c-9"][0]["fact"]
+        self.assertIn("TAIL", fact)
+        self.assertNotIn("y" * 100, fact)
+
     def test_usage(self):
         p = subprocess.run([FEEDS, "--help"], capture_output=True, text=True)
         self.assertIn("--state-dir", p.stdout)
