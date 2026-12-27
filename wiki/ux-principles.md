@@ -255,3 +255,8 @@ iOS lets a Home Screen app ask for notification permission only from a user acti
 
 Test: [test_deadline_push.py](../modules/comms-app/tests/test_deadline_push.py) checks that `requestPermission` appears only after the click listener in push.js, that the push service worker sets the badge, and that a pain-signal file alone sends no push.
 
+
+## A new message never moves a reader who scrolled up (#3415)
+In a chat, a new message keeps the reader's place when they have scrolled up (more than 40 px from the end). A round jump-to-bottom button (44 px or more) appears at the bottom right, just above the reply box, with a badge at its top left that counts the new messages since the reader scrolled up. A tap scrolls to the end and hides the button and the badge, so does scrolling there by hand. A reader at the bottom still follows new messages with no button. A jump to the end under a reader who is reading old messages loses their place; the button gives them the choice (same idea as Signal and WhatsApp).
+
+Test: [test_chat_jump_button.py](../modules/comms-app/tests/test_chat_jump_button.py): text checks in the pre-push run, and a 375 px browser run in take-screenshots.sh (button without badge when scrolled up, scrollTop unchanged, badge 1 then 2 at the top left, tap scrolls and hides, auto-scroll at the bottom, size >= 44). Mutation: `run-mutation` putting `B.scrollTop=B.scrollHeight` in place of `B.scrollTop=st` FAILS.
