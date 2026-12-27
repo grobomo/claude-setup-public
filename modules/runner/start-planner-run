@@ -70,8 +70,10 @@ DRAFT_TIMEOUT_S = 1500  # #3365: clock job RuntimeMaxSec is 2100: 600 s headroom
 SHORT_TIMEOUT_S = 60   # every other subprocess
 CARDS_TIMEOUT_S = SHORT_TIMEOUT_S  # #3399: per try; 2 tries at most
 REVISE_TIMEOUT_S = 300  # #3367: one reword call after a gate refusal
-# #3367: draft + revise + two posts must stay under RuntimeMaxSec 2100
-assert DRAFT_TIMEOUT_S + REVISE_TIMEOUT_S + 2 * SHORT_TIMEOUT_S < 2100
+# #3367: draft + revise + two posts + two cards tries (#3406) must stay
+# under RuntimeMaxSec 2100
+assert (DRAFT_TIMEOUT_S + REVISE_TIMEOUT_S + 2 * SHORT_TIMEOUT_S
+        + 2 * CARDS_TIMEOUT_S < 2100)
 GATE_REFUSED = "refused by the evidence gate"
 COMMENTS_KEPT = 40
 # Card NR (#3357, #1728): the draft timed out at 900 s on a 536 kB
