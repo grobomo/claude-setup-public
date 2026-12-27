@@ -128,7 +128,7 @@ class T(unittest.TestCase):
 
     def test_timeout_sum_fits_runtime_max(self):
         m = load()
-        job = open(os.path.join(REPO, "modules", "clock", "user-jobs.d",
+        job = open(os.path.join(REPO, "modules", "clock", "user-jobs-fast.d",
                                 "planner-run")).read()
         mx = int(re.search(r"RuntimeMaxSec=(\d+)", job).group(1))
         worst = (2 * m.CARDS_TIMEOUT_S + m.DRAFT_TIMEOUT_S
