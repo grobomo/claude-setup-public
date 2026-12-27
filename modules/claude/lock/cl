@@ -92,6 +92,10 @@ if ! flock -n 9; then
     refuse
   fi
 fi
+# Renewed login (#3382): use the setup token when its file is readable.
+# Env only: never on a command line (no tmux -e, no argv).
+TOKEN_FILE=$HOME/.config/claude-setup/claude-oauth-token
+if [ -r "$TOKEN_FILE" ]; then CLAUDE_CODE_OAUTH_TOKEN=$(cat "$TOKEN_FILE"); export CLAUDE_CODE_OAUTH_TOKEN; fi
 log "START $*"
 "$CLAUDE_BIN" "$@" 9>&-
 rc=$?
