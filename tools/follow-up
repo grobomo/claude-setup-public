@@ -24,7 +24,7 @@ field() { sed -n "s/^$2=//p" "$1" | head -1; }
 cmd=${1:-}; [ $# -ge 1 ] && shift
 case $cmd in
 add)
-  card= claim= check= due=
+  card='' claim='' check='' due=''
   while [ $# -ge 2 ]; do case $1 in
     --card) card=$2;; --claim) claim=$2;; --check) check=$2;; --due) due=$2;; *) usage;; esac; shift 2; done
   [ $# = 0 ] && [ -n "$card" ] && [ -n "$claim" ] && [ -n "$check" ] && [ -n "$due" ] || usage
