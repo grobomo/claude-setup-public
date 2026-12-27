@@ -628,6 +628,25 @@ class Sweep:
             json.dump(self.seen, f)
         os.replace(self.seen_path + ".tmp", self.seen_path)
 
+    def done_line(self, n):
+        """#3425: "Done: merged PR N as SHA" + "Evidence: SHA", or "" when
+        GitHub does not answer (the verify then posts only the steps).
+        The claim gate checks a sha with git cat-file, so fetch it first;
+        a URL as evidence reads as "unclear" to the gate."""
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo,
+                       "--json", "mergeCommit")
+        try:
+            d = json.loads(out) if rc == 0 else {}
+            sha = (d.get("mergeCommit") or {}).get("oid") or ""
+        except (ValueError, AttributeError):
+            return ""
+        if not sha:
+            return ""
+        if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            return ""
+        call("git", "-C", os.path.dirname(HERE), "fetch", "-q", "origin", sha)
+        return f"Done: merged PR {n} as {sha}\nEvidence: {sha}"
+
     def verify(self, who, n, card):
         """Move the merged card to Verify with the PR's test steps (#451)."""
         rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
@@ -635,12 +654,18 @@ class Sweep:
             steps = test_section(json.loads(out).get("body")) if rc == 0 else ""
         except (ValueError, AttributeError):
             steps = ""
+        done = self.done_line(n)
         if steps:
             fd, path = tempfile.mkstemp(prefix="merge-sweep-steps-")
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(steps + "\n")
-                vrc, _, verr = call_err(self.board, "verify", card, "--test", path)
+                vrc, _, verr = call_err(self.board, "verify", card, "--test", path,
+                                           *(["--done", done] if done else []))
+                if vrc and done:  # the done line must never block the move
+                    log(f"{who}: verify with --done failed (rc {vrc}){why(verr)};"
+                        " retrying without it")
+                    vrc, _, verr = call_err(self.board, "verify", card, "--test", path)
             finally:
                 os.unlink(path)
         else:
