@@ -24,12 +24,14 @@ check "2 all files missing: hook exits 0" '[ "$rc" = 0 ]'
 now=$(date +%s)
 cat > "$T/cards.json" <<JSON
 {"items": [
- {"number": 1, "state": "OPEN", "title": "x", "labels": ["p0-of-1728"]},
- {"number": 2, "state": "OPEN", "labels": [{"name": "p0-of-1728"}, {"name": "manager"}]},
- {"number": 3, "state": "OPEN", "labels": ["p0-of-1728"]},
- {"number": 4, "state": "CLOSED", "labels": ["p0-of-1728"]},
- {"number": 5, "state": "OPEN", "labels": ["other"]}]}
+ {"number": 11, "state": "OPEN", "title": "#11 plan-key-aa job", "labels": ["p0-of-1728"]},
+ {"number": 12, "state": "CLOSED", "title": "#12 other job", "labels": []},
+ {"number": 13, "state": "OPEN", "title": "#13 plan-key-aa old", "labels": ["p0-of-1728"]}]}
 JSON
+stamp() { date -d "@$((now-$1))" '+%F %T'; }
+{ echo "$(stamp 7200) split: #1728 by claude1: #11"
+  echo "$(stamp 108000) split: #1728 by claude2: #13"
+  echo "$(stamp 60) split: #99 by claude2: #12"; } > "$STATE_DIR/claude-work.log"
 printf '{"t": %s}\n{"t": %s}\n{"t": %s}\n' $((now-100)) $((now-90000)) $((now-5)) > "$STATE_DIR/route-adopted.jsonl"
 # real writers: tools/delegate rows and start-planner-run log_row rows
 DEL=$HERE/../../../tools/delegate
@@ -42,7 +44,7 @@ ld = importlib.machinery.SourceFileLoader("spr", sys.argv[1])
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("spr", ld)); ld.exec_module(m)
 n = int(sys.argv[3])
 m.log_row(sys.argv[2], "skipped", now=n - 3000)
-m.log_row(sys.argv[2], "posted", keys=["k"], now=n - 60)
+m.log_row(sys.argv[2], "posted", keys=["plan-key-aa"], now=n - 60)
 PY
 # card 9 (closed) names k2 in its title: only k1 is open
 python3 - "$T/cards.json" "$k2" <<'PY'
@@ -52,16 +54,21 @@ d["items"].append({"number": 9, "state": "CLOSED", "title": "#9 Do it " + sys.ar
 json.dump(d, open(sys.argv[1], "w"))
 PY
 run
-want="- Planner 24h: P0 cards 3 (planner 2, manager 1, adopted 2); delegate open 1 (oldest 0m); last tick posted at $(date -d @$((now-60)) '+%H:%M %Z')"
+want="- Planner 24h: P0 cards 1 (planner 1, manager 0, adopted 2); delegate open 1 (oldest 0m); last tick posted at $(date -d @$((now-60)) '+%H:%M %Z')"
 check "3 all files: full line" '[ "$line" = "$want" ]'
 check "4 all files: exit 0" '[ "$rc" = 0 ]'
 
 check "5 ticks are read from PLANNER_STATE_DIR, not STATE_DIR" '[ ! -e "$STATE_DIR/planner-ticks.jsonl" ]'
 rm -f "$STATE_DIR/delegate.jsonl"
 run
-check "6 one file missing: only its part is unknown" 'case "$line" in *"P0 cards 3 "*"delegate open unknown; last tick posted at"*) true ;; *) false ;; esac'
+check "6 one file missing: only its part is unknown" 'case "$line" in *"P0 cards 1 "*"delegate open unknown; last tick posted at"*) true ;; *) false ;; esac'
 printf 'garbage\n' > "$PLANNER_STATE_DIR/planner-ticks.jsonl"
 run
 check "7 garbage file: unknown, exit 0" 'case "$line" in *"last tick unknown") [ "$rc" = 0 ] ;; *) false ;; esac'
 
+# card 11 filed 2 h ago is planner; a manager card has no key in its title
+sed -i 's/plan-key-aa job/plain job/' "$T/cards.json"
+printf '{"t": %s, "keys": ["plan-key-aa"]}\n' "$now" > "$PLANNER_STATE_DIR/planner-ticks.jsonl"
+run
+check "8 title without a key: manager" 'case "$line" in *"P0 cards 1 (planner 0, manager 1,"*) true ;; *) false ;; esac'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
