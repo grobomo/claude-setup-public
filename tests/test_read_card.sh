@@ -104,4 +104,29 @@ out="calls $n_new/$n_old"
 check "13 50 comments, 2 with reactions: 2 calls (#2470)" '[ "$n_new" -eq 2 ]'
 check "14 no reactions field: every comment still called" '[ "$n_old" -eq 50 ]'
 check "15 output same as with every call made" '[ "$new" = "$old" ] && [ "$(grep -c "+1 by you" <<<"$new")" -eq 2 ]'
+# #3579: a quoting comment shows its own lines first.
+cat > "$T/ghq" <<'EOS'
+#!/bin/sh
+for a; do p=$a; done
+case $p in
+  */issues/4) echo '[{"title":"T","body":"B","user":{"login":"o"}}]' ;;
+  */issues/4/comments)
+    if [ "$MODE" = plain ]; then b='hello\nworld'
+    elif [ "$MODE" = allq ]; then b='> a\n> b'
+    else b='[user1] > quoted plan line'; i=0
+      while [ $i -lt 40 ]; do b="$b\n> q$i"; i=$((i+1)); done
+      b="$b\nplease resume the workers"; fi
+    printf '[[{"id":1,"body":"%s","user":{"login":"w"},"reactions":{"total_count":0}}]]\n' "$b" ;;
+  *) echo '[[]]' ;;
+esac
+EOS
+chmod +x "$T/ghq"
+out=$(GH=$T/ghq "$ROOT/tools/read-card" 4 2>&1)
+after=$(sed -n '/^\[comment by w\]/,$p' <<<"$out" | sed -n '2,4p')
+check "16 quoting comment: OWN WORDS in first 3 lines" '[[ "$after" == *"OWN WORDS (not the quote):"* && "$after" == *"please resume the workers"* ]]'
+check "17 full body still follows" '[[ "$out" == *"> q39"* ]]'
+out=$(MODE=plain GH=$T/ghq "$ROOT/tools/read-card" 4 2>&1)
+check "18 no quote: no OWN WORDS, same as before" '[[ "$out" != *"OWN WORDS"* && "$out" == *"[comment by w]"$'"'"'\n'"'"'"hello"* ]]'
+out=$(MODE=allq GH=$T/ghq "$ROOT/tools/read-card" 4 2>&1)
+check "19 all-quote comment: no OWN WORDS" '[[ "$out" != *"OWN WORDS"* && "$out" == *"> b"* ]]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
