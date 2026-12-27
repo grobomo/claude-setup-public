@@ -1405,12 +1405,14 @@ def chat(text, sid, pics=()):
         return 429, {"error": "busy: one chat at a time, try again"}
     try:
         m = WEB_URL.search(text)
-        # WEB_TURN=1 switches it on (off by default until phase 3, the
-        # real fetcher); off: a link goes to the normal turn as before.
-        if m and not pics and os.environ.get("WEB_TURN") == "1":
+        # #1276: on by default, a sent link is read in this turn.
+        # WEB_TURN=0 switches it off (a link then goes to the normal turn).
+        if m and not pics and os.environ.get("WEB_TURN") != "0":
             code, res = web_turn(text, m.group(0))
             if code == 200:
                 res["sid"] = sid  # the caller's session stays as it was
+            else:  # never silence: the chat shows "failed: <this line>"
+                res = {"error": "could not read that link: " + str(res.get("error", "lookup failed"))}
             return code, res
         os.makedirs(RECEPTION, exist_ok=True)
         saved = chat_save_pics(pics) if pics else []
