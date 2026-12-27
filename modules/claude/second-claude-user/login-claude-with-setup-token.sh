@@ -38,7 +38,7 @@ echo
 # Quote CLAUDE for the inner shell.
 QC=$(printf "'%s'" "$(printf '%s' "$CLAUDE" | sed "s/'/'\\\\''/g")")
 set +e
-{ timeout -k 2 "$WAIT" script -qfec \
+{ timeout --foreground -k 2 "$WAIT" script -qfec \
   "stty cols 1000 rows 50 2>/dev/null; exec $QC setup-token" /dev/null
   echo $? >"$RCF"; } | tee "$RAW" | python3 -Iu -c '
 import re, sys
