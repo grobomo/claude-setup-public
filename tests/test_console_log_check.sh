@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #3492: log_sender.py check compares a session's local audit log
 # with the log-host (syslog) copy. Cases: match, edited line, dropped
-# last line, extra line, wrong --final, missing file.
+# last line, extra line, wrong --final, missing file, empty local log (#3505).
 # Usage: bash tests/test_console_log_check.sh
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -92,5 +92,12 @@ rc, o = chk("x", lines, received=os.path.join(T, "nope"))
 t("missing received exits 2", rc == 2, (rc, o))
 rc, o = chk("same", lines, local=os.path.join(T, "nope"))
 t("missing local exits 2", rc == 2, (rc, o))
+empty = os.path.join(T, "empty-local")
+open(empty, "w").close()
+rc, o = chk("empty-recv", [], local=empty)
+t("empty local + empty received: exit 2, says local log is empty",
+  rc == 2 and "local log is empty" in o, (rc, o))
+rc, o = chk("empty-recv2", [], local=L)
+t("local with lines + empty received exits 1", rc == 1, (rc, o))
 sys.exit(1 if fails else 0)
 PY
