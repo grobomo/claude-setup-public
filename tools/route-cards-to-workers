@@ -917,6 +917,29 @@ def login_missing(w):
     return True
 
 
+def read_pins():
+    """#3384: {worker: card} from STATE_DIR/PIN/WORKER (tools/pin-worker).
+    A file that is not a card number is ignored."""
+    d = os.path.join(env("STATE_DIR", STATE), "PIN")
+    out = {}
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return out
+    for w in names:
+        try:
+            with open(os.path.join(d, w)) as f:
+                out[w] = int(f.read().strip().lstrip("#"))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def pin_card(x, n):
+    """#3384: x is card n or labelled pin-of-n."""
+    return x["number"] == n or f"pin-of-{n}" in x.get("labels", [])
+
+
 def p0_dir():
     return env("STATE_DIR", STATE)
 
@@ -4441,7 +4464,15 @@ class Router:
     def may(self, w, x, p0):
         """#382: may worker w start card x (during P0 only P0 cards; #555:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
-        return ((not p0 or p0_card(x, p0)) and not worker_card.not_for(x.get("labels", []), w)
+        pins = getattr(self, "pins", None) or {}
+        if w in pins:  # #3384: pinned: only its card, P0 or not
+            if not pin_card(x, pins[w]):
+                return False
+        elif any(pin_card(x, n) for v, n in pins.items() if v != w):
+            return False  # another worker's pinned card
+        elif p0 and not p0_card(x, p0):
+            return False
+        return (not worker_card.not_for(x.get("labels", []), w)
                 and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
                 and not self.remote_for_local(w, x))
 
@@ -4718,11 +4749,13 @@ class Router:
         since = queued_since(pool, now, self.dry)  # #1243: First's 2 h cap
         pool = worker_card.first_order(pool, lambda c: c.get("labels", []),
                                        lambda c: now - since.get(c["number"], now))
+        self.pins = read_pins()  # #3384
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
                 continue
-            if w in self.deferred:  # a fix on its own PR beats a new card
+            pin = self.pins.get(w)
+            if w in self.deferred and (pin is None or self.deferred[w][0] == pin):  # a fix on its own PR beats a new card
                 self.fix(self.deferred[w][0], w, self.deferred[w][1], now, self.deferred[w][2])
                 if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                   (w,)).fetchone():
@@ -4765,6 +4798,11 @@ class Router:
                 v["state"] = "exam-failed"
                 continue
             if not any(self.may(w, x, p0) for x in pool):
+                if pin is not None:  # #3384: no split, no fix of another PR
+                    print(f"{w}: pinned to #{pin}, nothing to start: pinned")
+                    v["state"] = "pinned"
+                    v["why"] = f"pinned to #{pin}"
+                    continue
                 if p0 and w in self.p0_rebase:  # #1498: p0-standby: rebase its own PR
                     c_, p_, x_ = self.p0_rebase.pop(w)
                     print(f"{w}: no P0 card to start; standby-fix #{c_}")
@@ -4808,7 +4846,9 @@ class Router:
                 if x["number"] not in self.adopted:  # an adopted PR is no failure
                     v["cards"].append(x["number"])
             else:
-                if not v["cards"]:  # only adopted PRs: nothing failed
+                if not v["cards"] and pin is not None:  # #3384
+                    v["state"] = "pinned"
+                elif not v["cards"]:  # only adopted PRs: nothing failed
                     v["state"] = "p0-standby" if p0 else "no-cards"
                     v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
                     self.p0_sub(v, cards, p0)  # #1572
