@@ -534,5 +534,16 @@ check "CD4 #3393 done TEXT on a p0 item without a card is not refused as chat" '
 $S add-local p0 "P0 #9: all hands" "x" >/dev/null
 out=$($S "done" 4 "acked" 2>&1); rc=$?
 check "CD5 #3393 done TEXT on a p0 item naming #9 takes the p0 path, no chat hint, no IndexError" '[[ "$out" != *"local chat item"* && "$out" != *"IndexError"* && "$out" != *Traceback* ]]'
+# #3407: own words before a long quote
+Q=$(python3 -c "print('[user1] see below'); print('\n'.join('> quoted line %d' % i for i in range(40))); print('Why is the app slow?')")
+$S add-local chat "quote" "$Q" >/dev/null
+$S add-local chat "plain" "no quote here" >/dev/null
+out=$($S next 2>&1)
+Hd=${out%%quoted line 0*}
+check "OW1 #3407 quoted post: USER WROTE header and question come before the first quote line" '[[ "$Hd" == *"USER WROTE (not the quote):"* && "$Hd" == *"Why is the app slow?"* ]]'
+id=$(printf "%s" "$out" | sed -n "s/^ITEM \([0-9]*\) .*/\1/p")
+$S defer "$id" "later" >/dev/null 2>&1
+out=$($S next 2>&1)
+check "OW2 #3407 body with no > line: unchanged, no header" '[[ "$out" == *"no quote here"* && "$out" != *"USER WROTE"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
