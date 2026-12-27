@@ -514,12 +514,13 @@ TICKS_NAME = "router-worker-ticks.jsonl"
 TICKS_MAX_BYTES = 1_000_000  # #1399: keep the newest half past this
 
 
-def log_ticks(path, v, queued_ok, now):
+def log_ticks(path, v, queued_ok, now, startable=None):
     """#1399 item 7: one row per worker per tick, {"t","w","state","why",
     "queued_ok"}, for tools/measure-worker-busy --causes. Own file, not
     router-history.jsonl: wake-idle-claude.sh trims that one by line
     count and per-worker rows would flush its 2-day heartbeats. Bounded:
-    past TICKS_MAX_BYTES the newest half stays. Never raises."""
+    past TICKS_MAX_BYTES the newest half stays. Never raises.
+    #3509: "startable" (int, when given) = startable_count() of the tick."""
     try:
         rows = []
         for w, x in v.items():
@@ -530,7 +531,8 @@ def log_ticks(path, v, queued_ok, now):
                    if isinstance(y, dict) else str(y or ""))
             rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
                                     "why": why[:80], "queued_ok": len(queued_ok or []),
-                                    **({"sub": str(x["sub"])} if x.get("sub") else {})},
+                                    **({"sub": str(x["sub"])} if x.get("sub") else {}),
+                                    **({"startable": startable} if isinstance(startable, int) else {})},
                                    sort_keys=True))
         with open(path, "a", encoding="ascii") as f:
             f.write("\n".join(rows) + "\n")
@@ -571,7 +573,7 @@ def error_why(errors):
 
 def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
-         exam_running="", startable=None):
+         exam_running="", startable=None, startable_n=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
@@ -605,7 +607,25 @@ def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=No
     except OSError as e:
         print(f"heartbeat not written: {e}")
     log_ticks(env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(p), TICKS_NAME)),
-              v, queued_ok, int(time.time()))
+              v, queued_ok, int(time.time()), startable_n)
+
+
+def startable_count(cards, nums, workers, p0, pins):
+    """#3509: how many of the routable cards `nums` at least one worker
+    may start this tick: during a P0 only p0_card() cards, a pinned
+    worker only its pin card (pin_card), a pin card only its worker
+    (the P0 and pin rules of Router.may). queued_ok counts all Queued
+    cards, so in a P0 it was 79 while no worker could start one."""
+    by = {x["number"]: x for x in cards}
+    pins = pins or {}
+
+    def ok(w, x):
+        if w in pins:
+            return pin_card(x, pins[w])
+        if any(pin_card(x, n) for v, n in pins.items() if v != w):
+            return False
+        return not p0 or p0_card(x, p0)
+    return sum(1 for n in nums if n in by and any(ok(w, by[n]) for w in workers))
 
 
 def queued_ok_cards(cards):
@@ -5241,6 +5261,7 @@ def main(a):
     print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
     sok = r.routable(cards) if ok else []  # #1426
+    sn = startable_count(cards, sok, workers, p0, getattr(r, "pins", None)) if ok else None
     for e in errors:
         print(f"step failed: {e}")
     if why:
@@ -5248,7 +5269,7 @@ def main(a):
         if not dry:
             beat(workers, "limits", review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors,
                  queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running(),
-             startable=sok)
+             startable=sok, startable_n=sn)
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
@@ -5257,7 +5278,7 @@ def main(a):
                                for w in workers},
              review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors, starved=star,
              queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running(),
-             startable=sok)
+             startable=sok, startable_n=sn)
     return rc
 
 
