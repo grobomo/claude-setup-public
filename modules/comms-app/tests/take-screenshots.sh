@@ -133,9 +133,10 @@ python3 -I "$H/test_snap_live_app.py" || rc=1
 python3 -I "$H/test_chat_jump_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3431: browser-level mutants of the jump button; each must make
 # the jump test fail (inner runs set SHOTS_ONLY, so no recursion)
-SHOTS_ONLY=1 SHOTS_CMD="python3 -I modules/comms-app/tests/test_chat_jump_button.py" \
-  "$H/../../../tools/run-mutation" --file modules/comms-app/tests/jump-button-mutants.tsv \
-  -- bash modules/comms-app/tests/take-screenshots.sh "$T/mut" || rc=1
+R=$(cd "$H/../../.." && pwd)   # repo root, not the cwd (#3438)
+(cd "$R" && SHOTS_ONLY=1 SHOTS_CMD="python3 -I $R/modules/comms-app/tests/test_chat_jump_button.py" \
+  "$R/tools/run-mutation" --file "$H/jump-button-mutants.tsv" \
+  -- bash "$H/take-screenshots.sh" "$T/mut") || rc=1
 # #1044: UX walker page facts on a static fixture (needs a browser)
 python3 -I "$H/../../claude/role-agents/ux-walker/tests/test_facts.py" || rc=1
 STATE_DIR="$T/snaps" python3 -I "$H/../../../tools/snap-live-app" --url "http://127.0.0.1:$TP/" --no-cards || echo "snap-live-app: informational, not a CI failure"
