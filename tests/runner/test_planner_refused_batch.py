@@ -53,6 +53,7 @@ with open(rev, "w") as f:
     f.write("#!/bin/sh\ncat >/dev/null\necho 'Plan: REVISED'\n")
 os.chmod(rev, 0o755)
 env = dict(os.environ, CLAIM_GATE_HOOK="/nonexistent",
+           PLANNER_CHAIN="0",  # #3507: single pass here
            PLANNER_CARDS_CMD=f"cat {T}/cards.json",
            PLANNER_DRAFT_CMD=f"cat {T}/items.json",
            PLANNER_MAIN_LOG_CMD=f"cat {T}/log", PLANNER_POST_CMD=say,
