@@ -289,5 +289,15 @@ check "G4 gsu-done fails (failed path): rc 1, run not seen" '[ $rc -eq 1 ] && [[
 run; rc=$?
 check "G5 next pass: gsu-done failed sent again, fail item queued once, seen" '[ $rc -eq 0 ] && [ "$(grep -c "gsu-done 20261222-120000 failed" "$Q.g")" = 2 ] && [ "$(grep -c "gsu run 20261222-120000 failed" "$T/q")" = 1 ] && grep -qx 20261222-120000 "$T/st/gsu-watch-seen"'
 
+# #3486: a run that ended at the typed-input prompt says so.
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s\\n" "$@" >> "$Q.argv"; echo --END-- >> "$Q.argv"\nshift; n=; [ "$1" = --no-ask ] && { n=--no-ask; shift; }\n[ "$1" = --as ] && shift 2\n[ -n "$n" ] && printf "%%s|%%s|%%s\\n" "$n" "$1" "$2" >> "$Q.c" || printf "%%s|%%s|\\n" "$1" "$2" >> "$Q.c"\n' > "$T/sec"
+rm -f "$T/st/gsu-watch-seen"; : > "$T/q"
+: > "$Q.c"; : > "$Q.mv"
+mk 20261230-100000 '== step 1 (gsu-ask): login\nOpen the link\nEnter. Your typing is not shown here (on purpose).\n\nScript done on x [COMMAND_EXIT_CODE="1"]\n' done-marker
+printf '# Sudo plan: login\nCovers: #41\n' > "$T/log/20261230-100000/plan.md"
+run; check "P1 ended at the login prompt: says stopped while waiting for typed input, step 1, on the Covers note" 'grep -q "^--no-ask|o/board#41|.*FAILED: run stopped while waiting for typed input in step 1" "$Q.c"'
+mk 20261230-110000 '== step 1 (gsu-ask): login\nEnter. Your typing is not shown here (on purpose).\nsome other output\nScript done on x [COMMAND_EXIT_CODE="1"]\n' done-marker
+run; check "P2 killed after other output: old aborted? text" 'grep -q "failed: run ended during step 1 (exit 1, no step result: aborted?)" "$Q.c" || grep -q "20261230-110000 failed: run ended during step 1 (exit 1, no step result: aborted?)" "$T/q"'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
