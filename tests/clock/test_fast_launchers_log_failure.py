@@ -70,6 +70,47 @@ class T(unittest.TestCase):
         self.assertEqual(len(lines), 1, txt)
         self.assertIn("secretary", lines[0])
 
+    def pass_run(self, body, cap="1"):
+        """Run claude-route-now --pass with a stub router, then the ExecStopPost
+        helper as systemd would (#3584). Returns (rc, master log lines)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        os.mkdir(d + "/log"); os.mkdir(d + "/home")
+        open(d + "/router.py", "w").write(body)
+        env = dict(os.environ, HOME=d + "/home", MASTER_LOG_DIR=d + "/log",
+                   CLOCK_STATE_DIR=d + "/state", ROUTE_NOW_CAP=cap,
+                   ROUTE_NOW_ROUTER=d + "/router.py", MASTER_LOG_JOURNAL="0")
+        r = subprocess.run(["bash", os.path.join(FAST, "claude-route-now"), "--pass"],
+                           env=env, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            subprocess.run(["sh", HELPER, "claude-route-now"], timeout=30,
+                           env=dict(env, SERVICE_RESULT="exit-code", EXIT_STATUS=str(r.returncode)))
+        p = d + "/log/master.jsonl"
+        return r.returncode, (open(p).read().splitlines() if os.path.exists(p) else [])
+
+    def test_cut_pass_exits_0_and_logs_job_cut(self):
+        rc, lines = self.pass_run("import time\ntime.sleep(30)\n")
+        self.assertEqual(rc, 0)
+        cut = [l for l in lines if "job.cut" in l]
+        self.assertEqual(len(cut), 1, lines)
+        self.assertIn('"level": 1', cut[0].replace('"level":1', '"level": 1'))
+        self.assertIn("ROUTE_NOW_CAP=1s", cut[0])
+        self.assertEqual([l for l in lines if "job.failed" in l], [])
+
+    def test_failing_pass_still_exits_1_with_one_failed_line(self):
+        rc, lines = self.pass_run("import sys\nsys.exit(1)\n")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len([l for l in lines if "job.failed" in l]), 1, lines)
+        self.assertEqual([l for l in lines if "job.cut" in l], [])
+
+    def test_jobs_rule_job_cut_level_1_then_2(self):
+        import json
+        rules = json.load(open(os.path.join(ROOT, "modules", "pain", "master-log-rules", "jobs.json")))["rules"]
+        r = [x for x in rules if x["kind"] == "job.cut"]
+        self.assertEqual(len(r), 1)
+        self.assertEqual(r[0]["level"], 1)
+        self.assertEqual(r[0]["threshold"], {"count": 6, "window_s": 3600, "level": 2})
+
 
 if __name__ == "__main__":
     unittest.main()
