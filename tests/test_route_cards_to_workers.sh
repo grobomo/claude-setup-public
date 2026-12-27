@@ -101,6 +101,7 @@ XEOF
 chmod +x "$T"/bin/*
 export AS_WORKER=$T/bin/as-worker
 export ROUTE_SECRETARY_CMD=$T/bin/secretary
+export ROUTE_SPLIT_KICK=off  # #3423: never start the real planner
 # #445: no real unblock tool (it would call gh); a stub per test
 cat >"$T/bin/unblock" <<'XEOF'
 #!/bin/bash

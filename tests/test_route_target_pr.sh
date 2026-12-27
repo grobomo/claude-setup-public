@@ -27,6 +27,7 @@ export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export ROUTE_SPLIT_KICK=off  # #3423: never start the real planner
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock ROUTE_CARDBODY_CMD=$T/bin/body
 export ROUTE_OPENPRS_CMD=$T/bin/openprs ROUTE_PRVIEW_CMD=$T/bin/prview XDG_STATE_HOME=$T/xdg
 printf 'PUBLIC_REPO=own/repo\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env

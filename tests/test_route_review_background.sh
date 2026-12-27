@@ -31,6 +31,7 @@ export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 # #1487: no ROUTE_REVIEW_WAIT here: the real detached path
 export ROUTE_REVIEW_JOBS=$T/jobs ROUTE_REVIEW_CMD=$T/bin/review
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export ROUTE_SPLIT_KICK=off  # #3423: never start the real planner
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
 export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
