@@ -45,7 +45,12 @@ for f in modules/runner/install-runner-units-root.sh \
   ok "$f pinned at its hash" 'grep -qx "gsu-file $f $dst $h" "$D/$S"'
 done
 # visudo lives in sbin and CI images may lack it: skip, say so
-VS=$(PATH="$PATH:/usr/sbin:/sbin" command -v visudo || true)
+# visudo.ws is the classic sudo's visudo when sudo-rs owns the visudo name:
+# prefer it whenever it exists.
+WS=${VISUDO_WS:-/usr/sbin/visudo.ws}   # override: tests only
+if [ -x "$WS" ]; then VS=$WS
+else VS=$(PATH="$PATH:/usr/sbin:/sbin" command -v visudo || true); fi
+[ -x "$WS" ] && ok "visudo.ws is the visudo used for the draft check" '[ "$VS" = "$WS" ]'
 if [ -n "$VS" ]; then
   # visudo -cf on a copy: exit 0 is the only pass. "out:" lines survive
   # run-local-tests' failure filter (it keeps FAIL and "out:" lines).
