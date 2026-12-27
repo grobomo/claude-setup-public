@@ -248,12 +248,32 @@ def sec_run(args):
         raise subprocess.CalledProcessError(r.returncode, r.args, stderr=r.stderr)
 
 
-def say_l2(tag, ref, text, sha=None):
+KEPT = []  # #3424: kept-output files this run cites as Evidence
+
+
+def keep_text(label, body, rc=0):
+    """#3424: save "$ LABEL", BODY and "exit: RC" under the state dir's
+    kept-output (the format of tools/keep-output) and return the path, or
+    None when it cannot be written. The gate opens such a file; a bare sha
+    it would have to look up in a repo it may not have."""
+    try:
+        d = os.path.join(STATE, "kept-output")
+        os.makedirs(d, exist_ok=True)
+        fd, path = tempfile.mkstemp(
+            prefix=time.strftime("%Y%m%d-%H%M%S-"), suffix=".txt", dir=d)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(f"$ {label}\n{body.rstrip()}\nexit: {rc}\n")
+        return path
+    except OSError:
+        return None
+
+
+def say_l2(tag, ref, text, kept=()):
     """#2165: L2 prose goes out under a gated voice, so it carries its own
     Evidence part: the card it is about (the gate checks it exists). A
     refusal keeps the text in the unsent log, then is raised as before."""
-    # #3408: plus a fixing sha L2 was shown, so the gate can open it
-    text += f"\n\nEvidence: {ref}" + (f" {sha}" if sha else "")
+    # #3424: plus kept-output files (fixing commit line, priority result)
+    text += f"\n\nEvidence: {ref}" + "".join(f" {k}" for k in kept if k)
     try:
         sec_run(["say", "--as", tag, ref, text])
     except subprocess.CalledProcessError as e:
@@ -345,6 +365,16 @@ def fixing_sha(answer, commits):
         if w[:7] in shown:
             return w[:7]
     return None
+
+
+def kept_commit(answer, commits):
+    """#3424: kept-output path whose file holds the commit line of the
+    fixing sha (see fixing_sha), or None."""
+    sha = fixing_sha(answer, commits)
+    if not sha:
+        return None
+    line = next(ln for ln in commits.splitlines() if ln.startswith(sha))
+    return keep_text("recent commit " + sha, line)
 
 
 def wiki_link(src, shown):
@@ -522,6 +552,8 @@ def set_priority(rp, num, prio, why=""):
     except (OSError, subprocess.SubprocessError):
         return None
     out = r.stdout.strip()
+    KEPT.append(keep_text(f"set-issue-priority {rp}#{num} {use}", out,
+                          r.returncode))
     if r.returncode == 0:
         # #1268 (#245 phase 8, failure point 4): a priority change is
         # commented "OLD -> NEW because WHY" so the user can override.
@@ -908,7 +940,7 @@ def main(argv):
     try:
         act("reply", ref, lambda: say_l2(
             TAG_SUPPORT, ref, "\n".join(lines),
-            fixing_sha(answer, commits)), mode)
+            KEPT + [kept_commit(answer, commits)]), mode)
         if v["urgent"]:
             # remind refuses past times; "now" cut to the minute is past
             when = (datetime.datetime.now() + datetime.timedelta(minutes=1)
