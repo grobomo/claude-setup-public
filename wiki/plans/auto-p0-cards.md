@@ -17,7 +17,7 @@ Measured the same day:
 ## Design
 The user added (item 7235, #1728): "the planner basically needs to be you in automated form. Review your ow transcripts when you do planning work, break the work into steps, and build automation for the planner to mimic your work and raise pains as needed. It should run as an opus level with max thinking, and analyze all available information and chat history before deciding the plan."
 
-The flow, one tick (15 min):
+The flow, one planner run:
 
     feeds -> kept file
           -> planner (Opus, max)
@@ -67,7 +67,7 @@ The user, items 7238 and 7240 (#1728, brainstorming): "Eventually we will conver
 
 ## Order and risk
 - The gate (5) lands last, after 1, 2 and 4 are live and the planner has filed cards from a feed other than the master plan. Before that, a gate would stop all P0 card flow.
-- A planner bug with a 15 min window can flood the P0. The split's dedup on keys and the 8-item cap bound one tick; the tick log shows it fast.
+- A planner bug with no cap on a run can flood the P0. The split's dedup on keys and the 8-item cap bound one run; the tick log shows it fast.
 - Undo: revert each PR. Adopted cards are listed in the tick log, so their `p0-of-1728` label can be removed. Removing the gate's rule (or a break-glass flag) restores today's flow.
 
 ## Community and prior art (rule 7)
@@ -92,7 +92,9 @@ Sources:
 ## Phases
 1. Feed collector and delegate lines: `collect-planner-feeds` writes one kept file of keyed, startable items from the 6 feeds, with a 24 h cooldown; `tools/delegate` writes delegate lines (design 1, 2).
 2. Playbook: `extract-planning-turns FILE...` prints, for each manager "Plan:" post on a `p0-of-` parent, the tool steps before it and the post, deny-list scrubbed; tested on a fixture JSONL. Then I run it and a worker writes `modules/runner/planner-playbook.md` from the attached digest (design 3).
-3. Planner reads everything: Opus at max effort, reads the feeds, playbook, chat history, memories and indexes; item count to the need, 15 min window, key as step and in the title, feed file as evidence, tick log, pain lines (design 4). After 1 and 2.
+3. Planner reads everything: Opus at max effort, reads the feeds, playbook, chat history, memories and indexes; item count to the need, a per-run item cap, key as step and in the title, feed file as evidence, tick log, pain lines (design 4). After 1 and 2.
 4. Split adopts: a checked "adopt #N" labels open card N `p0-of-1728`, no twin (design 4). After 3.
 5. Monitoring: session facts line from the tick log, pain sensor `planner_starved` with its producer (design 6). After 3.
 6. Manager gate in `deny-pipeline-actions.py`, manager sessions only, with counts and the Stop hook reminder; a test runs the refusal's `tools/delegate` command (design 5). After 3 and 4 are live and verified.
+
+Note (decision 0247): the 15 min tick is not a pacing or window rule for the planner; a run is bounded by its item cap and dedup, not by a time window.

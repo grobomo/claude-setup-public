@@ -13,7 +13,7 @@ Sub-plan for Phase 5 of wiki/plans/rebuild-master-plan.md (plain text: that plan
 Exit tests (each runs on the harness first, then live):
 
 - X0: the imported cards match the board.
-- X1, X2, X3: for each pair, the shadow gate passes; the cut-over switch works and switches back within one tick; the retired parts are gone; 3 clean days.
+- X1, X2, X3: for each pair, the shadow gate passes; the cut-over switch works and switches back at once; the retired parts are gone; 3 clean days.
 - X4: the four targets hold on the last day.
 
 ## Design
@@ -32,8 +32,8 @@ A flat local file per pair, `$STATE/cutover/PAIR` (PAIR is `replies`, `review`, 
 
 - Old parts: at the start of each pass, if the switch is `new` they log "cut over to the hub" and exit 0 (a no-op). That is "retired" on day one: it takes no files out and loses nothing, and the old behavior is back as soon as the switch says `old`.
 - New parts: `shadow` means no-write mode (writes go to the shadow outbox, a file, never to GitHub or the board); `new` means writes go out. The outbox checks the switch at send time, so a part started before the flip cannot post after it. The check and the post are not atomic. The leftover window is covered per pair: replies by the idempotency key and the claim gate (one winner); merges by the merger's lock (a double merge is refused by GitHub); builds by the hold release (it skips a card with a live router run) and the `double start` class, because nothing else would catch a second start.
-- Switch back within one tick: `tools/cutover PAIR old`. The old timers run every 1 to 2 minutes (secretary, wake, route-now and merge sweep, from the unit files in modules/claude/continuous-work), so the old part acts on its next pass; the clock tick is 15 min, so "one tick" is met with room. Tasks the new part already held stay in the hub, and the old part picks the work up from its own queue: the secretary queue keeps every item until `secretary done`, a PR keeps its state on GitHub, a card keeps its column.
-- Delete after the clean days: the files, units and installer lines of the old parts are removed by a "delete" PR after the pair's 3 clean days, not on cut-over day. This differs a little from the master's order ("retire, then 3 clean days") because a deleted file cannot come back within one tick. The old part does nothing from day one, so every effect of retiring is already there. Open question 1.
+- Switch back at once: `tools/cutover PAIR old`. The old timers run every 1 to 2 minutes (secretary, wake, route-now and merge sweep, from the unit files in modules/claude/continuous-work), so the old part acts on its next pass. Tasks the new part already held stay in the hub, and the old part picks the work up from its own queue: the secretary queue keeps every item until `secretary done`, a PR keeps its state on GitHub, a card keeps its column.
+- Delete after the clean days: the files, units and installer lines of the old parts are removed by a "delete" PR after the pair's 3 clean days, not on cut-over day. This differs a little from the master's order ("retire, then 3 clean days") because a deleted file cannot come back. The old part does nothing from day one, so every effect of retiring is already there. Open question 1.
 - Break-glass: the manual tools (`tools/secretary say`, `tools/hand-merge-pr`, `tools/approve-pr` and the others) stay until Phase 6 (master 6.11). Using one during clean days makes that day dirty (below).
 
 ### Shadow framework (shared)
@@ -212,3 +212,5 @@ Official docs:
 - SQLite WAL: https://www.sqlite.org/wal.html
 - Strangler fig (practitioner, opinion): https://martinfowler.com/bliki/StranglerFigApplication.html
 - Master plan: wiki/plans/rebuild-master-plan.md (PR 1547); sub-plans rebuild-phase-1.md to rebuild-phase-4.md on main.
+
+Note (decision 0247): "switch back" is not tied to the 15 min clock tick; the old timers set the pace.
