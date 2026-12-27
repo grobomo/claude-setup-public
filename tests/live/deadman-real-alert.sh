@@ -16,13 +16,16 @@
 #   DM_BLOCK_CMD / DM_UNBLOCK_CMD   make the first channel fail / work again
 #   DM_RESET_CMD   after each round: clear the outage so the next round starts clean
 # Optional: DM_NOW_CMD, DM_SLEEP_CMD (sleep 60), DM_TICK_CMD (run once per poll), DM_ALERT_MAX_S
-# (2220: 37 min), DM_TIMEOUT_S (2700), DM_CATCHUP_S (300: after the unblock, one check run).
+# (2220: 37 min), DM_TIMEOUT_S (2700), DM_CATCHUP_S (300: after the unblock, one check run),
+# DM_WALL_MAX_S (real seconds for the whole run, default 2 x (TIMEOUT + CATCHUP) + 600): the
+# poll loops stop there even if DM_NOW_CMD never moves (#3428). DM_NOW_CMD must print a number.
 
 NOW_CMD=${DM_NOW_CMD:-date +%s}
 SLEEP_CMD=${DM_SLEEP_CMD:-sleep 60}
 ALERT_MAX=${DM_ALERT_MAX_S:-2220}
 TIMEOUT=${DM_TIMEOUT_S:-2700}
 CATCHUP=${DM_CATCHUP_S:-300}
+WALL_MAX=${DM_WALL_MAX_S:-$((2 * (TIMEOUT + CATCHUP) + 600))}
 
 for v in DM_STOP_CMD DM_START_CMD DM_LAST_PING_CMD DM_CHANNELS DM_BLOCK_CMD DM_UNBLOCK_CMD DM_RESET_CMD; do
     if [ -z "${!v}" ]; then
@@ -30,7 +33,13 @@ for v in DM_STOP_CMD DM_START_CMD DM_LAST_PING_CMD DM_CHANNELS DM_BLOCK_CMD DM_U
         exit 64
     fi
 done
-now() { eval "$NOW_CMD"; }
+# now: sets NOW from DM_NOW_CMD; not a number is a bad setup (exit 64), not a hang (#3428)
+now() {
+    NOW=$(eval "$NOW_CMD")
+    case $NOW in *[!0-9]* | "") echo "deadman-real-alert: DM_NOW_CMD printed '$NOW', not epoch seconds" >&2; exit 64 ;; esac
+}
+# over_wall: true once the run used more than WALL_MAX real seconds (bash SECONDS, not the fake clock)
+over_wall() { [ "$SECONDS" -gt "$WALL_MAX" ]; }
 
 names=() cmds=()
 while IFS= read -r line; do
@@ -73,7 +82,7 @@ wait_alerts() {
     declare -gA at=()
     while :; do
         [ -n "$DM_TICK_CMD" ] && eval "$DM_TICK_CMD" >/dev/null 2>&1
-        t=$(now)
+        now; t=$NOW
         for i in $want; do
             [ -z "${at[$i]}" ] && seen "$i" && at[$i]=$t
         done
@@ -81,6 +90,7 @@ wait_alerts() {
         # shellcheck disable=SC2086  # $want is a space separated list
         [ "$n" -eq "$(set -- $want; echo $#)" ] && return 0
         [ $((t - t_ping)) -gt "$TIMEOUT" ] && return 1
+        if over_wall; then miss "wall-clock cap: ${WALL_MAX}s (DM_WALL_MAX_S) passed while waiting for alerts"; return 1; fi
         nap
     done
 }
@@ -89,7 +99,7 @@ round() {   # round NUMBER BLOCKED(0|1)
     local r=$1 blk=$2 i all=""
     for i in "${!names[@]}"; do all="$all $i"; done
     echo "== round $r: stop the pings$([ "$blk" = 1 ] && echo ", channel ${names[0]} blocked")"
-    since=$(now)
+    now; since=$NOW
     t_ping=$(eval "$DM_LAST_PING_CMD")
     case $t_ping in *[!0-9]* | "") echo "deadman-real-alert: last ping is not a number" >&2; exit 64 ;; esac
     if [ "$blk" = 1 ]; then eval "$DM_BLOCK_CMD" || { echo "block command failed" >&2; exit 64; }; blocked=1; fi
@@ -110,10 +120,12 @@ round() {   # round NUMBER BLOCKED(0|1)
         seen 0 && miss "round $r: blocked channel ${names[0]} shows an alert"
         eval "$DM_UNBLOCK_CMD"; blocked=0
         echo "  channel ${names[0]} unblocked, waiting for the retry"
-        t_un=$(now)
+        now; t_un=$NOW
         while ! seen 0; do
             [ -n "$DM_TICK_CMD" ] && eval "$DM_TICK_CMD" >/dev/null 2>&1
-            if [ $(($(now) - t_un)) -gt "$CATCHUP" ]; then miss "round $r: ${names[0]} did not catch up within ${CATCHUP}s of the unblock"; break; fi
+            if over_wall; then miss "wall-clock cap: ${WALL_MAX}s (DM_WALL_MAX_S) passed while waiting for the catch-up"; break; fi
+            now
+            if [ $((NOW - t_un)) -gt "$CATCHUP" ]; then miss "round $r: ${names[0]} did not catch up within ${CATCHUP}s of the unblock"; break; fi
             nap
         done
     fi
