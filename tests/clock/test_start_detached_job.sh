@@ -64,6 +64,14 @@ newj
 printf '#!/bin/sh\nprintf "%%0300d\\n" 0\n' > "$W/fl"; chmod +x "$W/fl"
 jrun JOURNALCTL="$W/fl" SERVICE_RESULT=exit-code EXIT_STATUS=1 INVOCATION_ID=x
 ok "helper: message cut to 200" "[ \$(grep -o '\"msg\": *\"[^\"]*' $W/j/master.jsonl | sed 's/.*\"//' | wc -c) = 201 ]"
+# #3511: NAME.why replaces the journal line and is removed.
+newj; mkdir "$W/st"; echo "step failed: Y" > "$W/st/abc.why"
+printf '#!/bin/sh\necho noise\n' > "$W/fn"; chmod +x "$W/fn"
+jrun JOURNALCTL="$W/fn" CLOCK_STATE_DIR="$W/st" SERVICE_RESULT=exit-code EXIT_STATUS=1 INVOCATION_ID=x
+ok "helper: .why line ends the msg, file removed" "grep job.failed $W/j/master.jsonl | grep -q 'step failed: Y\"' && ! grep job.failed $W/j/master.jsonl | grep -q noise && [ ! -e $W/st/abc.why ]"
+newj
+jrun JOURNALCTL="$W/fn" CLOCK_STATE_DIR="$W/st" SERVICE_RESULT=exit-code EXIT_STATUS=1 INVOCATION_ID=x
+ok "helper: no .why, msg ends with journal line" "grep job.failed $W/j/master.jsonl | grep -q 'noise\"'"
 # Live test.
 unset SYSTEMD_RUN SYSTEMCTL
 if systemctl --user is-active --quiet default.target 2>/dev/null || systemctl --user show-environment >/dev/null 2>&1; then
