@@ -248,11 +248,12 @@ def sec_run(args):
         raise subprocess.CalledProcessError(r.returncode, r.args, stderr=r.stderr)
 
 
-def say_l2(tag, ref, text):
+def say_l2(tag, ref, text, sha=None):
     """#2165: L2 prose goes out under a gated voice, so it carries its own
     Evidence part: the card it is about (the gate checks it exists). A
     refusal keeps the text in the unsent log, then is raised as before."""
-    text += f"\n\nEvidence: {ref}"
+    # #3408: plus a fixing sha L2 was shown, so the gate can open it
+    text += f"\n\nEvidence: {ref}" + (f" {sha}" if sha else "")
     try:
         sec_run(["say", "--as", tag, ref, text])
     except subprocess.CalledProcessError as e:
@@ -333,6 +334,17 @@ def recent_commits():
         log({"mode": "commits", "model": False, "error": str(e)[:200]})
         print(f"L2: no recent commits: {e}", file=sys.stderr)
         return ""
+
+
+def fixing_sha(answer, commits):
+    """#3408: the first short sha in the answer that is in the recent
+    commits L2 was shown, else None. A sha the model
+    made up (not in the list) never becomes evidence."""
+    shown = {ln.split(" ", 1)[0] for ln in (commits or "").splitlines()}
+    for w in re.findall(r"\b[0-9a-f]{7,40}\b", answer or ""):
+        if w[:7] in shown:
+            return w[:7]
+    return None
 
 
 def wiki_link(src, shown):
@@ -419,7 +431,7 @@ def build_input(rp, num):
     commits = recent_commits()
     flags = sorted(set(fw.scan(text) + fw.scan(titles) + fw.scan(pages)
                        + fw.scan(commits)))
-    return flags, iss, shown, (fw.wrap(text[:20000], f"issue #{num}") + "\n"
+    return flags, iss, shown, commits, (fw.wrap(text[:20000], f"issue #{num}") + "\n"
             + fw.wrap(titles, "open issue titles") + "\n"
             + fw.wrap(pages or "(none)", "matching wiki pages") + "\n"
             + fw.wrap(commits or "(none)", "recent commits"))
@@ -514,7 +526,7 @@ def set_priority(rp, num, prio, why=""):
         # #1268 (#245 phase 8, failure point 4): a priority change is
         # commented "OLD -> NEW because WHY" so the user can override.
         # L2 only fills an empty field, so OLD is always "none".
-        return (f"Priority none -> {use} because {why or 'no reason given'}"
+        return (f"Priority none -> {use} because {('I think ' + why) if why else 'no reason given'}"
                 " (change it any time)."
                 + (" L2 suggests P0: your call." if prio == "P0" else ""))
     if out.startswith("kept "):
@@ -839,7 +851,7 @@ def main(argv):
         print(f"skipped: {why}", file=sys.stderr)
         return 3
     try:
-        in_flags, iss, shown, data = build_input(rp, num)
+        in_flags, iss, shown, commits, data = build_input(rp, num)
         auto_ask = mode == "triage" and user_question(iss)
         if auto_ask:
             mode = "ask"
@@ -895,7 +907,8 @@ def main(argv):
         lines.append("Input screen: " + ", ".join(in_flags))
     try:
         act("reply", ref, lambda: say_l2(
-            TAG_SUPPORT, ref, "\n".join(lines)), mode)
+            TAG_SUPPORT, ref, "\n".join(lines),
+            fixing_sha(answer, commits)), mode)
         if v["urgent"]:
             # remind refuses past times; "now" cut to the minute is past
             when = (datetime.datetime.now() + datetime.timedelta(minutes=1)
