@@ -117,8 +117,7 @@ class T(unittest.TestCase):
                      'x\\n";;\n clock-x.service) echo "' + "z" * 300
                      + '";;\nesac\n')
         f = self.facts()
-        self.assertTrue(f["unit-backup.service"].endswith(
-            "2 times in 24 h; last: newest err"), f)
+        self.assertTrue(f["unit-backup.service"].partition("; result:")[0].endswith("2 times in 24 h; last: newest err"), f)
         self.assertEqual(f["unit-clock-x.service"].split("last: ")[1],
                          "z" * 200)
 
@@ -145,18 +144,15 @@ class T(unittest.TestCase):
             "U2", "u.service: Failed with result 'x'.\n"
                   "lone.service: Failed with result 'x'.\n")
         f = self.facts()
-        self.assertTrue(f["unit-u.service"].endswith(
-            "; last: pain-restarts: step failed: X"), f)
-        self.assertTrue(f["unit-lone.service"].endswith(
-            "; last: Failed to start u.service - d"), f)
+        self.assertTrue(f["unit-u.service"].partition("; result:")[0].endswith("; last: pain-restarts: step failed: X"), f)
+        self.assertTrue(f["unit-lone.service"].partition("; result:")[0].endswith("; last: Failed to start u.service - d"), f)
 
     def test_failure_line_beats_newer_info_line(self):
         """#3418: an info echo after the failure does not hide it."""
         self.unitlog("echo 'pain-restarts: step failed: X'\n"
                      "echo 'fresh unread-attachment'\n")
         f = self.facts()
-        self.assertTrue(f["unit-backup.service"].endswith(
-            "; last: pain-restarts: step failed: X"), f)
+        self.assertTrue(f["unit-backup.service"].partition("; result:")[0].endswith("; last: pain-restarts: step failed: X"), f)
 
     def test_last_line_from_failed_run_not_newer_run(self):
         """#3429: a newer run's line is not the failure's."""
@@ -164,8 +160,7 @@ class T(unittest.TestCase):
                      "echo 'u.service: Failed with result exit-code'\n"
                      "echo 'fresh ci-failing'\n")
         f = self.facts()
-        self.assertTrue(f["unit-backup.service"].endswith(
-            "; last: pain-restarts: step failed: X"), f)
+        self.assertTrue(f["unit-backup.service"].partition("; result:")[0].endswith("; last: pain-restarts: step failed: X"), f)
 
     def fake_journalctl(self, body):
         """Fake journalctl first on PATH, default UNITLOG cmd; it
@@ -193,8 +188,7 @@ class T(unittest.TestCase):
             "pain-restarts: step failed: X\n"
             "u.service: Failed with result exit-code\n"
             + newer + "fresh ci-failing\n")
-        self.assertTrue(fact.endswith(
-            "; last: pain-restarts: step failed: X"), fact)
+        self.assertTrue(fact.partition("; result:")[0].endswith("; last: pain-restarts: step failed: X"), fact)
 
     def test_timed_out_line_beats_older_fresh_echo(self):
         """#3455: a detector timeout is the failure, not the echo."""
@@ -202,7 +196,7 @@ class T(unittest.TestCase):
         fact = self.fake_journalctl(
             "fresh ci-failing\n" + to + "\n"
             "u.service: Failed with result exit-code\n")
-        self.assertTrue(fact.endswith("; last: " + to), fact)
+        self.assertTrue(fact.partition("; result:")[0].endswith("; last: " + to), fact)
 
     def test_runtime_limit_beats_filled_line(self):
         """#3502: 'filled NAME' is info; the time limit is the failure."""
@@ -210,19 +204,16 @@ class T(unittest.TestCase):
         self.unitlog("echo 'filled ci-failing'\n"
                      "echo '%s'\n" % tl)
         f = self.facts()
-        self.assertTrue(f["unit-backup.service"].endswith(
-            "; last: " + tl), f)
+        self.assertTrue(f["unit-backup.service"].partition("; result:")[0].endswith("; last: " + tl), f)
 
     def test_fresh_line_is_not_the_failure(self):
         """#3515: 'fresh NAME' matches 'fail' but is info."""
         f1 = "pain-restarts: step failed: X"
         self.unitlog("echo '%s'\necho 'fresh ci-failing'\n" % f1)
-        self.assertTrue(self.facts()["unit-backup.service"].endswith(
-            "; last: " + f1))
+        self.assertTrue(self.facts()["unit-backup.service"].partition("; result:")[0].endswith("; last: " + f1))
         f2 = "run-pain-detectors: unknown tool-crash: no input yet (x)"
         self.unitlog("echo 'fresh ci-failing'\necho '%s'\n" % f2)
-        self.assertTrue(self.facts()["unit-backup.service"].endswith(
-            "; last: " + f2))
+        self.assertTrue(self.facts()["unit-backup.service"].partition("; result:")[0].endswith("; last: " + f2))
 
     def test_quoted_line_is_not_the_failure(self):
         """#3502: a '>' quoted line is skipped."""
@@ -230,28 +221,48 @@ class T(unittest.TestCase):
                      "echo '> - **Mutation:** y was caught, "
                      "with FAIL - z'\n")
         f = self.facts()
-        self.assertTrue(f["unit-backup.service"].endswith(
-            "; last: route: gh timed out"), f)
+        self.assertTrue(f["unit-backup.service"].partition("; result:")[0].endswith("; last: route: gh timed out"), f)
 
     def test_two_failed_runs_use_the_newest(self):
         self.unitlog("echo 'err old'\n"
                      "echo 'u.service: Failed with result a'\n"
                      "echo 'err new'\n"
                      "echo 'u.service: Failed with result b'\n")
-        self.assertTrue(self.facts()["unit-backup.service"].endswith(
-            "; last: err new"))
+        self.assertTrue(self.facts()["unit-backup.service"].partition("; result:")[0].endswith("; last: err new"))
 
     def test_only_info_lines_keeps_newest(self):
         self.unitlog("echo 'older info'\necho 'fresh unread-attachment'\n")
         f = self.facts()
-        self.assertTrue(f["unit-backup.service"].endswith(
-            "; last: fresh unread-attachment"), f)
+        self.assertTrue(f["unit-backup.service"].partition("; result:")[0].endswith("; last: fresh unread-attachment"), f)
+
+    def test_result_word_after_info_lines(self):
+        """#3541 (1): only info lines, then the result line."""
+        self.unitlog("echo 'info a'\n"
+                     "echo 'x.service: Failed with result signal'\n")
+        f = self.facts()["unit-backup.service"]
+        self.assertTrue(f.endswith("; result: signal"), f)
+
+    def test_result_word_with_error_line(self):
+        """#3541 (2): error line and result word both in the fact."""
+        self.unitlog("echo 'pain-restarts: step failed: X'\n"
+                     "echo \"u.service: Failed with result "
+                     "'exit-code'.\"\n")
+        f = self.facts()["unit-backup.service"]
+        self.assertTrue(f.endswith(
+            "; last: pain-restarts: step failed: X"
+            "; result: exit-code"), f)
+
+    def test_no_result_line_no_result_part(self):
+        """#3541 (3): no 'Failed with result' line, no result part."""
+        self.unitlog("echo 'pain-restarts: step failed: X'\n")
+        self.assertNotIn("result:", self.facts()["unit-backup.service"])
 
     def test_unit_without_error_line_keeps_fact(self):
         self.unitlog('echo "u: Failed with result y"\n')
         f = self.facts()
         self.assertEqual(f["unit-backup.service"],
-                         "backup.service failed 2 times in 24 h")
+                         "backup.service failed 2 times in 24 h"
+                         "; result: y")
         self.unitlog("exit 1\n")
         self.assertNotIn("last:", self.facts()["unit-backup.service"])
 

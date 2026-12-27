@@ -28,7 +28,9 @@ Sources, each one replaceable command (env, run without a shell):
             unit's newest failed run: the lines up to its last
             "Failed with result", not a newer run's (#3429). No line, a failure
             or a timeout (UNITLOG_S each, UNITLOGS_S for all units
-            together, #3381): the row keeps its count only.
+            together, #3381): the row keeps its count only. The word of that
+            newest "Failed with result WORD" line is added as
+            "; result: WORD" (#3541).
   pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
             "open case NAME" -> case-NAME; at most PAIN_S (#3381)
   cases     PLANNER_FEED_CASES_CMD  prints the hub CaseList JSON
@@ -184,21 +186,26 @@ FAIL_RE = re.compile(r"fail|error|traceback|exception|timed out|time limit", re.
 
 
 def last_error(unit, until):
-    """Newest error line of a unit, or None (#3371). until: monotonic
+    """(newest error line or None, result word or None) (#3371, #3541).
+    The result word is WORD of the newest "Failed with result WORD".
+    until: monotonic
     end of all journal calls, so ci and titles keep time (#3381)."""
     cap = min(UNITLOG_S, until - time.monotonic())
     if cap < 1:
-        return None
+        return None, None
     try:
         lines = run("UNITLOG", cap, [unit]).splitlines()
     except Exception:  # no why is better than no unit row
-        return None
+        return None, None
     lines = [ln.strip() for ln in lines if ln.strip()]
     # Take the newest failed run: the lines up to its last "Failed with
     # result", back to the one before it. A newer run's lines after it
     # are not its failure (#3429). No such line: read it all.
     ends = [i for i, ln in enumerate(lines) if "Failed with result" in ln]
+    word = None
     if ends:
+        m = re.search(r"Failed with result '?([\w-]+)", lines[ends[-1]])
+        word = m.group(1) if m else None
         lines = lines[(ends[-2] + 1 if len(ends) > 1 else 0):ends[-1]]
     # -p err keeps only systemd's generic lines, so read it all and
     # skip systemd's own (#3400); a lone "Failed to start" still counts.
@@ -216,8 +223,8 @@ def last_error(unit, until):
            and not ln.startswith("fresh ")]
     for pick in (bad, job, own):
         if pick:
-            return pick[-1][:200]
-    return None
+            return pick[-1][:200], word
+    return None, word
 
 
 def src_units(_):
@@ -230,9 +237,11 @@ def src_units(_):
     out, until = [], time.monotonic() + UNITLOGS_S
     for u, k in sorted(n.items()):
         fact = "%s failed %d times in 24 h" % (u, k)
-        why = last_error(u, until)
+        why, word = last_error(u, until)
         if why:
             fact += "; last: " + why
+        if word:
+            fact += "; result: " + word
         out.append(row("unit-" + u, "unit", fact, "journal"))
     return out
 
