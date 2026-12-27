@@ -4002,12 +4002,30 @@ class Router:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         if not made:  # #1745: all dropped or over the cap
             self.split_nothing(n, worker, cards, refused, len(items), overlaps)
+        if made and refused and not self.dry:
+            self.split_refused(n, worker, made, refused)  # #3461
         if made and not self.dry:
-            if len(made) < room:  # #3335 (card NH of #1728): see split_filed
+            # #3335 (card NH of #1728): see split_filed. #3461: not after a
+            # twin refusal, so the next pass may try the refused card again
+            if len(made) < room and not refused:
                 self.split_filed(n, worker, cards, made)
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
+
+    def split_refused(self, n, worker, made, refused):
+        """#3461 (part of #1728): a split that filed some cards while the
+        board refused others as twins still says so in one p0 item (title
+        and twin number), since split_empty only runs when nothing was made."""
+        lst = "; ".join(f"{t} refused as twin of #{w}" for t, w in refused)
+        try:
+            run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
+                f"P0 #{n}: split made {len(made)}, refused: {lst}"[:200],
+                f"The board refused as a twin: {lst}. Check the twin, then file "
+                f"with --not-twin or drop it. The split run of {worker} filed "
+                f"{' '.join(made)}.")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"split #{n}: refused-twin p0 item not queued ({e})")
 
     def adopted_recent(self, now):
         """#3349: rows of STATE_DIR/route-adopted.jsonl newer than the card
