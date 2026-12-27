@@ -75,6 +75,13 @@ def newest_open_same_key(title, runner):
     return best
 
 
+def first_line(text):
+    """#3478: the first non-empty line of TEXT (a stderr), whole. A
+    tail cut at a fixed length could start mid-path."""
+    return next((x.strip() for x in (text or "").splitlines()
+                 if x.strip()), "")
+
+
 def read(d, name):
     with open(os.path.join(d, name), encoding="utf-8") as f:
         return f.read().strip()
@@ -426,10 +433,13 @@ def main(argv, runner=run):
                 line = f"{day}: {title.removeprefix('scorecard: ')}"
                 body = (f"Daily reflection {day}, same metric again "
                         f"(#325):\n\n- OVER: {line}\n")
-                body += evidence_part(keep_facts(d, day, body))
+                repo = target.split("#")[0]
+                kept = keep_facts(d, day, body)
+                body += evidence_part(kept)
+                if kept:  # #3478: the card this note is about
+                    body += f"{len(kept) + 1}. {repo}#{old}\n"
                 path = comment_path(d, f"card{old}")
                 write_atomic(path, fix_evidence_cites(body))
-                repo = target.split("#")[0]
                 r = runner([SECRETARY, "say", f"{repo}#{old}", "-F", path])
                 if r.returncode == 0:
                     cards.append(f"- #{old} {title} (posted on the open card)")
@@ -437,7 +447,7 @@ def main(argv, runner=run):
                         f.write(cards[-1] + "\n")
                 else:
                     not_filed.append(f"- {title}: "
-                                     f"{(r.stderr or '').strip()[-120:]}")
+                                     f"{first_line(r.stderr)}")
                 continue
         r = runner([BOARD, "add", column,
                     f"Reflection: {title}"[:120], text])
@@ -451,7 +461,7 @@ def main(argv, runner=run):
             print(f"error: board add: {(r.stderr or '').strip()[-200:]}",
                   file=sys.stderr)
             not_filed.append(f"- {title}: "
-                             f"{(r.stderr or '').strip()[-120:]}")
+                             f"{first_line(r.stderr)}")
             continue
         else:
             cards.append(f"- #{m.group(1)} {title}")
