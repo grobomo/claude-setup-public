@@ -72,7 +72,7 @@ jobs:
           set -eu
           F="gitleaks_${V}_linux_x64.tar.gz"
           U="https://github.com/gitleaks/gitleaks/releases/download/v$V/$F"
-          curl -fsSL --proto '=https' --retry 3 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/$F" "$U"
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/$F" "$U"
           echo "$SHA  $RUNNER_TEMP/$F" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP" gitleaks
           G="$RUNNER_TEMP/gitleaks"
