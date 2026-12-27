@@ -20,7 +20,7 @@ mkdir -p "$T/modules/clock/user-jobs-fast.d" "$T/modules/pain" "$T/tools"
 cp "$J/pain-restarts" "$T/modules/clock/user-jobs-fast.d/"
 # stub steps log their name; STUB_FAIL names one that fails
 for s in modules/pain/apply_restarts.py tools/fill-pain-inputs tools/run-pain-detectors tools/write-pain-readings; do
-  printf '#!/bin/bash\necho %s >> "%s/steps"\npwd >> "%s/cwds"\necho "$PAIN_DATA_DIR" >> "%s/dd"\n[ "${STUB_FAIL:-}" = %s ] && exit 3\nexit 0\n' "$(basename $s)" "$T" "$T" "$T" "$(basename $s)" > "$T/$s"
+  printf '#!/bin/bash\necho %s >> "%s/steps"\npwd >> "%s/cwds"\necho "$PAIN_DATA_DIR" >> "%s/dd"\necho "${PAIN_BOARD_CACHE:-unset}" >> "%s/bc"\n[ "${STUB_FAIL:-}" = %s ] && exit 3\nexit 0\n' "$(basename $s)" "$T" "$T" "$T" "$T" "$(basename $s)" > "$T/$s"
 done
 printf '#!/bin/bash\n[ -e "%s/active" ]\n' "$T" > "$T/systemctl"
 printf '#!/bin/bash\necho "$*" >> "%s/starts"; touch "%s/active"\n' "$T" "$T" > "$T/systemd-run"
@@ -92,5 +92,9 @@ rm -f "$T/dd"
 rm -f "$T/dd"
 (PAIN_DATA_DIR=/keep "$K" --pass 2>/dev/null)
 [ "$(sort -u "$T/dd")" = /keep ] && ok "PAIN_DATA_DIR kept when set" || no "dd kept"
+rm -f "$T/bc"
+(PAIN_DATA_DIR=/keep "$K" --pass 2>/dev/null)
+[ "$(sort -u "$T/bc")" = /keep/cards-json-cache.json ] \
+  && ok "--pass exports PAIN_BOARD_CACHE (#3494)" || no "bc: $(sort -u "$T/bc")"
 grep -q 'PAIN_REWARDS_DIR' "$K" && no "PAIN_REWARDS_DIR still set" || ok "no PAIN_REWARDS_DIR line (#3116)"
 [ "$fail" = 0 ]
