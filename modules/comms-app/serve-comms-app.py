@@ -6361,7 +6361,7 @@ function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0
  $("q").value="> "+q+"\n"+$("q").value.replace(/^> .*\n/,"");$("q").focus()}
 var MN=0;// #3528: stable message ids m1, m2... (same order on reload)
 function add(who,t,at){var d=document.createElement("div");d.className="c "+who;d.id="m"+(++MN);
- var ml=document.createElement("a");ml.className="mlink";ml.href="#"+d.id;ml.textContent="link";ml.setAttribute("aria-label","Link to this message");ml.onclick=function(e){e.preventDefault();d.scrollIntoView();history.replaceState(null,"","#"+d.id)};
+ var ml=document.createElement("a");ml.className="mlink";ml.href="#"+d.id;ml.textContent="link";ml.setAttribute("aria-label","Link to this message");ml.onclick=function(e){e.preventDefault();d.scrollIntoView();window.history.replaceState(null,"","#"+d.id)};
  var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);d.appendChild(ml);
  d.appendChild(links(t));
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below

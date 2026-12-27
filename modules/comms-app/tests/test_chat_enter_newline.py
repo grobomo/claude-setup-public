@@ -19,6 +19,7 @@ def check(name, ok, got=None):
 
 
 check("no Enter-sends handler on the chat box", '$("q").onkeydown' not in src)
+check("link handler uses window.history (history() is shadowed)", 'window.history.replaceState(null,"","#"+d.id)' in src)
 check("messages get a stable id", 'd.id="m"+(++MN)' in src)
 
 if len(sys.argv) < 3:
