@@ -65,12 +65,21 @@ echo "$out" | grep -qE 'mark.md: phase [234]' && no "no warn: #N or mid-prose" |
 echo "$out" | grep -q '^ok' && no "mark warn is not ok" || ok "mark warn is not ok"
 [ $rc -eq 0 ] && ok "mark warn exits 0" || no "mark warn exits 0"
 rm "$P/mark.md"
+# #3430: two '## Phases' headings fail in both modes and name the file
+printf 'Status: building: x\n\n## Phases\n\n1. a\n\n## Phases\n\n1. b\n' > "$P/twice.md"
+out=$(c "$T"); rc=$?
+[ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/twice.md' && ok "two Phases headings fail" || no "two Phases headings fail"
+rm "$P/twice.md"
+real=$(grep -c '^## Phases' "$D"/wiki/plans/*.md | grep -vE ':[01]$')
+[ -z "$real" ] && ok "real plans: at most one Phases heading" || no "real plans: $real"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$CPP_MUT" ]; then
   r2=$("$M" tools/check-plan-phases.py 'EXTRA_OPEN = {"proposed"}' 'EXTRA_OPEN = set()' -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
   echo "$r2" | grep -q '^CAUGHT' && ok "mutation: proposed rule caught" || no "mutation: proposed rule caught"
   r=$("$M" tools/check-plan-phases.py "(phases(text) or sec.group(1).strip())" "phases(text)" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: prose rule caught" || no "mutation: prose rule caught"
+  r=$("$M" tools/check-plan-phases.py 'if nph > 1:' 'if False:' -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: heading count caught" || no "mutation: heading count caught"
   r=$("$M" tools/check-plan-phases.py "if MARK.search(item) and not pl.BUILT.search(item):" "if False:" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: phase-mark check caught" || no "mutation: phase-mark check caught"
 fi
