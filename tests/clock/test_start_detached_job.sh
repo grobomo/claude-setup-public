@@ -43,7 +43,8 @@ MASTER_LOG_DIR=$W/h SERVICE_RESULT=timeout EXIT_STATUS=TERM "$L" abc
 ok "helper: timeout logs one line" "[ \$(cat $W/h/master.jsonl | grep -c 'job.failed') = 1 ] && cat $W/h/master.jsonl | grep -q 'detached run: timeout'"
 # #3379: last journal line of a failed run (fake journalctl).
 printf '#!/bin/sh\necho "$*" > %s/jargs\necho noise\necho "step failed: X"\n' "$W" > "$W/fj"; chmod +x "$W/fj"
-jrun() { env MASTER_LOG_DIR="$W/j" MASTER_LOG_JOURNAL=0 JOURNALCTL="$W/fj" "$@" "$L" abc; }
+# -u: CI runners are systemd units and set INVOCATION_ID (#3379).
+jrun() { env -u INVOCATION_ID MASTER_LOG_DIR="$W/j" MASTER_LOG_JOURNAL=0 JOURNALCTL="$W/fj" "$@" "$L" abc; }
 # Fresh log dir per case: master-log folds repeats (master.state).
 newj() { rm -rf "$W/j" "$W/jargs"; mkdir "$W/j"; }
 newj
