@@ -11,6 +11,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read  # #1531: --open-prs
 # #1329: a newer push makes older runs
 # moot; free plan has 20 job slots.
 concurrency:
@@ -31,6 +32,10 @@ jobs:
       - run: bash tests/test_no_orphan_tests.sh  # #561
       - run: bash tests/test_wiki_numbers.sh      # #674
       - run: bash tools/check-wiki-numbers        # #674: red on a duplicate number
+      - run: bash tools/check-wiki-numbers --open-prs  # #1531
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: bash tests/test_build_wiki_topics.sh  # #1255
       - run: python3 -I tools/build-wiki-topics.py --check  # #1255
       - run: bash tests/test_build_wiki_index.sh  # #1428

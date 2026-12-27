@@ -14,6 +14,9 @@ Sources, each one replaceable command (env, run without a shell):
   cards     PLANNER_FEED_CARDS_CMD  board cards JSON; open Queued cards
             with no p0-of- label -> card-N. Dropped: blocked, manager
             (labels) and Waiting on user, Pending approval, Verify.
+            An open Queued, unblocked manager card titled "Manager
+            step from PR N: ..." gives a manager-step-N row instead:
+            title plus at most 300 body chars (#3391).
             A manager card with a role: label stays (#3356): role
             cards are the feed's work.
   units     PLANNER_FEED_UNITS_CMD  journal lines "U: Failed with
@@ -141,10 +144,23 @@ def drops(labels):
         lb.startswith("role:") for lb in labels)
 
 
+STEP_RE = re.compile(r"Manager step from PR \d+:")
+STEP_BODY = 300        # body chars in a manager-step fact (#3391)
+
+
 def src_cards(_):
     out = []
     for c in json.loads(run("CARDS")):
         labels = set(c.get("labels") or [])
+        title = c.get("title") or ""
+        if (c.get("state") == "OPEN" and c.get("status") == "Queued"
+                and "blocked" not in labels and "manager" in labels
+                and STEP_RE.match(title)):
+            body = " ".join((c.get("body") or "").split())[:STEP_BODY]
+            out.append(row("manager-step-%d" % c["number"], "manager-step",
+                           (title + " | " + body) if body else title,
+                           "board", c["number"]))
+            continue
         if (c.get("state") != "OPEN" or c.get("status") != "Queued"
                 or c.get("status") in DROP_STATUS or drops(labels)
                 or any(lb.startswith("p0-of-") for lb in labels)):

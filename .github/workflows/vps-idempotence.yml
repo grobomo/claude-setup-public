@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - "modules/vps-builder/**"
+      - ".github/workflows/vps-idempotence.yml"
 permissions:
   contents: read
 jobs:
