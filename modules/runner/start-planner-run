@@ -304,7 +304,35 @@ def refused_items(items, reasons):
                 bad.append(i)
             elif names_own(it, items, reasons):
                 bad.append(i)
+    if not bad:  # #3571: no hit by line, key or path: try the words
+        w = word_pick(items, reasons)
+        if w is not None:
+            bad.append(w)
     return bad
+
+
+def word_pick(items, reasons):
+    """#3571: the one item sharing at least 3 distinct 4+ char reason
+    words and at least twice the next item's count; a tie is none."""
+    words = {w for r in reasons for w in re.findall(r"\w{4,}", r.lower())}
+    if not words:
+        return None
+    counts = []
+    for it in items:
+        have = set(re.findall(r"\w{4,}", " ".join(item_lines(it, 1)).lower()))
+        counts.append(len(words & have))
+    top = sorted(counts, reverse=True)
+    nxt = top[1] if len(top) > 1 else 0
+    if top[0] >= 3 and top[0] >= 2 * nxt and counts.count(top[0]) == 1:
+        return counts.index(top[0])
+    return None
+
+
+def holds_token(it, tok):
+    """#3571: tok sits in the item's Acceptance or Files line."""
+    text = " ".join(it.get("files") or []) + " " + (it.get("accept") or "")
+    return bool(re.search(r"(?<![\w.-])" + re.escape(tok) + r"(?![\w-])",
+                          text))
 
 
 def names_own(it, items, reasons):
@@ -318,7 +346,16 @@ def names_own(it, items, reasons):
     for f in it.get("files") or []:
         if f and f not in others:
             pats.append(r"(?<![\w/.-])" + re.escape(f) + r"(?![\w/-])")
-    return any(re.search(x, r) for x in pats for r in reasons)
+    if any(re.search(x, r) for x in pats for r in reasons):
+        return True
+    # #3571: a file token (survey_summary.py, a Files basename) that
+    # only this item holds; one held by two items marks none
+    for r in reasons:
+        for tok in set(re.findall(r"[\w-]+\.[A-Za-z][A-Za-z0-9]{0,4}\b", r)):
+            if holds_token(it, tok) and not any(
+                    holds_token(o, tok) for o in items if o is not it):
+                return True
+    return False
 
 
 def render(items, p0):
