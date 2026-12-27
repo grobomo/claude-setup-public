@@ -17,6 +17,11 @@ Tools for a second Claude account on the same server (#107).
   one-call login check. Run from a gsu plan, as that user:
   `$ gsu-ask runuser -l USER -c PATH/login-claude-with-setup-token.sh`
 
+- `renew-claude-logins-root.sh`: run as root from a gsu batch
+  (#3382). For the manager account and claude2: run the login
+  script in a login shell, then show `claude auth status` from a
+  login shell too. Stops at the first failure.
+
 - `tests/`: `sh tests/test_login_github_with_token.sh` (fake gh),
   `sh tests/test_login_claude_with_setup_token.sh` (fake claude).
 
