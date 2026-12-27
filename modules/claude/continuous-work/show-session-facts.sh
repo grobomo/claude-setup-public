@@ -324,10 +324,11 @@ if old:
 PF=${PLANNER_FACTS-$(dirname "$0")/planner-facts.py}
 [ -n "$PF" ] && timeout 5 python3 -I "$PF" "$ST" "$CC" 2>/dev/null
 # Decisions backlog (#3401, part of #1728): records in wiki/decisions
-# whose Status line starts with "proposed": count and lowest number.
+# whose Status line starts with "proposed" (also after a "Date: ..."
+# part, or in bold): count and lowest number.
 # Local files only; no line when the folder is missing.
 if [ -d "$P/wiki/decisions" ]; then
-  dp=$(grep -il '^Status: *proposed' "$P"/wiki/decisions/[0-9]*.md 2>/dev/null | sed 's|.*/||; s|-.*||' | sort | head -n 20000)
+  dp=$(grep -ilE '^(Date:.*[.;] +)?Status: *[*]*proposed' "$P"/wiki/decisions/[0-9]*.md 2>/dev/null | sed 's|.*/||; s|-.*||' | sort | head -n 20000)
   if [ -n "$dp" ]; then echo "- Decisions proposed: $(printf '%s\n' "$dp" | wc -l) (oldest $(printf '%s\n' "$dp" | head -n 1))"
   else echo "- Decisions proposed: 0"; fi
 fi
