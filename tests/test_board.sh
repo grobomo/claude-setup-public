@@ -78,6 +78,8 @@ elif a[:2] == ["project", "item-edit"]:
         if arg("--field-id") == "FA" and "--clear" in a: i.pop("agent", None)
         elif arg("--field-id") == "FA": i["agent"] = next(o["name"] for o in AO if o["id"] == arg("--single-select-option-id"))
         else: i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
+elif a[:2] == ["label", "create"] and a[2] == "by-claude":  # #3444
+    if os.environ.get("FAKE_BYCLAUDE_FAIL"): print("boom", file=sys.stderr); json.dump(st, open(S, "w")); sys.exit(1)
 elif a[:2] == ["label", "create"] and a[2] != "by-claude":  # #456
     if a[2] in st.setdefault("labels", []): print("label already exists", file=sys.stderr); json.dump(st, open(S, "w")); sys.exit(1)
     if os.environ.get("FAKE_LABEL_FAIL"): print("boom", file=sys.stderr); sys.exit(1)
