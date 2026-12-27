@@ -254,6 +254,27 @@ class T(unittest.TestCase):
         self.assertEqual([r["key"] for r in err], ["feed-error-ci"])
         self.assertIn("plan-6.1", [r["key"] for r in rows])
 
+    def pain_cmd(self, rc, out, err=""):
+        sh = self.write("pain.sh", "echo '%s'\necho '%s' >&2\nexit %d\n"
+                        % (out, err, rc))
+        self.env["PLANNER_FEED_PAIN_CMD"] = "sh " + sh
+
+    def test_pain_exit1_keeps_would_raise_rows(self):
+        self.pain_cmd(1, "would raise idle-with-work (exit 2)",
+                      "run-pain-detectors: skip session-overrun: "
+                      "session-overrun stale (older than 120s)")
+        rows = self.feed()
+        self.assertIn("pain-idle-with-work", [r["key"] for r in rows])
+        err = [r for r in rows if r["key"] == "feed-error-pain"]
+        self.assertEqual(len(err), 1)
+        self.assertIn("session-overrun", err[0]["fact"])
+
+    def test_pain_exit2_gives_only_error_row(self):
+        self.pain_cmd(2, "would raise idle-with-work (exit 2)", "boom")
+        keys = self.keys()
+        self.assertIn("feed-error-pain", keys)
+        self.assertNotIn("pain-idle-with-work", keys)
+
     def test_bad_json_is_feed_error(self):
         self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write("x", "{not")
         self.assertIn("feed-error-cards", self.keys())

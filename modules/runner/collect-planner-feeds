@@ -100,7 +100,7 @@ def default_cmd(name):
     return cmd
 
 
-def run(name, cap=None, extra=()):
+def run(name, cap=None, extra=(), ok=(0,), info=None):
     cmd = os.environ.get("PLANNER_FEED_%s_CMD" % name) or default_cmd(name)
     env = dict(os.environ)
     env.setdefault("PAIN_INPUTS_DIR", PAIN_INPUTS)
@@ -113,7 +113,9 @@ def run(name, cap=None, extra=()):
         left = min(left, cap)
     p = subprocess.run(shlex.split(cmd) + list(extra), capture_output=True, text=True,
                        timeout=left, errors="replace", cwd=REPO, env=env)
-    if p.returncode:
+    if info is not None:
+        info["rc"], info["err"] = p.returncode, p.stderr
+    if p.returncode not in ok:
         tail = " ".join(p.stderr.strip().splitlines()[-3:])
         raise RuntimeError("%s exit %d %s" % (cmd.split()[0], p.returncode, tail))
     return p.stdout
@@ -224,8 +226,10 @@ def src_units(_):
 
 
 def src_pain(_):
-    out, seen = [], set()
-    for line in run("PAIN", PAIN_S).splitlines():
+    out, seen, info = [], set(), {}
+    # exit 1 = some detector skipped, the rest still printed (#3443)
+    text = run("PAIN", PAIN_S, ok=(0, 1), info=info)
+    for line in text.splitlines():
         m = re.match(r"would raise (\S+)", line) or None
         kind, key = "pain", None
         if m:
@@ -237,6 +241,11 @@ def src_pain(_):
         if key and key not in seen:
             seen.add(key)
             out.append(row(key, kind, line.strip(), "pain pass"))
+    if info["rc"]:
+        skips = [l.strip() for l in info["err"].splitlines() if "skip" in l]
+        out.append(row("feed-error-pain", "feed-error",
+                       "run-pain-detectors exit 1: "
+                       + ("; ".join(skips) or "no skip line"), "pain"))
     return out
 
 
