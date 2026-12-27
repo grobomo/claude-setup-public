@@ -44,7 +44,7 @@ f=$(sed -n 's/^1\. \(\/.*\)$/\1/p' "$T/posted.md")
 grep -q '^starved' "$f" && ok "kept file has starved line" || no "kept file has starved line"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$PPE_MUT" ]; then
-  r=$("$M" modules/runner/start-planner-run 'text += evidence_part(starved_line, text)' 'pass' -- env PPE_MUT=1 bash tests/test_planner_post_evidence.sh 2>&1)
+  r=$("$M" modules/runner/start-planner-run 'text += evidence_part(starved_line, text, feed)' 'pass' -- env PPE_MUT=1 bash tests/test_planner_post_evidence.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: caught" || no "mutation: caught"
 fi
 exit $fail

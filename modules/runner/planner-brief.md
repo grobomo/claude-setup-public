@@ -36,3 +36,12 @@ in the prompt, 1 to 8):
 - pain: a fact that hurts the pipeline. It is logged, not posted.
 - Skip a step that already has code on main or an open card.
 The starter checks all of this again, caps the list at 8 and posts it.
+
+Claim gate (#1607, #3367; lesson 1728-claims-the-gate-can-check):
+the title and accept text are posted through the evidence gate, and
+a refused post is lost. In those fields:
+- A fact quotes a whole line with its path:line, e.g.
+  "tools/x:12 says: ...". Otherwise write it as "I think ...".
+- No bare claims about board state ("no card is startable", "the
+  router is idle"): the gate cannot check them.
+- No "it" or "this" for a thing named in an earlier sentence.

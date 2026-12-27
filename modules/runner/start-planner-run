@@ -34,6 +34,10 @@ One tick:
    data.py on a temp dir): a hit means no post and result "pii";
  7 posts "[L4 planner] Plan: ..." on #N through tools/secretary say
    (PLANNER_POST_CMD), or prints it with --dry-run (no state write).
+   The draft is kept in STATE_DIR/planner-last-draft.md first (#3367).
+   Refused by the claim gate: one reword call (PLANNER_REVISE_CMD,
+   REVISE_TIMEOUT_S), kept in planner-last-draft-2.md, posted once
+   more; refused again: result "refused", why = the gate's reasons.
 Every return path (not a dry run) appends one row {t, result, why,
 keys, adopted, tokens} to STATE_DIR/planner-ticks.jsonl.
 Exit 0 ok (posted, skipped or nothing to post), 1 error. Stdlib only.
@@ -58,6 +62,10 @@ WINDOW_S = 900  # #3348: one post per 15 min (was 30)
 MAX_ITEMS = 8   # #3348: the brief and render change together
 DRAFT_TIMEOUT_S = 1500  # #3365: clock job RuntimeMaxSec is 2100: 600 s headroom
 SHORT_TIMEOUT_S = 60   # every other subprocess
+REVISE_TIMEOUT_S = 300  # #3367: one reword call after a gate refusal
+# #3367: draft + revise + two posts must stay under RuntimeMaxSec 2100
+assert DRAFT_TIMEOUT_S + REVISE_TIMEOUT_S + 2 * SHORT_TIMEOUT_S < 2100
+GATE_REFUSED = "refused by the evidence gate"
 COMMENTS_KEPT = 40
 # Card NR (#3357, #1728): the draft timed out at 900 s on a 536 kB
 # feed (1640 Verify rows, 40 uncut comments). Keep it small.
@@ -448,17 +456,74 @@ def _tick(p0, state_dir, dry, now, res):
     if dry:
         print(f"[{SPEAKER}] {text}", end="")
         return 0
-    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
-        f.write(text)
-    try:
-        post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
-        run(f"{post} --as {shlex.quote(SPEAKER)} #{p0} -F {f.name}")
-    finally:
-        os.unlink(f.name)
+    # #3367: keep every draft in STATE_DIR before posting; never unlink
+    draft = os.path.join(state_dir, "planner-last-draft.md")
+    write_atomic(draft, text)
+    code, err = post_file(p0, draft)
+    if code == 2 and GATE_REFUSED in err:
+        refused = refused_lines(err)
+        print(f"gate refused {len(refused)} line(s); one revise call")
+        body = revise(text.split("\nEvidence:\n")[0], refused)
+        text2 = body.rstrip() + "\n" + evidence_part(starved_line, body, feed)
+        if has_private_data(text2):
+            res.update(result="pii", why=res["why"] + "revised: scanner hit")
+            print("pii: scanner hit on the revised draft, nothing posted")
+            return 0
+        draft = os.path.join(state_dir, "planner-last-draft-2.md")
+        write_atomic(draft, text2)
+        code, err = post_file(p0, draft)
+        if code and GATE_REFUSED in err:
+            res.update(result="refused", why=res["why"] + "; ".join(
+                refused_lines(err))[:300])
+            print(f"refused twice; drafts kept in {state_dir}")
+            return 0
+    if code:
+        raise RuntimeError(f"post exit {code}: {err.strip()[-300:]}")
     write_atomic(stamp, f"{now}\n")
     res.update(result="posted", why=res["why"] + f"{len(items)} item(s)")
     print(f"posted {len(items)} item(s) on #{p0}")
     return 0
+
+
+def post_file(p0, path):
+    """#3367: one post through the secretary; (exit code, stderr)."""
+    post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
+    p = subprocess.run(shlex.split(post) + ["--as", SPEAKER, f"#{p0}",
+                       "-F", path], capture_output=True, text=True,
+                       timeout=SHORT_TIMEOUT_S)
+    return p.returncode, p.stderr + p.stdout
+
+
+def refused_lines(err):
+    """#3367: the gate's reasons, one per '  - ' line."""
+    return [l.strip()[2:] for l in err.splitlines()
+            if l.startswith("  - ")]
+
+
+def revise(body, refused):
+    """#3367: one reword call (PLANNER_REVISE_CMD; default claude -p,
+    no tools). Input on stdin: the refused reasons and the draft.
+    Output: the whole post text, refused sentences reworded as
+    'I think' or dropped."""
+    prompt = ("The evidence gate refused this post. Reword only the"
+              " sentences the reasons name, as an 'I think' opinion,"
+              " or drop them. Keep every other line as it is. Print"
+              " only the post text.")
+    cmd = env("PLANNER_REVISE_CMD", "claude -p " + shlex.quote(prompt)
+              + " --model opus --strict-mcp-config --setting-sources ''"
+              + " --tools '' --no-session-persistence"
+              + " --output-format json")
+    out = run(cmd, stdin="Reasons:\n" + "\n".join(refused)
+              + "\n\nPost:\n" + body, timeout=REVISE_TIMEOUT_S)
+    try:
+        e = json.loads(out)
+        if isinstance(e, dict) and "result" in e:
+            out = str(e["result"])
+    except ValueError:
+        pass
+    if not out.strip():
+        raise RuntimeError("revise printed nothing")
+    return out
 
 
 def main():
