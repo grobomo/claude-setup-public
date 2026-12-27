@@ -89,9 +89,11 @@ def env(k, d):
     return os.environ.get(k) or d
 
 
-def run(cmd, stdin=None, timeout=SHORT_TIMEOUT_S):
+def run(cmd, stdin=None, timeout=SHORT_TIMEOUT_S, extra_env=None):
     p = subprocess.run(shlex.split(cmd), input=stdin, capture_output=True,
-                       text=True, timeout=timeout)
+                       text=True, timeout=timeout,
+                       env={**os.environ, **extra_env} if extra_env
+                       else None)
     if p.returncode:
         tail = "\n".join(p.stderr.strip().splitlines()[-15:])  # #2709
         if not tail:  # claude -p --output-format json errors go to stdout
@@ -327,8 +329,18 @@ def write_feed(path, cards, p0, now):
         # Card NQ (#3356, #1728): the collector prints a file path; the
         # model cannot read it outside its --add-dir folders, so the
         # rows go in, not the path.
+        # Card PF-cards (#3414): hand over this tick's cards in a file,
+        # so the collector does not read the board a second time.
+        # An explicit PLANNER_FEED_CARDS_CMD wins.
+        hand = {}
+        if not os.environ.get("PLANNER_FEED_CARDS_CMD"):
+            cpath = path + ".cards.json"
+            with open(cpath, "w", encoding="utf-8") as fh:
+                json.dump(cards, fh)
+            hand = {"PLANNER_FEED_CARDS_CMD": "cat " + shlex.quote(cpath)}
         fpath = run(env("PLANNER_FEEDS_CMD",
-                        f"{HERE}/collect-planner-feeds")).strip()
+                        f"{HERE}/collect-planner-feeds"),
+                    extra_env=hand).strip()
         with open(fpath, errors="replace") as fh:
             feeds = fh.read()
         print("feeds: ok")
