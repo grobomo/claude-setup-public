@@ -1,0 +1,8 @@
+{
+  "provider": "fake-console",
+  "server_url": "{base}/servers/{server_id}",
+  "allow_pages": ["{base}/servers/{server_id}$"],
+  "net_allow": ["{base}/servers/{server_id}"],
+  "deny_labels": ["Delete server", "Reset password"],
+  "target_keys": ["server_id", "ip", "hostname"]
+}
