@@ -451,6 +451,9 @@ def new_flags(peek=False):
             continue
         last = (t, l)
         if r.get("kind") == "answer":  # #3375: marked seen, not shown
+            # #3464: an answer settles an earlier flag of the same card
+            rows = [x for x in rows if not (x.get("kind") == "flag"
+                                            and x.get("card") == r.get("card"))]
             continue
         if r.get("kind") != "done" or r.get("refused"):  # #2076: a refused done needs me
             rows.append(r)

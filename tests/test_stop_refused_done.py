@@ -49,6 +49,14 @@ class T(unittest.TestCase):
         self.assertEqual([r["card"] for r in self.m.new_flags()], [13])
         self.assertEqual(self.m.new_flags(), [])
 
+    def test_answer_settles_earlier_flag_same_card(self):
+        # #3464: flag 7 then answer 7 -> hidden; flag 8 (no answer) shown;
+        # answer 9 then flag 9 -> the later flag is new, shown
+        self.put(self.row(7, kind="flag"), self.row(8, kind="flag"),
+                 self.row(9, kind="answer"), self.row(7, kind="answer"),
+                 self.row(9, kind="flag"))
+        self.assertEqual([r["card"] for r in self.m.new_flags()], [8, 9])
+
 
 if __name__ == "__main__":
     unittest.main()
