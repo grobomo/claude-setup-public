@@ -5,7 +5,7 @@ Reads NOTES_DIR (one .md per friend) and writes STATE_DIR/today.json:
 who is due for a talk and which dates are in the next 14 days. The page
 (serve-social-secretary.py) shows that file. Page only: no push, no email
 (#191 answer 2). Run by the clock job social-secretary-today; safe to run by hand.
-Exit 0 = written, 2 = bad setup (message on stderr).
+Exit 0 = written (or both dirs unset: "not set up here"), 2 = bad setup (message on stderr).
 Master log (#2981, part of #1728): social-secretary.built (level 1 when the
 due list changed, level 0 = no line) and social-secretary.failed (level 2:
 bad setup or a build error). Best effort: a missing or failing tools/master-log
@@ -55,6 +55,9 @@ def build(notes_dir, state_dir, today):
 def main():
     notes = os.environ.get("NOTES_DIR", "")
     state = os.environ.get("STATE_DIR", "")
+    if not notes and not state:  # not set up on this host: not a failure, no log call
+        print("build-today-list: not set up here (NOTES_DIR and STATE_DIR unset)")
+        return 0
     if not notes or not Path(notes).is_dir() or not state or not Path(state).is_dir():
         print("build-today-list: NOTES_DIR and STATE_DIR must be folders", file=sys.stderr)
         master_log("social-secretary.failed", 2, "setup", "NOTES_DIR and STATE_DIR must be folders")
