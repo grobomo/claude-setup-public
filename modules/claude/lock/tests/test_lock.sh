@@ -25,6 +25,8 @@ cat > "$CLAUDE_BIN" <<'EOF'
 [ "${1:-}" = sleep ] && exec -a "$0-sleeping" sleep "$2"
 # "leak": leaves a tool child running after Claude exits (#306)
 [ "${1:-}" = leak ] && { ( exec -a "$0-orphan" sleep "$2" ) >/dev/null 2>&1 & exit 0; }
+# "tokenstate": prints only whether the token variable is set, never its value
+[ "${1:-}" = tokenstate ] && { [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && echo "token: set" || echo "token: unset"; exit 0; }
 echo "fake claude ran: $*"
 EOF
 chmod +x "$CLAUDE_BIN"
@@ -113,6 +115,13 @@ if [ -x "$R/tools/cl" ]; then
   out=$("$R/tools/claude-unattended" viawrapper 2>&1); rc=$?
   check "W2 tools/claude-unattended wrapper runs" '[ $rc -eq 0 ]'
 fi
+# cl exports the setup token from its file (#3382); the value is never printed
+TH=$T/tokhome; mkdir -p "$TH/.config/claude-setup"
+out=$(env -u CLAUDE_CODE_OAUTH_TOKEN HOME=$TH "$TOOLS/cl" tokenstate 2>&1)
+check "T1 no token file: variable unset" '[[ "$out" == *"token: unset"* ]]'
+echo "fake-secret-value" > "$TH/.config/claude-setup/claude-oauth-token"
+out=$(env -u CLAUDE_CODE_OAUTH_TOKEN HOME=$TH "$TOOLS/cl" tokenstate 2>&1)
+check "T2 token file: variable set, value not printed" '[[ "$out" == *"token: set"* ]] && [[ "$out" != *fake-secret* ]]'
 # installer (aliases file)
 H=$T/home; mkdir -p "$H"; echo 'for f in ~/.bashrc.d/*; do . "$f"; done' > "$H/.bashrc"
 out=$(HOME=$H STATE_DIR='' sh "$TOOLS/install-lock.sh" 2>&1); rc=$?
