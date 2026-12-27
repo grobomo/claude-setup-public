@@ -46,6 +46,15 @@ except ImportError:
     sys.exit(1 if fails else 0)
 from issue_route import route_issue, watch_issue_requests  # noqa: E402
 
+
+def wait_js(page, expr, tries=60):
+    # poll by evaluate: the app's CSP blocks wait_for_function (#120)
+    for _ in range(tries):
+        if page.evaluate(expr):
+            return
+        page.wait_for_timeout(250)
+    raise AssertionError('timeout waiting for: ' + expr)
+
 W, H = 375, 844
 base = sys.argv[1]
 EXTRA = [0]  # new messages the fake GitHub has added so far
@@ -80,13 +89,13 @@ with sync_playwright() as p:
              "return {top:Math.round(b.scrollTop),end:b.scrollHeight-b.clientHeight,"
              "jv:!j.hidden&&r.height>0,nv:!n.hidden&&q.height>0,nt:n.textContent,"
              "w:r.width,h:r.height,dx:q.left-r.left,dy:q.top-r.top,cnt:document.querySelectorAll('#comments .c').length}})()")
-    page.wait_for_function("document.querySelectorAll('#comments .c').length>=14", timeout=15000)
-    page.wait_for_function("(()=>{const b=document.getElementById('box');return b.scrollHeight>b.clientHeight+200})()")
+    wait_js(page, "document.querySelectorAll('#comments .c').length>=14")
+    wait_js(page, "(()=>{const b=document.getElementById('box');return b.scrollHeight>b.clientHeight+200})()")
     page.wait_for_timeout(500)
     s = page.evaluate(state)
     check("at the bottom: no jump button", not s["jv"], s)
     EXTRA[0] = 1  # a new message while at the bottom
-    page.wait_for_function("document.querySelectorAll('#comments .c').length>=15", timeout=15000)
+    wait_js(page, "document.querySelectorAll('#comments .c').length>=15")
     page.wait_for_timeout(300)
     s = page.evaluate(state)
     check("new message at the bottom: stays at the end, no button, no badge",
@@ -101,7 +110,7 @@ with sync_playwright() as p:
     check("button is round and >= 44 px", s0["w"] >= 44 and s0["h"] >= 44 and abs(s0["w"] - s0["h"]) < 1, s0)
     for k in (1, 2):
         EXTRA[0] = 1 + k
-        page.wait_for_function("document.querySelectorAll('#comments .c').length>=%d" % (15 + k), timeout=15000)
+        wait_js(page, "document.querySelectorAll('#comments .c').length>=%d" % (15 + k))
         page.wait_for_timeout(300)
         s = page.evaluate(state)
         check("new message %d while scrolled up: place kept" % k, abs(s["top"] - s0["top"]) <= 2, (s, s0))
