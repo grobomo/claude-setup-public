@@ -1,0 +1,36 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2034  # eval strings
+# #3485: '# needs-input: TEXT' in a steps file puts the card last in
+# the plan and adds an ask line naming it. No such line: unchanged.
+set -u
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+D=$(cd "$(dirname "$0")/.." && pwd)
+Q=${Q:-$D/tools/approval-queue}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+export STATE_DIR=$T/state
+t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; echo "     out: ${out:-}"; fail=$((fail+1)); fi; }
+R=$T/repo; mkdir -p "$R/wiki/queue" "$T/bin"
+printf '#!/bin/sh\necho ran\n' > "$T/bin/good"; chmod +x "$T/bin/good"
+printf '%s\n' "# list" "$T/bin/good" > "$R/wiki/queue/allowlist.txt"
+printf '# Login\n# needs-input: paste a login code\n%s a\n' "$T/bin/good" > "$R/wiki/queue/30.steps"
+printf '# Two\n%s a\n' "$T/bin/good" > "$R/wiki/queue/31.steps"
+printf '# Three\n%s a\n' "$T/bin/good" > "$R/wiki/queue/32.steps"
+g() { git -C "$R" -c user.name=t -c user.email=t@x "$@"; }
+git init -q --bare "$T/origin.git"
+g init -q -b main && g remote add origin "$T/origin.git"
+g add -A && g commit -qm base && g push -q origin HEAD:main && g fetch -q
+export APPROVAL_QUEUE_TEST=1 PLANS_DIR=$T/sudo-plans
+export REPO_DIR=$R REF=origin/main BOARD_CMD=true SECRETARY_CMD=true GH=true
+export REPO=OWNER/NAME
+$Q plan 30 31 32 > "$T/p" 2>/dev/null
+out=$(grep '^## #' "$T/p" | tr '\n' ' ')
+t "1 needs-input card is last" '[ "$(grep "^## #" "$T/p" | tail -1 | cut -d" " -f2)" = "#30" ]'
+t "2 the others keep their order" '[ "$(grep "^## #" "$T/p" | head -2 | cut -d" " -f2 | tr "\n" " ")" = "#31 #32 " ]'
+out=$($Q ask "$T/p" 2>&1)
+t "3 ask names card and link+code" 'grep -qx "#30: the run will ask for a" <<< "$out" && grep -qx "link and a pasted code." <<< "$out"'
+t "4 new ask lines fit 38 columns" 'grep -q "^link and a pasted" <<< "$out" && ! grep -A1 "^#30: the run" <<< "$out" | awk "length>38{f=1} END{exit !f}"'
+$Q plan 31 32 > "$T/q" 2>/dev/null; out=$($Q ask "$T/q" 2>&1)
+t "5 no needs-input: order kept, no line" '[ "$(grep "^## #" "$T/q" | cut -d" " -f2 | tr "\n" " ")" = "#31 #32 " ] && ! grep -q "pasted code" <<< "$out"'
+echo "$pass passed, $fail failed"; [ $fail = 0 ]
