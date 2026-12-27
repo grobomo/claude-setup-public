@@ -17,6 +17,8 @@ if [ "${1:-}" = --pass ]; then
   if [ -z "${PAIN_DATA_DIR:-}" ]; then
     export PAIN_DATA_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup"
   fi
+  # #3494: state-mismatch reads the cards cache when fresh.
+  export PAIN_BOARD_CACHE="$PAIN_DATA_DIR/cards-json-cache.json"
   cd "$root" || { echo "pain-restarts: cannot cd to $root" >&2; exit 2; }
   mod=$(cd "$root/modules/pain" && pwd)
   tl=$(cd "$root/tools" && pwd)
