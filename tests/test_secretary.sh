@@ -527,5 +527,12 @@ check "CD2 #3393 defer with text still works on a chat item" '[ $rc = 0 ]'
 $S add-local chat "chat about #9" "hello" >/dev/null
 out=$($S "done" 2 2>&1); rc=$?
 check "CD3 #3393 done with no text still closes a chat item" '[ $rc = 0 ] && [[ "$out" == "item 2 done" ]]'
+# #3393: the p0 branch (rebinds row to a 3-tuple) keeps its old result
+$S add-local p0 "P0: all hands" "x" >/dev/null
+out=$($S "done" 3 "acked" 2>&1); rc=$?
+check "CD4 #3393 done TEXT on a p0 item without a card is not refused as chat" '[ $rc = 0 ] && [[ "$out" == "item 3 done"* ]]'
+$S add-local p0 "P0 #9: all hands" "x" >/dev/null
+out=$($S "done" 4 "acked" 2>&1); rc=$?
+check "CD5 #3393 done TEXT on a p0 item naming #9 takes the p0 path, no chat hint, no IndexError" '[[ "$out" != *"local chat item"* && "$out" != *"IndexError"* && "$out" != *Traceback* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
