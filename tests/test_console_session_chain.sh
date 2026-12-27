@@ -13,6 +13,10 @@ fails=0
 t() { # NAME OK(0/1) [GOT]
   if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1  got: ${3:-}"; fails=$((fails+1)); fi
 }
+tb() { # NAME TEST-ARGS...: ok when `[ ARGS ]` holds
+  local n=$1; shift
+  if [ "$@" ]; then t "$n" 0; else t "$n" 1 "$*"; fi
+}
 py() { python3 -I "$M/$1" "${@:2}"; }
 
 # fake console: a launcher prints its base URL, then waits to be killed
@@ -26,7 +30,7 @@ time.sleep(600)' "$M" >"$T/base" 2>"$T/fake.err" &
 FPID=$!
 for _ in $(seq 50); do [ -s "$T/base" ] && break; sleep 0.1; done
 BASE=$(head -1 "$T/base")
-t "fake console started" "$([ -n "$BASE" ]; echo $?)" "$(cat "$T/fake.err")"
+tb "fake console started" -n "$BASE"
 
 ID=srv-1 IP=203.0.113.10 HOST=web1.example.test
 PROV=$M/providers/fake-console.json
@@ -60,10 +64,10 @@ before=$(wc -l <"$SINK")
 last=${OK: -1}; [ "$last" = 0 ] && new=1 || new=0
 chg "${OK%?}$new" "$T/bad"
 rc=$?
-t "changed survey ok exits 2" "$([ $rc = 2 ]; echo $?)" "$rc"
+tb "changed survey ok exits 2" "$rc" = 2
 after=$(wc -l <"$SINK")
-t "changed survey ok adds no sink line" "$([ "$after" = "$before" ]; echo $?)" "$after"
-t "changed survey ok writes no log" "$([ ! -e "$T/bad" ]; echo $?)"
+tb "changed survey ok adds no sink line" "$after" = "$before"
+tb "changed survey ok writes no log" ! -e "$T/bad"
 
 chg "$OK" "$T/change"
 t "run_change exits 0" $?
