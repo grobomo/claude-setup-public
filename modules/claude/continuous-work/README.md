@@ -150,6 +150,7 @@ Scripts and data:
 - `run-merge-sweep.sh`: retargets stacked PRs, merges green worker PRs.
 - `run-queue-ask.sh`: stages the approval queue ask.
 - `run-secretary.sh`: collect, qa-close, relay, triage.
+- `run-secretary-l2.sh`: L2 triage of each issue, as its own unit started by `run-secretary.sh` (#3440).
 - `run-weekly-process-note.sh`: the weekly process note.
 - `show-session-facts.sh`: SessionStart; facts that change between sessions.
 - `start-claude-work.sh`: the watchdog start of the manager session.

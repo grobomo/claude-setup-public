@@ -58,6 +58,17 @@ open(os.environ["T"] + "/qn.ran", "a").write(" ".join(sys.argv[1:]) + "\n")
 if os.environ.get("F_QN_FAIL"): print("write-qa-notes: gh down", file=sys.stderr); sys.exit(1)
 if os.environ.get("F_QN"): print(os.environ["F_QN"])
 F
+# #3440: fake systemd-run runs the command after "--" (in the background
+# when F_SD_BG is set); fake systemctl says active while $T/l2.active exists.
+cat > "$T/sdrun" <<'F'
+#!/bin/sh
+echo "$*" >> "$T/sdrun.args"
+while [ "$1" != -- ]; do shift; done; shift
+if [ -n "$F_SD_BG" ]; then "$@" & else "$@"; fi
+F
+printf '#!/bin/sh\n[ -e "$T/l2.active" ]\n' > "$T/sctl"
+chmod +x "$T/sdrun" "$T/sctl"
+export SYSTEMD_RUN=$T/sdrun SYSTEMCTL=$T/sctl
 export T BOARD=$T/board L1=$T/l1 QANOTES=$T/qn
 export SECRETARY=$T/sec STATE_DIR=$T/st LOG=$T/st/work.log RETRY_SLEEP=0
 mkdir -p "$T/st"
@@ -163,5 +174,22 @@ i=0; until grep -qx relay "$T/order.log" 2>/dev/null || [ $i -ge 50 ]; do sleep 
 kill -TERM $p; wait $p; rc=$?; wait
 new=$(tail -n +$((n0+1)) "$LOG" | grep "killed by TERM")
 check "R3 TERM during a step: one line naming it (#3413)" '[ $rc -eq 143 ] && [ "$(printf "%s\n" "$new" | grep -c .)" = 1 ] && printf "%s\n" "$new" | grep -q "killed by TERM in relay$"'
+# #3440: L2 is its own unit; the pass does not wait; one at a time; qa-close
+# cap is at most the time left of SECRETARY_MAX_SEC.
+cat > "$T/l1slow" <<'F'
+import os, sys, time
+if sys.argv[1] == "capped": sys.exit(1)
+if sys.argv[1] == "pending": sys.exit(0)
+time.sleep(3); open(os.environ["T"] + "/l1.ran", "a").write(sys.argv[1] + "\n")
+F
+rm -f "$T/l1.ran" "$T/sdrun.args"; s0=$(date +%s)
+L1=$T/l1slow F_SD_BG=1 F_COLLECT="queued 1: #70 new issue" sh "$D/run-secretary.sh"; rc=$?
+check "U1 new issue: L2 started as unit secretary-l2, pass ends first (#3440)" '[ $rc -eq 0 ] && [ $(( $(date +%s) - s0 )) -lt 3 ] && [ ! -e "$T/l1.ran" ] && grep -q -- "--unit=secretary-l2" "$T/sdrun.args" && [ "$(grep -c . "$T/sdrun.args")" = 1 ]; r=$?; sleep 4; [ $r -eq 0 ] && [ "$(cat "$T/l1.ran")" = "#70" ]'
+rm -f "$T/l1.ran" "$T/sdrun.args"; : > "$T/l2.active"
+F_COLLECT="queued 1: #71 new issue" F_PENDING="#72" sh "$D/run-secretary.sh"; rc=$?
+check "U2 L2 unit active: no second one started (#3440)" '[ $rc -eq 0 ] && [ ! -e "$T/sdrun.args" ] && [ ! -e "$T/l1.ran" ]'
+rm -f "$T/l2.active" "$T/board.ran"; n0=$(grep -c . "$LOG")
+SECRETARY_MAX_SEC=4 F_RELAY_SLEEP=2 F_QA_SLEEP=6 sh "$D/run-secretary.sh" 2>/dev/null
+check "U3 qa-close cap is at most the time left (#3440)" 'tail -n +$((n0+1)) $LOG | grep -qE "qa-close skipped: timed out after [12] s"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

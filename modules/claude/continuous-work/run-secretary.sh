@@ -10,6 +10,7 @@ LOG=${LOG:-${STATE_DIR:-$HOME/.local/state/claude-setup}/claude-work.log}
 mkdir -p "$(dirname "$LOG")"
 log() { echo "$(date '+%F %T') secretary: $*" >> "$LOG"; }
 rc=0; fail=; skipped=
+T0=$(date +%s)  # #3440: start of the pass, for the time left
 # #835: a failed step used to log only to $LOG, so the journal showed
 # "status=1/FAILURE" with no reason. Now each step retries once; a
 # GitHub/network/lock blip that still fails is "skipped: REASON"
@@ -69,8 +70,16 @@ step relay python3 -I "$SEC" relay && case "$out" in "relay: sent 0, failed 0") 
 # after a good collect, so a reply that just arrived is seen first.
 BOARD=${BOARD-$HERE/../../../tools/board}
 if [ -n "$BOARD" ] && [ "$cok" = 1 ]; then
-  step qa-close -t "${QA_CLOSE_T:-90}" python3 -I "$BOARD" qa-close; qr=$?; q=$out
-  [ $qr -eq 0 ] && [ -n "$q" ] && log "qa-close: $(printf '%s\n' "$q" | paste -sd ';' -)"
+  # #3440: the cap is never more than the time left of SECRETARY_MAX_SEC
+  # (the unit's RuntimeMaxSec), so a slow qa-close ends in a skip, not a kill.
+  qt=${QA_CLOSE_T:-90}; left=$(( ${SECRETARY_MAX_SEC:-110} - ($(date +%s) - T0) ))
+  [ "$left" -lt "$qt" ] && qt=$left
+  if [ "$qt" -ge 1 ]; then
+    step qa-close -t "$qt" python3 -I "$BOARD" qa-close; qr=$?; q=$out
+    [ $qr -eq 0 ] && [ -n "$q" ] && log "qa-close: $(printf '%s\n' "$q" | paste -sd ';' -)"
+  else
+    log "qa-close skipped: no time left in this pass"
+  fi
 fi
 # #172: L2 (quarantined Sonnet) triages each new user issue; its
 # reply goes out on the next relay. Runs after relay so a slow L2
@@ -89,21 +98,31 @@ if [ -n "$L1" ] && [ "$cok" = 1 ] && why=$(timeout 60 python3 -I "$L1" capped 2>
   [ "$(cat "$ST/l2-capped-day" 2>/dev/null)" = "$(date +%F)" ] || { log "L2 skipped today: $why"; date +%F > "$ST/l2-capped-day"; }
   L1=
 fi
-l2() { cur="L2 $1"; t=$(timeout 330 python3 -I "$L1" "$1" 2>&1) || { [ $? -eq 3 ] || log "L2 $1: $(echo "$t" | tail -n 1 | cut -c1-200)"; }; }
+# #3440: L2 runs as its own unit (secretary-l2) and the pass does not wait
+# for it. One L2 unit at a time: while it is active, start nothing (the refs
+# stay un-triaged and are listed again next tick). SYSTEMD_RUN and SYSTEMCTL
+# override the binaries (tests).
 if [ -n "$L1" ] && [ "$cok" = 1 ]; then
-  for ref in $(printf '%s\n' "$c" | tr ';' '\n' | awk '
-    { p = ""; if ($1 ~ /^[^ ]+\/[^ ]+:$/) p = substr($1, 1, length($1) - 1)
-      n = split($0, a, "#")
-      for (i = 2; i <= n; i++) if (a[i] ~ /^[0-9]+ new issue/) { split(a[i], b, " "); print p "#" b[1] } }'); do
-    l2 "$ref"
-  done
-fi
-# #421: issues Claude itself opened (collect skips them) get the same
-# triage. "pending" lists only untriaged ones; the daily cap still holds.
-if [ -n "$L1" ] && [ "$cok" = 1 ]; then
-  for ref in $(timeout 120 python3 -I "$L1" pending 2>/dev/null); do
-    l2 "$ref"
-  done
+  if "${SYSTEMCTL:-systemctl}" --user -q is-active secretary-l2.service 2>/dev/null; then
+    :
+  else
+    refs=$(printf '%s\n' "$c" | tr ';' '\n' | awk '
+      { p = ""; if ($1 ~ /^[^ ]+\/[^ ]+:$/) p = substr($1, 1, length($1) - 1)
+        n = split($0, a, "#")
+        for (i = 2; i <= n; i++) if (a[i] ~ /^[0-9]+ new issue/) { split(a[i], b, " "); print p "#" b[1] } }')
+    # #421: issues Claude itself opened (collect skips them): "pending".
+    refs="$refs
+$(timeout 120 python3 -I "$L1" pending 2>/dev/null)"
+    refs=$(printf '%s\n' "$refs" | grep .)
+    if [ -n "$refs" ]; then
+      cur="start L2"
+      # shellcheck disable=SC2086
+      "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit=secretary-l2 \
+        --setenv=PATH --setenv=LOG="$LOG" --setenv=STATE_DIR="$ST" \
+        -- /bin/sh "$HERE/run-secretary-l2.sh" "$L1" $refs 2>/dev/null \
+        || log "L2 unit not started"
+    fi
+  fi
 fi
 # #835: one stderr line (the journal) for a failed or skipped run.
 if [ $rc -ne 0 ]; then
