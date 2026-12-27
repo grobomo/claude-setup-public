@@ -171,6 +171,42 @@ for tag, why in (("p0", "#1728 is the p0"), ("shared", "tools/s gone")):
     check(r["result"] == "refused" and r["keys"] == ["C1", "C2", "C3"],
           f"{tag}: no card dropped (got {r['result']} {r['keys']})")
 
+# #3571: file token and word rules, 5 items
+def five(**kw):
+    its = [{"step": f"D{i}", "title": f"fix number{i}",
+            "files": [f"tools/f{i}.sh"], "accept": f"zz{i} runs"}
+           for i in range(1, 6)]
+    for i, v in kw.items():
+        its[int(i[1:]) - 1].update(v)
+    return its
+
+
+def dropped(its, why, tag, hit="number3"):
+    # refuse only while a fix line is still there to be dropped
+    pst, r = case(its, 'if grep -q "fix '+hit+'" "$5"; then\n'
+                  + refuse(why) + "fi\n"
+                  'cp "$5" @D/posted.md\n', tag)
+    return [k for k in ("D1", "D2", "D3", "D4", "D5")
+            if k not in r["keys"]] if r["result"] == "posted" else None
+
+
+t5 = five(i3={"accept": "survey_summary.py prints totals"})
+check(dropped(t5, "survey_summary.py has no source", "tok")
+      == ["D3"], "file token held by item 3 only: item 3 marked")
+check(dropped(five(), "tools/f2.sh is gone, f2.sh", "base", "number2")
+      == ["D2"], "basename: item 2 marked")
+two = five(i2={"accept": "survey_summary.py a"},
+           i4={"accept": "survey_summary.py b"})
+check(dropped(two, "survey_summary.py has no source", "two", "number2") == [],
+      "token in two items: none marked")
+wd = five(i4={"accept": "totals rounding monthly report"})
+check(dropped(wd, "rounding monthly totals are unproven", "words", "number4")
+      == ["D4"], "three words, double the next: item 4 marked")
+tie = five(i1={"accept": "totals rounding monthly"},
+           i5={"accept": "totals rounding monthly"})
+check(dropped(tie, "rounding monthly totals are unproven", "tie",
+              "number1") == [], "word tie: none marked")
+
 if not os.environ.get("PRB_MUT"):
     m = subprocess.run(
         [os.path.join(D, "tools", "run-mutation"),
@@ -200,4 +236,14 @@ if not os.environ.get("PRB_MUT"):
         cwd=D, capture_output=True, text=True, timeout=300)
     check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
           "mutation: drop the path match -> test fails")
+    m = subprocess.run(
+        [os.path.join(D, "tools", "run-mutation"),
+         "modules/runner/start-planner-run",
+         "            if holds_token(it, tok) and not any(",
+         "            if False and not any(", "--",
+         "env", "PRB_MUT=1", sys.executable, "-I",
+         "tests/runner/test_planner_refused_batch.py"],
+        cwd=D, capture_output=True, text=True, timeout=300)
+    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
+          "mutation: drop the file-token rule -> test fails")
 sys.exit(1 if fails else 0)
