@@ -35,7 +35,7 @@ python3 -I credential_intake.py \
 
 Needs the user and manager: the user types the real credential, hidden, at the terminal; it is never in argv or env.
 Check: the file exists, mode 0600; the log says it deletes in 7200 s.
-Undo: step 10 (`credential_intake.py delete`) removes it.
+Undo: step 11 (`credential_intake.py delete`) removes it.
 
 ### 4. Print the consent line
 
@@ -72,6 +72,7 @@ python3 -I survey_summary.py \
   --hostname <HOST>
 ```
 
+Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
 Check: exit 0; it prints the target, the pages opened and, last, `survey ok ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `survey done`) prints no ok line.
 Undo: it only reads; if the answer differs, ask again; step 8 refuses a wrong line.
 
@@ -104,7 +105,20 @@ Needs the user and manager: root, and the live credential from step 3 is in use.
 Check: exit 0 and a last audit line that ends the change; exit 2 means a wrong line or survey: nothing clicked or typed.
 Undo: the customer removes the added key in their provider console (see Open).
 
-### 9. Check the log copy
+### 9. Get the customer's change done line
+
+```
+python3 -I change_summary.py \
+  --change <session> \
+  --server-id <ID> --ip <IP> \
+  --hostname <HOST>
+```
+
+Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
+Check: exit 0; it prints the target, the approved change and, last, `change done ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `change done`) prints no done line.
+Undo: it only reads; nothing to undo.
+
+### 10. Check the log copy
 
 ```
 python3 -I log_sender.py check \
@@ -112,10 +126,11 @@ python3 -I log_sender.py check \
   --received <syslog-copy>
 ```
 
+Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
 Check: exit 0 and one line with the count and the last hash; exit 1 names the first differing seq.
 Undo: read only; nothing to undo.
 
-### 10. Delete the credential
+### 11. Delete the credential
 
 ```
 python3 -I credential_intake.py \
@@ -126,7 +141,7 @@ Needs the user and manager: the file belongs to the runner user, so root removes
 Check: the file is gone and the log says it was deleted.
 Undo: none; the user types a new credential (step 3) if it is needed again.
 
-### 11. Prune old session dirs
+### 12. Prune old session dirs
 
 ```
 start-console-session.sh prune \
@@ -144,5 +159,5 @@ Undo: none for a removed dir; the dry run is how you check first.
 No script covers these yet:
 
 - Removing the added SSH key at the provider (step 8 Undo): the customer does it by hand.
-- Fetching the received syslog copy from the log host for step 9.
+- Fetching the received syslog copy from the log host for step 10.
 - Sending the survey summary and relaying the customer's lines (steps 4, 6, 7): by hand.
