@@ -23,6 +23,8 @@ FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, sys
 T = os.path.dirname(os.path.abspath(__file__))
 a = sys.argv[1:]
+if os.environ.get("FAKE_GH_SLEEP"):  # #3741
+    import time; time.sleep(float(os.environ["FAKE_GH_SLEEP"]))
 open(os.path.join(T, "gh.log"), "a").write(" ".join(a) + "\n")
 fix = json.load(open(os.path.join(T, "fix.json")))
 if a[:2] == ["issue", "list"]:
@@ -66,7 +68,8 @@ case "$1" in
        [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
        [ -n "$FAKE_SAY_SLEEP" ] && sleep "$FAKE_SAY_SLEEP"
        n=${2##*#}; cat "$4" > "$T/said.$n"; printf '%s' "$v" > "$T/voice.$n"; echo "reply queued" ;;
-  add-local) [ -n "$FAKE_TRACEBACK" ] && { echo 'Traceback (most recent call last):' >&2
+  add-local) [ -n "$FAKE_ADD_SLEEP" ] && sleep "$FAKE_ADD_SLEEP"  # #3741
+       [ -n "$FAKE_TRACEBACK" ] && { echo 'Traceback (most recent call last):' >&2
        i=0; while [ $i -lt 28 ]; do echo "  File \"/x/tools/secretary\", line $i, in m" >&2; i=$((i+1)); done
        echo 'sqlite3.OperationalError: database is locked' >&2; exit 1; }
        printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
@@ -90,6 +93,8 @@ FAKE_JOURNALCTL = r"""#!/usr/bin/env python3
 import json, os, sys
 T = os.path.dirname(os.path.abspath(__file__))
 a = sys.argv[1:]
+if os.environ.get("FAKE_JOURNAL_SLEEP"):  # #3741
+    import time; time.sleep(float(os.environ["FAKE_JOURNAL_SLEEP"]))
 open(os.path.join(T, "journal.log"), "a").write(" ".join(a) + "\\n")
 since = float(a[a.index("--since") + 1].lstrip("@")) if "--since" in a else 0
 for l in json.load(open(os.path.join(T, "journal.json"))).get(a[a.index("-u") + 1], []):
@@ -174,9 +179,11 @@ class WriteQaNotes(unittest.TestCase):
              "BOARD_CONFIG": self.p("board.env"), "BOARD_QA": self.p("qa.tsv"),
              "SECRETARY_DB": self.p("none.db"), "CLAUDE_AGENT": "manager"}
         wrap = env.pop("WRAP", None)
+        outer = env.pop("OUTER", None)  # #3741: the job limit, scaled down
         e.update(env)
         cmd = [sys.executable, "-I", "-c", wrap, TOOL, *args] if wrap else [TOOL, *args]
-        return subprocess.run(cmd, capture_output=True, text=True, env=e)
+        return subprocess.run(cmd, capture_output=True, text=True, env=e,
+                              timeout=float(outer) if outer else None)
 
     def marked(self, n):
         try:
@@ -772,6 +779,53 @@ class WriteQaNotes(unittest.TestCase):
         self.assertIn("#72: left for next run (budget)", r.stdout)
         self.assertFalse(self.marked("71") or self.marked("72"))
         self.assertFalse(os.path.exists(self.p("said.71")))
+
+    def test_hung_journalctl_budget_leaves_late_cards(self):  # #3741
+        # each card costs 2 s (two journalctl scopes, 1 s timeout each);
+        # the 3 s budget ends the run long before 5 cards are done
+        self.set_qa(["70", "71", "72", "73", "74"])
+        for n in ("72", "73", "74"):
+            self.fix["cards"][n] = {"title": "c card", "body": "text"}
+        t0 = time.monotonic()
+        r = self.run_tool("--hourly", WQN_BUDGET="3", WQN_CALL_TIMEOUT="1",
+                          FAKE_JOURNAL_SLEEP="60", OUTER="40")
+        self.assertLess(time.monotonic() - t0, 12)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("#74: left for next run (budget)", r.stdout)
+        self.assertNotIn("#70: left for next run", r.stdout)
+        # .last = now - 55 min + 2 min: the next tick runs again
+        last = int(read(self.p("state/write-qa-notes.last")))
+        self.assertLess(abs(last - (time.time() - 55 * 60 + 120)), 60)
+
+    def test_hung_gh_ends_run(self):  # #3741
+        t0 = time.monotonic()
+        r = self.run_tool(WQN_CALL_TIMEOUT="1", FAKE_GH_SLEEP="60", OUTER="40")
+        self.assertLess(time.monotonic() - t0, 12)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("timed out", r.stderr)
+
+    def test_hung_qa_note_names_card(self):  # #3741
+        fake = self.p("hang-board")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\n[ \"$1\" = qa-note ] || exit 0\nsleep 60\n")
+        os.chmod(fake, 0o755)
+        t0 = time.monotonic()
+        r = self.run_tool(WQN_BOARD=fake, WQN_CALL_TIMEOUT="1", OUTER="40")
+        self.assertLess(time.monotonic() - t0, 12)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        line = [l for l in r.stderr.splitlines() if l.startswith("#70: note refused")]
+        self.assertEqual(len(line), 1, r.stderr)
+        self.assertIn("timed out", line[0])
+        self.assertFalse(self.marked("70"))
+
+    def test_hung_add_local_ends_run(self):  # #3741
+        self.comment("70", "hello?")
+        t0 = time.monotonic()
+        r = self.run_tool(WQN_CALL_TIMEOUT="1", FAKE_ADD_SLEEP="60", OUTER="40")
+        self.assertLess(time.monotonic() - t0, 12)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("alert not queued", r.stderr)
+        self.assertIn("timed out", r.stderr)
 
     def test_not_due_does_nothing(self):
         self.since = self.now - 3600  # 1 h in: no note due

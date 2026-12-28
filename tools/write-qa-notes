@@ -34,7 +34,11 @@ note (not the watches that are over: board qa-close handles those):
 Time budget (#1321): after WQN_BUDGET seconds (default 480, under
 the qa-notes.service TimeoutStartSec=600) no new card is started; each left-over
 card prints "#N: left for next run (budget)". A card already begun
-is finished (never stop between say and mark). With --hourly the
+is finished (never stop between say and mark). A card is not begun in the
+last 10% of the budget (#3741). Each journalctl, systemctl, gh, board
+qa-note and secretary add-local call ends after WQN_CALL_TIMEOUT seconds
+(default 60); a note call that times out is a refused note (stderr names
+the card), a journalctl one is "cannot read". With --hourly the
 run then does not count as the hourly one: .last is set so the next
 2-min tick runs again until the backlog is empty.
 
@@ -84,8 +88,29 @@ TZ = ZoneInfo("America/Chicago")  # the card asks for CST times
 HOURLY = 55 * 60  # a 2-min timer: one run about every hour
 RERUN = 2 * 60  # backlog left over: the next tick runs again
 BUDGET = float(os.environ.get("WQN_BUDGET", "480"))
+CALL_TIMEOUT = float(os.environ.get("WQN_CALL_TIMEOUT", "60"))  # #3741: one external call
+CARD_MARGIN = 0.1  # #3741: no new card in the last 10% of the budget
 UNIT_RX = re.compile(r"\b([a-z0-9][a-z0-9-]*\.(?:service|timer))\b")
 DUE_RX = re.compile(r"^#(\d+) QA note due \((\d+) h in\)")
+
+
+def call(cmd):
+    """#3741: subprocess.run with a timeout that also kills the child's
+    own children (a hung sh would keep the pipe open). A timeout is
+    returncode 124 with the reason in stderr."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=CALL_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        p.communicate()
+        return subprocess.CompletedProcess(
+            cmd, 124, "", f"{os.path.basename(cmd[0])} timed out after {CALL_TIMEOUT:g}s")
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
 def load_board():
@@ -134,7 +159,12 @@ def gh_json(*args, slim=False):
     fd, path = tempfile.mkstemp(prefix="wqn-gh-", suffix=".json")
     os.close(fd)
     try:
-        r = B.gh_limit.run([B.GH, *args], timeout=60, out_path=path)
+        try:
+            r = B.gh_limit.run([B.GH, *args], timeout=CALL_TIMEOUT, out_path=path)
+        except subprocess.TimeoutExpired:  # #3741
+            print(f"write-qa-notes: gh {' '.join(args[:3])} timed out after {CALL_TIMEOUT:g}s",
+                  file=sys.stderr)
+            return None
         if r.returncode != 0:
             with open(path) as f:
                 msg = (r.stderr or f.read(300)).strip()[:200]
@@ -349,9 +379,8 @@ def unit_state(unit):
         via = f" via clock job {job}" if job else ""
         return ok, f"runs inside {runner}{via} (#{new[1]}): {w}"
     for scope in (["--user"], []):
-        r = subprocess.run([SYSTEMCTL, *scope, "show", unit, "-p", "LoadState",
-                            "-p", "ActiveState", "-p", "Type"],
-                           capture_output=True, text=True)
+        r = call([SYSTEMCTL, *scope, "show", unit, "-p", "LoadState",
+                  "-p", "ActiveState", "-p", "Type"])
         p = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
         if r.returncode == 0 and p.get("LoadState") not in (None, "", "not-found"):
             break
@@ -420,9 +449,8 @@ def journal_errors(unit, since):
     """Lines of priority err or worse in UNIT's journal since SINCE
     (user manager first, then the system one); None = cannot read."""
     for scope in (["--user"], []):
-        r = subprocess.run([JOURNALCTL, *scope, "-u", unit, "-p", "err", "-q",
-                            "--no-pager", "--since", f"@{int(since)}"],
-                           capture_output=True, text=True)
+        r = call([JOURNALCTL, *scope, "-u", unit, "-p", "err", "-q",
+                  "--no-pager", "--since", f"@{int(since)}"])
         if r.returncode == 0 and r.stdout.strip():
             return [l for l in r.stdout.splitlines() if l.strip()]
     return [] if r.returncode == 0 else None
@@ -556,9 +584,7 @@ def post_note(n, text):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         f.write(text)
     try:
-        r = subprocess.run([BOARD_CMD, "qa-note", n, "-F", f.name,
-                            "--as", "L4 service"],
-                           capture_output=True, text=True)
+        r = call([BOARD_CMD, "qa-note", n, "-F", f.name, "--as", "L4 service"])
     finally:
         os.remove(f.name)
     return r.returncode == 0, (r.stderr or r.stdout).strip()
@@ -597,7 +623,7 @@ def run(dry=False):
     alerted = load_alerted()
     alerts, keep = [], {}
     for n, hours, since, due in cards:
-        if time.monotonic() - t0 >= BUDGET:
+        if BUDGET - (time.monotonic() - t0) <= BUDGET * CARD_MARGIN:  # #3741: time left
             print(f"#{n}: left for next run (budget)")
             left += 1
             if n in alerted:
@@ -698,8 +724,7 @@ def run(dry=False):
         if dry:
             print(f"would alert: {title}\n{body}")
         else:
-            r = subprocess.run([SEC, "add-local", "alert", title, body],
-                               capture_output=True, text=True)
+            r = call([SEC, "add-local", "alert", title, body])
             if r.returncode:
                 print(f"alert not queued: {error_tail(r.stderr, r.stdout)}", file=sys.stderr)
                 count_failed(failed)
