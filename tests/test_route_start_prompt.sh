@@ -26,6 +26,11 @@ if grep -qF 'run tools/push-and-open-pr BRANCH TITLE BODYFILE' "$P" \
   && ! grep -qF 'run_in_background: true' "$P"
 then ok "worker and fix prompts use push-and-open-pr (#3752)"
 else no "prompts lack push-and-open-pr or keep background push"; fi
+# #3773: every brief line that runs push-and-open-pr also waits
+if ! grep -F 'tools/push-and-open-pr BRANCH' "$P" | grep -vqF -- '--wait STATUSFILE' \
+  && ! grep -F 'push-and-open-pr' "$P" | grep -qF 'then end your turn'
+then ok "push briefs name --wait, none ends the turn (#3773)"
+else no "a push brief lacks --wait or says end your turn"; fi
 if grep -qF 'secrets, deploy, a decision) goes under ## Needs the manager' "$P"
 then ok "prompt names the manager heading (#1961)"
 else no "prompt lacks the manager heading"; fi
