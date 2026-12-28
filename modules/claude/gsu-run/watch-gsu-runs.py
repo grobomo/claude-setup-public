@@ -77,7 +77,7 @@ def failure(lines):
         m = EXIT.match(l)
         if m:
             aborted = None  # the step reported its result
-            if m.group(2) != "0" and kind.get(m.group(1)) != "gsu-check":
+            if m.group(2) != "0" and kind.get(m.group(1)) not in ("gsu-check", "gsu-ask-check"):
                 return f"step {m.group(1)} exit {m.group(2)}"
             continue
         m = DONE.match(l)

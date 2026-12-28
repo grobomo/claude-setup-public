@@ -24,6 +24,10 @@ g add -A && g commit -qm base && g push -q origin HEAD:main && g fetch -q
 export APPROVAL_QUEUE_TEST=1 PLANS_DIR=$T/sudo-plans
 export REPO_DIR=$R REF=origin/main BOARD_CMD=true SECRETARY_CMD=true GH=true
 export REPO=OWNER/NAME
+# #3815: the installed window script; one with the new kind first
+printf 'case x in\n  gsu-ask-check) ;;\nesac\n' > "$T/win-new"
+printf 'case x in\n  gsu-ask) ;;\nesac\n' > "$T/win-old"
+export GSU_WINDOW_BIN=$T/win-new
 $Q plan 30 31 32 > "$T/p" 2>/dev/null
 out=$(grep '^## #' "$T/p" | tr '\n' ' ')
 t "1 needs-input card is last" '[ "$(grep "^## #" "$T/p" | tail -1 | cut -d" " -f2)" = "#30" ]'
@@ -42,4 +46,14 @@ $Q plan 30 > "$T/e" 2>/dev/null; out=$($Q ask "$T/e" 2>&1)
 t "7 empty TEXT keeps old two lines" 'grep -qx "#30: the run will ask for a" <<< "$out" && grep -qx "link and a pasted code." <<< "$out"'
 $Q plan 31 32 > "$T/q" 2>/dev/null; out=$($Q ask "$T/q" 2>&1)
 t "5 no needs-input: order kept, no line" '[ "$(grep "^## #" "$T/q" | cut -d" " -f2 | tr "\n" " ")" = "#31 #32 " ] && ! grep -q "pasted code" <<< "$out"'
+# #3815: needs-input gate kind, and a hold while gsu lacks it
+t "8 needs-input card gets gsu-ask-check" 'grep -q "^\$ gsu-ask-check $T/bin/good a" "$T/p"'
+t "9 other cards keep gsu-check" '[ "$(grep -c "^\$ gsu-check " "$T/p")" = 2 ] && ! grep -q "^\$ gsu-ask-check" "$T/q"'
+GSU_WINDOW_BIN=$T/win-old $Q plan 30 31 > "$T/h" 2>/dev/null
+out=$(cat "$T/h")
+t "10 old gsu script: Held line, card left out" 'grep -qx "Held: #30 until gsu update" "$T/h" && ! grep -q "^## #30" "$T/h" && grep -q "^## #31" "$T/h"'
+out=$($Q ask "$T/h" 2>&1)
+t "11 ask names the hold" 'grep -qx "#30 is held until the" <<< "$out"'
+GSU_WINDOW_BIN=$T/none $Q plan 30 31 > "$T/h" 2>/dev/null
+t "12 unreadable gsu script: held (fail closed)" 'grep -qx "Held: #30 until gsu update" "$T/h"'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

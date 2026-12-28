@@ -270,6 +270,17 @@ out="dt=$dt $out"
 check "45 time limit kills gsu-ask, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ]'
 L=$(LD)
 check "45b gsu-limit overrides the ask default" 'grep -q "(gsu-ask, limit 1 min)" "$L/run.log"'
+# #3815: gsu-ask-check = a gate that reads the terminal (needs-input
+# card): the typed line reaches it, never run.log; a failing one runs
+# its if-fail step and the next card still runs.
+printf '%s\n' '#!/bin/sh' "printf 'Code? '; IFS= read -r c" '[ "$c" = CODE-4711 ]' > /tmp/csw-gate.sh
+rm -f /etc/csw-after
+plan '$ gsu-ask-check sh /tmp/csw-gate.sh\n$ gsu-if-ok echo QUEUE-RESULT 7 ok\n$ gsu-if-fail echo QUEUE-RESULT 7 FAILED\n$ gsu-ask-check sh -c "exit 3"\n$ gsu-if-ok echo QUEUE-RESULT 8 ok\n$ gsu-if-fail echo QUEUE-RESULT 8 FAILED\n$ gsu-check true\n$ gsu-if-ok touch /etc/csw-after\n'
+out=$($DRV "Type yes" yes "Code?" CODE-4711 -- $B grant 1 2>&1); rc=$?; L=$(LD)
+check "45c gsu-ask-check: typed line reaches the gate, ok prints" '[ $rc -eq 0 ] && grep -q "^| QUEUE-RESULT 7 ok" "$L/run.log"'
+check "45d gsu-ask-check: typed text not in run.log" '! grep -rq CODE-4711 "$L"'
+check "45e failing gsu-ask-check: if-fail runs, next card runs" 'grep -q "^| QUEUE-RESULT 8 FAILED" "$L/run.log" && [ -e /etc/csw-after ]'
+rm -f /etc/csw-after /tmp/csw-gate.sh
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc /tmp/csw-ask.sh
 rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
 printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
