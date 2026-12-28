@@ -173,7 +173,7 @@ t "no review yet: wait, no comment" '! merged && says 0 && grep -q "cannot decid
 t "no review yet: reviewer not run" '[ ! -e "$T/review.ran" ]'
 
 reset; ci failure; go
-t "red CI: no merge, one comment" '! merged && says 1'
+t "red CI: no merge, one comment" '! merged && [ "$(grep -c "^say " "$T/say.log")" = 1 ]'
 
 reset; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; SAY_RC=1 go
 t "comment fails: retried next tick" 'says 1 && nopr'

@@ -520,6 +520,15 @@ def inbox_at(n, head):
     return None
 
 
+def ci_red(why):
+    """#3809: the failing checks in a 'CI not green: a=fail, b=pending'
+    reason, or '' when none failed (pending only gets no send-back)."""
+    if not why.startswith("CI not green: "):
+        return ""
+    bad = [x.strip() for x in why[len("CI not green: "):].rstrip(".").split(",")]
+    return ", ".join(x for x in bad if x and not x.endswith("=pending"))
+
+
 def reason(out):
     """The 'not merged:' text of self-merge-pr, safe for a public
     comment: no local paths, ASCII, no @ (a mention pings people)."""
@@ -1683,9 +1692,15 @@ class Sweep:
             log(f"{who}: not merged ({why}); commenting once")
             if self.dry:
                 return
-            text = (f"Merge sweep: not merged at commit {head[:7]}: {why}."
-                    " The manager or the worker acts on it; I check again"
-                    " after the next push.")
+            red = ci_red(why)
+            if red:  # #3809: a red head goes back to its worker
+                text = (f"Merge sweep: CI red at commit {head[:7]}: {red}."
+                        " Sent back to the worker: fix and push; I check"
+                        " again after the next push.\n<!-- manager: changes -->")
+            else:
+                text = (f"Merge sweep: not merged at commit {head[:7]}: {why}."
+                        " The manager or the worker acts on it; I check again"
+                        " after the next push.")
             src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
                           f"{self.repo}#{n}", text)
             if src:
