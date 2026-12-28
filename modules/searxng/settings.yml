@@ -1,0 +1,14 @@
+# SearXNG settings for the local research search (#151). Copy to a directory,
+# replace SECRET_KEY_HERE with `python3 -I -c 'import secrets;print(secrets.token_hex(24))'`.
+use_default_settings:
+  engines:
+    keep_only: [duckduckgo, brave, stackoverflow]
+server:
+  secret_key: "SECRET_KEY_HERE"
+  limiter: false
+  image_proxy: false
+search:
+  formats: [html, json]
+engines:
+  - name: brave
+    disabled: false
