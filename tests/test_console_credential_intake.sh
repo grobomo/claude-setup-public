@@ -76,9 +76,9 @@ echo $SEC | I --path $F --ttl 7200
 [ "$(stat -c %a $F)" = 600 ] && ok ttl-7200-writes || bad ttl-7200-writes
 python3 -I "$S" delete --path $F --log-file "$L" --why stop
 # DEFAULT_TTL must match the consent profiles' time box
-D=$(python3 -I -c "import sys;sys.path.insert(0,'$(dirname $S)');import credential_intake as c;print(c.DEFAULT_TTL)")
+D=$(python3 -I -c "import sys;sys.path.insert(0,sys.argv[1]);import credential_intake as c;print(c.DEFAULT_TTL)" "$(dirname "$S")")
 for j in $(dirname "$0")/../wiki/legal/consent-profiles/*.json; do
   m=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['time_box_minutes'])" $j)
-  [ $((m*60)) = "$D" ] && ok ttl-matches-$(basename $j) || bad ttl-matches-$(basename $j)
+  [ $((m*60)) = "$D" ] && ok ttl-matches-$(basename "$j") || bad ttl-matches-$(basename "$j")
 done
 exit $fail
