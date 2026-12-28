@@ -15,6 +15,8 @@ export CLAUDE_LOCK=$T/claude.lock STATE_DIR=$T/state PROJECT_DIR=$T TMUX_SOCKET=
 export CLAUDE_COMM=cwfk$$
 # Boot tagging off unless a test sets BOOT_TIME.
 export BOOT_TIME=0
+# #1631: never the real tools/doing (it writes the real task line)
+export DOING_CMD=$T/doing; printf '#!/bin/sh\necho "$*" >> "%s/doing.log"\n' "$T" > "$T/doing"; chmod +x "$T/doing"
 # #1356: the script waits START_SETTLE (2 s) before it checks the session lives.
 export START_SETTLE=0.5
 # #1383: a real apt/rpm on a CI runner made every start stop with "package
@@ -66,6 +68,7 @@ fi
 kill "$(stubpid)"; waitfor '! alive'
 check "3b Claude exited: session stays (dead pane), viewer stays" 'tm has-session -t work && ! alive && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
 out=$(sh "$S")
+check "3b #1631 start sets the task line to the admin card" 'grep -q "^admin fresh session started" "$T/doing.log"'
 check "4 Claude died: watchdog starts it again" '[[ "$out" == *STARTED* ]] && [ "$(nstarts)" = 2 ] && alive'
 check "4b same tmux session reused, viewer still attached" '[ "$(sid)" = "$SID1" ] && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
 [ -n "$VIEW" ] && { tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null; }

@@ -15,7 +15,8 @@
 # The fresh session's start hook shows handoff + state + facts.
 # Run by Claude itself (via Bash) at a logical break. No sudo.
 # Env (tests): CLAUDE_LOCK, STATE_DIR, START_CMD,
-# SESSION_TRANSCRIPT, DELAY (20).
+# SESSION_TRANSCRIPT, DELAY (20), DOING_CMD.
+# #1631: before ending Claude it sets the task line to the daily admin card.
 set -eu
 # A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
 # then cannot find the user bus (#315). RUN_USER_DIR: tests only.
@@ -76,6 +77,9 @@ else
     systemctl --user start claude-work.service || { log "ERROR: could not schedule the start"; exit 1; }
 fi
 log "handoff ok, state written, fresh start in ${D}s; ending Claude pid $pid"
+# #1631: Now must not go empty while the session is down: point the task
+# line at today's admin card (best effort, capped; DOING_CMD: tests).
+timeout 40 "${DOING_CMD:-$HERE/../../../tools/doing}" "admin restart session" >/dev/null 2>&1 || true
 touch "$ST/RESTART-HANDOFF"
 touch "$ST/HANDOFF-EXPECTED"
 kill -TERM "$pid"
