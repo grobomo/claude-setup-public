@@ -17,10 +17,13 @@ When a customer asks us to delete their data, work through every item the terms 
 - **Masked screenshots**
   - Check: list the private screenshot place for files of that issue; none are left.
   - Undo: not possible; screenshots are not restored.
+- **Console session dirs**
+  - Check: run `tools/forget-customer-records --sessions DIR --server-id ID --dry-run` (DIR holds the `session.*` dirs; ID is the customer's server id) to see the count, then without `--dry-run`; run it again: it must print `removed 0 session dirs`. It removes each `session.*` dir whose `actions.jsonl` has an action starting `target ID `.
+  - Undo: not possible; session dirs are not restored.
 - **Server IPs**
   - Check: grep the private place for the customer's server addresses; none are left.
   - Undo: ask the customer to send the addresses again.
 
 ## Notes
-- The tool only edits the two acceptance logs; the other items are removed by hand and checked as above.
-- Logs must be outside the repo and not symlinks; the tool refuses (exit 2) otherwise and changes nothing.
+- The tool edits the two acceptance logs and removes the console session dirs; the other items are removed by hand and checked as above.
+- Logs and DIR must be outside the repo and not symlinks; the tool refuses (exit 2) otherwise and changes nothing.

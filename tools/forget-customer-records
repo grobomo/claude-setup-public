@@ -2,6 +2,7 @@
 """forget-customer-records: delete one issue's lines from acceptance logs (#3746).
 
   tools/forget-customer-records --issue REF --log FILE [--log FILE ...] [--dry-run]
+  tools/forget-customer-records --sessions DIR --server-id ID [--dry-run]
 
 For each FILE (the logs written by tools/record-terms-acceptance and
 tools/record-consent-acceptance) removes every JSON line whose "issue" is
@@ -10,11 +11,18 @@ exactly REF; other lines are kept byte for byte. Prints one line per log:
 Same FILE rules as the record tools: no symlink, not inside this repo tree.
 All logs are checked first: one bad log means exit 2 with nothing changed.
 The rewrite is a temp file in the same directory (0600) renamed over FILE.
+With --sessions DIR --server-id ID (alone or with the log form) it also removes
+the console session dirs under DIR: each DIR/session.* whose actions.jsonl has
+an action starting "target ID " (the line run_survey/run_change write first).
+Prints "removed N session dirs from DIR". DIR must not be a symlink or inside
+this repo, and a session dir that is a symlink is refused (exit 2, nothing
+removed); other dirs are left alone.
 Exit: 0 done, 2 refused. See wiki/howto/customer-deletion-request.md.
 """
 import json
 import os
 import re
+import shutil
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,23 +41,47 @@ def inside_repo(path):
 
 
 def parse(argv):
-    issue, logs, dry, i = None, [], False, 0
+    o = {"issue": None, "logs": [], "dry": False, "sessions": None, "sid": None}
+    keys = {"--issue": "issue", "--sessions": "sessions", "--server-id": "sid"}
+    i = 0
     while i < len(argv):
         k = argv[i]
         if k == "--dry-run":
-            dry = True
+            o["dry"] = True
             i += 1
-        elif k in ("--issue", "--log") and i + 1 < len(argv):
+        elif k in ("--log", *keys) and i + 1 < len(argv):
             if k == "--log":
-                logs.append(argv[i + 1])
-            elif issue is None:
-                issue = argv[i + 1]
+                o["logs"].append(argv[i + 1])
+            elif o[keys[k]] is None:
+                o[keys[k]] = argv[i + 1]
             else:
                 return None
             i += 2
         else:
             return None
-    return (issue, logs, dry) if issue and logs else None
+    logs_ok = bool(o["issue"] and o["logs"])
+    if (o["issue"] or o["logs"]) and not logs_ok:
+        return None
+    if bool(o["sessions"]) != bool(o["sid"]):
+        return None
+    return o if logs_ok or o["sessions"] else None
+
+
+def session_hit(d, sid):
+    """True if DIR d/actions.jsonl has an action starting 'target SID '."""
+    try:
+        with open(os.path.join(d, "actions.jsonl"), "rb") as f:
+            for line in f:
+                try:
+                    e = json.loads(line.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                a = e.get("action") if isinstance(e, dict) else None
+                if isinstance(a, str) and a.startswith("target %s " % sid):
+                    return True
+    except OSError:
+        pass
+    return False
 
 
 def matches(line, issue):
@@ -63,10 +95,13 @@ def matches(line, issue):
 def main(argv):
     p = parse(argv)
     if p is None:
-        return refuse("usage: --issue REF --log FILE [--log FILE ...] [--dry-run]")
-    issue, logs, dry = p
-    if not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", issue):
+        return refuse("usage: --issue REF --log FILE [--log FILE ...] "
+                      "[--sessions DIR --server-id ID] [--dry-run]")
+    issue, logs, dry = p["issue"], p["logs"], p["dry"]
+    if issue and not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", issue):
         return refuse("bad --issue")
+    if p["sid"] and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", p["sid"]):
+        return refuse("bad --server-id")
     for log in logs:
         if os.path.islink(log):
             return refuse("log is a symlink: %s" % log)
@@ -74,6 +109,23 @@ def main(argv):
             return refuse("log is inside the repo tree: %s" % log)
         if not os.path.isfile(log):
             return refuse("no such log: %s" % log)
+    hits = []
+    sdir = p["sessions"]
+    if sdir:
+        if os.path.islink(sdir):
+            return refuse("sessions dir is a symlink: %s" % sdir)
+        if inside_repo(sdir):
+            return refuse("sessions dir is inside the repo tree: %s" % sdir)
+        if not os.path.isdir(sdir):
+            return refuse("no such sessions dir: %s" % sdir)
+        for name in sorted(os.listdir(sdir)):
+            d = os.path.join(sdir, name)
+            if not name.startswith("session."):
+                continue
+            if os.path.islink(d):
+                return refuse("session dir is a symlink: %s" % d)
+            if os.path.isdir(d) and session_hit(d, p["sid"]):
+                hits.append(d)
     for log in logs:
         with open(log, "rb") as f:
             lines = f.read().splitlines(keepends=True)
@@ -86,6 +138,11 @@ def main(argv):
                 f.write(b"".join(keep))
             os.replace(tmp, log)
         print("removed %d lines from %s" % (n, log))
+    if sdir:
+        if not dry:
+            for d in hits:
+                shutil.rmtree(d)
+        print("removed %d session dirs from %s" % (len(hits), sdir))
     return 0
 
 

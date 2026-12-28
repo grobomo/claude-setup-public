@@ -2,7 +2,7 @@
 # #3746: tools/forget-customer-records removes one issue's lines from the logs.
 cd "$(dirname "$0")/.." || exit 1
 F=tools/forget-customer-records
-T=$(mktemp -d); trap 'rm -rf "$T" .fcr-test-log' EXIT
+T=$(mktemp -d); trap 'rm -rf "$T" .fcr-test-log .fcr-test-sess' EXIT
 pass=0 fail=0
 ok() { echo "PASS  $1"; pass=$((pass+1)); }
 bad() { echo "FAIL  $1"; fail=$((fail+1)); }
@@ -36,6 +36,30 @@ $F --issue '#7' --log "$A" --log .fcr-test-log >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && cmp -s "$A" "$T/a0" && cmp -s .fcr-test-log "$T/a0" && ok "5 in repo: exit 2, nothing changed" || bad "5 in repo"
 $F --issue 'bad issue!' --log "$A" >/dev/null 2>&1; [ $? = 2 ] && ok "6 bad issue exit 2" || bad "6 bad issue"
 $F --log "$A" >/dev/null 2>&1; [ $? = 2 ] && ok "6 no issue exit 2" || bad "6 usage"
+# 9 console session dirs (--sessions DIR --server-id ID)
+S="$T/sess"; mkdir -p "$S"
+mks() {
+  rm -rf "$S"; mkdir -p "$S/session.1" "$S/session.2" "$S/session.3" "$S/other"
+  for n in 1 2; do printf '{"action": "target ID1 1.2.3.4 h"}\n{"action": "open x"}\n' >"$S/session.$n/actions.jsonl"; done
+  printf '{"action": "target ID2 1.2.3.5 h"}\n' >"$S/session.3/actions.jsonl"
+  printf '{"action": "target ID1 1.2.3.4 h"}\n' >"$S/other/actions.jsonl"
+}
+mks
+$F --sessions "$S" --server-id ID1 >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx "removed 2 session dirs from $S" "$T/out" && [ ! -e "$S/session.1" ] && [ ! -e "$S/session.2" ] \
+  && [ -d "$S/session.3" ] && [ -d "$S/other" ] && ok "9 removes only the two ID1 dirs" || bad "9 sessions: $(cat "$T/out")"
+mks
+$F --dry-run --sessions "$S" --server-id ID1 >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx "removed 2 session dirs from $S" "$T/out" && [ -d "$S/session.1" ] && [ -d "$S/session.2" ] \
+  && ok "9 dry-run: same count, nothing removed" || bad "9 dry-run"
+mks; ln -s "$S/session.3" "$S/session.4"
+$F --sessions "$S" --server-id ID1 >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && [ -d "$S/session.1" ] && [ -d "$S/session.2" ] && ok "9 symlinked session dir: exit 2, nothing removed" || bad "9 symlink"
+mkdir -p .fcr-test-sess/session.1; cp "$S/session.1/actions.jsonl" .fcr-test-sess/session.1/
+$F --sessions .fcr-test-sess --server-id ID1 >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && [ -d .fcr-test-sess/session.1 ] && ok "9 DIR in repo: exit 2, nothing removed" || bad "9 in repo"
+rm -rf .fcr-test-sess
+$F --sessions "$S" >/dev/null 2>&1; [ $? = 2 ] && ok "9 sessions without server-id exit 2" || bad "9 usage"
 # how-to covers every bold item of "What we keep"
 items=$(awk '/^## What we keep/{f=1;next} /^## /{f=0} f' wiki/legal/terms-and-risks.md | sed -n 's/^- \*\*\([^*]*\)\*\*.*/\1/p')
 [ -n "$items" ] && ok "7 found items in terms page" || bad "7 no items"
