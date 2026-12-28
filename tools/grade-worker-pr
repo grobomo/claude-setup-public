@@ -387,6 +387,14 @@ def main(a):
             die("git diff failed: " + d.stderr.strip())
         good, text, must = grade(d.stdout, body, f.stdout.split(), git_show_head)
         print(text)
+        # #3758: the CI job lint-live-check refuses a bad Live check line
+        # (shell characters, not allowed); catch it here, before the push
+        rlc = os.path.join(os.path.dirname(os.path.realpath(__file__)), "run-live-checks")
+        lv = subprocess.run([rlc, "--lint"], input=body, capture_output=True,
+                            text=True) if os.path.exists(rlc) else None
+        if lv and lv.returncode:
+            print("live: " + lv.stdout.strip())
+            must.append("live")
         if must:
             print("REFUSED: fix " + " and ".join(must) + " in the body, then run preflight again")
             if "stat" in must:
