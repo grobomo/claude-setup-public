@@ -34,8 +34,8 @@ with open(T + "/data", "w") as f:
     f.write("Dec 28 10:00:02 hostB cron[2]: job done\n")
 PY
 
-ck() { local n=$1; shift; if "$@"; then echo "PASS $n"; else echo "FAIL $n"; fail=1; fi; }
-none() { ! compgen -G "$1" >/dev/null; }
+ck() { n=$1; shift; if "$@"; then echo "PASS $n"; else echo "FAIL $n"; fail=1; fi; }
+none() { for f in $1; do [ -e "$f" ] && return 1; done; return 0; }
 only_cr() { ! grep -qv 'console-runner: ' "$1"; }
 n_lines() { [ "$(wc -l < "$1")" -eq "$2" ]; }
 mode600() { [ "$(stat -c %a "$1")" = 600 ]; }
