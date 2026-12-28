@@ -7,6 +7,7 @@
 # the same gates a worker's self-merge uses.
 # shellcheck source=lib/merge-green-setup.sh
 . "$(dirname "$0")/lib/merge-green-setup.sh"
+export SWEEP_NO_RECHECK_S=0  # #3605: these cases re-run the gates each pass (skip: test_merge_sweep_same_no.sh)
 reset; go
 t "green: exit 0, merged" '[ $rc = 0 ] && merged'
 t "green: squash, head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
