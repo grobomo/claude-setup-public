@@ -1198,6 +1198,23 @@ def p0_standby_check(verdict, p0, now, dry):
                  f"startable p0-of-{p0['card']} cards (#597).", dry)
 
 
+def open_flags():
+    """#3747: cards whose newest worker-flags row is kind "flag"."""
+    last = {}
+    try:
+        with open(env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))) as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and "card" in row:
+                    last[row["card"]] = row.get("kind")
+    except OSError:
+        pass
+    return {c for c, k in last.items() if k == "flag"}
+
+
 def borrow_file():
     return os.path.join(env("STATE_DIR", STATE), "p0-borrow.json")
 
@@ -5173,8 +5190,9 @@ class Router:
             if not pin_card(x, pins[w]):
                 return False
         elif any(pin_card(x, n) for v, n in pins.items() if v != w):
-            return False  # another worker's pinned card
-        elif p0 and not p0_card(x, p0) and not self.borrow_ok(w, p0):
+            if not self.overflow_ok(w, x, p0):  # #3747 (decision 0259)
+                return False  # another worker's pinned card
+        elif p0 and not p0_card(x, p0) and not (self.borrow_ok(w, p0) and self.borrow_card(x)):
             return False
         return (not worker_card.not_for(x.get("labels", []), w)
                 and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
@@ -5189,6 +5207,33 @@ class Router:
         if standby_for(w, int(time.time())) < 60 * int(env("P0_BORROW_AFTER_MIN", "15")):
             return False
         return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
+
+    def overflow_ok(self, w, x, p0):
+        """#3747 (decision 0259): unpinned w, under P0 and with no startable
+        P0 card, may start x, a spare pin-of-N card, when the worker pinned
+        to N is busy and more than PIN_OVERFLOW_KEEP (1) startable pin-of-N
+        cards wait: the rest stay for the pinned worker. Never a blocked,
+        manager, this-host or flagged card, nor card N itself."""
+        if not p0 or w in self.pins:
+            return False
+        labs = x.get("labels", [])
+        if not for_workers(x) or BLOCKED in labs or THIS_HOST in labs or x["number"] in open_flags():
+            return False
+        n = next((n for v, n in self.pins.items() if v != w and f"pin-of-{n}" in labs), None)
+        owner = next((v for v, m in self.pins.items() if m == n), None)
+        if n is None or x["number"] == n or owner not in getattr(self, "busy_now", set()):
+            return False
+        pool = getattr(self, "pool_now", [])
+        if any(p0_card(y, p0) and not any(pin_card(y, m) for m in self.pins.values())
+               and self.may(w, y, p0) for y in pool):
+            return False  # a P0 card comes first
+        spare = sum(1 for y in pool if f"pin-of-{n}" in y.get("labels", []))
+        return spare > int(env("PIN_OVERFLOW_KEEP", "1"))
+
+    def borrow_card(self, x):
+        """#3747: a borrowed card has worker-ok and no open flag (blocked
+        and manager cards are never in the pool)."""
+        return "worker-ok" in x.get("labels", []) and x["number"] not in open_flags()
 
     def single(self, x):
         """#1243: True when card x's process is Single and a card with
@@ -5330,6 +5375,12 @@ class Router:
                 and x.get("state") == "OPEN" and not for_workers(x)
                 and x["number"] not in taken]
         held = [x["number"] for x in pool if not self.may(w, x, p0)]
+        pins = getattr(self, "pins", None) or {}
+        mine = [(x["number"], v) for x in pool if x["number"] in held
+                for v, n in pins.items() if v != w and pin_card(x, n)]
+        if mine:  # #3747: a pin card held for another worker
+            bits.append(", ".join("#%d pinned to %s" % m for m in mine[:8]))
+            held = [n for n in held if n not in {m[0] for m in mine}]
         blocked = [x["number"] for x in cards if x.get("status") == "Queued"
                    and x.get("state") == "OPEN" and BLOCKED in x.get("labels", [])
                    and for_workers(x) and x["number"] not in taken]
@@ -5466,6 +5517,7 @@ class Router:
         pool = worker_card.first_order(pool, lambda c: c.get("labels", []),
                                        lambda c: now - since.get(c["number"], now))
         self.pins = read_pins()  # #3384
+        self.busy_now = busy  # #3747: overflow needs the pinned worker busy
         self.pool_now = pool  # #3655: borrow_ok looks for a startable P0 card
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
@@ -5555,11 +5607,22 @@ class Router:
                     print(f"{w}: {'STOP-ALL set' if all_ else 'stopped'}, not starting")
                     v["state"] = "stop-all" if all_ else "stopped"
                     return
-                x = next(x for x in worker_card.deploy_first(pool, w, lambda c: c.get("labels", []))
-                         if self.may(w, x, p0))  # #1210: deploy cards first for DEPLOY_WORKER
+                order = worker_card.deploy_first(pool, w, lambda c: c.get("labels", []))
+                if p0 and pin is None:  # #3747: P0 card, then overflow pin card, then borrow
+                    order = sorted(order, key=lambda c: 0 if p0_card(c, p0) and not any(
+                        pin_card(c, m) for m in self.pins.values()) else 1 if any(
+                        pin_card(c, m) for m in self.pins.values()) else 2)
+                x = next(x for x in order if self.may(w, x, p0))  # #1210: deploy cards first for DEPLOY_WORKER
                 pool.remove(x)
                 if self.start(w, x, now):
-                    if p0 and not p0_card(x, p0) and pin is None:  # #3655: borrowed
+                    ov = None if pin is not None else next(
+                        (m for v, m in self.pins.items() if v != w and pin_card(x, m)), None)
+                    if ov is not None:  # #3747: kept by p0_pass like a borrow
+                        b = read_borrows()
+                        b[w] = x["number"]
+                        write_borrows(b, self.dry)
+                        print(f"{w}: overflow #{x['number']} (pin-of-{ov}; pinned worker busy)")
+                    elif p0 and not p0_card(x, p0) and pin is None:  # #3655: borrowed
                         b = read_borrows()
                         b[w] = x["number"]
                         write_borrows(b, self.dry)
