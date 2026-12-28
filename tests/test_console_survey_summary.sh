@@ -83,7 +83,7 @@ try:
       "chain is broken" in r.stderr, r.stderr)
     t("edited line: no survey ok line", "survey ok" not in r.stdout, r.stdout)
 
-    r = summary(copy("cut", lambda ls: ls[:-1]))
+    r = summary(copy("cut", lambda ls: ls[:-2]))
     t("last line not survey done: exit 2", r.returncode == 2,
       r.returncode)
     t("last line not survey done: says so", "survey done" in r.stderr

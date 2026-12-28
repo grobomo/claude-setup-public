@@ -4,7 +4,12 @@ Pages: /servers/ID, /account/billing. The buttons sit in a form that
 POSTs do=LABEL to the page's own URL, so a real click is one request to
 an allowed URL and the answer is the same page (#3403). A POST to
 /servers/ID with do=LABEL (or to /servers/ID/do/LABEL) records the
-click in FakeConsole.clicks as ".../do/LABEL"."""
+click in FakeConsole.clicks as ".../do/LABEL".
+Sessions (#3654): a GET of a server page without a cookie opens a
+session (Set-Cookie sid=TOKEN). POST /logout ends it, unless
+keep_open_after_stop is set (a console that ignores the logout).
+A server page asked with a cookie that is not an open session is
+refused with 401 and the path goes to FakeConsole.refused."""
 import html.parser
 import http.server
 import threading
@@ -23,15 +28,27 @@ class FakeConsole:
     def __init__(self):
         self.clicks = []
         self.typed = []
+        self.sessions = set()
+        self.refused = []
+        self.keep_open_after_stop = False
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
 
-            def _send(self, body, code=200):
+            def _sid(self):
+                for part in (self.headers.get("Cookie") or "").split(";"):
+                    k, _, v = part.strip().partition("=")
+                    if k == "sid":
+                        return v
+                return None
+
+            def _send(self, body, code=200, cookie=None):
                 b = body.encode()
                 self.send_response(code)
+                if cookie:
+                    self.send_header("Set-Cookie", "sid=" + cookie)
                 # without it Chrome sniffs "<span" as text/plain (#3403)
                 self.send_header("Content-Type",
                                  "text/html; charset=utf-8")
@@ -57,8 +74,15 @@ class FakeConsole:
                 if p.startswith("/servers/"):
                     sid = p.split("/")[2]
                     if sid in SERVERS:
-                        ip, host = SERVERS[sid]
-                        self._send(self._server_page(sid))
+                        old, new = self._sid(), None
+                        if old is None:
+                            new = "s%d" % (len(outer.sessions) + 1)
+                            outer.sessions.add(new)
+                        elif old not in outer.sessions:
+                            outer.refused.append(p)
+                            self._send("session closed", 401)
+                            return
+                        self._send(self._server_page(sid), cookie=new)
                         return
                 if p == "/account/billing":
                     self._send("<h1>Billing</h1>")
@@ -69,6 +93,11 @@ class FakeConsole:
                 n = int(self.headers.get("Content-Length") or 0)
                 data = self.rfile.read(n).decode()
                 parts = self.path.split("/")
+                if self.path == "/logout":
+                    if not outer.keep_open_after_stop:
+                        outer.sessions.discard(self._sid())
+                    self._send("bye")
+                    return
                 form = urllib.parse.parse_qs(data).get("do")
                 if "/do/" in self.path:
                     outer.clicks.append(
@@ -123,13 +152,44 @@ class FakeDriver:
     def __init__(self, base):
         self.base, self.url, self.body = base, "", ""
         self.fields = {}
+        self.sid = None
+
+    def _req(self, url, data=None):
+        """One request that carries the session cookie."""
+        r = urllib.request.Request(
+            url, data=data, method="POST" if data is not None else "GET")
+        if self.sid:
+            r.add_header("Cookie", "sid=" + self.sid)
+        resp = urllib.request.urlopen(r)
+        c = resp.headers.get("Set-Cookie")
+        if c and c.startswith("sid="):
+            self.sid = c[4:].split(";")[0]
+        return resp.read().decode()
 
     def open(self, url):
         self.url = url
         try:
-            self.body = urllib.request.urlopen(url).read().decode()
+            self.body = self._req(url)
         except Exception:
             self.body = ""
+
+    def end_session(self):
+        """Log out (what the console's logout does)."""
+        try:
+            self._req(self.base + "/logout", b"")
+        except Exception:
+            pass
+
+    def session_open(self):
+        """Ask the page again with the OLD session cookie (it is not
+        replaced); True if the console still answers it."""
+        r = urllib.request.Request(self.url)
+        r.add_header("Cookie", "sid=" + (self.sid or ""))
+        try:
+            urllib.request.urlopen(r).read()
+            return True
+        except Exception:
+            return False
 
     def _parse(self):
         p = _P()
@@ -144,9 +204,8 @@ class FakeDriver:
 
     def click(self, label):
         # what the page's form sends on a real click
-        urllib.request.urlopen(urllib.request.Request(
-            self.url, data=urllib.parse.urlencode({"do": label}).encode(),
-            method="POST"))
+        self._req(self.url,
+                  urllib.parse.urlencode({"do": label}).encode())
 
     def type_into(self, field, value):
         self.fields[field] = value

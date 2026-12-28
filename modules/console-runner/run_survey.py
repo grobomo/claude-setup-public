@@ -13,8 +13,12 @@ logs it; each audit line also goes to the syslog sink (log_sender.py).
 It never clicks or types: a survey only reads.
 Log (OUT/actions.jsonl): line 1 names the profile and version, line 2
 the target, then the page open, then "survey done".
+After "survey done" the runner stops, logs out and asks for the page
+again with the old session: "session closed" is the last line; if the
+console still answers, "session still open" is the last line (#3654).
 Exit: 0 survey done, 1 the runner stopped (a STOP line is logged),
-2 bad usage or wrong --accepted (nothing is written then).
+2 bad usage or wrong --accepted (nothing is written then), or the
+old session is still open after stop.
 """
 import argparse
 import importlib.machinery
@@ -115,6 +119,11 @@ def main(argv):
     try:
         run.open(prov["server_url"])
         run._note("survey done", "survey")
+        run.stop("survey done")
+        if run.close_session() is False:
+            print("STOP: console session still open after stop for %s"
+                  % a.server_id, file=sys.stderr)
+            rc = 2
     except Stop as e:
         print("STOP: %s" % e, file=sys.stderr)
         rc = 1
