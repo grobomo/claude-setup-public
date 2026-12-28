@@ -65,6 +65,7 @@ check_page() {
     # flags: each --flag must be named in the script the block runs
     local script flags fl
     case $(sed -n "$FENCE" "$step") in
+      *record-consent-acceptance*) script=../../tools/record-consent-acceptance ;;
       *start-console-session.sh\ survey*) script=run_survey.py ;;
       *start-console-session.sh\ change*) script=run_change.py ;;
       *start-console-session.sh\ prune*) script=start-console-session.sh ;;
@@ -86,6 +87,19 @@ check_page() {
       done
     fi
   done
+  # step 4 records the consent reply; step 10 fetches the syslog copy
+  # (#3717): each command line must be there, before log_sender in 10
+  grep -q '^tools/record-consent-acceptance ' "$dir/s04" ||
+    { echo "FAIL step 4: no record-consent-acceptance line"; rc=1; }
+  for fl in --profile --issue --log --line; do
+    grep -q -- "^  $fl " "$dir/s04" ||
+      { echo "FAIL step 4: record line lacks $fl"; rc=1; }
+  done
+  grep -q '^[.][.]/vps-builder/fetch-received-log.sh ' "$dir/s10" ||
+    { echo "FAIL step 10: no fetch-received-log.sh line"; rc=1; }
+  [ "$(grep -n 'fetch-received-log.sh' "$dir/s10" | head -1 | cut -d: -f1)" -lt \
+    "$(grep -n 'log_sender.py' "$dir/s10" | head -1 | cut -d: -f1)" ] 2>/dev/null ||
+    { echo "FAIL step 10: fetch is not before log_sender.py"; rc=1; }
   [ "$n" -eq 14 ] || { echo "FAIL expected 14 steps, found $n"; rc=1; }
   return $rc
 }
@@ -131,6 +145,8 @@ if [ -z "${PAGE:-}" ]; then
   neg "no Send: line in step 6" '/^### 6\./,/^### 7\./s/^Send: /Note: /'
   neg "no quote block in step 4" '/^### 4\./,/^### 5\./s/^> /  /'
   neg "no Where: line in step 7" '/^### 7\./,/^### 8\./s/^Where: /Note: /'
+  neg "step 10 without the fetch line" '/^\.\.\/vps-builder\/fetch-received-log.sh /,/^  <dir>\/received.log/d'
+  neg "step 4 without the record line" '/^tools\/record-consent-acceptance /,/^  --line /d'
   neg "prune flag the script lacks" 's/--dry-run --profile/--dry-run --bogus-flag/'
   neg "flag the script lacks" 's/--dry-run/--bogus-flag/'
   neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
