@@ -33,5 +33,17 @@ WORDS
 ```
 N is the step number, and WORDS describe the message in plain words. Do not paste keys, passwords or IP addresses in the comment. The `.pub` file is safe to share; the file without `.pub` never is. Each stuck point becomes one fix card.
 
+## Assisted run: the lines you send back
+In an assisted run you send back two lines, one after each part. ID is your server ID and HASH12 is 12 characters, both as we show them:
+```
+survey ok ID HASH12
+change done ID HASH12
+```
+1. Read the survey summary. Check that it names your server ID, IP and hostname. If one is wrong, do not send the line; write a stuck comment instead.
+2. Send the `survey ok` line back unchanged, before any change session.
+3. After the change session, send the `change done` line back the same way.
+
+A survey line with one changed character stops the change session with nothing done (the runner exits 2).
+
 ## Where it lives
 A filled setup issue lives in the private place per customer, never the public repo. This page holds only the empty form, with placeholders.
