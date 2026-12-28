@@ -9,6 +9,8 @@
 #      HARNESS_TIMEOUT (seconds, default 300), HARNESS_FREEZE_CLOCK=1 (mutation:
 #      advance does nothing). The stub is started as: python3 STUB --socket PATH
 #      with HUB_CLOCK_FILE set (test mode). Fakes gh and claude go first on PATH.
+#      Host path sets MASTER_LOG_DIR=$T/master-log and MASTER_LOG_JOURNAL=0, so a
+#      scenario never writes the live master log or the journal (#3701).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -71,6 +73,7 @@ T=$(mktemp -d) || exit 1
 cleanup() { [ -f "$T/hub.pid" ] && kill -9 "$(cat "$T/hub.pid")" 2>/dev/null; rm -rf "$T"; rm -f "$slot_dir/slots/scenario-$$.pid"; }
 trap cleanup EXIT
 export HUB_CLOCK_FILE=$T/clock HUB_SOCK=$T/hub.sock FAKE_GH_DIR=$scn FAKE_GH_LOG=$T/gh.log HARNESS_DIR=$here
+export MASTER_LOG_DIR=$T/master-log MASTER_LOG_JOURNAL=0  # never the live log (#3701)
 export HUB_AGENT_TOKEN=${HUB_AGENT_TOKEN:-harness}  # test-mode hub: clients read the token from here (#2649)
 mkdir "$T/bin" && ln -s "$here/fake-gh" "$T/bin/gh" && ln -s "$here/fake-claude" "$T/bin/claude"
 export PATH=$T/bin:$PATH
