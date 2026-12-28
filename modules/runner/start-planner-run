@@ -80,9 +80,15 @@ SHORT_TIMEOUT_S = int(os.environ.get("PLANNER_SHORT_TIMEOUT_S") or 60)
 CARDS_TIMEOUT_S = SHORT_TIMEOUT_S  # #3399: per try; 2 tries at most
 # #3367: one reword call after a gate refusal
 REVISE_TIMEOUT_S = int(os.environ.get("PLANNER_REVISE_TIMEOUT_S") or 300)
+# #3730: the post step has its own timeout, capped by the time left in
+# the run (post_budget_s)
+POST_TIMEOUT_S = int(os.environ.get("PLANNER_POST_TIMEOUT_S") or 60)
+TICK_BUDGET_S = 2040  # #3507: RuntimeMaxSec 2100 less 60 s
+RUN_BUDGET_S = int(os.environ.get("PLANNER_RUN_BUDGET_S") or TICK_BUDGET_S)
+RUN_START = time.monotonic()
 # #3367: draft + revise + two posts + two cards tries (#3406) must stay
 # under RuntimeMaxSec 2100
-assert (DRAFT_TIMEOUT_S + REVISE_TIMEOUT_S + 2 * SHORT_TIMEOUT_S
+assert (DRAFT_TIMEOUT_S + REVISE_TIMEOUT_S + 2 * POST_TIMEOUT_S
         + 2 * CARDS_TIMEOUT_S < 2100)
 GATE_REFUSED = "refused by the evidence gate"
 COMMENTS_KEPT = 40
@@ -707,7 +713,6 @@ def read_cards():
         return out
 
 
-TICK_BUDGET_S = 2040  # #3507: RuntimeMaxSec 2100 less 60 s
 CHAIN_FLOOR_ROWS = 20  # #3546: newest tick rows with draft_s
 CHAIN_FLOOR_MIN_ROWS = 5
 CHAIN_FLOOR_DEFAULT_S = 900  # #3546: fewer rows than that
@@ -744,7 +749,7 @@ def tick(p0, state_dir, dry, now=None):
     if dry or not out or out[0] != "posted" or env("PLANNER_CHAIN", "1") == "0":
         return rc
     left = (TICK_BUDGET_S - (time.monotonic() - t0)
-            - REVISE_TIMEOUT_S - 2 * SHORT_TIMEOUT_S - 2 * CARDS_TIMEOUT_S)
+            - REVISE_TIMEOUT_S - 2 * POST_TIMEOUT_S - 2 * CARDS_TIMEOUT_S)
     need = chain_floor(state_dir)
     if left < need:
         print(f"no second draft: {int(left)} s left, p90 draft {need} s")
@@ -1042,15 +1047,21 @@ def post_file(p0, path):
     return post_once(p0, path)
 
 
+def post_budget_s():
+    """#3730: POST_TIMEOUT_S, capped by the time left in the run."""
+    left = RUN_BUDGET_S - (time.monotonic() - RUN_START)
+    return max(1, min(POST_TIMEOUT_S, int(left)))
+
+
 def post_once(p0, path):
     post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
+    cap = post_budget_s()
     try:
         p = subprocess.run(shlex.split(post) + ["--as", SPEAKER, f"#{p0}",
                            "-F", path], capture_output=True, text=True,
-                           timeout=SHORT_TIMEOUT_S)
+                           timeout=cap)
     except subprocess.TimeoutExpired:
-        raise StepTimeout("post-timeout",
-                          f"post timed out after {SHORT_TIMEOUT_S} s")
+        raise StepTimeout("post-timeout", f"post timed out after {cap} s")
     return p.returncode, p.stderr + p.stdout
 
 

@@ -47,7 +47,8 @@ base = dict(os.environ, CLAIM_GATE_HOOK="/nonexistent", PLANNER_CHAIN="0",
             PLANNER_DRAFT_CMD=f"cat {T}/items.json",
             PLANNER_MAIN_LOG_CMD=f"cat {T}/log", PLANNER_SCAN_CMD="true",
             PLANNER_ROUTER_STATE=f"{T}/none",
-            PLANNER_SHORT_TIMEOUT_S="2", PLANNER_REVISE_TIMEOUT_S="2")
+            PLANNER_SHORT_TIMEOUT_S="2", PLANNER_POST_TIMEOUT_S="2",
+            PLANNER_REVISE_TIMEOUT_S="2")
 
 
 def tick(sd, **kw):
@@ -74,7 +75,7 @@ p, rows2 = tick(sd, PLANNER_POST_CMD=refuse, PLANNER_REVISE_CMD=slow)
 check("no new input" not in p.stdout, "next tick: no 'no new input'")
 check("asking for at most" in p.stdout, "next tick: starts a draft")
 
-# 2: post sleeps past SHORT_TIMEOUT_S
+# 2: post sleeps past POST_TIMEOUT_S
 sd = os.path.join(T, "s2")
 p, rows = tick(sd, PLANNER_POST_CMD=slow, PLANNER_REVISE_CMD=slow)
 r = rows[-1] if rows else {}
