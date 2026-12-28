@@ -103,3 +103,6 @@ Questions for the manager or the user:
 - Windows customers: Gpg4win has a window instead of the commands; a second step list is needed before the first Windows customer.
 - age as the fallback: needs its own rule 6 review and a pinned release first.
 - Build cards after approval: key-pair script, drop folder and permissions, root deletion timer, a fake-customer end-to-end test.
+
+## Phases
+This plan is a design for approval, so no worker card comes from it yet. After the user or manager approves record 0251, the build cards are listed under Open (key-pair script, drop folder and permissions, root deletion timer, fake-customer end-to-end test).
