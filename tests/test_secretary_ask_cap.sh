@@ -1,5 +1,6 @@
 #!/bin/bash
 # #1534: `secretary say` refuses a new ask at SECRETARY_MAX_OPEN_ASKS.
+# shellcheck disable=SC2016,SC2034  # eval strings
 # Fake gh, no network.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
