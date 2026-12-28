@@ -1,5 +1,5 @@
-# 0257: cap open asks in `secretary say`
-<!-- Index: 0257 secretary say refuses a new ask at 15 open asks (#1534) -->
+# 0258: cap open asks in `secretary say`
+<!-- Index: 0258 secretary say refuses a new ask at 15 open asks (#1534) -->
 Topics: wiki-and-docs
 
 Status: accepted, 2026-12-20 (card #1534, daily reflection 2026-12-19).
