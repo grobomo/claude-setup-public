@@ -10,7 +10,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 mkdir -p "$T/st/status" "$T/other"
 cat > "$T/board" <<SH
 #!/bin/sh
-[ "\$*" = "list Now Verify Done" ] || exit 2
+[ "\$*" = "list" ] || exit 2
 [ -f "$T/board.err" ] && { echo "gh: API down" >&2; exit 1; }
 cat "$T/board.out"
 SH
@@ -39,7 +39,7 @@ line "$T/st/status" alice 60 "#5 Doing five"
 line "$T/other" bob 120 "#7 Doing seven"
 printf '#5 [Now] five\n#7 [Now] seven\n#3 [Done] x\n' > "$B"
 t "1 match (two dirs) -> ok" 0 "2 cards, 2 fresh"
-printf '#5 [Now] five\n' > "$B"
+printf '#5 [Now] five\n#7 [Queued] seven\n' > "$B"
 t "2 line names #7, not in Now" 1 "#7 (task line of bob) not in Now"
 t "2b only #7 named" 1 "^status vs Now: #7 [^;]*\$"
 printf '#5 [Now] five\n#7 [Verify] s\n' > "$B"
@@ -51,7 +51,7 @@ t "4b only #7 named" 1 "^status vs Now: #7 in Now[^;]*\$"
 line "$T/other" bob 1500 "#7 Doing seven"
 t "5 stale under grace -> ok" 0 "2 cards, 1 fresh"
 t "5b grace arg is used" 1 "#7 in Now, no task line for 300s" 300
-printf '#5 [Now] five\n#9 [Now] nine\n' > "$B"
+printf '#5 [Now] five\n#9 [Now] nine\n#7 [Queued] s\n' > "$B"
 line "$T/other" bob 60 "#7 Doing seven"
 t "6 both ways named" 1 "#7 (task line of bob) not in Now; #9 in Now"
 touch "$T/board.err"
@@ -99,7 +99,7 @@ rm -f "$ROUTE_DB"
 printf '#!/bin/sh\ncat "%s.txt"\n' "$T/prs" > "$T/prs"; chmod +x "$T/prs"
 export STATUS_NOW_PRS="$T/prs"
 printf 'Unrelated (part of #99)\n' > "$T/prs.txt"
-printf '#5 [Now] five\n' > "$B"
+printf '#5 [Now] five\n#7 [Queued] seven\n' > "$B"
 line "$T/other" bob 60 "#7 Doing seven"
 route 7 running ""
 python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE routes SET started=? WHERE card=7",(int(sys.argv[2])-120,));c.commit()' "$ROUTE_DB" "$NOW"
@@ -126,7 +126,7 @@ t "23 PR lookup fails -> no exception" 1 "#7 in Now"
 rm -f "$ROUTE_DB"
 printf '#!/bin/sh\nexit 1\n' > "$T/prs"
 line "$T/other" bob 60 "#7 Splitting the P0: checking main"
-printf '#5 [Now] five\n' > "$B"
+printf '#5 [Now] five\n#7 [Queued] seven\n' > "$B"
 t "24 split run line, card not in Now -> ok" 0 "Now matches"
 line "$T/other" bob 60 "#7 Doing seven"
 t "24b same card, normal line -> fails" 1 "#7 (task line of bob) not in Now"
@@ -140,5 +140,30 @@ route 7 review 827
 mkdir -p "$T/cut/cutover"; echo new > "$T/cut/cutover/builds"
 t "24 builds new: stale review row ignored (fail as no row)" 1 "#7 in Now"
 rm -rf "$T/cut"
+# #763: only a card in Queued is "not in Now"
+rm -rf "$T/cut"; rm -f "$ROUTE_DB"
+line "$T/other" bob 60 "#7 Doing seven"
+printf '#5 [Now] five\n' > "$B"
+t "26 line names a card gone from the board -> ok" 0 "Now matches"
+printf '#5 [Now] five\n#7 [Parked] seven\n' > "$B"
+t "26b card in Parked -> ok" 0 "Now matches"
+printf '#5 [Now] five\n#7 [Pending approval] s\n' > "$B"
+t "26c card in Pending approval -> ok" 0 "Now matches"
+printf '#5 [Now] five\n#7 [Queued] seven\n' > "$B"
+t "26d card in Queued -> still fails" 1 "#7 (task line of bob) not in Now"
+# #763: gh JSON: open PRs and PRs merged in the last hour count
+iso() { python3 -I -c 'import sys,time;print(time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(int(sys.argv[1]))))' "$1"; }
+printf '#5 [Now] five\n#7 [Now] seven\n' > "$B"
+line "$T/other" bob 5000 "#7 Doing seven"
+printf '#!/bin/sh\ncat "%s.txt"\n' "$T/prs" > "$T/prs"
+pj() { printf '[{"title":"#7 a","state":"%s","mergedAt":%s}]' "$1" "$2" > "$T/prs.txt"; }
+pj MERGED "\"$(iso $((NOW-600)))\""
+t "27 PR merged 10 min ago -> ok" 0 "1 waiting for review"
+pj MERGED "\"$(iso $((NOW-7200)))\""
+t "27b PR merged 2 h ago -> fails" 1 "#7 in Now"
+pj CLOSED null
+t "27c PR closed unmerged -> fails" 1 "#7 in Now"
+pj OPEN null
+t "27d PR open (json) -> ok" 0 "1 waiting for review"
 if [ "$fails" != 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

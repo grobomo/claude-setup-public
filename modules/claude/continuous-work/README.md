@@ -133,6 +133,7 @@ Hooks (Claude Code):
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
 - `recall-notes.py`: auto-recall of lessons and decisions.
 - `record-claude-status.py`: PreToolUse; saves what Claude does now for the status line.
+- `status_log.py`: appends each status step and task change to a per-agent log, rotated by size.
 - `remind-secretary-midturn.py`: PostToolUse; a count-only note that secretary items wait.
 - `require-task-line.py`: PreToolUse; no work before `tools/doing`.
 - `worker-p0-notice.py`: worker PreToolUse; delivers a P0 notice once.

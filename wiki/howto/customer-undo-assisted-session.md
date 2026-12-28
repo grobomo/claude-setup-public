@@ -38,10 +38,36 @@ Undo: add the same public key again in the same list (only if you want the helpe
 
 ### 4. Remove the key from the server
 
-Open `~/.ssh/authorized_keys` and delete the line whose hash was KEYHASH12 in step 2 (the helper may also have used the root account: do the same in `/root/.ssh/authorized_keys`).
+First type `K=` and your 12 characters from step 1 (for example `K=0123456789ab`), then paste this block. It removes the key whose hash is K, and keeps a full copy of the file as `authorized_keys.bak` first. If no key matches, it changes nothing:
+
+```
+: "${K:?set K first}"
+f=~/.ssh/authorized_keys
+: > "$f.new"; rm -f "$f.gone"
+while IFS= read -r l; do
+  h=$(printf %s "$l" | sha256sum)
+  if [ "${h:0:12}" = "$K" ]; then
+    echo "$l" >> "$f.gone"
+  else
+    echo "$l" >> "$f.new"
+  fi
+done < "$f"
+if [ -s "$f.gone" ]; then
+  cp -p "$f" "$f.bak"
+  chmod 600 "$f.new"
+  mv "$f.new" "$f"
+  rm -f "$f.gone"
+  echo removed
+else
+  rm -f "$f.new" "$f.gone"
+  echo "no key matches K"
+fi
+```
+
+The helper may also have used the root account: do the same for `/root/.ssh/authorized_keys` (change `f=` to that path).
 
 Check: run the block of step 2 again; KEYHASH12 is not in the output.
-Undo: paste the deleted line back into the file (keep a copy of it first).
+Undo: the removed line is in `authorized_keys.bak`: paste it back into the file.
 
 ### 5. Change your provider password
 

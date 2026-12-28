@@ -4608,8 +4608,9 @@ class Router:
         return mem if isinstance(mem, dict) else {}
 
     def split_event_note(self, x, text, event):
-        """#3801: one note on the P0 card of p0-of-N card x. Other split
-        comments are creation rows only (split_map_note)."""
+        """#3801: one note on the P0 card of p0-of-N card x, for a worker
+        flag only. #3887: close and needs-you notes come from the clock job
+        tools/post-p0-card-events (ADR 0255), so each posts once."""
         if not x:
             return
         m = [re.fullmatch(r"p0-of-(\d+)", l) for l in x.get("labels") or []]
@@ -4621,66 +4622,6 @@ class Router:
             self.act("note", int(m[0].group(1)), f"#{x['number']} {title}: {text}")
             return True
         return False
-
-    def split_event_notes(self, cards):
-        """#3801 (part of #1728): one note on the P0 card when a p0-of-N
-        card closes (names the merged PR) or waits on the user (status
-        Waiting on user / Pending approval). A flag goes through
-        split_event_note at the flag handler. Each event posts once.
-        A closed card whose key is already in the file is skipped before
-        the PR lookup: 1,487 closed p0-of cards x 5 workers of route-prs
-        calls ran every tick into its 960 s cap (part of #1728).
-        #3824: no readable state file seeds all keys, posts nothing; at
-        most SPLIT_EVENT_NOTES_MAX (5) notes per tick."""
-        path = os.path.join(env("STATE_DIR", STATE), "split-event-notes.json")
-        try:
-            with open(path, encoding="utf-8") as f:
-                ok = isinstance(json.load(f), dict)
-        except (OSError, ValueError):
-            ok = False
-        if not ok:
-            # #3824: a missing or unreadable file would post one note per
-            # old event (1,487 closed p0-of cards); seed every current key
-            # instead and post nothing this tick.
-            keys = {}
-            for x in cards:
-                st, n = x.get("status"), x.get("number")
-                if not n or not any(l.startswith("p0-of-") for l in x.get("labels") or []):
-                    continue
-                if st in ("Waiting on user", "Pending approval"):
-                    keys[f"{n}:wait-{st}"] = int(time.time())
-                elif st == "Done" or x.get("state") == "CLOSED":
-                    keys[f"{n}:closed"] = int(time.time())
-            if not self.dry:
-                with open(path + ".tmp", "w", encoding="utf-8") as f:
-                    json.dump(keys, f)
-                os.replace(path + ".tmp", path)
-            print(f"event notes: seeded {len(keys)} keys, no notes posted")
-            return
-        cap = int(env("SPLIT_EVENT_NOTES_MAX", "5") or 5)
-        posted = 0
-        seen = self.split_event_keys()
-        for x in cards:
-            if posted >= cap:
-                print(f"event notes: cap {cap} reached, the rest wait a tick")
-                break
-            st = x.get("status")
-            if not x.get("number"):
-                continue
-            if st in ("Waiting on user", "Pending approval"):
-                posted += bool(self.split_event_note(x, f"needs you: {st.lower()}", f"wait-{st}"))
-            elif st == "Done" or x.get("state") == "CLOSED":
-                if not any(l.startswith("p0-of-") for l in x.get("labels") or []):
-                    continue
-                if f"{x['number']}:closed" in seen:
-                    continue
-                url = ""
-                for w in self.workers:
-                    got = self.prs(w, x["number"], since=0) or []
-                    url = next((p["url"] for p in got if p.get("state") == "MERGED"), "")
-                    if url:
-                        break
-                posted += bool(self.split_event_note(x, "closed" + (f", PR {url}" if url else ""), "closed"))
 
     def split_map_note(self, n, plan_txt, filed):
         """#3598 (card SF-map of #1728): after a split filed cards from a
@@ -6086,7 +6027,6 @@ def main(a):
         if r.filed:  # #3729: reload, so assign sees the cards just filed
             cards = reload_cards(cards, r.filed)
         step("label_orphans", r.label_orphans, cards)  # #3727
-        step("split_event_notes", r.split_event_notes, cards)  # #3801
         step("pin_step_check", r.pin_step_check, int(time.time()))  # #3580
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row

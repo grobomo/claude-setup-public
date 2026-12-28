@@ -271,22 +271,46 @@ def verify_args(rest):
     return note, steps, no_test, done
 
 
+GREP_STEP = re.compile(
+    r"^\s*(?:[-*]|\d+[.)])?\s*(?:\$\s*)?grep\b|`[^`\n]*\bgrep\b[^`\n]*`", re.M)
+
+
+def pr_touches_app(number):
+    """True if a merged PR for card N (title starts "#N ") changes a file
+    under modules/comms-app/. Any failure: False."""
+    repo = os.environ.get("PUBLIC_REPO") or conf().get("PUBLIC_REPO") or conf()["REPO"]
+    try:
+        prs = gh("pr", "list", "-R", repo, "--state", "merged", "--limit", "30",
+                 "--search", f"#{number} in:title", "--json", "title,files", parse=True)
+    except (SystemExit, ValueError, TypeError, OSError):
+        return False
+    for pr in prs if isinstance(prs, list) else []:
+        if not re.match(rf"#{number}(?!\d)", str(pr.get("title", ""))):
+            continue
+        for f in pr.get("files") or []:
+            if str(f.get("path", "")).startswith("modules/comms-app/"):
+                return True
+    return False
+
+
 def app_flow_gate(number, steps):
-    """#3854: an app-screen card (label app-screen, or "app screen" in its
-    title or body) must not pass Verify on a grep step alone: a grep reads
-    source, it cannot see a clipped button. Steps with a grep line need
-    tools/run-app-flow output (the name run-app-flow) in them. Exit 2."""
-    if not re.search(r"\bgrep\b", steps) or "run-app-flow" in steps:
+    """#3854, #3893: an app-screen card (label app-screen, or a merged PR
+    that changes modules/comms-app/) must not pass Verify on a grep step
+    alone: a grep reads source, it cannot see a clipped button. A grep step
+    is a line that runs grep (starts with it, or a `command` holding it),
+    not prose naming it. Such steps need tools/run-app-flow output (the
+    name run-app-flow) in them. Never a text match on the card: the card
+    that describes this gate would trip it. Exit 2."""
+    if not GREP_STEP.search(steps) or "run-app-flow" in steps:
         return
     try:
         raw = gh("issue", "view", str(number), "-R", card_repo(number, conf()["REPO"]),
-                 "--json", "title,body,labels")
+                 "--json", "labels")
         d = json.loads(raw)
     except (SystemExit, ValueError, TypeError, OSError):
         return  # card unreadable: do not block the ship
-    text = f"{d.get('title', '')}\n{d.get('body', '')}"
     names = [str(x.get("name", "")) for x in d.get("labels") or [] if isinstance(x, dict)]
-    if "app-screen" in names or re.search(r"app[- ]screen", text, re.I):
+    if "app-screen" in names or pr_touches_app(number):
         die(f"#{number} is an app-screen card: a grep step is not a UX test. "
             "Run the user steps with tools/run-app-flow (390x844, a "
             "screenshot per step) and put its result in the steps "

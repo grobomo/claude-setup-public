@@ -95,6 +95,10 @@ Columns: Part, Who notices, How fast, Next.
 - false alert: who notices manager `+1`; how fast next read; next tune pre-check
 - false `met`: who notices next audit; how fast 1 day; next tester prompt card
 - run too long: who notices 20 min cap; how fast 20 min; next kill, log, no retry
+- staging start fails (RAM guard refuses, or start errors): who notices the tester run, which posts `unclear` with the reason; how fast at once, in the same run; next no app flow runs, one retry on the next daily run, and a second `unclear` in a row raises one manager card
+- staging stop fails (container left over): who notices the stop script's own check that no container is left, and the next start, which refuses while one exists; how fast at once; next the start script removes the leftover by its run name and logs it, and if that fails the tester posts an alarm line (RAM is held until it is cleared)
+- app-flow run SKIPs (exit 3) or hangs: who notices the tester, on the exit code or the 20 min cap; how fast at once for a SKIP, 20 min for a hang; next a SKIP is reported as `unclear`, never as passed; a hang is killed, staging is stopped, and no retry happens in the same day
+- direct chat session: who notices the manager, who sees the chat fail to read the hub; how fast at once; next the chat only reads and acts through the hub, so a dead chat changes nothing and a supervisor run is never blocked (no shared lock); open a new chat
 
 - Failure chain ends in self-healing parts, never in a push to the user: supervisor dead -> dead-man alarm line -> the watchdog repair run and the off-host peer VPSes restore it. Only hardware failure and Claude login failure reach the user, through the existing deadman. The tester's daily summary is a page to read, not a push. A manager card in the table above means a card on the board, not a ping.
 - Dead-man: the pre-check sends a `supervisor.clear` heartbeat each tick; `tools/worker-alarm` gets a line when none is newer than 30 min. Who watches the watcher: the alarm tool, which is plain code with no model.

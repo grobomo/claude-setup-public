@@ -70,7 +70,8 @@ def merged_pr(n):
 
 
 def note(n, card, k):
-    t = "#%d %s: " % (n, card.get("title") or "")
+    title = re.sub(r"\s*\(part of #\d+\)\s*$", "", str(card.get("title") or "")).strip()
+    t = "#%d %s: " % (n, title)  # #3887: as the router did
     if k == "closed":
         pr = merged_pr(n)
         return t + "closed" + (" (PR %s)" % pr if pr else "")
