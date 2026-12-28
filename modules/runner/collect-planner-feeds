@@ -48,7 +48,12 @@ Sources, each one replaceable command (env, run without a shell):
   delegate  PLANNER_FEED_DELEGATE_CMD (default: read
             STATE_DIR/delegate.jsonl, see tools/delegate) -> its key.
             A later "done" row for a key drops it; so does a key named
-            in any title of the cards hand-over, any state (#3581).
+            in any title of the cards hand-over, any state (#3581);
+            so does a key named in a subject of the newest 300
+            commits of origin/main (PLANNER_FEED_MAINLOG_CMD, default
+            git log origin/main -n 300 --format=%s): main built it.
+            That command fails: one feed-error-mainlog row, the
+            delegate rows stay.
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
 Planner unit (#3364): every command runs with cwd = this repo (gh needs
@@ -100,6 +105,7 @@ DEFAULTS = {
     "CASES": "",
     "CI": "gh run list --branch main --limit 50"
           " --json headSha,conclusion,workflowName,databaseId,createdAt",
+    "MAINLOG": "git log origin/main -n 300 --format=%s",
     "TITLES": "gh issue list --state all --limit 200"
               " --json title,createdAt",
 }
@@ -456,10 +462,19 @@ def collect(state, now):
         rows.append(row("feed-error-titles", "feed-error",
                         "%s: %s" % (type(e).__name__, e), "titles"))
         titles = []
+    subjects = []
+    if any(r["kind"] == "delegate" for r in rows):
+        try:
+            subjects = run("MAINLOG").splitlines()
+        except Exception as e:  # keep the rows, say why
+            rows.append(row("feed-error-mainlog", "feed-error",
+                            "main log: %s: %s" % (type(e).__name__, e),
+                            "mainlog"))
     return [r for r in rows if r["kind"] == "feed-error"
             or not named(r["key"], titles)
             and not (r["kind"] == "delegate"
-                     and named(r["key"], CARD_TITLES))]
+                     and (named(r["key"], CARD_TITLES)
+                          or named(r["key"], subjects)))]
 
 
 def main(argv=None):
