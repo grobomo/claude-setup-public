@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # #3632: the P0 step how-to names the env vars, decision 0249, and
 # each env var exists in the code.
 D=$(cd "$(dirname "$0")/.." && pwd)
