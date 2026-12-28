@@ -83,3 +83,20 @@
         state: enabled
         permanent: true
         runtime: true
+
+# Retention (#3825): do not keep received console-runner logs longer
+# than the consent says (vps_log_retention_days, see defaults).
+- name: Cron is there (runs the daily prune)
+  ansible.builtin.dnf:
+    name: cronie
+    state: present
+
+- name: Daily prune of old received console-runner logs
+  ansible.builtin.cron:
+    name: prune received console-runner logs
+    cron_file: vps-log-retention
+    user: root
+    special_time: daily
+    job: >-
+      find /var/log/remote -type f -name 'console-runner*'
+      -mtime +{{ vps_log_retention_days }} -delete

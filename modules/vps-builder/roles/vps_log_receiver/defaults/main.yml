@@ -3,3 +3,8 @@ vps_log_port: 6514
 vps_log_permitted_clients: []   # cert names (e.g. "*.example.org")
 vps_log_sender_addrs: []        # firewall: only these IPs may connect
 vps_log_manage_firewall: true
+# Received console-runner logs older than this many days are deleted
+# daily. Equals the smallest retention_days of the consent profiles
+# in wiki/legal/consent-profiles/ (#3825, pin of #1199); a test
+# keeps the two equal.
+vps_log_retention_days: 30

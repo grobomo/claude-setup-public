@@ -124,7 +124,10 @@ Three roles; rsyslog over TLS (port 6514), set up with the
 - `vps_log_receiver`: the log host. Accepts only certs from the
   fleet CA whose name is in `vps_log_permitted_clients`
   (x509/name). Firewall: only `vps_log_sender_addrs` may connect.
-  Logs land in /var/log/remote.
+  Logs land in /var/log/remote. A daily cron rule deletes received
+  `console-runner*` files older than `vps_log_retention_days`
+  (default 30 = the smallest `retention_days` of the consent
+  profiles; `tests/test_log_receiver_retention.sh` keeps them equal).
 - `vps_log_sender`: sends to `vps_log_server` (checks its cert
   name `vps_log_server_name`); a disk queue
   (`vps_log_queue_max`) holds logs while the log host is down.
