@@ -45,7 +45,7 @@ check "back to Now then needs you again: one more" '[ "$(n)" = 3 ] && tail -1 "$
 cards 40 Queued OPEN p0-of-20 41 Now OPEN p0-of-20 42 Done CLOSED p0-of-21
 run
 check "Queued, Now, other label: no post" '[ "$(n)" = 3 ]'
-touch "$T/boardfail"; run; rc=$?
+touch "$T/boardfail"; run; rc=$?; export rc
 check "board failure: exit 1, one stderr line, no post" '[ $rc = 1 ] && [ "$(wc -l < "$T/err")" = 1 ] && [ "$(n)" = 3 ]'
 rm "$T/boardfail"
 cards 43 Done CLOSED p0-of-20
