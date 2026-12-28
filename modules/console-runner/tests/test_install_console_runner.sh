@@ -120,7 +120,23 @@ if inst "$T/dry" --dry-run && grep -q "survey_summary.py" "$T/out" &&
 then ok "dry-run text names the four files (#3592)"
 else bad "dry-run text names the four files (#3592)"; fi
 
-for n in survey_summary.py change_summary.py credential_intake.py start-console-session.sh run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
+# export_session.py in the installed copy (#3686, pin of #1199).
+if [ -f "$L/export_session.py" ] && [ "$(stat -c %a "$L/export_session.py")" = 644 ] &&
+  [ "$(sha256sum < "$L/export_session.py")" = "$(sha256sum < "$D/export_session.py")" ]
+then ok "install copies export_session.py 0644, same sha256 (#3686)"
+else bad "install copies export_session.py 0644, same sha256 (#3686)"; fi
+
+if python3 -I "$L/export_session.py" --session "$T/run" --out "$T/exp.tgz" \
+  >"$T/exp" 2>"$T/experr" && [ -s "$T/exp.tgz" ] &&
+  tail -n 1 "$T/exp" | grep -q '^export ok '
+then ok "installed export_session.py exports the fake survey (#3686)"
+else bad "installed export_session.py exports the fake survey (#3686): $(head -c 300 "$T/experr")"; fi
+
+if inst "$T/dry" --dry-run && grep -q "export_session.py" "$T/out"
+then ok "dry-run text names export_session.py (#3686)"
+else bad "dry-run text names export_session.py (#3686)"; fi
+
+for n in export_session.py survey_summary.py change_summary.py credential_intake.py start-console-session.sh run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
   mkdir -p "$T/s_$n"; rm -rf "$T/s_$n"; mkdir -p "$T/s_$n/usr/local/lib/console-runner/$(dirname "$n")"
   ln -s "$T/victim" "$T/s_$n/usr/local/lib/console-runner/$n"
   if ! inst "$T/s_$n" && grep -q "refusing symlink" "$T/err" &&

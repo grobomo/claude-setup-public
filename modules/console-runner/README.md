@@ -44,7 +44,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   nothing written) when any path it writes, or a parent, is a
   symlink. It also copies `run_survey.py` (#3454), `fake_console.py`,
   `pw_driver.py`, `log_sender.py` (#3475), `survey_summary.py`, `change_summary.py`,
-  `credential_intake.py` (0644), `start-console-session.sh` (0755, #3592), `providers/`, `render-consent` and the consent profiles, so the
+  `credential_intake.py`, `export_session.py` (#3686) (0644), `start-console-session.sh` (0755, #3592), `providers/`, `render-consent` and the consent profiles, so the
   installed copy can run a survey (#3465).
 - `uninstall-console-runner.sh` (#3531): root uninstall, the undo of
   `install-console-runner.sh`. Removes `/var/lib/console-runner`,
