@@ -63,7 +63,7 @@
   "0018": {"kind": "tool_crash", "fixes_cause": "n"},
   "0019": {"kind": "main_red", "fixes_cause": "y"},
   "0020": {"kind": "tool_crash", "fixes_cause": "n"},
-  "0021": {"kind": "idle_with_work", "fixes_cause": "n"},
+  "0021": {"kind": "idle_with_work", "fixes_cause": "y"},
   "0022": {"kind": "state_mismatch", "fixes_cause": "y"},
   "0023": {"kind": "verdict_invalid", "fixes_cause": "y"},
   "0024": {"kind": "state_mismatch", "fixes_cause": "y"},
