@@ -1,0 +1,5 @@
+# Deadman VPS setup (#1970): run by wiki/queue/1970.steps.
+/opt/claude-setup/modules/deadman/install-deadman-ping-key
+/opt/claude-setup/modules/deadman/write-deadman-github-token
+/opt/claude-setup/modules/deadman/copy-push-signing-key
+/opt/claude-setup/modules/deadman/write-deadman-config

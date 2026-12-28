@@ -2,18 +2,22 @@
 # install-deadman-ping-key (#3563, part of #1728): on the VPS, append the one
 # forced-command line for ~/.ssh/deadman-ping.pub to authorized_keys, once.
 #
-#   install-deadman-ping-key [HOST]     HOST defaults to $DEADMAN_HOST
-# env: DEADMAN_VPS_REPO  repo path on the VPS (the command is
+#   install-deadman-ping-key [HOST]     HOST defaults to $DEADMAN_HOST, else
+#       DEADMAN_HOST in the private file $DEADMAN_CONF (default
+#       /etc/claude-deadman.conf, written by write-deadman-config)
+# env: DEADMAN_VPS_REPO  (or the file key) repo path on the VPS (the command is
 #          REPO/modules/deadman/deadman-record)
 #      DEADMAN_PING_PUB  public key file (default ~/.ssh/deadman-ping.pub)
 # Only an ed25519 key is accepted. Exit 2 on bad input (one stderr
 # line, no ssh call); else the exit code of ssh.
 die() { echo "install-deadman-ping-key: $*" >&2; exit 2; }
-host=${1:-$DEADMAN_HOST}
-repo=$DEADMAN_VPS_REPO
+conf=${DEADMAN_CONF:-/etc/claude-deadman.conf}
+cfg() { sed -n "s/^$1=//p" "$conf" 2>/dev/null | head -n 1; }
+host=${1:-${DEADMAN_HOST:-$(cfg DEADMAN_HOST)}}
+repo=${DEADMAN_VPS_REPO:-$(cfg DEADMAN_VPS_REPO)}
 pub=${DEADMAN_PING_PUB:-$HOME/.ssh/deadman-ping.pub}
-[ -n "$host" ] || die "no target: give HOST or set DEADMAN_HOST"
-[ -n "$repo" ] || die "DEADMAN_VPS_REPO is not set"
+[ -n "$host" ] || die "no target: give HOST or set DEADMAN_HOST (env or $conf)"
+[ -n "$repo" ] || die "DEADMAN_VPS_REPO is not set (env or $conf)"
 case $host in -*) die "bad target" ;; esac
 [[ $repo =~ ^/[A-Za-z0-9_./-]+$ ]] || die "DEADMAN_VPS_REPO must be an absolute path of safe characters"
 [ -f "$pub" ] || die "no public key file $pub"

@@ -19,7 +19,8 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `group-check.timer.draft`: draft user timer for the check loop (#2832). Not installed.
 - `check-group-peers`: warns (exit 1, one stderr line) when the peers file is missing, empty, has a bad line or lacks GROUP_SELF; else prints `peers: N (names)` (#2803).
 - `write-deadman-github-token`: main host, you type a GitHub token; it reaches the VPS as `~/.config/claude-vps/github-token` (0600) on ssh stdin, never in argv (#3570).
-- `copy-push-signing-key`: main host, copies `vapid-private.pem` to `~/.config/claude-vps/vapid-private.pem` (0600) on ssh stdin; a symlink source is refused (#3570).
+- `write-deadman-config`: main host (#3791), writes the VPS target and repo path (pasted in the run) to the root-owned private file `/etc/claude-deadman.conf` (0600); the three scripts below read it, because gsu steps run under `env -i`
+- `copy-push-signing-key`: main host, copies the comms app user's `STATE_DIR/vapid-private.pem` (read as that user, PLANUSER from `/etc/claude-sudo-window.conf`) to `~/.config/claude-vps/vapid-private.pem` (0600) on ssh stdin; no key there: exit 1, no ssh; a symlink source is refused
 - `install-deadman-ping-key`: main host, appends the one forced-command line for `~/.ssh/deadman-ping.pub` to the VPS `authorized_keys` over ssh, once (#3563). Target from arg 1 or `DEADMAN_HOST`; `DEADMAN_VPS_REPO` is the repo path on the VPS. Only ed25519; bad input exits 2 with no ssh call.
 - `deadman-subs-record`: VPS forced command, stores the push subscriptions.
 - `deadman-check`: VPS timer job, alerts or recovers.

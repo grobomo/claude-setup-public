@@ -1,19 +1,42 @@
 #!/bin/bash
-# copy-push-signing-key (#3570, part of #1728): copy the VAPID private key
-# to the VPS as ~/.config/claude-vps/vapid-private.pem (mode 0600) over ssh
-# stdin, so the key text is never in argv or the output.
+# copy-push-signing-key (#3570, #3791, part of #1728): copy the VAPID private
+# key to the VPS as ~/.config/claude-vps/vapid-private.pem (mode 0600) over
+# ssh stdin, so the key text is never in argv or the output.
 #
 #   copy-push-signing-key [USERVPS] [KEYFILE]
-# USERVPS defaults to $DEADMAN_HOST; KEYFILE to ./vapid-private.pem.
-# A symlink or non-file source is refused. Exit 1 for that, 2 for bad
-# input (no ssh call in both); else ssh's exit code.
-host=${1:-$DEADMAN_HOST}
-key=${2:-vapid-private.pem}
-[ -n "$host" ] || { echo "copy-push-signing-key: no target: give USERVPS or set DEADMAN_HOST" >&2; exit 2; }
-case $host in -*) echo "copy-push-signing-key: bad target" >&2; exit 2 ;; esac
-if [ -L "$key" ] || [ ! -f "$key" ]; then
-  echo "copy-push-signing-key: $key must be a regular file, not a symlink" >&2
-  exit 1
+# USERVPS defaults to $DEADMAN_HOST, else DEADMAN_HOST in the private file
+# $DEADMAN_CONF (default /etc/claude-deadman.conf).
+# KEYFILE given: that regular file (a symlink is refused). Not given: the
+# comms app's key, STATE_DIR/vapid-private.pem under the home of PLANUSER
+# (from $CLAUDE_SUDO_CONF, default /etc/claude-sudo-window.conf), read AS
+# that user (lesson 2842). Key absent: one stderr line, exit 1, no ssh.
+# Exit 1 for a missing or unsafe key, 2 for bad input (no ssh call in both);
+# else ssh's exit code.
+die() { echo "copy-push-signing-key: $*" >&2; exit "${2:-2}"; }
+conf=${DEADMAN_CONF:-/etc/claude-deadman.conf}
+cfg() { sed -n "s/^$1=//p" "$conf" 2>/dev/null | head -n 1; }
+host=${1:-${DEADMAN_HOST:-$(cfg DEADMAN_HOST)}}
+key=${2:-}
+[ -n "$host" ] || die "no target: give USERVPS or set DEADMAN_HOST (env or $conf)"
+case $host in -*) die "bad target" ;; esac
+push='umask 077; d=~/.config/claude-vps; mkdir -p "$d" && cat >"$d/vapid-private.pem.new" && mv -f "$d/vapid-private.pem.new" "$d/vapid-private.pem"'
+if [ -n "$key" ]; then
+  if [ -L "$key" ] || [ ! -f "$key" ]; then
+    die "$key must be a regular file, not a symlink" 1
+  fi
+  ssh -T -o BatchMode=yes "$host" "$push" <"$key"
+  exit $?
 fi
-ssh -T -o BatchMode=yes "$host" \
-  'umask 077; d=~/.config/claude-vps; mkdir -p "$d" && cat >"$d/vapid-private.pem.new" && mv -f "$d/vapid-private.pem.new" "$d/vapid-private.pem"' <"$key"
+sc=${CLAUDE_SUDO_CONF:-/etc/claude-sudo-window.conf}
+u=$(sed -n 's/^PLANUSER=//p' "$sc" 2>/dev/null | head -n 1)
+[[ $u =~ ^[a-z_][a-z0-9_-]*$ ]] || die "no comms app user: PLANUSER is not set in $sc"
+[ "$(id -u "$u" 2>/dev/null)" != 0 ] || die "PLANUSER must not be root"
+home=$(getent passwd "$u" | cut -d: -f6)
+[ -n "$home" ] || die "unknown user $u"
+key=$home/.local/state/claude-setup/vapid-private.pem
+if ! runuser -u "$u" -- test -f "$key" || runuser -u "$u" -- test -L "$key" \
+   || ! runuser -u "$u" -- test -r "$key"; then
+  die "no signing key at $key for user $u (the user approves and places it); nothing changed" 1
+fi
+set -o pipefail
+runuser -u "$u" -- cat "$key" | ssh -T -o BatchMode=yes "$host" "$push"
