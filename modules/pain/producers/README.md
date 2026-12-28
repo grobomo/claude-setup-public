@@ -21,7 +21,7 @@ Each line: file (pain kind it feeds): source; when (max age); output file under 
 - `duplicate-post` (duplicate_post): claude replies from issue comments, body as a sha256; every 5 min; `duplicate-post` (`PAIN_POSTS_FILE`).
 - `guard-refused` (guard_refused): the claim gate log `flow-claims.jsonl` in the state dir; every 5 min; `guard-refused` (`PAIN_GUARD_FILE`).
 - `hook-denials` (hook_deny_repeat, card ND of #1728): the JSON file `PAIN_HOOK_DENIALS_SRC` (the Phase 4 hook counter is not built, so unset: exit 3); every 5 min; `hook-denials` (`PAIN_HOOK_DENIALS_FILE`).
-- `idle-with-work` (idle_with_work): the router tick log `router-worker-ticks.jsonl`; every 2 min; `idle-with-work` (`PAIN_IDLE_FILE`).
+- `idle-with-work` (idle_with_work): the router tick log `router-worker-ticks.jsonl`, lock-held rows skipped; prints the router's `startable` and the `queued` count (c-938); every 2 min; `idle-with-work` (`PAIN_IDLE_FILE`).
 - `main-red` (main_red): `gh run list --branch main`; every 5 min; `main-red` (`PAIN_MAIN_RUNS_FILE`).
 - `master-log` (master_log_health, predictor_drift; card ND of #1728): `master.jsonl.1`, `master.jsonl` and `spool.jsonl` in `MASTER_LOG_DIR` (default the tools/master-log folder; none: exit 3), as seq runs, spool size and mtime, and the first `score.merged_prs` mase per day, one object the writer splits; every 5 min; `master-log-health` (`PAIN_MASTER_LOG_HEALTH_FILE`) and `predictor-drift-scores` (`PAIN_PREDICTOR_SCORES_FILE`).
 - `past-due` (past_due): `tools/deadline` list, as a hub `GET /deadlines` body; every 10 min; `past-due` (`PAIN_DEADLINES_FILE`).
