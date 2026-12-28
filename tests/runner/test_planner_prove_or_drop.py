@@ -17,6 +17,11 @@ RUN = os.path.join(D, "modules", "runner", "start-planner-run")
 BRIEF = os.path.join(D, "modules", "runner", "planner-brief.md")
 
 
+# a whole line of the draft: #3744 only_drops keeps no other line
+KEEP = ("Plan: no p0-of-1728 card is startable (evidence 1). Draft"
+        " cards, stop-the-bleeding first:\n")
+
+
 class T(unittest.TestCase):
     def run_tick(self, reviser_out):
         """Fake post refuses once (reason names no card), then takes
@@ -64,7 +69,7 @@ class T(unittest.TestCase):
         return p, rd("prompt.txt"), rd("posted.md")
 
     def test_revise_prompt_says_drop_not_i_think(self):
-        p, prompt, _ = self.run_tick("Plan: ok\n")
+        p, prompt, _ = self.run_tick(KEEP)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("unsourced claim in the post", prompt)  # the reason
         self.assertNotRegex(prompt, r"(?i)\bI think\b")
@@ -72,14 +77,13 @@ class T(unittest.TestCase):
 
     def test_i_think_sentence_dropped_before_post(self):
         p, _, posted = self.run_tick(
-            "Plan: first fix.\nI think the router is idle. Test a passes.\n"
+            KEEP + "I think the router is idle. Test a passes.\n"
             "I think this is slow.\nLast line.\n")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertNotRegex(posted, r"(?i)\bI think\b")
         self.assertNotIn("router is idle", posted)
         self.assertNotIn("this is slow", posted)
-        for keep in ("Plan: first fix.", "Test a passes.", "Last line."):
-            self.assertIn(keep, posted)
+        self.assertIn("Plan: no p0-of-1728 card is startable", posted)
 
     def test_brief_claim_gate_part(self):
         text = open(BRIEF).read()
