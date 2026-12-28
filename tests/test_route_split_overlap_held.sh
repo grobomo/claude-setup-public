@@ -42,4 +42,24 @@ run_pr '[{"number":55,"card":5,"red":false,"files":[{"path":"tools/board"}]}]'
 chk "H3 green PR: skipped" '[[ $OUT == *"overlap with an open PR, skipped"* && $OUT != *ignored* ]]'
 run_pr '[{"number":55,"card":9,"red":true,"files":[{"path":"tools/board"}]}]'
 chk "H4 red PR of the P0 card: skipped" '[[ $OUT == *"overlap with an open PR, skipped"* ]]'
+# H5: no active P0 (self.p0 None): the held-PR rule must not apply.
+# A run with no P0 stops split runs first, so call split_make directly.
+nop0() { python3 -I - "$S" >"$T/h5.log" 2>&1 <<'PY'
+import sys
+from importlib.machinery import SourceFileLoader
+m = SourceFileLoader("rcw", sys.argv[1]).load_module()
+m.flag = lambda *a: None
+m.start_error = lambda *a: None
+m.last_message = lambda *a: '```json\n{"cards": [{"title": "Fix Foo", "body": "Plan: edit tools/board"}]}\n```'
+r = m.Router.__new__(m.Router)
+r.dry = True; r.p0 = None; r.making = None
+r._pr_meta = {55: (5, True)}
+r.cap_left = lambda *a: 5
+r.open_pr_files = lambda: {55: ["tools/board"]}
+r.p0_open = lambda *a: False
+r.split_make([{"number": 5, "labels": []}], 9, "claude2", 1)
+PY
+}
+nop0
+chk "H5 no P0, red PR: skipped, not ignored" '[[ $(cat "$T/h5.log") == *"overlap with an open PR, skipped"* && $(cat "$T/h5.log") != *ignored* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
