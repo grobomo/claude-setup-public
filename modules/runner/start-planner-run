@@ -551,6 +551,11 @@ def is_user_item(b):
     return "by you" in b or bool(USER_BLOCK.match(b))
 
 
+def is_plan_block(b):
+    """#3693: a comment whose body starts '[L4 planner] Plan:'."""
+    return b.partition("\n")[2].lstrip().startswith("[L4 planner] Plan:")
+
+
 def write_feed(path, cards, p0, now):
     """#3348: card rows, feeds, newest comments and user items in one
     file the planner reads. Returns the set of card numbers listed."""
@@ -594,8 +599,14 @@ def write_feed(path, cards, p0, now):
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         blocks = []
     blocks = [cut_block(b) for b in blocks]
-    user = [b for b in blocks if is_user_item(b)][-10:]
-    newest = blocks[-COMMENTS_KEPT:]
+    user_ix = [i for i, b in enumerate(blocks) if is_user_item(b)][-10:]
+    user = [blocks[i] for i in user_ix]
+    # Card FT-plans (#3693, #1728): the newest comments part keeps only
+    # the newest planner Plan, and a user item shows once (in its part).
+    plans = [i for i, b in enumerate(blocks) if is_plan_block(b)]
+    drop = set(user_ix) | set(plans[:-1])
+    newest = [b for i, b in enumerate(blocks)
+              if i not in drop][-COMMENTS_KEPT:]
 
     def text():
         return "\n".join(parts + ["", f"# Newest comments of #{p0}"]
