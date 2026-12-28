@@ -24,8 +24,9 @@ OUT/actions.jsonl (line 1 names the survey hash) and goes to the sink.
 After "change done" it stops, logs out and asks for the page with the old
 session, as run_survey.py does (#3805): the log then ends "session closed"
 (exit 0) or "session still open" (exit 2).
-Exit: 0 done, 1 the runner stopped (a STOP line is logged), 2 refused or
-the old session is still open.
+Exit: 0 done, 1 the runner stopped (a STOP line is logged; SIGTERM or
+SIGINT logs "STOP: stopped by user" then "session closed", #3749), 2
+refused or the old session is still open.
 """
 import argparse
 import hashlib
@@ -35,7 +36,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from console_runner import AuditLog, Runner, Stop, verify_chain  # noqa: E402
+from console_runner import AuditLog, Runner, Signalled, Stop, verify_chain  # noqa: E402
 from run_survey import fill_provider, make_sink  # noqa: E402
 
 
@@ -131,6 +132,7 @@ def main(argv):
     log.add("", "target %s %s %s" % (a.server_id, a.ip, a.hostname),
             "change")
     rc = 0
+    run.install_signal_stop()
     try:
         run.open(prov["server_url"])
         run.click(step["label"], a.approved)
@@ -143,6 +145,10 @@ def main(argv):
             rc = 2
     except Stop as e:
         print("STOP: %s" % e, file=sys.stderr)
+        rc = 1
+    except Signalled:
+        run.finish_signal()
+        print("STOP: %s" % run.reason, file=sys.stderr)
         rc = 1
     finally:
         if hasattr(driver, "close"):
