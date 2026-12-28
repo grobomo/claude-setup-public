@@ -19,8 +19,22 @@ class T(unittest.TestCase):
             f.write('#!/bin/sh\necho "$*" >> "%s"\n' % self.log)
         os.chmod(fake, 0o755)
         self.root = os.path.join(t, "root")
+        home = os.path.join(t, "home")
+        os.makedirs(os.path.join(home, ".config", "claude-setup"))
+        self.board = os.path.join(home, ".config", "claude-setup", "board.env")
+        open(self.board, "w").write("REPO=OWNER/NAME\n")
+        for n, body in (("runuser", 'shift 3; exec "$@"'),
+                        ("getent", 'echo "$2:x:1:1::%s:/bin/sh"' % home)):
+            q = os.path.join(self.bin, n)
+            open(q, "w").write("#!/bin/sh\n" + body + "\n")
+            os.chmod(q, 0o755)
         self.d = os.path.join(self.root, "etc", "systemd", "system")
         os.makedirs(self.d)
+        self.cred = os.path.join(self.root, "etc", "credstore")
+        os.makedirs(self.cred)
+        open(os.path.join(self.cred, "pain-scorer-github"), "w").write("tok\n")
+        open(os.path.join(self.root, "etc", "claude-sudo-window.conf"), "w").write("USER=a\nPLANUSER=planner\n")
+        self.env = os.path.join(self.root, "etc", "pain-scorer", "env")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -43,6 +57,49 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.calls(), ["daemon-reload", "enable --now pain-scorer.timer"])
         self.assertTrue(r.stdout.splitlines()[-1].startswith("pain-scorer.timer enabled"))
+
+    def both(self):
+        self.unit("pain-scorer.timer"); self.unit("pain-scorer.service")
+
+    def no_enable(self, r):
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse(any("enable" in c for c in self.calls()))
+
+    def test_env_written(self):
+        self.both()
+        self.assertEqual(self.run_it().returncode, 0)
+        self.assertEqual(open(self.env).read(), "PAIN_SCORER_REPO=OWNER/NAME\n")
+        self.assertEqual(os.stat(self.env).st_mode & 0o777, 0o644)
+
+    def test_token_missing(self):
+        self.both()
+        os.remove(os.path.join(self.cred, "pain-scorer-github"))
+        r = self.run_it()
+        self.no_enable(r)
+        self.assertIn("/etc/credstore/pain-scorer-github", r.stderr)
+        self.assertIn("plan R3", r.stderr)
+
+    def test_token_empty(self):
+        self.both()
+        open(os.path.join(self.cred, "pain-scorer-github"), "w").close()
+        self.no_enable(self.run_it())
+
+    def test_env_symlink_refused(self):
+        self.both()
+        os.makedirs(os.path.dirname(self.env))
+        os.symlink("/nonexistent", self.env)
+        self.no_enable(self.run_it())
+
+    def test_bad_repo(self):
+        self.both()
+        open(self.board, "w").write("REPO=a b;c\n")
+        self.no_enable(self.run_it())
+        self.assertFalse(os.path.exists(self.env))
+
+    def test_no_planuser(self):
+        self.both()
+        open(os.path.join(self.root, "etc", "claude-sudo-window.conf"), "w").write("USER=a\n")
+        self.no_enable(self.run_it())
 
     def test_missing_timer(self):
         self.unit("pain-scorer.service")

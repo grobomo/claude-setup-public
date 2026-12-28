@@ -182,7 +182,7 @@ Top level:
 - `install-pain-inputs-dropin.sh`: installs the inputs drop-in.
 - `install-pain-responder.sh`: installs the responder unit.
 - `install-pain-scorer.sh`: root-only copy of the scorer drafts into /etc (#3107).
-- `enable-pain-scorer.sh`: root; daemon-reload, then `enable --now pain-scorer.timer`. Run `install-pain-scorer.sh` first (#3635). Queue steps: `wiki/queue/3646.steps` (#3646). Test: `python3 -I tests/pain/test_enable_pain_scorer.py`.
+- `enable-pain-scorer.sh`: root; exit 2 without the R3 token (/etc/credstore/pain-scorer-github); writes /etc/pain-scorer/env (REPO from PLANUSER board.env); daemon-reload, then `enable --now pain-scorer.timer`. Run `install-pain-scorer.sh` first (#3635). Queue steps: `wiki/queue/3646.steps` (#3646). Test: `python3 -I tests/pain/test_enable_pain_scorer.py`.
 - `install-pain-canary.sh`: root plant of the canary token, decoy and audit rules (#3213).
 - `install-pain-chain-seal.sh`: root chattr seal of the chain: +a on the dir and active segment, +i on full ones; `--dry-run` prints the commands (#3240).
 - `install-pain-restarts-timer.sh`: installs the restarts timer.
