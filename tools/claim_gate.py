@@ -232,7 +232,7 @@ def entry_problem(e):
     kd = os.path.realpath(kept_dir())
     if os.path.isabs(e) and os.path.realpath(e).startswith(kd + os.sep):
         return None if os.path.isfile(e) else f"{e}: saved output file missing"
-    return f"{e}: not a URL, OWNER/REPO#N, sha, path:line or keep-output file"
+    return f"{e}: {GENERIC}"
 
 
 ROUTE_DONE_ABS = ("route-done: the router runs as another user and cannot"
@@ -245,6 +245,29 @@ def poster_problem(e, poster):
     if poster == "route-done" and e.startswith("/"):
         return f"{e}: {ROUTE_DONE_ABS}"
     return entry_problem(e)
+
+
+GENERIC = "not a URL, OWNER/REPO#N, sha, path:line or keep-output file"
+
+
+def entry_problems(entries, poster):
+    """Reasons for a list of entries. #1728, card NT: words after a valid
+    entry are split into entries that each fail with the generic reason,
+    which names a stray word, not the cause. Give one reason instead."""
+    out, last, stray = [], None, False
+    for e in entries:
+        p = poster_problem(e, poster)
+        if p is None:
+            last, stray = e, False
+        elif last and p.endswith(GENERIC):
+            if not stray:
+                out.append(f"{last}: drop the words after {last}"
+                           f" (found {e!r}); an entry is one token")
+                stray = True
+        else:
+            out.append(p)
+            last, stray = None, False
+    return out
 
 
 def check(text, poster):
@@ -262,7 +285,7 @@ def check(text, poster):
     if not TRIGGERS.search(body):
         # #2707: no trigger word, but listed entries are still checked.
         # Only the model hook and the trigger rules are skipped.
-        bad = [p for p in map(lambda e: poster_problem(e, poster), entries or []) if p]
+        bad = entry_problems(entries or [], poster)
         return [] if break_glass(poster) else bad
     if break_glass(poster):
         return []
@@ -271,7 +294,7 @@ def check(text, poster):
                 % TRIGGERS.search(body).group(0)]
     if not entries:
         return ["'Evidence:'/'Sources:' part is empty"]
-    bad = [p for p in map(lambda e: poster_problem(e, poster), entries) if p]
+    bad = entry_problems(entries, poster)
     if bad:
         return bad
     hook = os.environ.get("CLAIM_GATE_HOOK") or os.path.join(HERE, "check-claims")  # B10b hook point
