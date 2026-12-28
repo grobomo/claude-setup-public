@@ -39,8 +39,9 @@ ROUTE_CARD_CAP=20 split_with "$THREE" --dry-run
 chk "M0 dry run: no note" '[ "$NOTES" = 0 ] && grep -q "would add" "$T/run.log"'
 split_with "$THREE"
 chk "M1 one note on #9" '[ "$NOTES" = 1 ] && [[ $OUT == "note 9 "* ]]'
-chk "M2 KEY1 and KEY2 mapped" '[[ $OUT == *"KEY1 -> #101"* && $OUT == *"KEY2 -> #102"* ]]'
-chk "M3 KEY3 twin line" '[[ $OUT == *"KEY3: not filed (twin of #90)"* ]]'
+chk "M2 rows are #N TITLE" '[[ $OUT == *"#101 Fix Foo"* && $OUT == *"#102 Fix Bar"* ]]'
+chk "M3 twin row: title and twin" '[[ $OUT == *"Fix Baz: not filed (twin of #90)"* ]]'
+chk "M3b no step key in the note" '[[ $OUT != *KEY* ]]'
 chk "M4 one task line" '[[ $OUT == *"Each card is one task for one worker."* ]]'
 split_with "$THREE"
 chk "M5 second pass, same Plan: no second note" '[ "$NOTES" = 1 ]'
@@ -48,4 +49,15 @@ rm -f "$RT"/note.* "$STATE_DIR/split-map-note.json"
 sh_ board 'echo "#90 looks like a twin: x" >&2; exit 3'; chmod +x "$T"/bin/*
 split_with "$THREE"
 chk "M6 no card filed: no note" '[ "$NOTES" = 0 ]'
+# #3711: rows are "#N TITLE", no key, for both Plan item formats
+sh_ board 'case "$*" in *"First title"*) echo "#101";; *"Second title"*) echo "#102";; *) echo "#90 looks like a twin: x" >&2; exit 3;; esac'
+chmod +x "$T"/bin/*
+TWO="$(card 'First title'),$(card 'Second title'),$(card 'Third title')"
+for form in "" "Card "; do
+  rm -f "$RT"/note.* "$STATE_DIR/split-map-note.json"
+  plan "1. ${form}KEY1: First title\nl\n2. ${form}KEY2: Second title\nl\n3. ${form}KEY3: Third title\nl\n"
+  ROUTE_CARD_CAP=50 split_with "$TWO"  # earlier cases used the cap
+  chk "K1 '${form}KEY:' rows #101/#102, no key" '[ "$NOTES" = 1 ] && [[ $OUT == *$'"'"'\n#101 First title\n'"'"'* && $OUT == *$'"'"'\n#102 Second title\n'"'"'* && $OUT != *KEY1* && $OUT != *KEY2* ]]'
+  chk "K2 '${form}KEY:' twin row names #90 and title" '[[ $OUT == *"Third title: not filed (twin of #90)"* && $OUT != *KEY3* ]]'
+done
 echo "passed $P failed $F"; [ "$F" = 0 ]
