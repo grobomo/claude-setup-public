@@ -67,9 +67,9 @@ check("same seed, same taps",
       T.pick_taps(10, 7, "a") == T.pick_taps(10, 7, "a")
       and T.pick_taps(10, 7, "a") != T.pick_taps(10, 7, "b"))
 check("no elements: no taps", T.pick_taps(5, 0, "a") == [])
-d = tempfile.mkdtemp()
-T.write_note(d, {"a": 1}); T.write_note(d, {"a": 2})
-lines = open(os.path.join(d, "notes.jsonl")).read().splitlines()
+with tempfile.TemporaryDirectory() as d:
+    T.write_note(d, {"a": 1}); T.write_note(d, {"a": 2})
+    lines = open(os.path.join(d, "notes.jsonl")).read().splitlines()
 check("notes append one line per task", [json.loads(x)["a"] for x in lines] == [1, 2])
 check("every task has a plan and expected",
       all(t["plan"] and t["expected"] and t["steps"] for t in T.TASKS))
