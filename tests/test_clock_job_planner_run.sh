@@ -63,11 +63,21 @@ out=$(HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
   || no "active unit not skipped ($rc: $out)"
 # #3487: fake systemctl prints a state, logs calls
 mk() { printf '#!/bin/bash\necho "$*" >>%s/calls\n[ "$2" = is-active ] && { echo %s; exit 3; }\nexit 0\n' "$T" "$1" > "$T/sctl-$1"; chmod +x "$T/sctl-$1"; }
-mk deactivating; mk failed; mk inactive
+mk activating; mk deactivating; mk failed; mk inactive
 run() { rm -f "$T/args" "$T/argv" "$T/calls"
   out=$(HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
     SYSTEMCTL=$T/sctl-$1 \
     "$T/modules/clock/user-jobs-fast.d/planner-run" 2>&1); rc=$?; }
+run activating
+[ $rc = 0 ] && [ "$out" = "planner-run: skipped, still running" ] \
+  && [ ! -e "$T/args" ] \
+  && ok "activating: skipped, exit 0, no unit" \
+  || no "activating not skipped ($rc: $out)"
+run inactive
+grep -q -- 'ExecStopPost=.*/log-detached-result planner-run' "$T/args" \
+  && grep -q -- 'CLOCK_STATE_DIR=/' "$T/args" \
+  && ok "ExecStopPost writes planner-run.last, state dir set" \
+  || no "ExecStopPost/CLOCK_STATE_DIR missing: $(cat "$T/args")"
 run deactivating
 [ $rc = 0 ] && [ "$out" = "planner-run: skipped, still stopping" ] \
   && [ ! -e "$T/args" ] \

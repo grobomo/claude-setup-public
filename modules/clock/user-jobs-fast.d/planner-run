@@ -22,8 +22,12 @@ st=$("$sc" --user is-active "$u" 2>/dev/null) && {
   echo "planner-run: skipped, still running"
   exit 0
 }
+# #3834: starting (activating) also holds the name; skip.
 # #3487: stopping: same name taken until it ends; skip.
 case $st in
+activating)
+  echo "planner-run: skipped, still running"
+  exit 0 ;;
 deactivating)
   echo "planner-run: skipped, still stopping"
   exit 0 ;;
@@ -34,7 +38,9 @@ esac
 exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
   --no-block --unit=planner-run-run \
   --property=RuntimeMaxSec=2100 \
+  -p "ExecStopPost=$here/../log-detached-result planner-run" \
   --setenv=PATH --setenv=PYTHONUNBUFFERED=1 \
+  --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" \
   --setenv=PLANNER_POST_CMD="$r/runner/post-plan-to-log-issue" \
   /usr/bin/flock -n "$HOME/.cache/planner-run.lock" \
   /usr/bin/python3 -I "$r/runner/start-planner-run" --p0 1728
