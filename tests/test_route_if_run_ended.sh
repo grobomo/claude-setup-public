@@ -123,5 +123,18 @@ chk "T18 lock free, ROUTE_CMD exits 0: stamp written" '[ $RC = 0 ] && grep -q "1
 OUT=$(ROUTE_CMD=$T/ok "$R" 2>&1)
 chk "T18b next call: already passed" 'grep -q "already passed" <<<"$OUT"'
 
+# T19-T21 (#3833): a pain request (route-now runbook) forces one pass
+# with no ended run, inside the quiet window; lock held keeps it
+export PAIN_CTL_DIR=$T/ctl; mkdir -p "$T/ctl"; : >"$T/passes"
+db "DELETE FROM routes;"; echo '{"ended":["0:1"],"at":'"$(date +%s)"'}' >"$S"
+echo "case c-7" >"$T/ctl/route-now.req"
+OUT=$(flock "$ROUTE_DB.lock" "$R" 2>&1); export RC=$?
+chk "T19 request, lock held: no pass, request kept, no done" '[ $RC = 0 ] && grep -q "lock held" <<<"$OUT" && [ "$(passes)" = 0 ] && [ -f "$T/ctl/route-now.req" ] && [ ! -e "$T/ctl/route-now.done" ]'
+OUT=$("$R" 2>&1)
+chk "T20 request newer than last pass, no ended run, quiet window: one pass, done stamp" '[ "$(passes)" = 1 ] && grep -q "pain request (case c-7)" <<<"$OUT" && grep -q "c-7" "$T/ctl/route-now.done"'
+OUT=$("$R" 2>&1)
+chk "T21 same request again: no second pass" '[ "$(passes)" = 1 ] && [ "$OUT" = "route-now: no ended run" ]'
+unset PAIN_CTL_DIR
+
 echo "passed $P, failed $F"
 [ "$F" = 0 ]

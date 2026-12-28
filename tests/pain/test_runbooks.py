@@ -14,7 +14,7 @@ os.environ.setdefault("HUB_AGENT_TOKEN", "pain.responder")  # test hub token (#1
 
 CAT = json.load(open(os.path.join(PAIN, "catalog.json")))
 NAMES = ["retry-task", "restart-unit", "resync-from-hub", "requeue-review", "freeze-merges", "restore-handoff",
-         "slow-down", "diagnose-only"]
+         "slow-down", "diagnose-only", "route-now"]
 SLOW = """#!/bin/sh
 echo "start $1" >> "%(log)s"
 if [ -e "%(slow)s" ]; then rm -f "%(slow)s"; sleep 30; fi
@@ -38,7 +38,8 @@ class Base(unittest.TestCase):
             os.mkdir(d)
         script(os.path.join(self.bin, "systemctl"), '#!/bin/sh\necho "$@" >> "%s/systemctl.log"\n' % t)
         self.env = dict(os.environ, PAIN_HUB_SOCKET=self.sock, PAIN_CTL_DIR=self.ctl, PAIN_SPOOL_DIR=os.path.join(t, "spool"),
-                        PATH=self.bin + ":" + os.environ["PATH"], PAIN_SENSOR_DIR=self.sensors)
+                        PATH=self.bin + ":" + os.environ["PATH"], PAIN_SENSOR_DIR=self.sensors,
+                        PAIN_ROUTE_NOW_WAIT_S="0", PAIN_IDLE_FILE=os.path.join(t, "idle.json"))
         env = {k: v for k, v in os.environ.items() if k != "HUB_CLOCK_FILE"}
         self.stub = subprocess.Popen([sys.executable, "-I", STUB, "--socket", self.sock, "--test-mode"], env=env)
         for _ in range(100):
@@ -113,6 +114,38 @@ class Runbooks(Base):
         self.assertTrue(os.path.exists(os.path.join(self.ctl, "merges.frozen")))
         titles = self.snapshot()[1]
         self.assertEqual(len(titles), 6)  # 3 subjects x (retry, review), twice each -> still 6
+
+    def test_route_now_twice_one_request_with_the_case_id(self):
+        c = self.raise_(("workers",), kind="idle_with_work")
+        for _ in range(2):
+            self.assertEqual(self.run_rb("route-now", c["id"]), 0)
+        self.assertEqual([n for n in os.listdir(self.ctl) if "route-now" in n], ["route-now.req"])
+        with open(os.path.join(self.ctl, "route-now.req")) as f:
+            self.assertIn(c["id"], f.read())
+
+    def test_route_now_waits_for_done_then_fresh_idle_input_or_cap(self):
+        c = self.raise_(("workers",), kind="idle_with_work")
+        env = dict(self.env, PAIN_ROUTE_NOW_WAIT_S="20", PAIN_ROUTE_NOW_POLL_S="0.1")
+        p = subprocess.Popen([os.path.join(PAIN, "runbooks", "route-now"), c["id"]], env=env)
+        self.procs.append(p)
+        req = os.path.join(self.ctl, "route-now.req")
+        for _ in range(100):
+            if os.path.exists(req):
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        with open(os.path.join(self.ctl, "route-now.done"), "w") as f:
+            f.write("x\n")  # the pass ran, but the idle input is not newer yet
+        time.sleep(0.5)
+        self.assertIsNone(p.poll())
+        time.sleep(0.05)
+        with open(self.env["PAIN_IDLE_FILE"], "w") as f:
+            f.write("{}\n")
+        self.assertEqual(p.wait(timeout=10), 0)
+        t0 = time.time()  # cap: no done stamp newer than a new request -> returns at the cap
+        env["PAIN_ROUTE_NOW_WAIT_S"] = "1"
+        self.assertEqual(subprocess.run([os.path.join(PAIN, "runbooks", "route-now"), c["id"]], env=env, timeout=10).returncode, 0)
+        self.assertGreaterEqual(time.time() - t0, 1)
 
     def test_restore_handoff_from_journal_fixture_and_without_one(self):
         c = self.raise_(("t-9",), kind="handoff_missing")

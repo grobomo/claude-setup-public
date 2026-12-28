@@ -29,6 +29,12 @@ at most about 1 min instead of one claude-wake cycle (7-10 min).
   routes.db.lock (a wake run's pass), it prints "route-now: lock
   held; retry next minute", keeps the stamp as it was, starts no
   ROUTE_CMD and exits 0, so the next minute still runs the pass.
+- Pain request (#3833): the pain runbook route-now writes
+  PAIN_CTL_DIR/route-now.req (default ~/.local/state/pain/ctl).
+  A request newer than route-now.done forces one pass, with no
+  ended run and inside the ROUTE_NOW_QUIET window; the pass writes
+  route-now.done first. Lock held: the request is kept for the
+  next minute.
 Exit: the router's rc after a pass, else 0. Prints one line.
 """
 import importlib.machinery
@@ -118,6 +124,31 @@ def ended_runs(r, skips=None, now=0):
     return sorted(out)
 
 
+def req_paths():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "state")
+    d = os.environ.get("PAIN_CTL_DIR") or os.path.join(base, "pain", "ctl")
+    return os.path.join(d, "route-now.req"), os.path.join(d, "route-now.done")
+
+
+def requested():
+    """The case line of a pain request newer than the last forced
+    pass, else None."""
+    req, done = req_paths()
+    try:
+        r = os.stat(req).st_mtime_ns
+        with open(req) as f:
+            text = f.read(200).strip()
+    except OSError:
+        return None
+    try:
+        if os.stat(done).st_mtime_ns >= r:
+            return None
+    except OSError:
+        pass
+    return text or "case ?"
+
+
 def main():
     if os.environ.get("ROUTE_ENABLED") != "1":
         print("route-now: ROUTE_ENABLED is not 1; nothing to do")
@@ -136,6 +167,18 @@ def main():
     skips = {h: t for h, t in skips.items()
              if isinstance(t, int) and t > now}
     before = dict(skips)
+    want = requested()
+    if want:
+        if r.lock_held(r.db_path() + ".lock"):
+            print("route-now: lock held; retry next minute")
+            return 0
+        done = req_paths()[1]
+        with open(done + ".tmp", "w") as f:
+            f.write(f"{now} {want}\n")
+        os.replace(done + ".tmp", done)
+        print(f"route-now: pain request ({want}); router pass")
+        sys.stdout.flush()
+        return subprocess.call([os.environ.get("ROUTE_CMD") or RTR])
     ended = ended_runs(r, skips, now)
 
     def save(rec):
