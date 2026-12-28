@@ -99,7 +99,28 @@ if inst "$T/dry" --dry-run && grep -q "log_sender.py" "$T/out" &&
 then ok "dry-run text names pw_driver.py and log_sender.py"
 else bad "dry-run text names pw_driver.py and log_sender.py"; fi
 
-for n in run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
+# Host copy of the summary scripts and session starter (#3592, pin of #1199).
+mode_ok=1
+for f in survey_summary.py change_summary.py credential_intake.py; do
+  [ "$(stat -c %a "$L/$f")" = 644 ] || mode_ok=0
+done
+[ "$(stat -c %a "$L/start-console-session.sh")" = 755 ] || mode_ok=0
+if [ "$mode_ok" = 1 ]; then ok "install copies the 3 py files 0644 and start-console-session.sh 0755 (#3592)"
+else bad "install copies the 3 py files 0644 and start-console-session.sh 0755 (#3592)"; fi
+
+if python3 -I "$L/survey_summary.py" --survey "$T/run" --server-id srv-1 \
+  --ip 203.0.113.10 --hostname web1.example.test >"$T/sum" 2>"$T/sumerr" &&
+  tail -n 1 "$T/sum" | grep -q '^survey ok srv-1 '
+then ok "installed survey_summary.py prints survey ok on the fake survey (#3592)"
+else bad "installed survey_summary.py prints survey ok on the fake survey (#3592): $(head -c 300 "$T/sumerr")"; fi
+
+if inst "$T/dry" --dry-run && grep -q "survey_summary.py" "$T/out" &&
+  grep -q "change_summary.py" "$T/out" && grep -q "credential_intake.py" "$T/out" &&
+  grep -q "start-console-session.sh" "$T/out"
+then ok "dry-run text names the four files (#3592)"
+else bad "dry-run text names the four files (#3592)"; fi
+
+for n in survey_summary.py change_summary.py credential_intake.py start-console-session.sh run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
   mkdir -p "$T/s_$n"; rm -rf "$T/s_$n"; mkdir -p "$T/s_$n/usr/local/lib/console-runner/$(dirname "$n")"
   ln -s "$T/victim" "$T/s_$n/usr/local/lib/console-runner/$n"
   if ! inst "$T/s_$n" && grep -q "refusing symlink" "$T/err" &&
