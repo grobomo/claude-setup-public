@@ -2,7 +2,7 @@
 """run_app_flow_cases.py BASE_URL OUT_DIR (#3854): the browser cases of
 tests/test_run_app_flow.sh. BASE_URL is unused (it is the SHOTS_PY
 signature of tools/check-comms-app-browser --run). Needs PW_CDP_URL."""
-import json, os, subprocess, sys, tempfile
+import atexit, json, os, shutil, subprocess, sys, tempfile
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FLOW = [
     {"name": "open a case", "do": "open"},
@@ -10,7 +10,11 @@ FLOW = [
     {"name": "tap Summarize", "do": "tap", "selector": "#sum"},
     {"name": "read the summary", "do": "read", "selector": "#out", "contains": "Summary"},
 ]
-out = sys.argv[2] if len(sys.argv) > 2 else tempfile.mkdtemp()
+if len(sys.argv) > 2:
+    out = sys.argv[2]
+else:
+    out = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, out, True)
 bad = 0
 
 
