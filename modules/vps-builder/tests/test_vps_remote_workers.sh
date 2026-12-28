@@ -66,6 +66,7 @@ check "6b shellcheck (EPEL), gpgcheck=1, countme=0" 'rpm -q ShellCheck >/dev/nul
 else
 check "6b non-EL: EPEL skipped" '! command -v shellcheck >/dev/null'
 fi
+check "6c podman installed, worker has subuid and subgid range (#3633)" 'command -v podman >/dev/null && grep -q "^wk1:" /etc/subuid && grep -q "^wk1:" /etc/subgid'
 check "7 scripts: root 755, repo bytes" '[ "$(stat -c %a:%U $LX/worker-ctl)" = 755:root ] && same $LX/worker-ctl $RW/worker-ctl && same $LX/worker-launch $RW/worker-launch'
 check "7b login scripts: root 755, repo bytes" '[ "$(stat -c %a:%U $LX/login-github-with-token.sh)" = 755:root ] && same $LX/login-github-with-token.sh $SC/login-github-with-token.sh && same $LX/login-claude-with-setup-token.sh $SC/login-claude-with-setup-token.sh'
 check "8 allow-list = workers" '[ "$(cat /etc/claude-setup/workers.allow)" = wk1 ] && [ "$(stat -c %a:%U /etc/claude-setup/workers.allow)" = 644:root ]'
