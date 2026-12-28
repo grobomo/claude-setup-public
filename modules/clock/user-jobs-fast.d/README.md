@@ -34,7 +34,7 @@ Same launcher. Test: tests/test_clock_job_board-follow.sh.
 - `board-follow`: modules/ingest/follow.py follow (board -> hub, one pass), every 5 min, no switch gate, 120 s cap, nice 10; REPO comes from board.env.
 
 ## Planner run (#3527)
-- `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every 5 min, 10 s launcher.
+- `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every minute (#3555), 10 s launcher.
 
 Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on the slow clock lane.
 
