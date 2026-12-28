@@ -235,8 +235,10 @@ def check(sel, repo, cwd):
     if oks:
         ok_at = max(oks)
         # A send-back after the OK cancels it (#709, PR 489).
+        # per_page=100: default 30 costs 3x the REST calls (#1728).
         cs = gh(["api", "--paginate", "--slurp",
-                 f"repos/{m.group(1)}/issues/{n}/comments"], cwd)
+                 f"repos/{m.group(1)}/issues/{n}/comments"
+                 "?per_page=100"], cwd)
         for p in cs or []:
             for c in p:
                 if SENT_BACK in (c.get("body") or "") and \
