@@ -105,7 +105,7 @@ class PW:
 
 TARGET = {"server_id": "srv-1", "ip": "203.0.113.10",
           "hostname": "web1.example.test"}
-ALLOW = [r"/servers/srv-1$"]
+ALLOW = [r".*/servers/srv-1"]
 DENY = ["Delete server", "Reset password"]
 
 

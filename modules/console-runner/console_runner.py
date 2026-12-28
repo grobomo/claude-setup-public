@@ -122,7 +122,7 @@ class Runner:
             if not os.path.exists(self.cred.path):
                 self._fail("time box over")
         url = self.driver.url
-        if not any(a.search(url) for a in self.allow):
+        if not any(a.fullmatch(url) for a in self.allow):
             self._fail("off-list page: " + url)
         shown = self.driver.target_info()
         for k in ("server_id", "ip", "hostname"):

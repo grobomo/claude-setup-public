@@ -32,7 +32,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from console_runner import AuditLog, Runner, Stop, verify_chain  # noqa: E402
-from run_survey import fill, make_sink  # noqa: E402
+from run_survey import fill_provider, make_sink  # noqa: E402
 
 
 def change_line(server_id, key):
@@ -97,8 +97,9 @@ def main(argv):
     try:
         last = check_survey(a.survey, a.server_id, a.ip, a.hostname)
         with open(a.provider, encoding="utf-8") as f:
-            prov = fill(json.load(f), {"base": a.base.rstrip("/"),
-                                       "server_id": a.server_id})
+            prov = fill_provider(json.load(f),
+                                 {"base": a.base.rstrip("/"),
+                                  "server_id": a.server_id})
         prov["add_ssh_key"]["label"]
     except Exception as e:
         print("refused: %s" % e, file=sys.stderr)

@@ -5,7 +5,7 @@ set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 python3 -I - "$D/modules/console-runner" "$T" <<'PY'
-import os, sys, threading, time
+import os, re, sys, threading, time
 sys.path.insert(0, sys.argv[1])
 from console_runner import (AuditLog, Credential, Runner, Stop,
                             verify_chain)
@@ -24,7 +24,6 @@ def t(name, ok, got=""):
 
 TARGET = {"server_id": "srv-1", "ip": "203.0.113.10",
           "hostname": "web1.example.test"}
-ALLOW = [r"/servers/srv-1$"]
 DENY = ["Delete server", "Reset password"]
 
 
@@ -39,7 +38,8 @@ def make(name, ttl=7200, now=time.time):
     host = []
     log = AuditLog(os.path.join(d, "log"), host.append,
                    [SECRET_PW, SECRET_TOK])
-    r = Runner(FakeDriver(c.base), log, TARGET, ALLOW, DENY,
+    allow = [re.escape(c.base) + "/servers/srv-1"]
+    r = Runner(FakeDriver(c.base), log, TARGET, allow, DENY,
                Credential(cp, ttl, now))
     return c, r, host, d, cp
 
@@ -101,9 +101,15 @@ msg = raises(lambda: r.open(c.base + "/servers/srv-2"))
 t("O2 decoy server srv-2 refused", msg and "off-list" in msg, msg)
 c.close()
 
+# 3a the allowed URL inside a longer URL does not pass (#3671)
+c, r, host, d, cp = make("embed")
+msg = raises(lambda: r.open(c.base + "/x?u=" + c.base + "/servers/srv-1"))
+t("O4 /x?u=ALLOWED stops the session", msg and "off-list" in msg, msg)
+c.close()
+
 # 3b target mismatch even on an allowed URL pattern
 c, r, host, d, cp = make("mism")
-r.allow = [__import__("re").compile(r"/servers/")]
+r.allow = [__import__("re").compile(r".*/servers/.*")]
 msg = raises(lambda: r.open(c.base + "/servers/srv-3"))
 t("O3 wrong ID/IP/hostname stops the session",
   msg and "target mismatch" in msg, msg)
@@ -132,5 +138,21 @@ t("C2 credential deleted after the time box",
 t("C3 session stops at the time box",
   msg == "time box over" and not c.clicks, (msg, c.clicks))
 c.close()
+# 4 fill_provider escapes the base and id in the patterns (#3671)
+import json
+import run_survey
+with open(os.path.join(sys.argv[1], "providers", "fake-console.json")) as f:
+    prov = run_survey.fill_provider(json.load(f), {
+        "base": "http://127.0.0.1:8080", "server_id": "srv-1"})
+good = "http://127.0.0.1:8080/servers/srv-1"
+bad = "http://127X0.0.1:8080/servers/srv-1"
+for k in ("allow_pages", "net_allow"):
+    t("F1 " + k + " fullmatches the page",
+      all(re.fullmatch(p, good) for p in prov[k]), prov[k])
+    t("F2 " + k + " refuses a dot-wildcard host and a longer URL",
+      not any(re.fullmatch(p, x) for p in prov[k]
+              for x in (bad, "http://x/?u=" + good)), prov[k])
+t("F3 server_url has no backslash", "\\" not in prov["server_url"],
+  prov["server_url"])
 sys.exit(1 if fails else 0)
 PY
