@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# #3611: wiki/howto/customer-setup-issue.md keeps its parts: an Index
+# line; an opening-text block whose first line names OWNER (as the
+# quickstart OWNER step does); the terms line 'I accept terms vN'
+# (quickstart wording); the consent line 'I accept terms PROFILE
+# vVERSION sha256:FIRST12' (new-customer-deploy wording); a
+# stuck-point form (step number, message in words); the private-place
+# line; code lines <= 38 columns; no IP outside the documentation
+# ranges. PAGE overrides the page (mutations).
+# Usage: bash tests/test_customer_setup_issue_doc.sh
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+PAGE=${PAGE:-$D/wiki/howto/customer-setup-issue.md}
+QS=$D/wiki/howto/customer-quickstart.md
+PLAN=$D/wiki/plans/new-customer-deploy.md
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+chk() { # chk NAME CMD...
+  local n=$1; shift
+  if "$@"; then ok "$n"; else bad "$n"; fi
+}
+# first fenced block after the heading $1
+block() { awk -v h="$1" '$0==h{s=1} s&&/^```/{if(b)exit; b=1; next} s&&b{print}' "$PAGE"; }
+
+chk "index line" grep -q '^<!-- Index: ' "$PAGE"
+first=$(block "## Opening text" | head -1)
+chk "opening block first line names OWNER" \
+  bash -c '[[ $1 == *OWNER* ]]' _ "$first"
+chk "quickstart still has the OWNER step" \
+  grep -q 'B=OWNER/claude-setup-public' "$QS"
+chk "terms line (quickstart wording)" \
+  bash -c 'block=$1; grep -q "I accept terms v1" "$2" && grep -qx "I accept terms v1" <<<"$block"' _ \
+  "$(block '## Opening text')" "$QS"
+chk "consent line in plan" grep -q 'I accept terms PROFILE vVERSION sha256:FIRST12' "$PLAN"
+chk "consent line on page" \
+  grep -q '`I accept terms PROFILE vVERSION sha256:FIRST12`' "$PAGE"
+stuck=$(block "## When the customer is stuck")
+chk "stuck form has step number" grep -q 'step N' <<<"$stuck"
+chk "stuck form has the message in words" grep -q 'in my words' <<<"$stuck"
+chk "stuck text bans keys, passwords, IPs" \
+  grep -qi 'keys, passwords or IP addresses' "$PAGE"
+chk "private place line" \
+  grep -q 'private place per customer, never the public repo' "$PAGE"
+long=$(awk '/^```/ {b=!b; next} b && length($0) > 38 {print length($0)": "$0}' "$PAGE")
+chk "code lines fit 38 columns${long:+: $long}" test -z "$long"
+# IPv4 outside 192.0.2/24, 198.51.100/24, 203.0.113/24
+badip=$(grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' "$PAGE" |
+  grep -vE '^(192\.0\.2|198\.51\.100|203\.0\.113)\.' || true)
+chk "no IP outside documentation ranges${badip:+: $badip}" test -z "$badip"
+
+echo "fails: $fails"
+[ "$fails" -eq 0 ]

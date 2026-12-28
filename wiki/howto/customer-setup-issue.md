@@ -1,0 +1,37 @@
+# Customer setup issue: the opening text (#3611)
+<!-- Index: Customer setup issue (#3611) || the opening text of a new customer's setup issue -->
+
+Part of #1199. When a new customer signs up, we open one setup issue for them. This page holds the text to paste into it, so every customer gets the same wording. The steps the customer follows are in [customer-quickstart](customer-quickstart.md); the consent record is described in [new-customer-deploy](../plans/new-customer-deploy.md).
+
+Replace OWNER with the GitHub owner name, and the words in capitals with the customer's values, before you open the issue.
+
+## Opening text
+Paste this as the first post of the issue:
+```
+GitHub owner: OWNER
+Version: 1
+
+Welcome. Follow the quickstart, one
+step at a time.
+Before we start, read the terms and
+risks page.
+To accept, write one comment:
+I accept terms v1
+(use the number after "Version:")
+```
+The first line is the one the customer needs in step 10 of the quickstart: they replace the word OWNER there with this name.
+
+## Accepting the terms
+The customer writes the comment `I accept terms vN` (N is the number after "Version:"), as in the quickstart. For an assisted run with a consent profile, the acceptance line is `I accept terms PROFILE vVERSION sha256:FIRST12` (inline, because it is longer than a phone box). PROFILE is the profile name, VERSION the version number and FIRST12 the first 12 characters of the file hash, all as the consent page shows them. The private log keeps the profile, the version and the full hash.
+
+## When the customer is stuck
+The customer writes one comment per stuck point, in this form:
+```
+Stuck at step N.
+I saw this message, in my words:
+WORDS
+```
+N is the step number, and WORDS describe the message in plain words. Do not paste keys, passwords or IP addresses in the comment. The `.pub` file is safe to share; the file without `.pub` never is. Each stuck point becomes one fix card.
+
+## Where it lives
+A filled setup issue lives in the private place per customer, never the public repo. This page holds only the empty form, with placeholders.
