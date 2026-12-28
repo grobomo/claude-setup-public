@@ -21,7 +21,11 @@ is clicked, typed or written):
 Then it opens the server page (target lock, URL lock), clicks the
 "Add SSH key" button and types the key; each step is a log line in
 OUT/actions.jsonl (line 1 names the survey hash) and goes to the sink.
-Exit: 0 done, 1 the runner stopped (a STOP line is logged), 2 refused.
+After "change done" it stops, logs out and asks for the page with the old
+session, as run_survey.py does (#3805): the log then ends "session closed"
+(exit 0) or "session still open" (exit 2).
+Exit: 0 done, 1 the runner stopped (a STOP line is logged), 2 refused or
+the old session is still open.
 """
 import argparse
 import hashlib
@@ -132,6 +136,11 @@ def main(argv):
         run.click(step["label"], a.approved)
         run.type_into(step["field"], key, a.approved)
         run._note("change done", "change")
+        run.stop("change done")
+        if run.close_session() is False:
+            print("STOP: console session still open after stop for %s"
+                  % a.server_id, file=sys.stderr)
+            rc = 2
     except Stop as e:
         print("STOP: %s" % e, file=sys.stderr)
         rc = 1

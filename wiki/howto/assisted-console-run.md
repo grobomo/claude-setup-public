@@ -135,7 +135,7 @@ python3 -I change_summary.py \
 ```
 
 Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
-Check: exit 0; it prints the target, the approved change and, last, `change done ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `change done`) prints no done line.
+Check: exit 0 (the log's last line is `session closed`); it prints the target, the approved change and, last, `change done ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `change done` then `session closed`, e.g. `session still open`) prints no done line.
 Undo: it only reads; nothing to undo.
 
 ### 10. Fetch and check the log copy
