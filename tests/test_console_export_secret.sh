@@ -10,7 +10,7 @@ set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 python3 -I - "$D/modules/console-runner" "$T" <<'PY'
-import json, os, subprocess, sys, tarfile
+import json, os, re, subprocess, sys, tarfile
 M, T = sys.argv[1], sys.argv[2]
 sys.path.insert(0, M)
 from console_runner import AuditLog, Runner
@@ -36,7 +36,7 @@ def session(name, stray):
     try:
         log = AuditLog(s, lambda line: None, [PW, TOK])
         r = Runner(FakeDriver(c.base), log, TARGET,
-                   [r"/servers/srv-1$"], ["Delete server"])
+                   [re.escape(c.base) + "/servers/srv-1"], ["Delete server"])
         r.open(c.base + "/servers/srv-1")
         r.type_into("password", PW, "ref1")
         r.type_into("token", TOK, "ref1")

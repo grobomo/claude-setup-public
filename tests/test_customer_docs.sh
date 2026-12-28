@@ -46,6 +46,12 @@ out=$(echo "$blk" | sed -n 's/^curl .* -o \(.*set-up-new-vps.md\)$/\1/p' | head 
 echo "$blk" | grep -qx 'cat ~/.ssh/vps.pub' || bad "step 6: no cat ~/.ssh/vps.pub box"
 grep -q 'starts with `ssh-ed25519`' "$Q" || bad "step 6: no ssh-ed25519 line"
 grep -q 'provider has a field for your public key.*ask for help' "$Q" && bad "step 6: key field still says ask for help"
+# #3794: Checklist names AlmaLinux 10; step 7 has the os-release box with its two lines
+awk '/^## /{c=($0=="## Checklist");next} c' "$Q" | grep -qF 'AlmaLinux 10' || bad "Checklist: no AlmaLinux 10 line"
+s7=$(awk '/^### /{k=($0 ~ /^### Step 7:/);next} /^## /{k=0} k' "$Q")
+echo "$s7" | grep -qx 'grep PRETTY_NAME /etc/os-release' || bad "step 7: no os-release box"
+echo "$s7" | grep -q '^You should see after the second box: .*AlmaLinux 10' || bad "step 7: no AlmaLinux 10 should-see line"
+echo "$s7" | grep -q '^If you see another system name instead of AlmaLinux 10: stop and ask for help.*before step 8' || bad "step 7: no stop-before-step-8 line"
 grep -q '^## Uninstall' "$Q" || bad "no uninstall"
 # #3774: Uninstall has boxes for ~/vb and ~/.config/claude-setup above the "Then type" line
 un=$(awk '/^## /{u=($0=="## Uninstall");next} u' "$Q")

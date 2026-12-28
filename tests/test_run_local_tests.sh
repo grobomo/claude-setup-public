@@ -16,6 +16,9 @@ trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
 export LOCAL_TESTS_CONF=$T/conf
+# lock-wait lines (#2007) go to a temp file, never the real cache (#3797)
+export RUN_LOCAL_TESTS_WAIT_LOG=$T/waits
+export XDG_CACHE_HOME=$T/cache; mkdir -p "$XDG_CACHE_HOME"
 printf 'a/\ttrue\nb/\tfalse\nc/\techo C\n# note\nc/x\techo C\n' > "$T/conf"
 # shellcheck disable=SC2034  # rc is read inside check (eval)
 r() { "$RT" "$@" >"$T/o" 2>&1; rc=$?; }
@@ -81,6 +84,8 @@ check "T17 second runner waits for the first" '[ "$(paste -sd, "$T/order")" = fi
 exec 9>"$T/lock"; flock -n 9
 S=$(date +%s); LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=2 r b/f; D=$(( $(date +%s) - S ))
 check "T18 stuck lock: waits the limit, then runs anyway" '[ $rc = 0 ] && [ $D -ge 2 ] && [ $D -lt 10 ]'
+check "T18b the gave-up wait is logged to the temp wait log" 'grep -q "gave-up" "$T/waits"'
+check "T18c no run-local-tests-waits file in XDG_CACHE_HOME" '[ ! -e "$XDG_CACHE_HOME/run-local-tests-waits" ]'
 exec 9>&-
 # T19: nested under a runner that holds the lock: no wait
 exec 9>"$T/lock"; flock -n 9

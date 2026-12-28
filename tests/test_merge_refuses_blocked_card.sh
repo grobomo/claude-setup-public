@@ -58,5 +58,39 @@ print(o.is_blocked({"number": 30, "title": "#7 x"}),
 t "sweep: blocked skipped, other not" 'grep -qx "True True False" <<<"$out"'
 t "sweep: one log line" '[ "$(grep -c "^LOG PR 30: card #7 blocked, skipped$" <<<"$out")" = 1 ]'
 t "sweep: one gh call" '[ "$(wc -l <"$T/gh.log")" = 1 ]'
+# #3795: a blocked card a worker is pinned to does not hold its PRs.
+echo '[{"name":"blocked"}]' >"$T/labels.json"
+export STATE_DIR="$T/state"; mkdir -p "$STATE_DIR/PIN"
+echo 7 >"$STATE_DIR/PIN/claude9"
+t "pinned: not refused" '[ "$(cb "#7 Do it")" = ok ]'
+bp() { PYTHONPATH="$D/tools" python3 -c 'import sys,card_blocked as c
+p = {}
+print(sorted(c.blocked_cards(sys.argv[1], p) or []), p)' "$T/bin/gh"; }
+t "pinned: left out of blocked_cards" '[ "$(bp)" = "[] {'"'7': 'claude9'"'}" ]'
+echo 8 >"$STATE_DIR/PIN/claude9"
+t "pin on another card: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+t "pin on another card: still listed" '[ "$(bp)" = "['"'7'"'] {}" ]'
+rm -rf "$STATE_DIR/PIN"; mkdir -p "$STATE_DIR"
+t "no pin: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+mkdir -p "$STATE_DIR/PIN"; echo 7 >"$STATE_DIR/PIN/claude9"; chmod 000 "$STATE_DIR/PIN/claude9"
+if [ ! -r "$STATE_DIR/PIN/claude9" ]; then
+t "unreadable PIN file: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+fi
+chmod 600 "$STATE_DIR/PIN/claude9"; echo junk >"$STATE_DIR/PIN/claude9"
+t "junk PIN file: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+echo 7 >"$STATE_DIR/PIN/claude9"
+# shellcheck disable=SC2034  # out is read inside the t eval strings
+out=$(cd "$T" && PATH="$T/bin:$PATH" python3 -c '
+import importlib.machinery, importlib.util, sys
+ld = importlib.machinery.SourceFileLoader("sweep", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("sweep", ld))
+ld.exec_module(m)
+m.log = lambda s: print("LOG", s)
+o = type("S", (), {"gh": "gh", "is_blocked": m.Sweep.is_blocked})()
+print(o.is_blocked({"number": 30, "title": "#7 x"}),
+      o.is_blocked({"number": 30, "title": "#7 x"}))
+' "$D/tools/route-merge-green-prs" 2>&1)
+t "sweep: pinned PR not held" 'grep -qx "False False" <<<"$out"'
+t "sweep: one pinned log line" '[ "$(grep -c "^LOG PR 30: card #7 blocked, but pinned to claude9: not held$" <<<"$out")" = 1 ]'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -119,4 +119,37 @@ echo '[{"head":"H","title":"A (part of #9)","twin":11,"body":"b","labs":[],"t":'
 echo "not-twin #11" >"$T/answer"; python3 -I "$S" >>"$T/run.log" 2>&1
 chk "S5 int twin named: one add" '[ "$(grep -c -- "--not-twin #11" "$T/board.log")" = 1 ]'
 rm -f "$T/answer"
+# #3792: two heads keep the same draft title; one pass files it once
+now=$(date +%s)
+rm -rf "$T/proc"/*; : >"$T/board.log"
+echo '[{"head":"H1","title":"A (part of #9)","twin":11,"body":"b","labs":[],"t":'"$now"'},{"head":"H2","title":"2: A (part of #9)","twin":11,"body":"b","labs":[],"t":'"$now"'}]' >"$STATE_DIR/twin-refused.json"
+echo "not-twin" >"$T/answer"; python3 -I "$S" >>"$T/run.log" 2>&1
+chk "D1 same title, two heads: one add" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 1 ]'
+# an open board card has the title ('N: ' counter ignored): no add
+rm -rf "$T/proc"/*; : >"$T/board.log"; cp "$T/cards.json" "$T/cards.bak"
+echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]},{"number":55,"title":"3: A (part of #9)","status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":[]}]' >"$T/cards.json"
+echo '[{"head":"H1","title":"A (part of #9)","twin":11,"body":"b","labs":[],"t":'"$now"'}]' >"$STATE_DIR/twin-refused.json"
+python3 -I "$S" >>"$T/run.log" 2>&1; cp "$T/cards.bak" "$T/cards.json"
+chk "D2 open card has the title: no add" '! grep -q -- "--not-twin" "$T/board.log"'
+chk "D2b log names the open card" 'grep -q "twin: re-file A (part of #9) skipped: open #55" "$T/run.log"'
+rm -f "$T/answer"
+# twin_save + split_refused: title already kept under another head
+rm -rf "$T/proc"/* "$STATE_DIR/split-empty.json"; : >"$T/sec.log"
+echo '[{"head":"OTHER","title":"Fix Two (part of #9)","twin":42,"body":"b","labs":[],"t":'"$now"'}]' >"$STATE_DIR/twin-refused.json"
+printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix One\\", \\"body\\": \\"Plan: x\\"}, {\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >>"$T/run.log" 2>&1
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix One\\", \\"body\\": \\"Plan: x\\"}, {\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >>"$T/run.log" 2>&1
+chk "D3 one row for the kept title" '[ "$(grep -o "Fix Two (part of #9)" "$STATE_DIR/twin-refused.json" | wc -l)" = 1 ]'
+chk "D4 no second p0 item for a kept title" '! grep -q "add-local p0.*refused: Fix Two" "$T/sec.log"'
+chk "D4b log says why" 'grep -q "refused twins already kept; no second p0 item" "$T/run.log"'
+# made-0 (split_empty -> twin_save): kept title under another head
+rm -rf "$T/proc"/* "$STATE_DIR/split-empty.json"
+echo '[{"head":"OTHER","title":"Fix Two (part of #9)","twin":42,"body":"b","labs":[],"t":'"$now"'}]' >"$STATE_DIR/twin-refused.json"
+printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+for i in 1 2; do
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >>"$T/run.log" 2>&1; done
+chk "D3b twin_save keeps one row per title" '[ "$(grep -o "Fix Two (part of #9)" "$STATE_DIR/twin-refused.json" | wc -l)" = 1 ] && grep -q "\"head\": \"OTHER\"" "$STATE_DIR/twin-refused.json" && grep -q "split made 0" "$T/sec.log"'
 echo "passed $P failed $F"; [ "$F" = 0 ]
