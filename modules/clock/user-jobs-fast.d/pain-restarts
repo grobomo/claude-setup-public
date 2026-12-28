@@ -52,7 +52,15 @@ if [ "${1:-}" = --pass ]; then
   if [ -n "$bad" ] && [[ ",$failed," = *,run-pain-detectors,* ]]; then
     failed=${failed/run-pain-detectors/run-pain-detectors ($bad)}
   fi
-  step /usr/bin/python3 -I "$tl/write-pain-readings"
+  # #3841: keep write-pain-readings stderr, name its failed sensors.
+  we=$(mktemp)
+  step /usr/bin/python3 -I "$tl/write-pain-readings" 2>"$we"
+  cat "$we" >&2
+  ws=$(sed -n 's/^write-pain-readings: //p' "$we" | paste -sd ';' | sed 's/;/; /g')
+  rm -f "$we"
+  if [ -n "$ws" ] && [[ ",$failed," = *,write-pain-readings,* ]]; then
+    failed=${failed/write-pain-readings/write-pain-readings ($ws)}
+  fi
   # #3460: the summary line stays at most 300 characters.
   if [ -n "$failed" ]; then
     sum=$(echo "pain-restarts: failed steps: $failed" | cut -c1-300)

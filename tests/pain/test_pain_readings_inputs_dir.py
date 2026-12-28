@@ -87,6 +87,40 @@ class InputsDir(unittest.TestCase):
         with open(os.path.join(self.store, "past-due.json")) as f:
             self.assertGreater(json.load(f)["margin"], 90)
 
+    # #3841: all inputs absent = unknown, no reading, exit 0
+    def test_pr_stale_absent_is_unknown(self):
+        os.remove(os.path.join(self.inp, "worker-pr-stale"))
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(any(l.startswith("unknown worker-pr-stale: no input yet")
+                            for l in r.stdout.splitlines()), r.stdout)
+        self.assertFalse(self.has("worker-pr-stale"))
+
+    def test_state_mismatch_both_absent_is_unknown(self):
+        for n in ("state-mismatch-board", "state-mismatch-hub-tasks"):
+            os.remove(os.path.join(self.inp, n))
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(any(l.startswith("unknown state-mismatch: no input yet")
+                            for l in r.stdout.splitlines()), r.stdout)
+        self.assertFalse(self.has("state-mismatch"))
+
+    def test_state_mismatch_one_absent_fails(self):
+        os.remove(os.path.join(self.inp, "state-mismatch-board"))
+        self.assertEqual(self.run_tool().returncode, 1)
+
+    def test_pr_stale_stale_fails(self):
+        old = time.time() - 7200
+        os.utime(os.path.join(self.inp, "worker-pr-stale"), (old, old))
+        self.assertEqual(self.run_tool().returncode, 1)
+
+    def test_pr_stale_future_fails(self):
+        t = time.time() + 7200
+        os.utime(os.path.join(self.inp, "worker-pr-stale"), (t, t))
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("future", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
