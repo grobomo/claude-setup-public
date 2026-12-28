@@ -16,12 +16,13 @@ export ROUTE_ENABLED=1 ROUTE_WORKERS="claude4 claude5 claude6"
 export ALARM_ENV_FILE=$T/no-wake.env ALARM_PRS_CMD="echo []"
 export ALARM_BUSY_CMD="echo" REVIEW_DIR=$T/rv
 export ALARM_MERGED_CMD="echo []" ROUTE_WORKER_TICKS=$T/ticks.jsonl
-export ROUTE_HISTORY=$T/none PAIN_CMD=$T/pain MASTER_LOG_CMD=true
+export ROUTE_HISTORY=$T/none PAIN_CMD=$T/pain MASTER_LOG_CMD=$T/mlog
 NOW=1000000
 printf '#!/usr/bin/python3 -I\nimport json,sys\nopen(sys.argv[0]+".log","a").write(json.dumps(sys.argv[1:])+"\\n")\n' >"$T/pain"
-chmod +x "$T/pain"
+printf '#!/bin/bash\necho "$@" >>"$0.log"\n' >"$T/mlog"
+chmod +x "$T/pain" "$T/mlog"
 reset() {
-  rm -rf "$STATE_DIR" "$T/proc" "$T/ws" "$REVIEW_DIR" "$ROUTE_WORKER_TICKS"
+  rm -f "$T/mlog.log"; : >"$T/mlog.log"; rm -rf "$STATE_DIR" "$T/proc" "$T/ws" "$REVIEW_DIR" "$ROUTE_WORKER_TICKS"
   mkdir -p "$STATE_DIR" "$T/proc" "$T/ws" "$REVIEW_DIR"; : >"$T/pain.log"
   printf '{"time": %s, "workers": {"claude4": {"state": "p0-standby"}, "claude5": {"state": "p0-standby"}, "claude6": {"state": "pinned"}}}' \
     "$NOW" >"$STATE_DIR/router-heartbeat.json"
@@ -67,6 +68,21 @@ chk "P5 idle only 9 min (busy before): quiet" '! has LOW-SUPPLY && [ "$(lowpain)
 reset; ticks 11 -; run
 chk "P6 old rows (no startable): queued_ok 79 used, quiet" '! has LOW-SUPPLY'
 reset; ticks 11 0; run show
-chk "P7 show prints it, rc 0, no pain (report only)" 'has "LOW-SUPPLY: 0 startable" && [ $RC = 0 ] && [ "$(lowpain)" = 0 ]'
+chk "P7 show prints it, rc 0, one pain call" 'has "LOW-SUPPLY: 0 startable" && [ $RC = 0 ] && [ "$(lowpain)" = 1 ]'
+fired() { grep -c 'alarm.fired' "$T/mlog.log"; }
+run show
+chk "P8 show twice: one pain call, one alarm.fired" '[ "$(lowpain)" = 1 ] && [ "$(fired)" = 1 ]'
+reset; ticks 11 5; run show; run show
+chk "P9 line not due: no call, no row" '[ "$(lowpain)" = 0 ] && [ "$(fired)" = 0 ]'
+reset; ticks 11 0; run show
+reset2() { rm -rf "$ROUTE_WORKER_TICKS"; }
+reset2; ticks 11 5; run show
+reset2; ticks 11 0; run show
+chk "P10 cleared then due again: second call and row" '[ "$(lowpain)" = 2 ] && [ "$(fired)" = 2 ]'
+reset; ticks 11 0; run; run show
+chk "P11 check then show: one call" '[ "$(lowpain)" = 1 ]'
+reset; ticks 11 0; printf '#!/bin/bash\nsleep 60\n' >"$T/slow"; chmod +x "$T/slow"
+t0=$(date +%s); PAIN_CMD=$T/slow run show; t1=$(date +%s)
+chk "P12 slow PAIN_CMD: show ends within 20 s" '[ $((t1-t0)) -lt 20 ] && [ $RC = 0 ]'
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
