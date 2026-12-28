@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # eval strings
 # #3703: install-scorer-token.sh writes the token 0600, never
 # shows it, refuses bad input and symlinks, keeps an old file.
 set -u
