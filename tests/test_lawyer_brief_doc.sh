@@ -28,10 +28,9 @@ if grep -q '^## What we keep$' "$T"; then
 fi
 # mutant case: a copy naming a part that is no heading must fail (not for the mutant run itself)
 if [ -z "${LB_MUTANT:-}" ]; then
-  M=$(mktemp -d); cp "$T" "$M/"
+  M=$(mktemp -d); trap 'rm -rf "$M"' EXIT; cp "$T" "$M/"
   sed 's/part "What we keep"/part "What we store"/' "$P" > "$M/lawyer-brief.md"
   LB_MUTANT=1 bash "$0" "$M/lawyer-brief.md" >/dev/null 2>&1 && bad "mutant page (bad part name) passed"
-  rm -rf "$M"
 fi
 [ $f = 0 ] && echo "ok lawyer brief"
 exit $f
