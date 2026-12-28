@@ -102,6 +102,15 @@ echo '{"claims":[{"claim":"Please change two things","evidence":null}]}' > "$LIS
 cc; check "claim with no quote: dropped, allow" '[ $? -eq 0 ]'
 printf '{"claims":[{"claim":"x","quote":"Please   change two things","evidence":null}]}' > "$LIST_FILE"
 cc; check "real quote (whitespace differs), no evidence: refuse" '[ $? -eq 1 ] && grep -q "no evidence entry" "$T/err"'
+# #3745: each reason shows the verbatim quote in double quotes, then the claim
+Q="Please   change two things"
+printf '{"claims":[{"claim":"a paraphrased claim","quote":"%s","evidence":null}]}' "$Q" > "$LIST_FILE"; printf '%s\n' "$FIX" > "$T/reply"
+cc; check "no entry: quote in quotes, then claim" 'grep -q "^refused: no evidence entry: \"$Q\" a paraphrased claim\$" "$T/err"'
+printf '{"claims":[{"claim":"a paraphrased claim","quote":"%s","evidence":"nowhere/file.txt"}]}' "$Q" > "$LIST_FILE"
+cc; check "evidence load: quote in quotes, then claim" 'grep -q "^refused: \"$Q\" a paraphrased claim: evidence not found" "$T/err"'
+printf '{"claims":[{"claim":"a paraphrased claim","quote":"%s","evidence":"tests/.cc-ev.tmp:1"}]}' "$Q" > "$LIST_FILE"
+printf 'build passed widget\n' > "$ROOT/tests/.cc-ev.tmp"
+cc; check "no verdict: quote in quotes, then claim" 'grep -q "^refused: evidence says no: \"$Q\" a paraphrased claim (" "$T/err"'
 # fenced / prose-wrapped JSON parses
 lst "the build passed widget" '"tests/.cc-ev.tmp:1"'; printf 'build passed widget\n' > "$ROOT/tests/.cc-ev.tmp"
 J=$(cat "$LIST_FILE")
