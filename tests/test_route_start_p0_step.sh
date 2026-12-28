@@ -92,5 +92,19 @@ out=$(pk --main-log "$T/mlog")
 check "13 main-log names dl-m1: dl-m1 skipped, dl-m2 picked" '[ "$out" = "w1 dl-m2" ]'
 out=$(pk)
 check "14 no --main-log: first key as before" '[ "$out" = "w1 dl-m1" ]'
+# #3718: the key line carries the row's uncut title and fact text
+long=$(printf 'w%.0s' $(seq 1 400))
+printf '{"key":"dl-r1","kind":"delegate","title":"Add {x} flag","fact":"F %s end"}\n' "$long" > "$T/rfeed"
+: > "$T/claims"
+out=$(P0_STEP_FEED=$T/rfeed rs claude2)
+check "15 key line has Request: title and uncut fact (draft form)" 'echo "$out" | grep "^Your step key: dl-r1 " | grep -qF "Request: Add {x} flag F $long end -- Build" && echo "$out" | grep -q "First file the Planner draft"'
+touch "$T/nodraft"; : > "$T/claims"
+out=$(P0_STEP_FEED=$T/rfeed rs claude2)
+check "16 key line has Request: text (one-card form)" 'echo "$out" | grep "^Your step key: dl-r1 " | grep -qF "Request: Add {x} flag F $long end -- Build" && echo "$out" | grep -q "Propose exactly one card"'
+check "17 build it, or no card plus the reason when main has it or it cannot be built" 'echo "$out" | grep "^Your step key" | grep -q "Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result"'
+rm -f "$T/nodraft"
+echo '{"key":"dl-z1","kind":"delegate","title":"","fact":""}' > "$T/zfeed"; : > "$T/claims"
+out=$(P0_STEP_FEED=$T/zfeed rs claude2); rc=$?
+check "18 empty title and fact: no key line, split runs" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && ! echo "$out" | grep -q "^Request:" && echo "$out" | grep -q "DATA-"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

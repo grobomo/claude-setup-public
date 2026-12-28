@@ -1012,6 +1012,25 @@ def main_log_args():
 MAIN_LOGS = []
 
 
+def p0_step_request(key):
+    """#3718: the uncut title and fact text of the feed row for key;
+    "" when the row is missing or both are empty (then no key line)."""
+    d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
+    feed = os.environ.get("P0_STEP_FEED") or feed_from_path_file() or os.path.join(d, "planner-feed.jsonl")
+    try:
+        with open(feed, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("key") == key:
+                    return " ".join(str(r.get(x) or "").strip() for x in ("title", "fact")).strip()
+    except OSError:
+        pass
+    return ""
+
+
 def p0_step_key(worker):
     """#3556 (part of #1728, decision 0249 a): one free delegate step key
     for this split run, from modules/runner/p0_step.py (claims under a
@@ -1038,11 +1057,11 @@ def p0_step_key(worker):
 
 
 P0_STEP_LINE = """
-Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this key only: end its body with "Why: planner draft {key}". Other keys belong to the other split runs; do not file cards for them.
+Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). Other keys belong to the other split runs; do not file cards for them.
 """
 
 P0_STEP_DRAFT_LINE = """
-Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Other keys belong to the other split runs; do not file cards for them.
+Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). Other keys belong to the other split runs; do not file cards for them.
 """
 
 
@@ -1257,9 +1276,10 @@ def main(a):
             die(f"waiting: outbox has a post for #{n}", 4)
         text = split_prompt(worker, n, a[2])
         key = p0_step_key(worker)  # #3556: after the outbox check, so no claim is wasted
-        if key:
+        req = p0_step_request(key) if key else ""
+        if req:
             has_draft = "Planner draft cards (not reviewed by the manager):" in text
-            text += (P0_STEP_DRAFT_LINE if has_draft else P0_STEP_LINE).format(key=key)
+            text += (P0_STEP_DRAFT_LINE if has_draft else P0_STEP_LINE).format(key=key, req=req)
         for f in MAIN_LOGS:  # #3578: temp main-log files
             try:
                 os.unlink(f)
