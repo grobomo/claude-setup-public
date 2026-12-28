@@ -63,5 +63,30 @@ for _ in $(seq 1 50); do
 if [ "$(cat "$ST")" = "failed: push" ] && [ ! -s "$GHLOG" ]
 then ok "failing hook: 'failed: push', no gh call"
 else no "fail case: $(cat "$ST") / $(cat "$GHLOG")"; fi
+# --wait STATUSFILE (#3773)
+mk "$W/r3" 'exit 0'
+cd "$W/r3" || exit 1
+ST=$("$T" br T "$W/body.md")
+out=$("$T" --wait "$ST"); rc=$?
+if [ $rc -eq 0 ] && [ "$out" = "pr 77" ]
+then ok "--wait: passing push exits 0, prints 'pr 77'"
+else no "--wait pass: rc=$rc out=$out"; fi
+# shellcheck disable=SC2016
+mk "$W/r4" 'for i in $(seq 1 60); do echo "hook line $i"; done; exit 1'
+cd "$W/r4" || exit 1
+ST=$("$T" br T "$W/body.md")
+out=$("$T" --wait "$ST"); rc=$?
+if [ $rc -eq 1 ] && grep -q "failed: push" <<<"$out" \
+  && grep -q "hook line 60" <<<"$out" \
+  && ! grep -q "hook line 5$" <<<"$out"
+then ok "--wait: refused push exits 1 with last 40 log lines"
+else no "--wait refused: rc=$rc out=$out"; fi
+mk "$W/r5" 'sleep 4'
+cd "$W/r5" || exit 1
+ST=$("$T" br T "$W/body.md")
+out=$(PUSH_WAIT_S=1 "$T" --wait "$ST"); rc=$?
+if [ $rc -eq 3 ] && grep -q "still running" <<<"$out"
+then ok "--wait: slow hook with PUSH_WAIT_S=1 exits 3"
+else no "--wait slow: rc=$rc out=$out"; fi
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

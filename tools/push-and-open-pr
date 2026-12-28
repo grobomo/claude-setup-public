@@ -6,7 +6,27 @@
 # or 'failed: pr'. If the branch already has a PR (a fix run),
 # only the push runs. Never uses --no-verify (#1106).
 # Used by the route-start prompts (#3752, part of #1728).
+#
+# push-and-open-pr --wait STATUSFILE (#3773)
+# Waits in the foreground (at most PUSH_WAIT_S s, default 540,
+# under the 10 min per-call limit) so the run can fix a refused
+# push itself. Exit 0: prints 'pr N'. Exit 1: prints the status
+# and the last 40 log lines. Exit 3: 'still running'; call
+# --wait again.
 set -u
+if [ "${1:-}" = --wait ]; then
+  if [ $# -ne 2 ] || [ ! -f "$2" ]; then echo "usage: push-and-open-pr --wait STATUSFILE" >&2; exit 2; fi
+  end=$(( $(date +%s) + ${PUSH_WAIT_S:-540} ))
+  while [ "$(cat "$2")" = running ]; do
+    [ "$(date +%s)" -lt "$end" ] || { echo "still running: $2 (run --wait again)"; exit 3; }
+    sleep 1
+  done
+  st=$(cat "$2")
+  case $st in pr\ *) echo "$st"; exit 0;; esac
+  echo "$st"; echo "--- last 40 log lines ($2.log):"
+  tail -n 40 "$2.log" 2>/dev/null
+  exit 1
+fi
 [ $# -eq 3 ] || { echo "usage: push-and-open-pr BRANCH TITLE BODYFILE" >&2; exit 2; }
 BR=$1 TITLE=$2 BODY=$3
 [ -f "$BODY" ] || { echo "no body file: $BODY" >&2; exit 2; }
