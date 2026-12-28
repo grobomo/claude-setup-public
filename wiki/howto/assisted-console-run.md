@@ -141,7 +141,22 @@ Needs the user and manager: the file belongs to the runner user, so root removes
 Check: the file is gone and the log says it was deleted.
 Undo: none; the user types a new credential (step 3) if it is needed again.
 
-### 12. Prune old session dirs
+### 12. Run vps-builder on the server
+
+Run from `modules/vps-builder`.
+
+```
+ansible-playbook -i <inventory> \
+  site.yml --check --diff
+ansible-playbook -i <inventory> \
+  site.yml
+```
+
+Needs the user and manager: the SSH key that step 8 added, and the private inventory (`<inventory>`, in the private repo; never on this page). Run the `--check --diff` line first and read it.
+Check: the dry run changes nothing and lists what would change; the real run ends with `failed=0` in the recap.
+Undo: the customer rebuilds the server at the provider (a fresh image); then redo from step 8.
+
+### 13. Prune old session dirs
 
 ```
 start-console-session.sh prune \
