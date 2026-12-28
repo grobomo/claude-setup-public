@@ -3,6 +3,10 @@
 # diagnose.process (fake claude, fake sensor, hub stub), counts 4 runs a day,
 # and starts itself as a bounded transient user unit.
 set -u
+# Run alone: a caller (the diagnose unit itself, #3648) may export these.
+unset PAIN_DIAGNOSE_INLINE PAIN_CLAUDE_CMD PAIN_SENSOR_DIR \
+  PAIN_DIAGNOSE_STATE PAIN_DIAGNOSE_SAY PAIN_INPUTS_DIR HUB_SOCKET \
+  HUB_AGENT_TOKEN HUB_TOKEN_FILE SYSTEMD_RUN SYSTEMCTL
 R=$(cd "$(dirname "$0")/.." && pwd)
 J=$R/modules/clock/user-jobs.d/pain-diagnose
 fail=0
