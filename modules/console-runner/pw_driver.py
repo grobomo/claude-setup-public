@@ -36,12 +36,16 @@ class BlockedRequest(Exception):
 
 class PlaywrightDriver:
     def __init__(self, net_allow, target_keys=("server_id", "ip", "hostname"),
-                 pw=None, launch_args=None):
+                 pw=None, launch_args=None, logout_url=None):
         """net_allow: regexes; a request URL must match one.
+        logout_url: the console's logout (POSTed by end_session, #3712);
+        it must match net_allow. None: the driver has no end_session and
+        session_open, and Runner logs "session check skipped".
         pw: a started sync_playwright() object (tests pass a fake)."""
         self.net_allow = [re.compile(a) for a in net_allow]
         self.keys = target_keys
         self.blocked = []
+        self.logout_url = logout_url
         self._own = pw is None
         if pw is None:
             from playwright.sync_api import sync_playwright
@@ -121,6 +125,35 @@ class PlaywrightDriver:
         values are not in it); the log masks known secrets anyway.
         A PNG cannot be masked, so none is stored (0109)."""
         return self._page.inner_text("body")
+
+    def __getattr__(self, name):
+        # Runner.close_session (#3654) tests hasattr(): with no logout
+        # URL the two session methods must not exist, not just fail.
+        if name in ("end_session", "session_open") and self.logout_url:
+            return getattr(self, "_" + name)
+        raise AttributeError(name)
+
+    def _end_session(self):
+        """POST the logout URL with the session's cookies (same context).
+        The API request skips route(), so check net_allow here."""
+        if not self._allowed(self.logout_url):
+            self.blocked.append(self.logout_url)
+            return
+        try:
+            self._ctx.request.post(self.logout_url)
+        except Exception:
+            pass  # session_open then says whether it worked
+
+    def _session_open(self):
+        """Ask for the current page again with the same cookies; True if
+        the console still answers it (a 4xx/5xx or error: closed)."""
+        url = self._page.url
+        if not url or not self._allowed(url):
+            return False
+        try:
+            return bool(self._ctx.request.get(url).ok)
+        except Exception:
+            return False
 
     def close(self):
         self._ctx.close()
