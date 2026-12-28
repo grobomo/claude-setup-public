@@ -38,6 +38,10 @@ Tests: `tests/test_render_wiki_as_html.sh` (CI, AlmaLinux 10).
 ## Master log (#2981)
 `render-wiki-as-html.py` writes `wiki-viewer.rendered` (level 1, only when the page count changed) and `wiki-viewer.failed` (level 2: broken links or a render error) to `tools/master-log`. A quiet run writes nothing; a missing or failing writer changes nothing.
 
+## Comment on selected text (#1616)
+
+Served by the comms app, a page lets you select text with the phone's own select (or double tap a block), tap **Comment**, and write. The app posts it as a comment on the page's card: `lessons/NNNN-x.md` goes to card NNNN; any other page goes to the card in env `WIKI_COMMENT_ISSUE` (none set: the button stays hidden). The comment quotes the text, names the section, links back, and hides a W3C TextQuoteSelector (`exact`, `prefix`, `suffix`) in a marker. On later loads wiki.js finds each quote and highlights it; tap the highlight to read the comment. A quote that no longer matches is listed under "Comments on changed text". No JS library. Static copies (no app) show none of this. Tests: `modules/comms-app/tests/test_wiki_comments.py`; real browser: `tools/check-wiki-comment-browser OUT_DIR`.
+
 ## First steps
 
 ```

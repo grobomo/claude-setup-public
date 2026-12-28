@@ -65,5 +65,7 @@ printf '# Home\nsee INDEX.md\n' > "$I/wiki/README.md"
 printf '# A\n<!-- Index: Do A || note -->\n' > "$I/wiki/howto/a.md"
 PY "$I/wiki" "$I/out" >/dev/null 2>&1; rc=$?
 check "18 INDEX.html lists a page with an Index marker; INDEX.md not written to source (#1428)" '[ $rc -eq 0 ] && grep -q "Do A" "$I/out/INDEX.html" && [ ! -e "$I/wiki/INDEX.md" ]'
+# 19 (#1616): every page names its source .md (the comment JS posts it); search page does not
+check "19 main carries data-page per page, JS ships with the site (#1616)" 'grep -q "<main data-page=\"plan.md\">" "$O/plan.html" && grep -q "<main data-page=\"decisions/0001-x.md\">" "$O/decisions/0001-x.html" && grep -q "<main data-page=\"\">" "$O/search.html" && grep -q selectionchange "$O/wiki.js"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
