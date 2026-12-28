@@ -4576,12 +4576,7 @@ class Router:
         """#3801: True the first time (card, event) is seen; the key is
         remembered in STATE/split-event-notes.json. Dry runs never write."""
         path = os.path.join(env("STATE_DIR", STATE), "split-event-notes.json")
-        try:
-            with open(path, encoding="utf-8") as f:
-                mem = json.load(f)
-            mem = mem if isinstance(mem, dict) else {}
-        except (OSError, ValueError):
-            mem = {}
+        mem = self.split_event_keys()
         key = f"{card}:{event}"
         if key in mem:
             return False
@@ -4591,6 +4586,17 @@ class Router:
                 json.dump(mem, f)
             os.replace(path + ".tmp", path)
         return True
+
+    def split_event_keys(self):
+        """#3801: the {card:event: time} map in split-event-notes.json;
+        {} when the file is missing or not a JSON object."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-event-notes.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                mem = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        return mem if isinstance(mem, dict) else {}
 
     def split_event_note(self, x, text, event):
         """#3801: one note on the P0 card of p0-of-N card x. Other split
@@ -4609,7 +4615,11 @@ class Router:
         """#3801 (part of #1728): one note on the P0 card when a p0-of-N
         card closes (names the merged PR) or waits on the user (status
         Waiting on user / Pending approval). A flag goes through
-        split_event_note at the flag handler. Each event posts once."""
+        split_event_note at the flag handler. Each event posts once.
+        A closed card whose key is already in the file is skipped before
+        the PR lookup: 1,487 closed p0-of cards x 5 workers of route-prs
+        calls ran every tick into its 960 s cap (part of #1728)."""
+        seen = self.split_event_keys()
         for x in cards:
             st = x.get("status")
             if not x.get("number"):
@@ -4618,6 +4628,8 @@ class Router:
                 self.split_event_note(x, f"needs you: {st.lower()}", f"wait-{st}")
             elif st == "Done" or x.get("state") == "CLOSED":
                 if not any(l.startswith("p0-of-") for l in x.get("labels") or []):
+                    continue
+                if f"{x['number']}:closed" in seen:
                     continue
                 url = ""
                 for w in self.workers:
