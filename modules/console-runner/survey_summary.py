@@ -2,12 +2,18 @@
 """Print a survey session's summary for the customer (#3542, pin of #1199).
 
   survey_summary.py --survey DIR --server-id ID --ip IP --hostname HOST
+                    [--allow-unchecked-session]
 
 Reads DIR/actions.jsonl (run_survey.py) and checks it the way run_change.py
 does: the hash chain is intact, line 2 is the target line for the given
-ID, IP and hostname, the last line is "survey done". Then prints
+ID, IP and hostname, the log ends in "survey done" then "session closed"
+(the logout check passed). A log that ends in "survey done" or in
+"session check skipped..." has no logout check: it is refused (#3768)
+unless --allow-unchecked-session is given; then one line says the logout
+check was not done. "session still open" is always refused. Then prints
   target ID IP HOST
   pages opened N
+  logout check not done    (only with --allow-unchecked-session)
   survey ok ID HASH12      (last line; HASH12 = first 12 chars of the
                             last log line's hash: the customer sends it back)
 Exit: 0 good, 2 bad usage or a bad log (one line on stderr says why;
@@ -23,7 +29,7 @@ sys.path.insert(0, HERE)
 from console_runner import verify_chain  # noqa: E402
 
 
-def summarize(d, sid, ip, host):
+def summarize(d, sid, ip, host, allow_unchecked=False):
     """Return the three output lines, or raise ValueError."""
     try:
         with open(os.path.join(d, "actions.jsonl"), encoding="utf-8") as f:
@@ -40,13 +46,21 @@ def summarize(d, sid, ip, host):
     acts = [r["action"] for r in recs]
     # "survey done", then (#3654) the session check line; "session
     # still open" is never accepted
-    if not (acts[-1] == "survey done" or (
-            len(acts) > 1 and acts[-2] == "survey done"
-            and (acts[-1] == "session closed"
-                 or acts[-1].startswith("session check skipped")))):
+    last = acts[-1]
+    after_done = len(acts) > 1 and acts[-2] == "survey done"
+    unchecked = last == "survey done" or (
+        after_done and last.startswith("session check skipped"))
+    if not (unchecked or (after_done and last == "session closed")):
         raise ValueError("survey did not end in 'survey done'")
+    note = []
+    if unchecked:
+        if not allow_unchecked:
+            raise ValueError("the logout check is missing: the log has no "
+                             "'session closed' line (use "
+                             "--allow-unchecked-session to accept)")
+        note = ["logout check not done"]
     pages = sum(1 for r in recs if r["action"] == "open")
-    return [want, "pages opened %d" % pages,
+    return [want, "pages opened %d" % pages] + note + [
             "survey ok %s %s" % (sid, recs[-1]["hash"][:12])]
 
 
@@ -54,12 +68,14 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for a in ("survey", "server-id", "ip", "hostname"):
         ap.add_argument("--" + a, required=True)
+    ap.add_argument("--allow-unchecked-session", action="store_true")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
         return 2
     try:
-        out = summarize(a.survey, a.server_id, a.ip, a.hostname)
+        out = summarize(a.survey, a.server_id, a.ip, a.hostname,
+                        a.allow_unchecked_session)
     except ValueError as e:
         print("survey summary refused: %s" % e, file=sys.stderr)
         return 2
