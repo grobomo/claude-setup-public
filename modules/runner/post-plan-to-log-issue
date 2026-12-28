@@ -1,0 +1,114 @@
+#!/usr/bin/python3 -I
+"""post-plan-to-log-issue (#3684, part of #1728): post a planner Plan
+on one plan-log issue per P0 card, not on the P0 itself.
+
+Usage (same argv as `tools/secretary say`, so it is a drop-in
+PLANNER_POST_CMD):
+  post-plan-to-log-issue --as SPEAKER REF -F FILE
+REF is #N or OWNER/NAME#N (the P0 card).
+
+STATE_DIR/plan-log.json maps "N" -> M (the plan-log issue). No file,
+bad JSON or no key N: create issue M with gh, save the map (0600,
+temp file + rename), say 'Plan log: #M' on the P0 once. Then post FILE
+on #M; that post's exit code and stderr pass through unchanged.
+A failed issue create exits 1 and posts nothing.
+Test hooks: PLAN_LOG_GH (gh), PLAN_LOG_SAY_CMD (secretary say).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import board_repo  # noqa: E402
+
+
+def state_path():
+    d = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME")
+        or os.path.expanduser("~/.local/state"), "claude-setup")
+    return os.path.join(d, "plan-log.json")
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(path, data):
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".plan-log.")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def say(args):
+    cmd = os.environ.get("PLAN_LOG_SAY_CMD") or \
+        f"{REPO}/tools/secretary say"
+    return subprocess.run(shlex.split(cmd) + args)
+
+
+def create_issue(repo, n):
+    gh = os.environ.get("PLAN_LOG_GH") or "gh"
+    cmd = [gh, "issue", "create", "--title", f"Plan log for #{n}",
+           "--body", f"Planner Plans for #{n}, one comment each "
+           "(#3684)."]
+    if repo:
+        cmd[3:3] = ["-R", repo]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    m = re.search(r"/issues/(\d+)\s*$", p.stdout.strip())
+    if p.returncode != 0 or not m:
+        sys.stderr.write(f"post-plan-to-log-issue: issue create "
+                         f"failed: {p.stderr.strip()}\n")
+        return None
+    return int(m.group(1))
+
+
+def main(argv):
+    try:
+        speaker = argv[argv.index("--as") + 1]
+        path = argv[argv.index("-F") + 1]
+        ref = next(a for a in argv if re.fullmatch(r"([\w.-]+/[\w.-]+)?#\d+", a))
+    except (ValueError, IndexError, StopIteration):
+        sys.stderr.write("usage: post-plan-to-log-issue --as SPEAKER "
+                         "REF -F FILE\n")
+        return 2
+    prefix, n = ref.split("#")
+    st = state_path()
+    data = load(st)
+    m = data.get(n)
+    if not isinstance(m, int):
+        m = create_issue(prefix or board_repo.board_repo(), n)
+        if m is None:
+            return 1
+        data[n] = m
+        save(st, data)
+        note = tempfile.NamedTemporaryFile("w", suffix=".md",
+                                           delete=False)
+        try:
+            note.write(f"Plan log: #{m}\n")
+            note.close()
+            say(["--as", speaker, ref, "-F", note.name])
+        finally:
+            os.unlink(note.name)
+    return say(["--as", speaker, f"{prefix}#{m}", "-F", path]).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

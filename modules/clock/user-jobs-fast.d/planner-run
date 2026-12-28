@@ -29,10 +29,12 @@ deactivating)
   exit 0 ;;
 failed) "$sc" --user reset-failed "$u" ;;
 esac
+# #3684: Plans go on one plan-log issue per P0 card.
 # SYSTEMD_RUN: tests only
 exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
   --no-block --unit=planner-run-run \
   --property=RuntimeMaxSec=2100 \
   --setenv=PATH --setenv=PYTHONUNBUFFERED=1 \
+  --setenv=PLANNER_POST_CMD="$r/runner/post-plan-to-log-issue" \
   /usr/bin/flock -n "$HOME/.cache/planner-run.lock" \
   /usr/bin/python3 -I "$r/runner/start-planner-run" --p0 1728
