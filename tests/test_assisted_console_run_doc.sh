@@ -100,6 +100,11 @@ check_page() {
   [ "$(grep -n 'fetch-received-log.sh' "$dir/s10" | head -1 | cut -d: -f1)" -lt \
     "$(grep -n 'log_sender.py' "$dir/s10" | head -1 | cut -d: -f1)" ] 2>/dev/null ||
     { echo "FAIL step 10: fetch is not before log_sender.py"; rc=1; }
+  # #3720: step 14 names the clock job that runs the prune daily
+  grep -q 'modules/clock/jobs.d/console-runner-prune' "$dir/s14" 2>/dev/null ||
+    { echo "FAIL step 14: does not name the console-runner-prune clock job"; rc=1; }
+  [ -f "$D/modules/clock/jobs.d/console-runner-prune" ] ||
+    { echo "FAIL console-runner-prune clock job is missing"; rc=1; }
   [ "$n" -eq 14 ] || { echo "FAIL expected 14 steps, found $n"; rc=1; }
   return $rc
 }
@@ -147,6 +152,7 @@ if [ -z "${PAGE:-}" ]; then
   neg "no Where: line in step 7" '/^### 7\./,/^### 8\./s/^Where: /Note: /'
   neg "step 10 without the fetch line" '/^\.\.\/vps-builder\/fetch-received-log.sh /,/^  <dir>\/received.log/d'
   neg "step 4 without the record line" '/^tools\/record-consent-acceptance /,/^  --line /d'
+  neg "step 14 without the clock job" 's#modules/clock/jobs.d/console-runner-prune#modules/clock/jobs.d/x#g'
   neg "prune flag the script lacks" 's/--dry-run --profile/--dry-run --bogus-flag/'
   neg "flag the script lacks" 's/--dry-run/--bogus-flag/'
   neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
