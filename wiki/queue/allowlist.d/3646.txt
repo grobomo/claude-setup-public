@@ -1,0 +1,2 @@
+# Pain scorer go-live (#3646): file pinned by wiki/queue/3646.steps.
+/opt/claude-setup/modules/pain/enable-pain-scorer.sh
