@@ -21,6 +21,11 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   count and the line `survey ok ID HASH12` for the customer. Exit 2
   (no ok line) if the log chain is broken or does not end in
   `survey done`. Test: `bash tests/test_console_survey_summary.sh`.
+- `export_session.py` (#3653): packs one session as one tar.gz
+  (`--session DIR --out FILE`): actions.jsonl, the shots its lines
+  name and SHA256SUMS; last line `export ok SHA256`. Exit 2, no file,
+  on a broken chain, a symlink or an existing --out. Test:
+  `bash tests/test_console_export.sh`.
 - `change_summary.py` (#3582): prints a change session's target, the
   approved change line and `change done ID HASH12` for the customer.
   Exit 2 (no done line) if the log chain is broken or does not end in
