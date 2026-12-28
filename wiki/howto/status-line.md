@@ -23,8 +23,12 @@ the card by exact title or opens it once with label `manager`
 "- HH:MM TZ TEXT" in the card body (`board admin-log`: a body
 edit, no comment; newest 60 kept; background, 20 s cap).
 restart-claude-work.sh and start-claude-work.sh call it.
-Not done: closing yesterday's card (sync-now moves it back to
-Queued; the board lint shows it) - a follow-up.
+Day end: the first `doing ""` / `admin` call on a new date
+(date file `STATE/admin-day`) runs `board admin-rollover TODAY`
+in the background: every older open "Manager admin DATE" card
+(label manager) goes to Done by the normal mover, which allows
+exactly such a card (title + label), no other open card.
+Tests: `tests/test_doing.sh` 40-42, `tests/test_board_admin_log.py` 5-8.
 
 ## Two parts, two writers
 

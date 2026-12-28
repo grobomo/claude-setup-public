@@ -143,5 +143,18 @@ check "38 #1631 ensure fails: falls back to clearing, rc 0" '[ $rc -eq 0 ]'
 printf '#!/bin/sh\n[ "$1" = admin-log ] && sleep 60\n[ "$1" = ensure ] && echo 77\nexit 0\n' > "$T/board3"; chmod +x "$T/board3"
 t0=$(date +%s); BOARD_CMD=$T/board3 run ""
 check "39 #1631 a hanging admin-log never blocks doing" '[ $rc -eq 0 ] && [ $(( $(date +%s) - t0 )) -lt 15 ]'
+# #1631 step 4: day end. A fake date gives day 1, then day 2: the second day's
+# first call asks the board to roll over (the mover closes day 1), once.
+mkdir "$T/d2"; printf '#!/bin/sh\n[ "$1" = +%%F ] && echo "$DAYX" && exit 0\nexec /usr/bin/date "$@"\n' > "$T/d2/date"; chmod +x "$T/d2/date"
+waitroll() { for _ in $(seq 50); do grep -q "$1" "$CALLS" && return 0; sleep 0.1; done; return 1; }
+: > "$CALLS"; rm -rf "$STATE_DIR"
+PATH=$T/d2:$PATH DAYX=2031-01-01 "$ROOT/tools/doing" "" >/dev/null 2>&1; waitroll admin-rollover
+check "40 #1631 day 1: ensure + rollover of TODAY's title" 'grep -qx "ensure Manager admin 2031-01-01" "$CALLS" && grep -qx "admin-rollover Manager admin 2031-01-01" "$CALLS"'
+: > "$CALLS"
+PATH=$T/d2:$PATH DAYX=2031-01-01 "$ROOT/tools/doing" "admin again" >/dev/null 2>&1; waitlog admin-log; sleep 0.3
+check "41 #1631 same day again: no second rollover" '! grep -q admin-rollover "$CALLS"'
+: > "$CALLS"
+PATH=$T/d2:$PATH DAYX=2031-01-02 "$ROOT/tools/doing" "" >/dev/null 2>&1; waitroll admin-rollover
+check "42 #1631 day 2: new card (ensure of the new title) and rollover names it" 'grep -qx "ensure Manager admin 2031-01-02" "$CALLS" && grep -qx "admin-rollover Manager admin 2031-01-02" "$CALLS"'
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]

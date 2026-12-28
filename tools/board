@@ -22,6 +22,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     prints the reason (worker-ok|blocked)
                                     #838: label manager or {claude}: 0;
                                     a Queued card without them: 4
+  board admin-rollover TODAY_TITLE  #1631: day end: every open older "Manager admin DATE" card
+                                    (label manager) goes to Done by the mover
   board admin-log N "TEXT"          #1631: append "- HH:MM TZ TEXT" to the body of the daily
                                     admin card #N (body edit, no comment); keeps the last 60
   board ensure "TITLE"              #417: print the number of the open card
@@ -994,6 +996,15 @@ class Board:
         print(self.add(QUEUED, title, STUB_BODY, labels=manager_labels(),
                        quiet=True))
 
+    def admin_rollover(self, today_title):
+        """#1631: day end. Every open "Manager admin YYYY-MM-DD" card that
+        is not TODAY_TITLE goes to Done by the normal mover (move)."""
+        for i in self.items(rank=True):
+            n = i.get("content", {}).get("number")
+            if n and i.get("state") == "OPEN" and i.get("title") != today_title \
+                    and is_admin_card(i.get("title"), i.get("labels")):
+                self.move(str(n), "Done")
+
     def adopt(self, number):
         """Put an existing issue on the board (Queued) unless it is there.
         #990: same opt-out rule as ensure (#901, manager_labels): run by
@@ -1222,6 +1233,7 @@ class Board:
         if it is None:
             die(f"#{number} is not on the board")
         if name == "Done" and it.get("state") == "OPEN" and not user_asked \
+                and not is_admin_card(it.get("title"), it.get("labels")) \
                 and not ensure_stub(self.c["REPO"], number, it.get("labels")):
             # #167: done work waits in Verify; qa-close closes it after
             # QA_HOURS with no reply. Only the user's word closes early.
@@ -1687,6 +1699,14 @@ P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
 
 
 ADMIN_KEEP = 60  # #1631: lines kept in the admin card body
+ADMIN_TITLE_RE = re.compile(r"Manager admin \d{4}-\d\d-\d\d")
+
+
+def is_admin_card(title, labels):
+    """#1631: the manager's own daily card (exact title, label manager).
+    Its work is the log lines in its body, so Done may close it without
+    Verify (it is not a task for the user to check)."""
+    return bool(ADMIN_TITLE_RE.fullmatch(title or "")) and MANAGER_LABEL in (labels or [])
 
 
 def admin_log(number, text, now=None):
@@ -2795,6 +2815,8 @@ def main(a):
         b.add(pos[0], pos[1], body, labels, manager=ADD_MANAGER)
     elif cmd == "admin-log" and len(a) == 3 and a[1].lstrip("#").isdigit() and a[2].strip():
         admin_log(a[1].lstrip("#"), a[2])
+    elif cmd == "admin-rollover" and len(a) == 2 and a[1].strip():
+        b.admin_rollover(a[1])
     elif cmd == "ensure" and len(a) == 2 and a[1].strip():
         b.ensure(a[1])
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():

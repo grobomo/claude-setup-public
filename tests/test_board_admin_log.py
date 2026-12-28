@@ -46,4 +46,45 @@ check("3 61 more entries keep 60, header kept, oldest cut",
       and lines[-1].endswith(" t60"))
 check("4 only issue view and issue edit were called (no comment)",
       {c[:2] for c in calls} == {("issue", "view"), ("issue", "edit")})
+# step 4 (day end): day 2 rollover closes the day-1 card by the normal mover
+today, old = "Manager admin 2031-01-02", "Manager admin 2031-01-01"
+items = [
+    {"title": old, "state": "OPEN", "labels": ["manager"], "content": {"number": 5}},
+    {"title": today, "state": "OPEN", "labels": ["manager"], "content": {"number": 6}},
+    {"title": "Manager admin 2030-12-31", "state": "CLOSED", "labels": ["manager"], "content": {"number": 4}},
+    {"title": "Manager admin 2031-01-01", "state": "OPEN", "labels": [], "content": {"number": 7}},  # no manager label
+    {"title": "Manager admin notes", "state": "OPEN", "labels": ["manager"], "content": {"number": 8}},
+]
+moved = []
+b = board.Board.__new__(board.Board)
+b.items = lambda rank=False: items
+b.move = lambda n, st, **k: moved.append((n, st, k))
+b.admin_rollover(today)
+check("5 rollover: only the open older labelled admin card goes to Done", moved == [("5", "Done", {})])
+check("6 is_admin_card: exact title and manager label only",
+      board.is_admin_card(old, ["manager"]) and not board.is_admin_card(old, [])
+      and not board.is_admin_card("Manager admin 2031-01-01 x", ["manager"]))
+# the real mover: an open admin card may go to Done; another open card may not
+for n in ("prior_drop", "snapshot_set", "master_log", "clear_own_task", "qa_set"):
+    setattr(board, n, lambda *a, **k: None)
+board.qa_rows = lambda: []
+board.ensure_stub = lambda *a: False
+gh_calls = []
+board.gh = lambda *a, **k: gh_calls.append(a) or ""
+m = board.Board.__new__(board.Board)
+m._status, m.c = {}, {"REPO": "o/r"}
+m.option = lambda st: ("Done", "x")
+m.set_status = lambda *a: None
+def card(title, labels):
+    m.find = lambda n, rank=False: {"id": "i", "title": title, "state": "OPEN",
+                                    "labels": labels, "status": "Queued"}
+card(old, ["manager"])
+m.move("5", "Done", say=False)
+check("7 mover: open admin card -> Done closes the issue", any(c[:2] == ("issue", "close") for c in gh_calls))
+card("Other task", ["manager"])
+try:
+    m.move("9", "Done", say=False); refused = False
+except SystemExit:
+    refused = True
+check("8 mover: another open card is still refused", refused)
 sys.exit(1 if fail else 0)

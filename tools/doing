@@ -72,6 +72,13 @@ if [ -n "$B" ] && { [ -z "$T" ] || [ "${T%% *}" = admin ]; }; then
     N=$(timeout 20 "$B" ensure "$TITLE" 2>/dev/null </dev/null)
     case $N in *[!0-9]*|"") ;; *)
       T="#$N $TITLE"
+      # day end: the first call on a new date closes the older admin cards
+      # (board admin-rollover, the normal mover); the date file keeps it to one.
+      DF=${STATE_DIR:-$HOME/.local/state/claude-setup}/admin-day
+      if [ "$(cat "$DF" 2>/dev/null)" != "${TITLE##* }" ]; then
+        mkdir -p "${DF%/*}" 2>/dev/null && echo "${TITLE##* }" > "$DF"
+        ( timeout -k 2 60 "$B" admin-rollover "$TITLE" >/dev/null 2>&1 </dev/null & )
+      fi
       ( timeout -k 2 20 "$B" admin-log "$N" "${AT:-(no text)}" >/dev/null 2>&1 </dev/null & ) ;;
     esac ;;
   esac
