@@ -139,5 +139,24 @@ NOW=$((T0+1000)); hb busy; nogh show
 chk "C3 gh fails, cache over 3 x TTL: check-failing alarm only" 'has "OLD PR check failing: gh error (cache 16 min old)" && ! has "PR 813"'
 unset GH_JSON; export GH_JSON=$T/prs.json
 
+# #1838: a PR whose card the router holds until a P0 ends: no alert
+echo "== OLD PR held for P0 (#1838)"
+rm -f "$REVIEW_DIR"/*.ok
+printf '#!/bin/sh\necho bug\n' >"$T/lab-plain"
+printf '#!/bin/sh\necho p0-of-9\n' >"$T/lab-sub"; chmod +x "$T"/lab-*
+reset; hb busy; prs 813 claude4/1067-x 13; echo '{"card": 9}' >"$STATE_DIR/P0"
+ALARM_CARD_LABELS_CMD="$T/lab-plain" run
+chk "H1 13 h, card held by P0 9: no alert" '! has "OLD PR"'
+reset; hb busy; prs 813 claude4/1067-x 13; ALARM_CARD_LABELS_CMD="$T/lab-plain" run
+chk "H2 13 h, no P0: ESCALATE as before" 'has "OLD PR: #1067 PR 813 open 13 h (limit 4) reason no-ok ESCALATE"'
+reset; hb busy; prs 813 claude4/1067-x 13; echo '{"card": 9}' >"$STATE_DIR/P0"
+ALARM_CARD_LABELS_CMD="$T/lab-sub" run
+chk "H3 card is a p0-of-9 sub-issue: alert" 'has "OLD PR: #1067 PR 813"'
+reset; hb busy; prs 813 claude4/1067-x 13; echo '{"card": 1067}' >"$STATE_DIR/P0"
+ALARM_CARD_LABELS_CMD="$T/lab-plain" run
+chk "H4 card is the P0 card: alert" 'has "OLD PR: #1067 PR 813"'
+reset; hb busy; prs 813 claude4/1067-x 13; echo '{"card": 9}' >"$STATE_DIR/P0"
+ALARM_CARD_LABELS_CMD=false run
+chk "H5 label lookup fails: alert (fail closed)" 'has "OLD PR: #1067 PR 813"'
 
 finish

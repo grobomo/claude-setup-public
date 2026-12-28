@@ -469,6 +469,36 @@ def oldpr_reason(p, ok):
     return "no-ok"
 
 
+def read_p0_card():
+    """#1838: the active P0 card number (STATE_DIR/P0, JSON with "card",
+    as the router reads it), or None when there is none."""
+    try:
+        with open(os.path.join(env("STATE_DIR", STATE), "P0")) as f:
+            return int(json.load(f)["card"])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def card_in_p0(n, p0):
+    """#1838: card n is the P0 card or has label p0-of-P0.
+    ALARM_CARD_LABELS_CMD (CMD N prints labels) or gh. Unknown (lookup
+    fails): True, so a failure never hides an alert."""
+    if n == p0:
+        return True
+    cmd = shlex.split(env("ALARM_CARD_LABELS_CMD", "gh issue view")) + [str(n)]
+    if not os.environ.get("ALARM_CARD_LABELS_CMD"):
+        repo = _board_repo()
+        if not repo:
+            return True
+        cmd += ["--json", "labels", "-q", ".labels[].name", "-R", repo]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return r.returncode != 0 or f"p0-of-{p0}" in r.stdout.split()
+
+
 def old_prs(now):
     """{key: (0, line)}: faults of open PRs, worker and manager (#2027; a
     branch that is not claudeN/NNN is the manager's) (#1425, #1420 design 4).
@@ -483,6 +513,7 @@ def old_prs(now):
     queue = []  # (approved at, PR number, headRefName match) of approved + green heads
     lim = int(env("ALARM_OLDPR_HOURS", "4") or 4) * 3600
     prs, stale = open_prs(now)
+    p0 = read_p0_card()
     if stale is not None:
         out["oldpr:check"] = (0, "OLD PR check failing: gh error "
                                  f"(cache {stale // 60} min old)")
@@ -499,6 +530,11 @@ def old_prs(now):
                 if age <= 3 * lim:
                     continue
             if age > lim:
+                # #1838: the router holds this card's fix until the P0
+                # ends (#555): not the worker's fault, no alert
+                if (p0 is not None and m and not ok
+                        and not card_in_p0(int(m.group(2)), p0)):
+                    continue
                 why = oldpr_reason(p, ok)
                 esc = " ESCALATE (over 3x limit)" if age > 3 * lim else ""
                 who = f"#{m.group(2)} PR" if m else "manager PR"  # #2027
