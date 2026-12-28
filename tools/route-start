@@ -1202,7 +1202,12 @@ def main(a):
         one = os.path.join(os.environ.get("STATE_DIR") or STATE, "STOP-ONE", a[0])
         if os.path.exists(stop) or os.path.exists(one):
             die(f"{a[0]}: STOP-ALL or STOP-ONE set; not starting", 3)
-        return launch(a[0], f"pin-step-{a[2]}", pin_step_prompt(a[0], a[2]))
+        text = pin_step_prompt(a[0], a[2])
+        if os.environ.get("ROUTE_PROMPT_ONLY") == "1":  # #3639: remote worker
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            return 0
+        return launch(a[0], f"pin-step-{a[2]}", text)
     mode = "--fix"
     if not split and len(a) == 4 and a[2] in ("--fix", "--wake"):
         mode, fix, a = a[2], a[3], a[:2]
