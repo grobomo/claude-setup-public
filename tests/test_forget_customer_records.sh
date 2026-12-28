@@ -25,7 +25,7 @@ $F --issue '#7' --log "$A" --log "$B" >"$T/out" 2>&1; rc=$?
 ! grep -q '"issue": "#7"' "$A" "$B" && grep -q '"issue": "#8"' "$A" && grep -q '"issue": "#8"' "$B" \
   && grep -q '"issue": "#77"' "$A" && ok "3 only #7 gone, #8 and #77 kept" || bad "3 content"
 [ "$(stat -c %a "$A")" = 600 ] && [ "$(stat -c %a "$B")" = 600 ] && ok "3 mode 0600" || bad "3 mode"
-ls "$T" | grep -q forget && bad "3 temp left" || ok "3 no temp left"
+compgen -G "$T/*forget*" >/dev/null && bad "3 temp left" || ok "3 no temp left"
 $F --issue '#7' --log "$A" >"$T/out" 2>&1; rc=$?
 [ $rc = 0 ] && grep -q 'removed 0 lines' "$T/out" && ok "4 no lines: exit 0, removed 0" || bad "4 no lines"
 mk; cp "$A" "$T/a0"; cp "$B" "$T/b0"; ln -s "$B" "$T/link"
