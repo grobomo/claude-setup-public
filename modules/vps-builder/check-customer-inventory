@@ -5,16 +5,21 @@ Usage: check-customer-inventory INVENTORY
 Reads `ansible-inventory --list` JSON (command override for tests: env
 ANSIBLE_INVENTORY_CMD, run as given, INVENTORY not appended).
 Exit 0: "customer inventory ok N hosts". Exit 2: one line per problem,
-naming the host and the setting. Exit 3: the inventory could not be read.
+naming the host and the setting.
+Every host must also set vps_deploy_pubkey (or a vps_deploy_pubkey_file other
+than the role default), so it never trusts the operator's own key. Exit 3: the inventory could not be read.
 """
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 
 FLEET_VARS = ("vps_remote_workers", "vps_worker_ctl_pubkey_file",
               "vps_claude_ro_pubkey_file", "vps_heartbeat_repo")
+DEFAULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "roles", "vps_deploy_user", "defaults", "main.yml")
 FLEET_GROUPS = ("log_senders", "log_receivers")
 
 
@@ -28,6 +33,16 @@ def members(data, group, seen=None):
     for child in g.get("children") or []:
         out |= members(data, child, seen)
     return out
+
+
+def default_pubkey_file():
+    """The role's default vps_deploy_pubkey_file, read from its defaults."""
+    with open(DEFAULTS) as f:
+        for line in f:
+            m = re.match(r"vps_deploy_pubkey_file:\s*[\"']?([^\"'#]*?)[\"']?\s*(#.*)?$", line)
+            if m:
+                return m.group(1)
+    raise ValueError("no vps_deploy_pubkey_file in %s" % DEFAULTS)
 
 
 def main(argv):
@@ -50,8 +65,22 @@ def main(argv):
     for k, v in data.items():
         if k != "_meta" and isinstance(v, dict):
             hosts |= set(v.get("hosts") or [])
+    try:
+        default_key = default_pubkey_file()
+    except (OSError, ValueError) as e:
+        print("cannot read role defaults: %s" % e, file=sys.stderr)
+        return 3
     problems = []
     for h in sorted(hosts):
+        hv = hostvars.get(h) or {}
+        if not hv.get("vps_deploy_pubkey"):
+            kf = hv.get("vps_deploy_pubkey_file")
+            if not kf:
+                problems.append("%s: vps_deploy_pubkey is not set (the "
+                                "deploy key would be the operator's)" % h)
+            elif kf == default_key:
+                problems.append("%s: vps_deploy_pubkey_file is the role "
+                                "default (the operator's key)" % h)
         for var in FLEET_VARS:
             if var in (hostvars.get(h) or {}):
                 problems.append("%s: %s is set (fleet-only)" % (h, var))
