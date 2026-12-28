@@ -16,7 +16,9 @@ routes/N.out (worker active time). The output line says which. Missing or bad da
 gives a "- no data: X" line, never a crash.
 
 Env: STATE_DIR (default ~/.local/state/claude-setup), ROUTES_DIR,
-USAGE_CSV, REPO (default PUBLIC_REPO= in board.env), WEEK_DAYS,
+USAGE_CSV, WEEK_DAYS, NOTE_REPO (code repo for merged PRs; order:
+NOTE_REPO, then PUBLIC_REPO, then public_repo() = PUBLIC_REPO= in
+board.env; REPO is ignored, it names the board repo, #3782),
 NOTE_PRS_CMD (default: gh pr list ... -R), NOW (epoch, for tests).
 """
 import datetime
@@ -141,11 +143,11 @@ def draft(now):
     since = now - days * 86400
     st = state_dir()
     out = [f"## Weekly process note ({days} days)", ""]
-    repo = env("REPO", public_repo())
+    repo = env("NOTE_REPO") or env("PUBLIC_REPO") or public_repo()
     prs = merged_prs(repo, since, subprocess.run) if repo else None
     rdir = env("ROUTES_DIR", os.path.join(st, "routes"))
     if prs is None:
-        out.append("- no data: merged PRs (no repo or gh failed)")
+        out.append(f"- no data: merged PRs from {repo or 'no repo'} (gh failed or no repo set)")
     if prs is not None:
         by = {}
         for w, card, a, b, _n in prs:

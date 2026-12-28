@@ -5198,7 +5198,7 @@ class Router:
             if not pin_card(x, pins[w]):
                 return False
         elif any(pin_card(x, n) for v, n in pins.items() if v != w):
-            if not self.overflow_ok(w, x, p0):  # #3747 (decision 0259)
+            if not self.overflow_ok(w, x, p0):  # #3747 (decision 0261)
                 return False  # another worker's pinned card
         elif p0 and not p0_card(x, p0) and not (self.borrow_ok(w, p0) and self.borrow_card(x)):
             return False
@@ -5217,7 +5217,7 @@ class Router:
         return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
 
     def overflow_ok(self, w, x, p0):
-        """#3747 (decision 0259): unpinned w, under P0 and with no startable
+        """#3747 (decision 0261): unpinned w, under P0 and with no startable
         P0 card, may start x, a spare pin-of-N card, when the worker pinned
         to N is busy and more than PIN_OVERFLOW_KEEP (1) startable pin-of-N
         cards wait: the rest stay for the pinned worker. Never a blocked,
