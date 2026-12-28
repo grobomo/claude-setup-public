@@ -6,7 +6,7 @@ A run fails when a step that is not a gsu-check exits non-zero, or
 when the run was STOPPED. A gsu-check exiting 1 is a normal gate.
 A run killed mid-step writes no step result (#231): it fails when
 a gsu-ask's "Script done" line has a non-zero code and no step exit
-follows, or when it has no audit.md, its log has not changed for
+follows (old logs; gsu-ask now runs script -q: no such line, #3858), or when it has no audit.md, its log has not changed for
 GSU_STALE_SECS (300, user's choice on #231), and no gsu process is
 running (GSU_PROC, matched with pgrep -f). While gsu runs, a quiet
 log is normal (a gsu-ask waits for typing); its step limit kills a
@@ -89,9 +89,31 @@ def failure(lines):
                 aborted = f"run ended during step {step} (exit {m.group(1)}, no step result: aborted?)"
         elif l.strip():
             last = l.strip()
+            if last.startswith("| "):  # #3858: real logs prefix lines "| "
+                last = last[2:].strip()
         if l.startswith("== STOPPED"):
             return l[3:].strip()
     return aborted
+
+
+def prompt_step(lines):
+    """#3858: the last step, when it has no exit line and its output has
+    the typed-input prompt; else None. gsu-ask runs script -q, so a
+    killed run has no "Script done" line and ends here."""
+    step, seen = None, False
+    for l in lines:
+        m = STEP.match(l)
+        if m:
+            step, seen = m.group(1), False
+        elif EXIT.match(l):
+            step = None
+        else:
+            t = l.strip()
+            if t.startswith("| "):
+                t = t[2:].strip()
+            if t == PROMPT:
+                seen = True
+    return step if seen else None
 
 
 def gsu_running():
@@ -374,7 +396,12 @@ def main():
             except OSError:
                 age = 0
             if age > STALE and not gsu_running():
-                bad = f"no result: no audit and the log unchanged for {int(age // 60)} min (killed or closed?)"
+                ps = prompt_step(lines)
+                if ps:  # #3858
+                    bad = (f"run stopped after the typed-input prompt in step "
+                           f"{ps} (no step result)")
+                else:
+                    bad = f"no result: no audit and the log unchanged for {int(age // 60)} min (killed or closed?)"
         title, issues = plan_info(os.path.join(d, "plan.md"))
         if not bad:
             if not done:  # #430: still running: one pending step
