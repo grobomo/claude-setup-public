@@ -100,6 +100,16 @@ check_page() {
   [ "$(grep -n 'fetch-received-log.sh' "$dir/s10" | head -1 | cut -d: -f1)" -lt \
     "$(grep -n 'log_sender.py' "$dir/s10" | head -1 | cut -d: -f1)" ] 2>/dev/null ||
     { echo "FAIL step 10: fetch is not before log_sender.py"; rc=1; }
+  # #3732: the fetch output path and the --received path are one string
+  fo=$(awk '/fetch-received-log.sh/{f=1} f && /received.log$/{print $1; exit}' "$dir/s10" 2>/dev/null)
+  ro=$(sed -n 's/^  --received //p' "$dir/s10" 2>/dev/null | head -1)
+  { [ -n "$fo" ] && [ "$fo" = "$ro" ]; } ||
+    { echo "FAIL step 10: fetch output '$fo' is not the --received path '$ro'"; rc=1; }
+  # #3732: step 14 names consent-profiles/ and the NAME of step 5
+  pn=$(sed -n 's/^  --profile \([a-z-]*\) .*/\1/p' "$dir/s05" 2>/dev/null | head -1)
+  { [ -n "$pn" ] && grep -q "consent-profiles/NAME.json" "$dir/s14" 2>/dev/null &&
+    grep -q -- "\`$pn\`" "$dir/s14"; } ||
+    { echo "FAIL step 14: does not name consent-profiles/NAME.json and step 5's NAME"; rc=1; }
   # #3720: step 14 names the clock job that runs the prune daily
   grep -q 'modules/clock/jobs.d/console-runner-prune' "$dir/s14" 2>/dev/null ||
     { echo "FAIL step 14: does not name the console-runner-prune clock job"; rc=1; }
@@ -153,6 +163,8 @@ if [ -z "${PAGE:-}" ]; then
   neg "step 10 without the fetch line" '/^\.\.\/vps-builder\/fetch-received-log.sh /,/^  <dir>\/received.log/d'
   neg "step 4 without the record line" '/^tools\/record-consent-acceptance /,/^  --line /d'
   neg "step 14 without the clock job" 's#modules/clock/jobs.d/console-runner-prune#modules/clock/jobs.d/x#g'
+  neg "--received placeholder renamed" 's#--received <dir>/received.log#--received <copy>#'
+  neg "step 14 without consent-profiles" 's#consent-profiles/NAME#profiles/NAME#'
   neg "prune flag the script lacks" 's/--dry-run --profile/--dry-run --bogus-flag/'
   neg "flag the script lacks" 's/--dry-run/--bogus-flag/'
   neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
