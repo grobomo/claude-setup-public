@@ -124,6 +124,17 @@ pre; echo "$P" >"$T/files.json"; CLAIM_GATE_HOOK="$T/hook" go2 479 "$(printf 'bo
 t "header not judged: bad reason still refused" '[ $rc = 2 ] && [ ! -e "$R.ok" ] && ! grep -q "^pr review" "$T/gh.log" 2>/dev/null'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
+# #3884: an empty or blank REASON is refused, not a silent no-reason OK
+pre; echo "$P" >"$T/files.json"; go2 479 ""
+t "empty reason: exit 4, says so, nothing posted, no .ok" '[ $rc = 4 ] && grep -q "^empty reason" <<<"$out" && [ ! -e "$R.ok" ] && [ ! -e "$T/gh.log" ] && [ ! -e "$T/sec.log" ]'
+pre; echo "$P" >"$T/files.json"; go2 479 "   "
+t "three-space reason: exit 4, nothing posted, no .ok" '[ $rc = 4 ] && grep -q "^empty reason" <<<"$out" && [ ! -e "$R.ok" ] && [ ! -e "$T/gh.log" ] && [ ! -e "$T/sec.log" ]'
+pre; echo "$P" >"$T/files.json"; go2 479
+t "no reason argument: still approved" '[ $rc = 0 ] && [ -f "$R.ok" ]'
+pre; echo "$P" >"$T/files.json"; CLAIM_GATE_HOOK="$T/hook" go2 479 "$(printf 'bogus tests passed\nEvidence: tools/approve-pr:1')"
+t "real reason: still judged by the claim gate" '[ $rc = 2 ] && [ ! -e "$R.ok" ]'
+echo '[[{"filename":"README.md"}]]' >"$T/files.json"
+
 # #2082: an over-long REASON is refused, never cut before the gate
 mkdir -p "$T/st/kept-output"; K=$T/st/kept-output/202612-run.txt; echo out >"$K"
 mk() { local ev="Evidence: $K" n=$(( $1 - ${#K} - 11 )); printf '%*s\n%s' "$n" "" "$ev" | sed '1s/ /x/g'; }
