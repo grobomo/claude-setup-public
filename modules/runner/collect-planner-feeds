@@ -35,8 +35,8 @@ Sources, each one replaceable command (env, run without a shell):
             the msg of the newest level 2+ job.failed line of the unit's
             subject in MASTER_LOG_DIR master.jsonl(.1) (#3597); subject:
             the unit name less ".service", "clock-", "-run"/"-pass".
-  pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
-            "open case NAME" -> case-NAME; at most PAIN_S (#3381)
+  pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME
+            (other lines are ignored); at most PAIN_S (#3381)
   cases     PLANNER_FEED_CASES_CMD  prints the hub CaseList JSON
             (default: GET /cases, as modules/hub/close_duplicate_cases.py);
             cases not closed -> case-ID, at most 3 per kind (newest by
@@ -325,17 +325,11 @@ def src_pain(_):
     # exit 1 = some detector skipped, the rest still printed (#3443)
     text = run("PAIN", PAIN_S, ok=(0, 1), info=info)
     for line in text.splitlines():
-        m = re.match(r"would raise (\S+)", line) or None
-        kind, key = "pain", None
-        if m:
-            key = "pain-" + m.group(1)
-        else:
-            m = re.match(r"open case (\S+)", line)
-            if m:
-                kind, key = "case", "case-" + m.group(1)
+        m = re.match(r"would raise (\S+)", line)
+        key = "pain-" + m.group(1) if m else None
         if key and key not in seen:
             seen.add(key)
-            out.append(row(key, kind, line.strip(), "pain pass"))
+            out.append(row(key, "pain", line.strip(), "pain pass"))
     if info["rc"]:
         skips = [l.strip() for l in info["err"].splitlines() if "skip" in l]
         out.append(row("feed-error-pain", "feed-error",
@@ -358,8 +352,8 @@ def hub_cases():
 
 def src_cases(_):
     """Open hub cases (card NU of #1728, #3361, delegate key dl-8dad4265).
-    src_pain matches "open case" lines that run-pain-detectors never
-    prints (decision 0069), so open cases come from the hub itself."""
+    run-pain-detectors never prints "open case" lines (decision 0069),
+    so open cases come from the hub itself."""
     try:
         if os.environ.get("PLANNER_FEED_CASES_CMD"):
             data = json.loads(run("CASES"))
