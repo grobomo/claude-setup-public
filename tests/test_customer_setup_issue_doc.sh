@@ -68,7 +68,7 @@ chk "change_summary.py holds change done" grep -q 'change done' "$CR/change_summ
 # #3721: record commands for the terms line and the consent line
 acc=$(awk '/^## Accepting the terms/{s=1;next} /^## /{s=0} s' "$PAGE")
 for t in record-terms-acceptance record-consent-acceptance; do
-  blk=$(awk -v t="$t" '/^```/{if(b){if(h)print;h=0;b=0}else{b=1;buf=""};next} b{ if(index($0,"tools/" t)==1)h=1 } b{print}' <<<"$acc")
+  blk=$(awk -v t="$t" '/^```/{if(b){if(h)printf "%s",buf;h=0;b=0}else{b=1;buf=""};next} b{ if(index($0,"tools/" t)==1)h=1; buf=buf $0 "\n" }' <<<"$acc")
   chk "$t block runs the tool" grep -q "^tools/$t" <<<"$blk"
   for f in --issue --log --line; do
     chk "$t block has $f, tool knows it" \
