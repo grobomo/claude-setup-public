@@ -74,8 +74,13 @@ with sync_playwright() as p:
     route_issue(page, base, 2, edit)
     wait_js(page, "document.getElementById('title').textContent.indexOf('Plan the long')>=0")
     wait_js(page, "!document.getElementById('sumb').hidden")
+    # real line height: a one-line probe with the title's font, not
+    # parseFloat(lineHeight), which is NaN for "normal" (#3855)
     lines = page.evaluate("(()=>{const h=document.getElementById('title');"
-                          "return Math.round(h.getBoundingClientRect().height/parseFloat(getComputedStyle(h).lineHeight||20))})()")
+                          "const p=document.createElement('span');p.textContent='x';"
+                          "p.style.cssText='position:absolute;visibility:hidden;width:auto;white-space:nowrap';"
+                          "h.appendChild(p);const lh=p.getBoundingClientRect().height;p.remove();"
+                          "return lh>0?Math.round(h.getBoundingClientRect().height/lh):0})()")
     check("title wraps to at least 5 lines", lines >= 5, lines)
     r = page.evaluate("(()=>{const b=document.getElementById('sumb').getBoundingClientRect();"
                       "const x=b.left+b.width/2,y=b.top+b.height/2;const e=document.elementFromPoint(x,y);"
