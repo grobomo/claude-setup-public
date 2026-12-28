@@ -1378,6 +1378,18 @@ def web_fetch(url):
         return 502, {"error": str(e)[:200]}
 
 
+def web_log_failure(text, line):
+    """#3820: the 'could not read' line goes in the chat log (sid "", like a
+    web answer) before the reply is sent, so a phone that closed the
+    socket still finds it on reload."""
+    fd = os.open(os.path.join(STATE, "receptionist-chats.jsonl"),
+                 os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": "",
+                            "q": text, "a": line, "routed": "", "tokens": 0,
+                            "web": True, "flags": [], "pics": []}) + "\n")
+
+
 def web_turn(text, url):
     """(http code, dict). The chat turn for a user message holding a link.
     Isolated (plan receptionist-web-lookup, step 2): no --resume (the
@@ -1501,6 +1513,7 @@ def chat(text, sid, pics=()):
                 res["sid"] = sid  # the caller's session stays as it was
             else:  # never silence: the chat shows "failed: <this line>"
                 res = {"error": "could not read that link: " + str(res.get("error", "lookup failed"))}
+                web_log_failure(text, res["error"])  # #3820: logged before the reply is sent
             return code, res
         os.makedirs(RECEPTION, exist_ok=True)
         saved = chat_save_pics(pics) if pics else []
@@ -6543,6 +6556,7 @@ $("qsend").onclick=ask;$("qclear").onclick=function(){$("q").value="";$("q").foc
 LINK_JS = r"""var LK=0;
 function lkel(t,c,x){var e=document.createElement(t);e.className=c;e.textContent=x;return e}
 function linkmenu(a,u){if(document.body.dataset.sum!="1")return;
+ a.style.webkitTouchCallout="none";a.oncontextmenu=function(e){e.preventDefault()};// #3820: no iPhone Safari link menu
  a.onclick=function(e){e.preventDefault();e.stopPropagation();var m=a.nextSibling;
   if(m&&m.className=="menu lmenu"){m.remove();return}m=lkel("span","menu lmenu","");
   function it(t,f){var i=lkel("button","",t);i.onclick=function(ev){ev.preventDefault();ev.stopPropagation();m.remove();f()};m.appendChild(i)}
@@ -6653,8 +6667,11 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("X-Warming", "1")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.end_headers()
+            self.wfile.write(b)
+        except (ConnectionError, TimeoutError):  # #3820: phone closed first; the reply is in the log
+            pass
 
     def redirect(self, loc, cookie=None):
         self.send_response(303)

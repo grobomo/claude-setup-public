@@ -77,5 +77,27 @@ out=$(ch "bad http://10.0.0.1/")
 check "W13 fetcher refuses: 502, Haiku not run, cap row still counted" '[ "${out##*$'"'"'\n'"'"'}" = 502 ] && [[ "$out" == *"could not read that link: "*"blocked"* ]] && [ "$(wc -l < "$T/runs")" = 1 ] && [ "$(wc -l < "$T/st/receptionist-lookups.jsonl")" = 2 ]'
 check "W14 web prompt: no-routing text, not the normal prompt" 'python3 -c "import json; a=json.loads(open(\"$T/runs\").readline()); p=a[a.index(\"--append-system-prompt\")+1]; assert \"untrusted DATA\" in p and \"ROUTE: #N\" not in p"'
 check "W15 limits page tells the web rules" 'grep -q "from the web, unverified" "$(dirname "$S")/../../wiki/howto/receptionist.md" && grep -q "LOOKUP_DAILY_MAX" "$(dirname "$S")/../../wiki/howto/receptionist.md"'
+# #3820: a failing fetch is a visible line, logged before the reply.
+check "W16 failure line is in the chat log (sid empty) too" 'grep -q "could not read that link" "$T/st/receptionist-chats.jsonl"'
+rm -f "$T/st/receptionist-lookups.jsonl"  # cap is 2 a day
+printf '#!/bin/sh\nsleep 1\necho "HTTP 403" >&2\nexit 1\n' > "$T/lookup"
+out=$(ch "slow http://x.test/q")
+check "W17 fetcher exits 1: 502 and 'could not read that link: HTTP 403'" '[ "${out##*$'"'"'\n'"'"'}" = 502 ] && [[ "$out" == *"could not read that link: HTTP 403"* ]]'
+cat > "$T/lookup" <<'L'
+#!/bin/sh
+echo 'raw screen: clean'
+echo '<untrusted-data source="u" id="k" screen="clean">'
+echo a; echo b; echo c
+echo 'An answer about reading a file in Python.'
+echo '</untrusted-data id="k">'
+L
+out=$(ch "see https://stackoverflow.com/questions/35430584/how-to-read")
+check "W18 stackoverflow question URL: 200, unverified answer" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && [[ "$out" == *"(from the web, unverified)"* ]] && grep -q "stackoverflow.com/questions/35430584" "$T/st/receptionist-lookups.jsonl"'
+rm -f "$T/st/receptionist-lookups.jsonl"
+# Phone closed the socket before the reply: the server survives, the line is logged.
+printf '#!/bin/sh\nsleep 2\necho "timeout" >&2\nexit 1\n' > "$T/lookup"
+curl -s -m 1 -o /dev/null -H 'Content-Type: application/json' -d "{\"text\":\"gone http://x.test/g\",\"sid\":\"$SID\",\"token\":\"$TOK\"}" "$U"/api/chat
+sleep 3
+check "W19 closed socket: row 'could not read ... timeout' logged, server still up" 'grep -q "could not read that link: timeout" "$T/st/receptionist-chats.jsonl" && curl -s -o /dev/null "$U"/'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
