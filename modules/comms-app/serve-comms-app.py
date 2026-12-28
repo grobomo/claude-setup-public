@@ -6775,7 +6775,6 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/app.css":
                 return self.out(200, CSS, "text/css")
             if p == "/api/wiki-comments":  # #1616: ?page=PATH.md
-                import urllib.parse
                 pg = urllib.parse.parse_qs(self.path.partition("?")[2]).get("page", [""])[0]
                 err, c = wiki_comments.check({"page": pg, "exact": "x", "text": "x"})
                 if err:

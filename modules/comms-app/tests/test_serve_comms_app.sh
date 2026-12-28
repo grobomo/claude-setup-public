@@ -53,6 +53,7 @@ export PAIN_REPORT_JSON=$T/report.json  # #3239
 export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #1149: worker-alarm must not read live state (its STATE ignores STATE_DIR)
 export XDG_STATE_HOME=$T/xdg ROUTE_DB=$T/st/routes.db WORKER_STATUS_DIR=$T/wstatus ALARM_PRS_CMD="echo []" ALARM_STATE=$T/st/worker-alarm.json ALARM_LOG=$T/st/worker-alarm.log
+export PAIN_CMD=true  # #3813: worker-alarm show raises pain for the planted old PR; fake it (#1999)
 # #1185: plant, BEFORE the server starts, a fake gh (one old PR) on
 # PATH and a stale status file where the tool reads it; the WA tests
 # then prove the isolation above (part4.sh)
