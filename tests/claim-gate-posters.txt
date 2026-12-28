@@ -66,3 +66,4 @@ modules/runner/start-planner-run|via-secretary|plan post: gated L4 planner voice
 tools/follow-up|via-secretary|posts with secretary say --as 'L4 service', gated there; fixed "[follow-up] met/missed" line built by the script; it carries the check exit code and kept output as its evidence (#3522)
 modules/runner/post-plan-to-log-issue|via-secretary|plan text and "Plan log: #M" go through secretary say; gh issue create only makes the empty per-P0 log issue (#3684)
 tools/post-p0-card-events|via-secretary|notes post with secretary say, gated there (#3685)
+tools/push-and-open-pr|exempt|fixed title and body from the caller; opens the PR as the worker, no result claim (#3752)

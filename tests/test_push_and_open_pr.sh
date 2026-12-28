@@ -5,7 +5,7 @@ T=$PWD/tools/push-and-open-pr
 pass=0 fail=0
 ok() { echo "PASS  $1"; pass=$((pass+1)); }
 no() { echo "FAIL  $1"; fail=$((fail+1)); }
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d); export TMPDIR=$W; trap 'rm -rf "$W"' EXIT
 mkdir "$W/bin"
 cat > "$W/bin/gh" <<'GH'
 #!/bin/bash
