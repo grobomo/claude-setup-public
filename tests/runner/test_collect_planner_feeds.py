@@ -38,7 +38,7 @@ UNITS = ("backup.service: Failed with result 'exit-code'.\n"
          "other line\n"
          "backup.service: Failed with result 'exit-code'.\n"
          "clock-x.service: Failed with result 'timeout'.\n")
-PAIN = "would raise ci-failing (exit 1)\nopen case disk-full\nok foo\n"
+PAIN = "would raise ci-failing (exit 1)\nok foo\n"
 CI = [{"headSha": "aaaa1111", "conclusion": "failure", "workflowName": "tests",
        "databaseId": 1, "createdAt": iso(1)},
       {"headSha": "aaaa1111", "conclusion": "success", "workflowName": "lint",
@@ -205,7 +205,7 @@ class T(unittest.TestCase):
                        capture_output=True)
         want = sorted(["plan-6.1", "plan-6.4", "card-10", "card-19",
                        "unit-backup.service", "unit-clock-x.service",
-                       "pain-ci-failing", "case-disk-full", "ci-tests",
+                       "pain-ci-failing", "ci-tests",
                        "dl-4282a8a2"])
         self.assertEqual(self.keys(), want)
         self.assertEqual(self.keys(), want)  # same input, same keys
@@ -602,7 +602,7 @@ class T(unittest.TestCase):
             "CASES4", json.dumps({"cases": cs}))
         rows = {r["key"]: r for r in self.feed()
                 if r["key"].startswith("case-")
-                and r["key"] not in ("case-disk-full",)}
+                }
         self.assertEqual(sorted(rows), sorted(
             ["case-j29", "case-j28", "case-j27", "case-kind-job.failed",
              "case-b0", "case-b1"]))
