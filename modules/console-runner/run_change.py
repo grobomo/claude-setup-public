@@ -37,7 +37,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from console_runner import AuditLog, Runner, Signalled, Stop, verify_chain  # noqa: E402
-from run_survey import fill_provider, make_sink  # noqa: E402
+from run_survey import fill_provider, make_sink, provider_problem  # noqa: E402
 
 
 def change_line(server_id, key):
@@ -98,6 +98,10 @@ def main(argv):
     if any(getattr(a, n) is None for n in need) or \
             a.driver not in ("fake", "playwright"):
         print("missing or bad option", file=sys.stderr)
+        return 2
+    bad = provider_problem(a.provider)
+    if bad:
+        print(bad, file=sys.stderr)
         return 2
     try:
         last = check_survey(a.survey, a.server_id, a.ip, a.hostname)
