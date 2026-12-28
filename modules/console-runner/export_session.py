@@ -9,8 +9,8 @@ shots/NNNN.txt a log line names and SHA256SUMS (`sha256sum -c` format).
 The same session always gives the same bytes. Last stdout line:
   export ok SHA256_OF_FILE
 Exit 0 good; 2 on bad usage, a broken hash chain, a symlink anywhere
-in DIR, a missing or oddly named shot, or an --out that already exists
-(nothing is written then). It never changes DIR and never overwrites.
+in DIR, a missing or oddly named shot, an --out that already exists
+or an --out inside the repo tree, #3850 (nothing is written then). It never changes DIR and never overwrites.
 """
 import argparse
 import gzip
@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from console_runner import verify_chain  # noqa: E402
 
+REPO = os.path.realpath(os.path.join(HERE, "..", ".."))
 SHOT = re.compile(r"^shots/[0-9]{4}\.txt$")
 
 
@@ -72,6 +73,13 @@ def build(files):
     return buf.getvalue()
 
 
+def refuse_in_repo(path):
+    """ValueError if path would land inside the repo tree (#3850)."""
+    parent = os.path.realpath(os.path.dirname(os.path.abspath(path)))
+    if os.path.commonpath([parent, REPO]) == REPO:
+        raise ValueError("out is inside the repo: %s" % path)
+
+
 def write_new(path, data):
     """Create path with data; ValueError if it exists (no overwrite)."""
     if os.path.lexists(path):
@@ -102,6 +110,7 @@ def main(argv):
     except SystemExit:
         return 2
     try:
+        refuse_in_repo(a.out)
         if os.path.lexists(a.out):
             raise ValueError("out already exists: %s" % a.out)
         data = build(collect(a.session))
