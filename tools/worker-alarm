@@ -1210,7 +1210,7 @@ def due(now, a, st, repeat):
 
 
 
-def pain(k, line, now):
+def pain(k, line, now, tmo=20):
     """#1988: raise pain for a printed OLD PR, STUCK PR, LOW-BUSY fleet or
     ALL IDLE line (#3509: and LOW-SUPPLY). Kind, source, subject, severity: tests/pain/rca-signals.json
     0029, 0027, 0021. Key per event so a repeat line stores once. Best
@@ -1230,12 +1230,12 @@ def pain(k, line, now):
     try:
         subprocess.run(c + ["--severity", "2", "--retry-s", "0", "--text", line[:200]],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=20)
+                       stderr=subprocess.DEVNULL, timeout=tmo)
     except Exception:  # noqa: BLE001 -- pain is best effort
         pass
 
 
-def master_log(kind, level, key, line):
+def master_log(kind, level, key, line, tmo=20):
     """#2899: one master-log line (part alarms, subject = alarm key).
     Best effort: a broken or missing master-log never changes the
     output, the exit code or the saved state. MASTER_LOG_CMD: tests."""
@@ -1243,7 +1243,7 @@ def master_log(kind, level, key, line):
     try:
         subprocess.run([cmd, "add", "alarms", kind, str(level), key, line[:200]],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=20)
+                       stderr=subprocess.DEVNULL, timeout=tmo)
     except Exception:  # noqa: BLE001 -- logging is best effort
         pass
 
@@ -1296,16 +1296,27 @@ def run(a, sp):
         if k == "router:off" and a == []:
             continue  # off on purpose: only `show` says so
         firing = True
+        was = e.get("raised")
         if a == ["show"]:
             print(line)
+            if not was:
+                # #3813: once per episode (the stamp goes when the alarm
+                # clears); short timeouts so show never hangs
+                e["raised"] = now
+                master_log("alarm.fired", 2, k, line, 5)
+                pain(k, line, now, 5)
         elif now - e["shown"] >= repeat:
             # #2942: first sight fires; each later repeat is alarm.open
-            master_log("alarm.fired" if not e["shown"] else "alarm.open",
+            # (#3813: not when `show` already raised this episode)
+            first = not e["shown"]
+            master_log("alarm.fired" if first and not was else "alarm.open",
                        2, k, line)
             e["shown"] = now
+            e["raised"] = e.get("raised") or now
             print(line)
             log(line)
-            pain(k, line, now)
+            if not (first and was):
+                pain(k, line, now)
     # #707: `show` saves too (it is the only caller now); else every
     # call is first sight and no alarm with a threshold ever shows.
     # It never sets `shown` or logs, so it cannot eat a `check` repeat.

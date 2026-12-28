@@ -30,6 +30,7 @@ One directory per module of the rebuild (part of #1728). Each bullet names the m
 - `restore/`: the VPS backup receiver and take-back. [README](restore/README.md)
 - `review-agent/`: briefs for PRs that wait on the manager. [README](review-agent/README.md)
 - `runner/`: runs one hub task at a time as a `claude -p` session. [README](runner/README.md)
+- `searxng/`: runs a pinned SearXNG metasearch container, rootless, on localhost only (#151).
 - `security/`: parts that stop Claude changing the server or reading secrets. [README](security/README.md)
 - `social-secretary/`: who is due for a talk, from friend notes. [README](social-secretary/README.md)
 - `sync/`: follows hub task state and moves board cards. [README](sync/README.md)

@@ -1,7 +1,7 @@
 # How to run an assisted console session (#3518)
 <!-- Index: Assisted console run: VPS B steps in run order, each with Check and Undo (#3518, pin of #1199) -->
 
-The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Steps 4, 6 and 7 also have a `Send:` line (the message for the customer, as a quote block) and a `Where:` line (where it goes). Each step has a command block (steps 4 and 10 have two; at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs the user and manager": a worker never runs it. The gsu part of the install is a separate steps file (#3512). Placeholders in angle brackets: never write a real address, key or credential on this page.
+The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Steps 4, 6, 7 and 11 also have a `Send:` line (the message for the customer, as a quote block) and a `Where:` line (where it goes). Each step has a command block (steps 4 and 10 have two; at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs the user and manager": a worker never runs it. The gsu part of the install is a separate steps file (#3512). Placeholders in angle brackets: never write a real address, key or credential on this page.
 
 Run the scripts from `modules/console-runner` (installed copy: `/usr/local/lib/console-runner`).
 
@@ -170,6 +170,9 @@ python3 -I export_session.py \
 Needs the user and manager: root reads the session dir (the runner makes it mode 0700). Run it once for the survey session and once for the change session, then give the customer both files.
 Check: exit 0 and the last stdout line is `export ok SHA256` (SHA256 = the sha256 of the archive); the customer checks the file against it. Exit 2 (a broken chain, a symlink, a missing shot or an `--out` that exists) writes no file.
 Undo: remove the `--out` file; the session dir is never changed.
+Send: both export files, then this message.
+> Here are the two export files: <survey-file> (export ok <survey-sha256>) and <change-file> (export ok <change-sha256>). Check each file against its value. To change your provider password after the session, see customer-undo-assisted-session.md.
+Where: the customer's private setup issue (<setup-issue-link>), never the public repo.
 
 ### 12. Delete the credential
 

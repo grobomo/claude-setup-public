@@ -22,7 +22,7 @@ Source note: the card asks for the steps of the 2-part planning digest on #1728.
 
 ## Choosing work
 
-- Stop the bleeding first: an item that stops harm now (`bleed: true`) goes before the long-term fix. Example: main CI is red on every push, so a card that fixes the failing test comes before the next plan step.
+- Stop the bleeding first: an item that stops harm now (`bleed: true`) goes before the long-term fix. Bleed only orders the items: never write it in a title or any text. Example: main CI is red on every push, so a card that fixes the failing test comes before the next plan step.
 - One worker per card: each item is one card a single worker can finish in one PR. Example: a plan step with a tool, its test and a unit draft and a README is one card; a step that also needs a deploy is split.
 - No two cards on one file: two items in one list never share a file. Example: two steps both edit `tools/route-start`, so the second waits for the next run.
 - Carry or file now: a fact seen while planning is either an item in this list (or a `pain` item) or is dropped on purpose; never "later". Example: a failed unit row that no item covers becomes a `pain` item, not a note in the head.
