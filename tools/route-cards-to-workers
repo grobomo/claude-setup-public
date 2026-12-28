@@ -4407,6 +4407,10 @@ class Router:
             body, labs = self.twin_kept.get(t, (None, None))
             if body is None:
                 continue
+            try:
+                w = int(w)  # #3766: kept as a number, like the answer's #N
+            except (TypeError, ValueError):
+                pass
             rows.append({"head": head, "title": t, "twin": w, "body": body, "labs": labs,
                          "t": was.get(t, int(time.time()))})
         try:
@@ -4448,7 +4452,11 @@ class Router:
                 stamped = True
                 continue
             named = {int(x) for x in re.findall(r"#(\d+)", ans)}
-            if named and r["twin"] not in named:
+            try:
+                twin_n = int(r["twin"])  # #3766: a kept '11' equals the answer's #11
+            except (TypeError, ValueError):
+                twin_n = None  # not a number: never named, the old drop path
+            if named and twin_n not in named:
                 # #3719: 'not-twin #N' names the twins; this row's twin is not named
                 print(f"twin: drop {r['title']} (not-twin names #{sorted(named)}, not #{r['twin']})")
                 stamped = True
