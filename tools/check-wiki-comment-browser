@@ -1,0 +1,17 @@
+#!/bin/sh
+# check-wiki-comment-browser (#1616): run the wiki comment flow in a real
+# Chromium (the #187 browser image, via check-comms-app-browser --run).
+# Renders a small sample wiki into modules/comms-app/tests/_wiki-sample
+# (removed on exit), then runs tests/check-wiki-comment-browser.py.
+# Usage: tools/check-wiki-comment-browser OUT_DIR   (OUT_DIR empty or new;
+# gets the phone-width screenshots). Exit codes: those of --run.
+set -u
+R=$(cd "$(dirname "$0")/.." && pwd)
+O=${1:?usage: check-wiki-comment-browser OUT_DIR}
+S=$R/modules/comms-app/tests/_wiki-sample
+W=$(mktemp -d)
+trap 'rm -rf "$S" "$W"' EXIT INT TERM
+printf '# Home\nSee [plan](plan.md).\n' > "$W/README.md"
+printf '# Plan\n## One\nFirst para of text here.\n\n## Two\nSecond para of the plan has words.\n\nThird para to double tap on.\n' > "$W/plan.md"
+python3 "$R/modules/wiki-viewer/render-wiki-as-html.py" "$W" "$S" >/dev/null || exit 2
+"$R/tools/check-comms-app-browser" --run modules/comms-app/tests/check-wiki-comment-browser.py "$O"

@@ -302,6 +302,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `queue_order.py`: card order in the list.
 - `repeat_ids.py`: repeated card ids.
 - `session_restore.py`: session restore.
+- `wiki_comments.py`: comments on wiki text.
 - `deck.js`: the phone page script.
 - `pin-browser-tar.sh`: pins the browser image tar.
 - `comms-app.service`: the live app unit.

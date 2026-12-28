@@ -1,0 +1,4 @@
+# Lesson: anchor a comment to the selected text (exact + prefix + suffix), and keep it in the comment body (#1616)
+Topics: comms-app wiki-and-docs
+
+Line numbers and headings break when a page is edited; a W3C TextQuoteSelector {exact, prefix, suffix} survives. Keep it in a hidden `<!-- wiki-quote:{json} -->` marker in the GitHub comment itself: no database, and the comment is still readable on GitHub. Gotchas: escape `>` and `--` in the JSON so user text cannot end the HTML comment; read the LAST marker so typed text cannot fake one; build the page's text the same way (concatenated text nodes) when you record and when you search, or offsets drift. No JS engine or browser runs on a worker here, so browser code ships with a stub-server browser check (`tools/check-wiki-comment-browser`) that the manager runs.

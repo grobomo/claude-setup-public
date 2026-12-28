@@ -125,7 +125,7 @@ def sidebar(all_pages, titles, current, private=()):
     return "\n".join(out)
 
 
-def page(title, body, side, depth, footer):
+def page(title, body, side, depth, footer, src=""):
     up = "../" * depth
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -136,7 +136,7 @@ def page(title, body, side, depth, footer):
 <link rel="stylesheet" href="{up}wiki.css"></head>
 <body><input type="checkbox" id="menu"><label for="menu" class="burger">Menu</label>
 {side}
-<main><h1 class="title">{html.escape(title)}</h1>
+<main data-page="{html.escape(src, quote=True)}"><h1 class="title">{html.escape(title)}</h1>
 <div class="from">From {html.escape(SITE)}</div>
 {body}
 <footer>{footer}</footer></main>
@@ -203,7 +203,7 @@ def render(wiki, out, source_url="", private_dir=""):
         dest = os.path.join(out, html_name(p))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
-            f.write(page(titles[p], body, sidebar(all_pages, titles, p, private), p.count("/"), footer))
+            f.write(page(titles[p], body, sidebar(all_pages, titles, p, private), p.count("/"), footer, p))
         plain = re.sub(r"<[^>]+>", " ", body)
         index.append({"u": html_name(p), "t": titles[p], "x": html.unescape(" ".join(plain.split()))[:20000]})
     with open(os.path.join(out, "search.json"), "w", encoding="utf-8") as f:

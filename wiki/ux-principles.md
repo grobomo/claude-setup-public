@@ -270,3 +270,8 @@ Test: [test_approval_queue_totp.sh](../tests/test_approval_queue_totp.sh) cases 
 Open receptionist questions and tasks show as a row of small boxes along the top of the chat. The row is at most 20% of the screen height (390x844), scrolls sideways inside itself, and takes no space when there are none, so reading room is never lost. A box goes away when L4 answers. Tapping a box shows the ask, the last activity time and what or who it waits on; it closes by an x (44 px target) at top right, a tap outside, or a swipe down.
 
 Test: [test_sticky_notes.py](../modules/comms-app/tests/test_sticky_notes.py): 2 notes give 2 boxes in order, an answer removes its box, the CSS keeps `max-height:20dvh` and a hidden empty row, the three ways to close are wired. Mutation: `run-mutation` dropping the done filter FAILS the box-gone case.
+
+## Comment on text with the phone's own select (#1616)
+<!-- Index: UX principle: comment on selected text with native select -->
+
+Use the browser's native selection (`selectionchange`) and show one floating "Comment" button (44 px) while text is selected; add a double tap that selects the block. Do not build custom handles: they fight the OS menu. Keep `touch-action: manipulation` on the text so a double tap does not zoom. Store the anchor as the selected text (W3C TextQuoteSelector, [spec](https://www.w3.org/TR/annotation-model/#text-quote-selector)), not a line number: it survives edits elsewhere on the page, and a quote that no longer matches is listed, never dropped. Test: select text, tap Comment, send, reload: the quote is highlighted; edit the quote: it moves to "Comments on changed text". Real-phone check (iOS Safari, Android Chrome) still open: see the PR for #1616.

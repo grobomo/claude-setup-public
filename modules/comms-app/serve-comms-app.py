@@ -171,7 +171,7 @@ LIVE_STALE = 15  # seconds without a frame = "Browser off"
 # #69 c: private copy of the wiki (static HTML from modules/wiki-viewer),
 # only reachable where this app is (the WireGuard address).
 WIKI = os.environ.get("WIKI_HTML", os.path.expanduser("~/.local/share/claude-setup/wiki-html"))
-WIKI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'"
+WIKI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'"
 SKETCH_REPO = os.environ.get("SKETCH_REPO", "")
 # #68: repos whose Actions runs may wait for the user's approval
 # (environment with a required reviewer); the list shows a button
@@ -1595,6 +1595,7 @@ import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
 import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
+import wiki_comments  # noqa: E402  #1616: comment on selected wiki text
 import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
@@ -1972,7 +1973,7 @@ AUDIT_PAGE = 50
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
-    "feedread": "Read an update", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
+    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
@@ -6756,6 +6757,20 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, SKETCH_JS, "text/javascript")
             if p == "/app.css":
                 return self.out(200, CSS, "text/css")
+            if p == "/api/wiki-comments":  # #1616: ?page=PATH.md
+                import urllib.parse
+                pg = urllib.parse.parse_qs(self.path.partition("?")[2]).get("page", [""])[0]
+                err, c = wiki_comments.check({"page": pg, "exact": "x", "text": "x"})
+                if err:
+                    return self.out(400, '{"error":"bad page"}')
+                n = wiki_comments.card_for(pg, wiki_comments.default_issue())
+                cs = []
+                if n:
+                    try:
+                        cs = wiki_comments.parse(gh(f"repos/{REPO}/issues/{n}/comments?per_page=100") or [], pg)
+                    except RuntimeError:
+                        cs = []
+                return self.out(200, json.dumps({"token": TOKEN, "n": n, "comments": cs}))
             if p.startswith("/wiki/"):
                 f = wiki_file(p[len("/wiki/"):])
                 if not f:
@@ -6895,7 +6910,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.login_post()
             if not self.gate(self.path):
                 return
-        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes",
+        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
@@ -7240,6 +7255,21 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(502, json.dumps({"error": str(e)}))
             self.audit("unreact" if rid else "react", num)
             return self.out(200, json.dumps({"ok": True, "removed": bool(rid)}))
+        if self.path == "/api/wiki-comment":  # #1616: selected wiki text -> card comment
+            err, c = wiki_comments.check(d)
+            if err or is_claude(c["text"]):
+                return self.out(400, json.dumps({"error": err or "empty"}))
+            num = wiki_comments.card_for(c["page"], wiki_comments.default_issue())
+            if not num:
+                return self.out(404, '{"error":"no card for this page"}')
+            try:
+                gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments",
+                   data={"body": tagged(self.client_address[0], wiki_comments.build_body(c))})
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            mark_answered(num)
+            self.audit("wiki-comment", num)
+            return self.out(200, '{"ok":true}')
         text, num = str(d.get("text", "")).strip(), d.get("n")
         if not text or not isinstance(num, int) or is_claude(text):
             return self.out(400, '{"error":"empty"}')
