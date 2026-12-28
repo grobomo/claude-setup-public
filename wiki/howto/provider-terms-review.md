@@ -42,6 +42,18 @@ DATE point N yes|no
 URL clause CLAUSE
 ```
 
+Check the record (read-only, writes no file):
+
+```
+tools/check-provider-terms-review \
+  RECORD
+```
+
+It prints `terms review ok 7 points Y yes`, plus `no:` and the
+point numbers answered no (follow their "If no:" lines). A
+missing point, an answer that is not yes or no, or a point
+without its URL line exits 2 with one line naming the point.
+
 ## Sources
 
 - Provider terms of service and acceptable use policy: the customer's provider, read on the day (point 6).

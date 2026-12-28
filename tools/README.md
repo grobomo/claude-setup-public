@@ -54,6 +54,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
 - `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
 - `check-console-provider`: check a console provider profile JSON against every key the runner reads
+- `check-provider-terms-review`: check a provider terms review record answers points 1 to 7, each with a URL clause line
 - `check-claims`: Haiku claim check for a reply before it is posted
 - `check-comms-app-browser`: run the comms-app browser check before you push
 - `check-container-exec`: check rootless podman can exec a script from a bind mount
