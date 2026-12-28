@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034
 # #3633: the vps_remote_workers role installs podman and gives every
 # roster worker a subuid and subgid range (static check; the apply
 # runs in modules/vps-builder/tests/test_vps_remote_workers.sh).
