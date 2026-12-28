@@ -103,7 +103,7 @@ start-console-session.sh change \
 
 Needs the user and manager: root, and the live credential from step 3 is in use.
 Check: exit 0 and a last audit line that ends the change; exit 2 means a wrong line or survey: nothing clicked or typed.
-Undo: the customer removes the added key in their provider console (see Open).
+Undo: the customer removes the key and the access by hand: [customer-undo-assisted-session.md](customer-undo-assisted-session.md).
 
 ### 9. Get the customer's change done line
 
@@ -173,6 +173,5 @@ Undo: none for a removed dir; the dry run is how you check first.
 
 No script covers these yet:
 
-- Removing the added SSH key at the provider (step 8 Undo): the customer does it by hand.
 - Fetching the received syslog copy from the log host for step 10.
 - Sending the survey summary and relaying the customer's lines (steps 4, 6, 7): by hand.
