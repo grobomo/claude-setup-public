@@ -1,5 +1,5 @@
-# 0255: Planner Plans go on one plan-log issue per P0 card (#3684)
-<!-- Index: 0255 Planner Plans post on a plan-log issue per P0 card, not on the P0 -->
+# 0256: Planner Plans go on one plan-log issue per P0 card (#3684)
+<!-- Index: 0256 Planner Plans post on a plan-log issue per P0 card, not on the P0 -->
 Topics: workers
 
 Status: accepted (manager decides, decision 0069; card #3684, part of #1728)
