@@ -476,6 +476,16 @@ def comment_blocks(text):
     return ["[comment by " + b for b in text.split("\n[comment by ")[1:]]
 
 
+USER_BLOCK = re.compile(
+    r"\[comment by [^\]\n]*\]\n(OWN WORDS[^\n]*\n)?\[user\d+\] ")
+
+
+def is_user_item(b):
+    """Card PU-user (#3606, #1728): a by-you reaction, or a [userN]
+    block (alone or after the OWN WORDS line of a quoting reply)."""
+    return "by you" in b or bool(USER_BLOCK.match(b))
+
+
 def write_feed(path, cards, p0, now):
     """#3348: card rows, feeds, newest comments and user items in one
     file the planner reads. Returns the set of card numbers listed."""
@@ -519,7 +529,7 @@ def write_feed(path, cards, p0, now):
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         blocks = []
     blocks = [cut_block(b) for b in blocks]
-    user = [b for b in blocks if "by you" in b][-10:]
+    user = [b for b in blocks if is_user_item(b)][-10:]
     newest = blocks[-COMMENTS_KEPT:]
 
     def text():
