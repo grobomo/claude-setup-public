@@ -286,5 +286,7 @@ fi
 tm set-option -w -t "$S" remain-on-exit on 2>/dev/null || true
 echo "$now" > "$STATE/claude-work.started"  # #1614: for note_exit
 sleep "${START_SETTLE:-2}"  # #1356: tests shorten this
+# #1631: keep Now filled until the fresh session names its card (best effort).
+timeout 40 "${DOING_CMD:-$(dirname "$0")/../../../tools/doing}" "admin fresh session started" >/dev/null 2>&1 || true
 if alive; then log "STARTED${BYHAND:+ by hand}: tmux session '$S' ($CL, fresh session)"; finish 0
 else note_exit || true; log "ERROR: session '$S' ended at once; check $CL"; exit 1; fi
