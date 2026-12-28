@@ -99,16 +99,16 @@
   ansible.builtin.package:
     name: "{{ 'cron' if (ansible_os_family | default('')) == 'Debian' else 'cronie' }}"
     state: present
-  when: not vps_log_crontab.stat.exists and not ansible_check_mode
+  when: vps_log_retention_cron | bool and not vps_log_crontab.stat.exists and not ansible_check_mode
 
 - name: Would install cron and set up the daily prune (dry run)
   ansible.builtin.debug:
     msg: "Would install cron and set up the daily prune (dry run)."
   changed_when: true
-  when: not vps_log_crontab.stat.exists and ansible_check_mode
+  when: vps_log_retention_cron | bool and not vps_log_crontab.stat.exists and ansible_check_mode
 
 - name: Daily prune of old received console-runner logs
-  when: vps_log_crontab.stat.exists or not ansible_check_mode
+  when: vps_log_retention_cron | bool and (vps_log_crontab.stat.exists or not ansible_check_mode)
   ansible.builtin.cron:
     name: prune received console-runner logs
     cron_file: vps-log-retention

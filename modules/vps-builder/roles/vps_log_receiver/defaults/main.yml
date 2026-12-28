@@ -8,3 +8,5 @@ vps_log_manage_firewall: true
 # in wiki/legal/consent-profiles/ (#3825, pin of #1199); a test
 # keeps the two equal.
 vps_log_retention_days: 30
+# false skips the cron job and its package (tests that run without root).
+vps_log_retention_cron: true
