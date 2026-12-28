@@ -7,6 +7,8 @@ step key per standby worker.
 
 Prints one "WORKER KEY" line per worker that got a key, and records
 each claim in the claims file (JSON lines {key, worker, t}).
+A worker named N times gets up to N keys, one claim row each
+(#3787: route-start --split asks for several keys this way).
 A key is free when it is a delegate row of the planner feed and:
   - no claim younger than P0_STEP_LEASE_S (default 3600) holds it,
   - no other feed row (title or fact) names it,

@@ -6,7 +6,7 @@ Topics: workers
 Decision: 0249 (planner supply past one draft). Code: `modules/runner/p0_step.py` (the picker) and `p0_step_key` in `tools/route-start` (the caller).
 
 ## What it does and when it runs
-Under a P0 (all workers want cards) one planner draft is too slow. So `route-start --split CARD MAX` (split runs only, nothing else calls it) asks `p0_step.py pick` for one free `delegate` step key for that worker and puts it in the split prompt ("Your step key: KEY"). Each standby worker gets a different key, so no two workers file a card for the same step.
+Under a P0 (all workers want cards) one planner draft is too slow. So `route-start --split CARD MAX` (split runs only, nothing else calls it) asks `p0_step.py pick` for up to N free `delegate` step keys for that worker and puts each in the split prompt ("Your step key: KEY", with its Request text). N = min(MAX, `P0_STEP_KEYS_MAX`, default 3), at least 1 (#3787). One key gives the old one-card line; two or more give a "Your step keys" header and one line per key. Each key gets its own claim row. Each standby worker gets a different key, so no two workers file a card for the same step.
 
 A key is free when it is a delegate row of the planner feed and:
 - no claim younger than the lease holds it,
@@ -18,6 +18,7 @@ A key is free when it is a delegate row of the planner feed and:
 - `P0_STEP_FEED`: the planner feed (JSON lines). Default in route-start: the file named in `STATE_DIR/planner-feed.path`, else `planner-feed.jsonl` in `PLANNER_STATE_DIR` (default `~/.local/state/planner-run`).
 - `P0_STEP_CLAIMS`: the claims file. Default: `p0-step-claims.jsonl` in `PLANNER_STATE_DIR`.
 - `P0_STEP_TICKS`: the planner ticks file. Default: `planner-ticks.jsonl` in `PLANNER_STATE_DIR`.
+- `P0_STEP_KEYS_MAX`: most keys one split run claims (#3787). Default 3. A bad value counts as 3.
 - `P0_STEP_LEASE_S`: seconds a claim holds its key. Default 3600. A bad value falls back to 3600.
 
 ## Read the claims file
