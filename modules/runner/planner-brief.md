@@ -30,8 +30,9 @@ in the prompt, 1 to 10):
 - An item made from a delegate feed row (kind delegate, key dl- plus 8 hex) uses that row's key as its step, never a new short name.
 - files: every file the card changes.
 - accept: the acceptance line ("Done when ...").
-- bleed: true for a stop-the-bleeding step (stops the harm now), false
-  for the long-term fix. Stop-the-bleeding comes first.
+- bleed: true for a step that stops harm now, false for the long-term
+  fix. Bleed only orders the items (bleed first); never write it in a
+  title or any text.
 - adopt: instead of a new card, the number of an existing card that
   is a card row in the feed. Any other number is dropped.
 - pain: a fact that hurts the pipeline. It is logged, not posted.
