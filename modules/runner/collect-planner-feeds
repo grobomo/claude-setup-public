@@ -58,7 +58,12 @@ Sources, each one replaceable command (env, run without a shell):
             planner-ticks.jsonl (default ~/.local/state/planner-run,
             the planner's own folder, not STATE_DIR) with
             result "posted" is left out too
-            (same rule as modules/runner/p0_step.py); rows with
+            (same rule as modules/runner/p0_step.py) while that row
+            is younger than PLANNER_POSTED_HOLD_S (default 3600,
+            #3751; no "t" counts as new); after it, the key is
+            offered again unless a card title names it. A key with
+            2+ posted rows stays out and gives one row
+            "feed-dropped KEY: posted 2x, no card"; rows with
             another result, bad lines or no file leave it in.
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
@@ -415,9 +420,10 @@ def src_ci(_):
 
 
 def posted_keys():
-    """Keys in the keys list of a posted row of planner-ticks.jsonl,
+    """{key: [count, newest t]} of the posted rows of planner-ticks.jsonl,
     read from PLANNER_STATE_DIR (default ~/.local/state/planner-run)."""
-    out = set()
+    out = {}
+    now = time.time()
     pdir = (os.environ.get("PLANNER_STATE_DIR")
             or os.path.expanduser("~/.local/state/planner-run"))
     try:
@@ -430,7 +436,12 @@ def posted_keys():
                     continue
                 if isinstance(r, dict) and r.get("result") == "posted" \
                         and isinstance(r.get("keys"), list):
-                    out.update(str(k) for k in r["keys"])
+                    t = r.get("t")
+                    t = t if isinstance(t, (int, float)) else now
+                    for k in {str(k) for k in r["keys"]}:
+                        c = out.setdefault(k, [0, t])
+                        c[0] += 1
+                        c[1] = max(c[1], t)
     except OSError:
         pass
     return out
@@ -457,7 +468,20 @@ def src_delegate(state):
             out[d["key"]] = row(d["key"], "delegate", d["text"],
                                 "delegate.jsonl")
     posted = posted_keys()
-    return [r for k, r in out.items() if k not in posted]
+    try:
+        hold = float(os.environ.get("PLANNER_POSTED_HOLD_S", "3600"))
+    except ValueError:
+        hold = 3600.0
+    now, res = time.time(), []
+    for k, r in out.items():
+        n, t = posted.get(k, (0, 0))
+        if n >= 2:
+            res.append(row("feed-dropped-" + k, "feed-dropped",
+                           "feed-dropped %s: posted %dx, no card" % (k, n),
+                           "planner-ticks.jsonl"))
+        elif n == 0 or now - t >= hold:
+            res.append(r)
+    return res
 
 
 SOURCES = (("plan", src_plan), ("cards", src_cards), ("units", src_units),

@@ -23,7 +23,7 @@ dup=$(grep -o '"key": "[^"]*"' "$C" | sort | uniq -d | wc -l)
 # 3: titles and posted ticks exclude
 : > "$C"; rm -f "$C.counts"
 { cat "$T/feed"; echo '{"key":"card-9","kind":"card","title":"x dl-k1 y","fact":""}'; } > "$T/f3"
-echo '{"t":1,"result":"posted","keys":["dl-k2"]}' > "$T/ticks"
+echo "{\"t\":$(date +%s),\"result\":\"posted\",\"keys\":[\"dl-k2\"]}" > "$T/ticks"  # fresh: inside PLANNER_POSTED_HOLD_S (#3751)
 r=$(python3 -I "$P" pick --workers a,b,c,d,e --feed "$T/f3" --claims "$C" --ticks "$T/ticks")
 echo "$r" | grep -qE 'dl-k1$|dl-k2$' && no "3 excluded key picked: $r" \
   || { [ "$(echo "$r" | wc -l)" = 4 ] && ok "3 named/posted keys skipped" || no "3 count: $r"; }

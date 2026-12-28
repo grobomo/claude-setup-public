@@ -12,7 +12,11 @@ A key is free when it is a delegate row of the planner feed and:
   - no other feed row (title or fact) names it,
   - --main-log F (commit subjects of main, one per line) does not
     name it (#3578),
-  - no posted row of planner-ticks.jsonl holds it,
+  - no posted row of planner-ticks.jsonl younger than
+    PLANNER_POSTED_HOLD_S (default 3600, #3751) holds it, and it
+    has fewer than 2 posted rows (a key posted once with no card
+    since is offered again after the hold; a row with no "t"
+    counts as new),
   - it was claimed fewer than P0_STEP_MAX_CLAIMS times (default 2,
     #3735): a key claimed that often and never posted is retired
     ("p0_step: KEY retired after N claims" on stderr). The counts
@@ -55,12 +59,26 @@ def read_jsonl(path):
     return rows
 
 
-def posted_keys(ticks):
-    out = set()
+def posted_hold_s():
+    try:
+        return float(os.environ.get("PLANNER_POSTED_HOLD_S", "3600"))
+    except ValueError:
+        return 3600.0
+
+
+def posted_keys(ticks, now=None, hold=None):
+    """Held keys: posted 2+ times, or posted less than hold s ago."""
+    now = time.time() if now is None else now
+    hold = posted_hold_s() if hold is None else hold
+    count, newest = {}, {}
     for r in read_jsonl(ticks):
         if r.get("result") == "posted":
-            out.update(str(k) for k in r.get("keys") or [])
-    return out
+            t = r.get("t")
+            t = t if isinstance(t, (int, float)) else now
+            for k in {str(k) for k in r.get("keys") or []}:
+                count[k] = count.get(k, 0) + 1
+                newest[k] = max(newest.get(k, t), t)
+    return {k for k in count if count[k] >= 2 or now - newest[k] < hold}
 
 
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
@@ -74,7 +92,7 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
             keys.append(k)
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
-    posted = posted_keys(ticks)
+    posted = posted_keys(ticks, now)
     try:
         with open(main_log, encoding="utf-8", errors="replace") as f:
             log = f.read()

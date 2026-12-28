@@ -157,6 +157,34 @@ class T(unittest.TestCase):
         self.assertNotIn("dl-aaaa1111", k)
         self.assertIn("dl-bbbb2222", k)
 
+    def test_posted_hold_3751(self):
+        now = time.time()
+        self.dl_rows(*({"key": k, "text": k} for k in
+                       ("dl-aaaa0001", "dl-aaaa0002", "dl-aaaa0003",
+                        "dl-aaaa0004")))
+        cards = CARDS + [dict(card(31, "Verify"), title="dl-aaaa0003: x")]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "C3", json.dumps(cards))
+        self.ticks(*({"t": int(now - a), "result": "posted", "keys": [k]}
+                     for k, a in (("dl-aaaa0001", 600),
+                                  ("dl-aaaa0002", 3660),
+                                  ("dl-aaaa0003", 3660),
+                                  ("dl-aaaa0004", 3660),
+                                  ("dl-aaaa0004", 3700))))
+        rows = self.feed()
+        k = [r["key"] for r in rows]
+        self.assertNotIn("dl-aaaa0001", k)
+        self.assertIn("dl-aaaa0002", k)
+        self.assertNotIn("dl-aaaa0003", k)
+        self.assertNotIn("dl-aaaa0004", k)
+        dropped = [r["fact"] for r in rows if r["kind"] == "feed-dropped"]
+        self.assertEqual(dropped,
+                         ["feed-dropped dl-aaaa0004: posted 2x, no card"])
+        self.env["PLANNER_POSTED_HOLD_S"] = "7200"
+        self.assertNotIn("dl-aaaa0002", self.keys())
+        with open(FEEDS) as f:
+            self.assertIn("PLANNER_POSTED_HOLD_S", f.read().split('"""')[1])
+
     def test_ticks_only_in_state_dir_do_not_count(self):
         self.two_dl()
         self.ticks_in(self.state, {"result": "posted",
