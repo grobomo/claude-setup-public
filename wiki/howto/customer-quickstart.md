@@ -190,11 +190,11 @@ B=OWNER/claude-setup-public
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
-V=b0ec333c545e32b9ea4d
+V=87c1de58ef4b30dade83
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
-W=90ae886ee70801662176
+W=ac6c70baf1c1ff151f62
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
