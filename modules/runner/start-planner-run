@@ -298,10 +298,29 @@ def item_lines(it, i):
             "Acceptance: " + it["accept"]]
 
 
+def quotes_of(reasons):
+    """#3744: the double-quoted parts (8+ chars) of the reasons."""
+    return [q for r in reasons
+            for q in re.findall(r'"([^"\n]{8,})"', r)]
+
+
+def quote_owner(items, reasons):
+    """#3744: indexes of items that are the only one whose lines hold
+    some quoted part of a reason; a quote in two items marks none."""
+    own = set()
+    for q in quotes_of(reasons):
+        have = [i for i, it in enumerate(items)
+                if any(q in ln for ln in item_lines(it, i + 1))]
+        if len(have) == 1:
+            own.add(have[0])
+    return own
+
+
 def refused_items(items, reasons):
     """#3395: indexes of the items a gate reason quotes a line of
     (the line without its 'N. ' number, so a renumber still hits)."""
     bad = []
+    owned = quote_owner(items, reasons)
     for i, it in enumerate(items):
         for line in item_lines(it, i + 1):
             core = re.sub(r"^\d+\. ", "", line).strip()
@@ -309,6 +328,9 @@ def refused_items(items, reasons):
                 bad.append(i)
                 break
         else:
+            if i in owned:  # #3744: a quoted part only this item holds
+                bad.append(i)
+                continue
             # #3453: a reason may name only the card's step key
             key = (it.get("step") or "").strip()
             if key and any(re.search(r"(?<!\w)" + re.escape(key)
@@ -1123,6 +1145,20 @@ def drop_hedges(text):
     return "\n".join(out)
 
 
+def only_drops(draft, out):
+    """#3744: keep only the lines of out that are a whole line of the
+    draft, or one with sentences removed; nothing added or reworded."""
+    split = lambda t: re.split(r"(?<=[.!?])\s+", t.strip())
+    dl = [x.strip() for x in draft.split("\n")]
+    sent = [set(split(x)) for x in dl if x]
+    keep = []
+    for line in out.split("\n"):
+        t = line.strip()
+        if not t or t in dl or any(set(split(t)) <= s for s in sent):
+            keep.append(line)
+    return "\n".join(keep)
+
+
 def revise(body, refused):
     """#3367: one reword call (PLANNER_REVISE_CMD; default claude -p,
     no tools). Input on stdin: the refused reasons and the draft.
@@ -1131,7 +1167,9 @@ def revise(body, refused):
     prompt = ("The evidence gate refused this post. Drop the"
               " sentences the reasons name. Do not reword them as an"
               " opinion or a guess. Keep every other line as it is."
-              " Print only the post text.")
+              " Only drop lines or sentences of the post; never add"
+              " or reword any. Print only the post text.")
+    quotes = quotes_of(refused)
     # the prompt goes on stdin, so a fake reviser can record it
     cmd = env("PLANNER_REVISE_CMD", "claude -p"
               + " --model opus --strict-mcp-config --setting-sources ''"
@@ -1139,6 +1177,8 @@ def revise(body, refused):
               + " --output-format json")
     try:
         out = run(cmd, stdin=prompt + "\n\nReasons:\n" + "\n".join(refused)
+                  + ("\n\nQuoted parts:\n" + "\n".join(quotes)
+                     if quotes else "")
                   + "\n\nPost:\n" + body, timeout=REVISE_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise StepTimeout("revise-timeout",
@@ -1149,6 +1189,7 @@ def revise(body, refused):
             out = str(e["result"])
     except ValueError:
         pass
+    out = only_drops(body, out)  # #3744
     if not out.strip():
         raise RuntimeError("revise printed nothing")
     return drop_hedges(out)

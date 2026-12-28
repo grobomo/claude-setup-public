@@ -91,7 +91,7 @@ class PinItems(unittest.TestCase):
                         " >&2\nexit 2\n")
             os.chmod(sh, 0o755)
             os.environ.update(PLANNER_POST_CMD=sh, PLANNER_CHAIN="0",
-                              PLANNER_REVISE_CMD="echo reworded")
+                              PLANNER_REVISE_CMD="sed '1,/^Post:/d'")
         with contextlib.redirect_stdout(buf):
             m.tick(1728, d, not post)
             if post:

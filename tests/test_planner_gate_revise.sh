@@ -10,7 +10,7 @@ cat > "$T/cards.json" <<'J'
 [{"number":1728,"state":"OPEN","status":"Now","labels":["P0"],"title":"P0"}]
 J
 cat > "$T/items.json" <<'J'
-[{"step":"B1","title":"fix a","files":["tools/a"],"accept":"a passes"}]
+[{"step":"B1","title":"fix a","files":["tools/a"],"accept":"a passes. Extra claim."}]
 J
 : > "$T/log"
 # fake post: refuses the first REFUSE posts with the gate's text
@@ -18,15 +18,17 @@ cat > "$T/say" <<EOF2
 #!/bin/sh
 n=\$(cat $T/n 2>/dev/null || echo 0); n=\$((n+1)); echo \$n > $T/n
 if [ "\$n" -le "\$REFUSE" ]; then
-  printf 'refused by the evidence gate (#1607):\n  - no evidence entry\n' >&2
+  printf 'refused by the evidence gate (#1607):\n  - no evidence entry for "Files: tools/a"\n' >&2
   exit 2
 fi
 cp "\$5" $T/posted.md
 EOF2
-cat > "$T/rev" <<'EOF2'
+cat > "$T/rev" <<EOF2
 #!/bin/sh
-cat > /dev/null
-echo "Plan: B1 is next."
+cat > $T/prompt
+echo "BRAND NEW LINE"
+sed -n '/^Post:\$/,\$p' $T/prompt | tail -n +2 \\
+  | sed -e 's/^Files: tools.a/Files: tools\/aa/' -e 's/ Extra claim\\.//'
 EOF2
 chmod +x "$T/say" "$T/rev"
 go() {  # $1 = how many posts the fake refuses
@@ -45,8 +47,16 @@ res() { tail -1 "$T/ps/planner-ticks.jsonl" | python3 -c \
 go 1
 [ "$(res)" = posted ] && ok "(a) refused once -> posted" \
   || no "(a) refused once -> posted: $(res)"
-grep -q "B1 is next" "$T/posted.md" 2>/dev/null \
+grep -q "^Acceptance: a passes\.$" "$T/posted.md" 2>/dev/null \
   && ok "(a) revised text posted" || no "(a) revised text posted"
+! grep -q "BRAND NEW\|tools/aa" "$T/posted.md" \
+  && ok "(a) added and reworded lines not posted" \
+  || no "(a) added or reworded line posted"
+! grep -q "Extra claim" "$T/posted.md" \
+  && ok "(a) sentence drop kept" || no "(a) sentence drop"
+grep -q 'Files: tools/a"' "$T/prompt" \
+  && grep -q "^Quoted parts:" "$T/prompt" \
+  && ok "(a) prompt holds the quote" || no "(a) prompt quote"
 grep -q '^Evidence:' "$T/posted.md" 2>/dev/null \
   && ok "(a) revised post has Evidence" || no "(a) Evidence"
 go 2
@@ -67,5 +77,10 @@ if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
     env PGR_MUT=1 bash tests/test_planner_gate_revise.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: drop revise caught" \
     || no "mutation: drop revise caught"
+  r=$("$M" modules/runner/start-planner-run \
+    'out = only_drops(body, out)' 'pass' -- \
+    env PGR_MUT=1 bash tests/test_planner_gate_revise.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no line filter caught" \
+    || no "mutation: no line filter caught"
 fi
 exit $fail
