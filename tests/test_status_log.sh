@@ -54,7 +54,10 @@ for i in range(50):
     s.write(sys.argv[1], "rot", f"line {i:03d}",
             max_bytes=200, keep=3)
 PY
-k=$(ls "$T/status-log" | grep -c '^rot\.log')
+k=0
+for f in "$T"/status-log/rot.log*; do
+  [ -e "$f" ] && k=$((k + 1))
+done
 [ "$k" = 3 ] && ok "rotation keeps 3" ||
   bad "rotation files $k"
 grep -q 'line 049' "$T/status-log/rot.log" &&
