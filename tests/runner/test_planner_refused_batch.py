@@ -50,7 +50,7 @@ with open(say, "w") as f:
 os.chmod(say, 0o755)
 rev = os.path.join(T, "rev")
 with open(rev, "w") as f:
-    f.write("#!/bin/sh\ncat >/dev/null\necho 'Plan: no p0-of-1728 card is startable (evidence 1). Draft cards, stop-the-bleeding first:'\n")
+    f.write("#!/bin/sh\ncat >/dev/null\necho 'Plan: no p0-of-1728 card is startable (evidence 1). Draft cards:'\n")
 os.chmod(rev, 0o755)
 env = dict(os.environ, CLAIM_GATE_HOOK="/nonexistent",
            PLANNER_CHAIN="0",  # #3507: single pass here

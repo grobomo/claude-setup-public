@@ -31,7 +31,7 @@ One tick:
    logged. An item needs files and an acceptance line (or a kept
    adopt), no commit subject on main names its step
    (PLANNER_MAIN_LOG_CMD) and no open card title names it;
-   stop-the-bleeding (bleed: true) first; at most 8;
+   bleed: true items first (order only); at most 8;
  6 scans the text (PLANNER_SCAN_CMD, default tools/scan-for-private-
    data.py on a temp dir): a hit means no post and result "pii";
  7 posts "[L4 planner] Plan: ..." on #N through tools/secretary say
@@ -288,7 +288,7 @@ def item_lines(it, i):
     if it.get("adopt"):
         key = (it.get("step") or it.get("title") or "").strip()
         return [f"{i}. Adopt: #{it['adopt']} (key {key})"]
-    tag = " (stop the bleeding)" if it.get("bleed") else ""
+    tag = ""  # #3817: bleed only orders items (see pick)
     t = title_of(it)
     if it.get("pin_of"):  # #3439
         tag += f" (pin-of-{it['pin_of']})"
@@ -471,7 +471,7 @@ def render(items, p0, how=True):
     # #3369: the header claims "starved"; entry 1 of evidence_part()
     # is the kept file holding that line, so cite it here.
     out = [f"Plan: no p0-of-{p0} card is startable (evidence 1)."
-           " Draft cards, stop-the-bleeding first:"]
+           " Draft cards:"]
     # #3602: say what the numbered items are; #3627: unless refused
     out += [how_line()] if how else []
     out += [""]
