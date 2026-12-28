@@ -381,6 +381,13 @@ TWIN_ANSWER = ("Check the twin. If it is not a twin, defer this item with a "
                "the twins) and the router files the "
                "cards; with any other note (or after 48 hours) the router "
                "drops them.")
+def twin_key(title):
+    """#3792: one key per draft title: case and spaces folded, a leading
+    'N: ' counter dropped."""
+    t = " ".join(str(title or "").lower().split())
+    return re.sub(r"^\d+: ", "", t)
+
+
 TWIN_MAX_AGE = 48 * 3600  # #3550: a kept twin row older than this is dropped
 
 
@@ -4430,13 +4437,15 @@ class Router:
             return
         old = self.twin_load()
         rows = [r for r in old if r.get("head") != head]
+        kept = {twin_key(r.get("title")) for r in rows}  # #3792: one row per title
         # keep the first save time of a row saved again (48 h clock)
         was = {r.get("title"): r["t"] for r in old
                if r.get("head") == head and isinstance(r.get("t"), (int, float))}
         for t, w in refused:
             body, labs = self.twin_kept.get(t, (None, None))
-            if body is None:
+            if body is None or twin_key(t) in kept:
                 continue
+            kept.add(twin_key(t))
             try:
                 w = int(w)  # #3766: kept as a number, like the answer's #N
             except (TypeError, ValueError):
@@ -4448,7 +4457,7 @@ class Router:
         except OSError as e:
             print(f"twin: not kept ({e})")
 
-    def twin_refile(self):
+    def twin_refile(self, cards=()):
         """#3550 (part of #1728): a kept card whose p0 item the manager
         deferred with a note starting "not-twin" is filed once with
         --not-twin, then dropped. "not-twin #N, #M" re-files only the rows
@@ -4460,6 +4469,10 @@ class Router:
         left = []
         stamped = False
         now = int(time.time())
+        done = set()  # #3792: titles filed (or found open) this pass
+        open_cards = {twin_key(c.get("title")): c.get("number") for c in cards
+                      if isinstance(c, dict) and c.get("state", "OPEN") == "OPEN"
+                      and c.get("title")}
         for r in rows:
             if not isinstance(r.get("t"), (int, float)):
                 r["t"] = now  # row from before "t": start its 48 h now
@@ -4491,6 +4504,16 @@ class Router:
                 print(f"twin: drop {r['title']} (not-twin names #{sorted(named)}, not #{r['twin']})")
                 stamped = True
                 continue
+            k = twin_key(r["title"])
+            if k in done:
+                print(f"twin: re-file {r['title']} skipped: filed this pass")
+                stamped = True
+                continue
+            if k in open_cards:
+                print(f"twin: re-file {r['title']} skipped: open #{open_cards[k]}")
+                stamped = True
+                continue
+            done.add(k)
             print(f"twin: re-file {r['title']} (not a twin of #{r['twin']})")
             try:
                 run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
@@ -4592,6 +4615,11 @@ class Router:
         and twin number), since split_empty only runs when nothing was made."""
         lst = "; ".join(f"{t} refused as twin of #{w}" for t, w in refused)
         head = f"P0 #{n}: split made {len(made)}, refused: {lst}"[:200]
+        # #3792: a title kept under another head already has its p0 item
+        kept = {twin_key(r.get("title")) for r in self.twin_load() if r.get("head") != head}
+        if all(twin_key(t) in kept for t, _ in refused):
+            print(f"split #{n}: refused twins already kept; no second p0 item")
+            return
         self.twin_save(head, refused)
         if self.p0_open(head):  # #3471: one open item per title
             print(f"split #{n}: refused-twin p0 item already open")
@@ -5938,7 +5966,7 @@ def main(a):
     step("manager_prs", r.manager_prs, int(time.time()))  # #1629
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
-        step("twin_refile", r.twin_refile)
+        step("twin_refile", r.twin_refile, cards)
         step("split_check", r.split_check, cards, p0, int(time.time()))
         step("split_adopt", r.split_adopt, cards, p0, int(time.time()))  # #3349
         if r.filed:  # #3729: reload, so assign sees the cards just filed
