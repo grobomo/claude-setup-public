@@ -50,7 +50,7 @@ with open(say, "w") as f:
 os.chmod(say, 0o755)
 rev = os.path.join(T, "rev")
 with open(rev, "w") as f:
-    f.write("#!/bin/sh\ncat >/dev/null\necho 'Plan: REVISED'\n")
+    f.write("#!/bin/sh\ncat >/dev/null\necho 'Plan: no p0-of-1728 card is startable (evidence 1). Draft cards, stop-the-bleeding first:'\n")
 os.chmod(rev, 0o755)
 env = dict(os.environ, CLAIM_GATE_HOOK="/nonexistent",
            PLANNER_CHAIN="0",  # #3507: single pass here
@@ -74,7 +74,6 @@ check("first fix" in posted and "alpha test" in posted, "card 1 posted")
 check("third fix" in posted and "charlie test" in posted, "card 3 posted")
 check(not any(s in posted for s in ("second fix", "tools/b", "bravo")),
       "no line of card 2 posted")
-check("REVISED" not in posted, "no reword call output posted")
 check("(part of #" not in posted, "'(part of #N)' end not posted")
 check(row["keys"] == ["C1", "C3"], f"keys C1, C3 (got {row['keys']})")
 check("C2" in row["why"], "why names the dropped card")
@@ -122,7 +121,7 @@ check("first fix" in pst and "third fix" in pst
       "step key only: C1 and C3 posted, no line of C2")
 
 # first refusal names no card; the revised text is refused naming C3
-pst, r = case(items, 'if grep -q REVISED "$5"; then\n'
+pst, r = case(items, 'if ! grep -q "first fix" "$5"; then\n'
               + refuse("card C3 is unsourced") + "fi\n"
               'if [ ! -f @D/n ]; then touch @D/n\n'
               + refuse("unsourced claim") + "fi\n"
@@ -207,6 +206,27 @@ tie = five(i1={"accept": "totals rounding monthly"},
 check(dropped(tie, "rounding monthly totals are unproven", "tie",
               "number1") == [], "word tie: none marked")
 
+# #3744: a quote only item 1 holds marks item 1 under a paraphrase
+q4 = [dict(it, files=["tools/common", "tools/x%d" % i])
+      for i, it in enumerate(items + [items[0]], 1)]
+q4[3].update(step="C4", title="fourth fix", accept="delta test passes")
+pst, r = case(q4, 'if grep -q "first fix" "$5"; then\n'
+              + refuse('the plan says it is done: \"Files: tools/common,'
+                       ' tools/x1\" shows no source') + "fi\n"
+              'cp "$5" @D/posted.md\n', "quote")
+check(r["result"] == "posted" and r["keys"] == ["C2", "C3", "C4"],
+      f"quote of item 1 only: item 1 marked (got {r['keys']})")
+check(all(t in pst for t in ("second fix", "third fix", "fourth fix"))
+      and "first fix" not in pst, "quote: other 3 items posted")
+# the same quote held by two items marks neither by the quote rule
+from importlib.machinery import SourceFileLoader
+spr = SourceFileLoader("spr", RUN).load_module()
+two_q = [dict(it, files=["tools/common", "tools/x"]) for it in items[:2]]
+check(spr.quote_owner(two_q, ['"Files: tools/common, tools/x" bad']) == set(),
+      "quote in two items: none marked by the quote rule")
+check(spr.quote_owner(q4, ['"Files: tools/common, tools/x1" bad']) == {0},
+      "quote in one item: that item marked")
+
 # #3627: a reason quoting the How-to-read line drops that line only
 HOWR = ("no evidence entry: each numbered item is a draft card the"
         " router files for one worker to build in one PR")
@@ -252,6 +272,15 @@ check(ps and not any(how_free(t) for t in ps),
       "no header quoted: every post keeps the How-to-read line")
 
 if not os.environ.get("PRB_MUT"):
+    m = subprocess.run(
+        [os.path.join(D, "tools", "run-mutation"),
+         "modules/runner/start-planner-run",
+         "        if len(have) == 1:", "        if False:", "--",
+         "env", "PRB_MUT=1", sys.executable, "-I",
+         "tests/runner/test_planner_refused_batch.py"],
+        cwd=D, capture_output=True, text=True, timeout=300)
+    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
+          "mutation: no quote match in refused_items -> fails")
     m = subprocess.run(
         [os.path.join(D, "tools", "run-mutation"),
          "modules/runner/start-planner-run",
