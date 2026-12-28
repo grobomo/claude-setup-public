@@ -1,5 +1,5 @@
 # Which OCR tool should read the console runner's masked screenshots (#3715)
-<!-- Index: OCR tool for the screenshot secret test (#3715) || Tesseract vs EasyOCR; package, advisories, network, Reddit not reachable -->
+<!-- Index: OCR tool for the screenshot secret test (#3715) || Tesseract vs EasyOCR; package, advisories, network, Reddit summary -->
 Topics: security testing
 
 Checked 2026-12-28. Part of #1728. Desk research only: nothing was installed. Package facts come from `dnf info` and `dnf repoquery` on AlmaLinux 10 (read-only metadata); the rest is web search, and each claim says where it came from. Where I could not confirm something, it says so.
@@ -34,7 +34,10 @@ I found no test on our own screenshots. Web sources are mostly vendor blogs: the
 ## Community links (rule 7)
 
 - Web: the links above, plus [Tesseract vs EasyOCR](https://medium.com/swlh/ocr-engine-comparison-tesseract-vs-easyocr-729be893d3ae).
-- Reddit: not reachable from a worker (no Reddit access). Asked via broker: the queries are in the PR body; the router posts the summary as a PR comment. No Reddit opinion is used here.
+- Reddit (summaries from the router, 2026-12-28; anecdotes, not evidence):
+  - r/selfhosted: one thread (Receipt Wrangler) says the poster dropped EasyOCR and kept Tesseract because EasyOCR "never really worked well"; no numbers. Dropping it also removed Python from the container (about 750 MB smaller). No security comparison of the two engines appeared.
+  - r/sysadmin: nothing on Tesseract or its CVEs. The threads were about other products (a kernel mitigation, a firewall, VMware). A listing title mentions a dispute over scanners flagging backported fixes; the thread was not read, so it does not settle whether el10's 5.3.4 carries the 2026 fixes. That check stays open.
+  - Effect on the choice: none. It agrees with Tesseract but adds no proof.
 
 ## Summary
 
