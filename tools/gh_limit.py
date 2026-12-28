@@ -79,13 +79,24 @@ def is_primary(text):
     return bool(PRIMARY_RX.search(t)) and not re.search(r"secondary|abuse", t, re.I)
 
 
+# #3609: gh subcommands that call REST (core), not GraphQL. Source: cli/cli
+# trunk, each list/view goes through client.REST / RESTWithNext:
+REST_CMDS = {
+    "run",       # pkg/cmd/run/shared/shared.go (GetRuns, GetJob)
+    "workflow",  # pkg/cmd/workflow/shared/shared.go (GetWorkflows)
+    "cache",     # pkg/cmd/cache/shared/shared.go (GetCaches)
+}
+
+
 def resource_of(args):
     """#3560: the rate-limit resource a gh call (args after gh) draws on:
     "core" for `api PATH` (REST), "graphql" for `api graphql` and for every
-    other command (gh issue/pr/project use GraphQL), None for `api rate_limit`
-    (free) or no args."""
+    other command (gh issue/pr/project use GraphQL) except REST_CMDS, None for
+    `api rate_limit` (free) or no args."""
     if not args:
         return None
+    if args[0] in REST_CMDS:
+        return "core"
     if args[0] != "api":
         return "graphql"
     skip = False

@@ -169,6 +169,17 @@ check "GL34 failing rate_limit: REST blocked ~60 s, graphql runs" '[ "${out2%% *
 reset; rm -f "$T/calls"
 out=$(FAKE_PRIMARY=1 FAKE_CORE=100 FAKE_GQL=100 pr api repos/o/r/issues)
 check "GL35 primary answer but nothing spent (#792): old path sleeps and retries" '[ -s $T/sleeps ] && [ "$(pc)" = 3 ]'
+# #3609: gh run/workflow/cache are REST: a core block stops them
+for sc in run workflow cache; do
+  reset; rm -f "$T/calls"; mkdir -p "$T/state"
+  echo $(( $(date +%s) + 600 )) > "$T/state/blocked-core"
+  out=$(pr $sc list)
+  check "GL41 core block, no graphql block: $sc list rc 75, primary message, no gh call" '[ "${out%% *}" = 75 ] && [ ! -e $T/state/blocked-graphql ] && echo "$out" | grep -Eq "primary rate limit on core until [0-9:]+Z" && [ "$(pc)" = 0 ]'
+done
+reset; rm -f "$T/calls"; mkdir -p "$T/state"
+echo $(( $(date +%s) + 600 )) > "$T/state/blocked-graphql"
+out=$(pr run list); out2=$(pr issue list)
+check "GL42 graphql block only: run list runs, issue list rc 75" '[ "${out%% *}" = 0 ] && [ "${out2%% *}" = 75 ] && [ "$(pc)" = 1 ]'
 # #3601: primary hit keeps the top callers of the last hour, once per UTC hour
 H=$T/state/hit-top; N0=1800000000  # 2027-01-15 08:00:00 UTC
 hit() { GH_LIMIT_NOW=$1 FAKE_PRIMARY=1 pr api repos/o/r/issues >/dev/null; rm -f "$T/state/blocked-core"; }

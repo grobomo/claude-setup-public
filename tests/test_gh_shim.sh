@@ -129,5 +129,8 @@ out=$(PATH=$P gh api repos/o/r/pulls 2>&1); rc=$?
 check "S30 REST call during the core block: rc 75 names the limit, real gh not called again" '[ $rc = 75 ] && echo "$out" | grep -q "primary rate limit on core" && [ "$(wc -l < $COUNT)" = 1 ] && [ ! -e $T/state/blocked-until ]'
 out=$(PATH=$P gh pr list 2>&1); rc=$?
 check "S31 pr list (graphql) still runs during the core block" '[ $rc = 0 ] && [ "$out" = ran ]'
+c0=$(wc -l < "$COUNT")
+out=$(PATH=$P gh run list 2>&1); rc=$?
+check "S32 run list (REST, #3609) during the core block: rc 75, real gh not called" '[ $rc = 75 ] && echo "$out" | grep -q "primary rate limit on core" && [ "$(wc -l < $COUNT)" = "$c0" ]'
 echo "passed $pass, failed $fail"
 [ $fail = 0 ]
