@@ -33,6 +33,7 @@ export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export ROUTE_SPLIT_KICK=off  # #3423: never start the real planner
+export PLANNER_STATE_DIR=$T/planner  # #3737: no live step feed
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS="claude2 claude3"
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
 export ROUTE_P0_GRACE_S=0 ROUTE_PROPOSE_ADD_WORKER=off

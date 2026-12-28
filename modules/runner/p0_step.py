@@ -21,6 +21,13 @@ A key is free when it is a delegate row of the planner feed and:
 Expired claims are dropped when the file is rewritten, so a key is
 never in the claims file twice. The whole read-pick-write runs under
 an flock on CLAIMS.lock, so runs started together never share a key.
+
+  python3 -I p0_step.py free [--feed F] [--claims F] [--ticks F]
+                             [--main-log F]
+
+prints every free key, one per line, by the same rules but read-only:
+no lock, no claim, no count is written (#3737: the split back-off
+asks it whether a step is waiting).
 No free key: prints nothing, exit 0. Bad usage: exit 2. Stdlib only.
 Defaults come from env P0_STEP_FEED, P0_STEP_CLAIMS, P0_STEP_TICKS.
 """
@@ -57,7 +64,8 @@ def posted_keys(ticks):
 
 
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
-         max_claims=2):
+         max_claims=2, write=True):
+    """write=False (#3737): return the free keys, touch no file."""
     rows = read_jsonl(feed)
     keys = []
     for r in rows:
@@ -72,8 +80,9 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
             log = f.read()
     except OSError:
         log = ""
-    lock = open(claims + ".lock", "a")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = open(claims + ".lock", "a") if write else None
+    if lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
     try:
         live = [c for c in read_jsonl(claims)
                 if isinstance(c.get("t"), (int, float))
@@ -97,6 +106,8 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
                       % (k, counts[k]), file=sys.stderr)
                 continue
             free.append(k)
+        if not write:
+            return free
         out = []
         for w, k in zip(workers, free):
             counts[k] = counts.get(k, 0) + 1
@@ -112,15 +123,16 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
             json.dump(counts, f)
         os.replace(tmp, claims + ".counts")
     finally:
-        fcntl.flock(lock, fcntl.LOCK_UN)
-        lock.close()
+        if lock:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.close()
     return out
 
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="p0_step.py")
-    ap.add_argument("cmd", choices=["pick"])
-    ap.add_argument("--workers", required=True)
+    ap.add_argument("cmd", choices=["pick", "free"])
+    ap.add_argument("--workers", default="")
     ap.add_argument("--feed", default=os.environ.get("P0_STEP_FEED"))
     ap.add_argument("--claims", default=os.environ.get("P0_STEP_CLAIMS"))
     ap.add_argument("--ticks", default=os.environ.get("P0_STEP_TICKS", ""))
@@ -138,7 +150,15 @@ def main(argv):
         mx = int(os.environ.get("P0_STEP_MAX_CLAIMS", "2"))
     except ValueError:
         mx = 2
+    if a.cmd == "free":
+        for k in pick([], a.feed, a.claims, a.ticks, lease, time.time(),
+                      a.main_log, mx, write=False):
+            print(k)
+        return 0
     workers = [w for w in a.workers.split(",") if w]
+    if not workers:
+        print("pick needs --workers", file=sys.stderr)
+        return 2
     for w, k in pick(workers, a.feed, a.claims, a.ticks, lease, time.time(),
                        a.main_log, mx):
         print(w, k)
