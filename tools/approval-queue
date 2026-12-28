@@ -1004,7 +1004,19 @@ def retire_wiki_links(wt, n):
     return add
 
 
-def open_retire_prs():
+def retire_head_cards(head):
+    """Card numbers (strings) in a retire PR head name, or []."""
+    if not head.startswith("retire-steps-"):
+        return []
+    out = []
+    for part in head[len("retire-steps-"):].split("-"):
+        if len(part) == 14 or not part.isdigit():
+            break
+        out.append(part)
+    return out
+
+
+def open_retire_prs(heads=None):
     """#2219: {card: PR number} for the cards an open retire PR already
     covers (head retire-steps-N-M-...-TIMESTAMP), so a pass that finds
     a passed card again opens no second PR. None when gh fails: then
@@ -1023,14 +1035,46 @@ def open_retire_prs():
     out = {}
     for pr in prs:
         head = str(pr.get("headRefName", ""))
-        if not head.startswith("retire-steps-"):
-            continue
-        # card numbers, then the 14-digit timestamp
-        for part in head[len("retire-steps-"):].split("-"):
-            if len(part) == 14 or not part.isdigit():
-                break
+        if heads is not None and retire_head_cards(head):
+            heads[pr.get("number")] = head
+        for part in retire_head_cards(head):
             out.setdefault(part, pr.get("number"))
     return out
+
+
+def close_stale_retire_prs():
+    """#3681: an open retire PR whose steps file changed on REF after the
+    PR was cut (its base, the parent of its one commit) is stale: close
+    it with one comment. Returns the cards of the closed PRs whose steps
+    did not change (they get a new PR), [] if none, None if gh failed."""
+    heads = {}
+    if open_retire_prs(heads) is None:
+        return None
+    freed = []
+    for num, head in heads.items():
+        if git("fetch", "-q", "origin", f"refs/heads/{head}").returncode:
+            continue
+        base = git("rev-parse", "FETCH_HEAD~1").stdout.strip()
+        if not base:
+            continue
+        cards = retire_head_cards(head)
+        changed = []
+        for n in cards:
+            was = git("show", f"{base}:wiki/queue/{n}.steps")
+            if was.returncode == 0 and was.stdout != from_ref(f"wiki/queue/{n}.steps"):
+                changed.append(n)
+        if not changed:
+            continue
+        msg = ("Closing: the steps file changed on main after this PR was "
+               "made (" + ", ".join(f"#{n}" for n in changed) +
+               "). A new retire PR covers the other cards.")
+        p = subprocess.run([GH, "pr", "close", str(num), "--comment", msg],
+                           capture_output=True, text=True, cwd=REPO_DIR)
+        if p.returncode:
+            print(f"retire steps: gh pr close {num} failed", file=sys.stderr)
+            continue
+        freed += [n for n in cards if n not in changed]
+    return freed
 
 
 def retire_steps(cards):
@@ -1041,6 +1085,11 @@ def retire_steps(cards):
     cards = [n for n in cards if from_ref(f"wiki/queue/{n}.steps")]
     if not cards:
         return
+    freed = close_stale_retire_prs()
+    if freed is None:
+        return
+    cards += [int(n) for n in freed
+              if int(n) not in cards and from_ref(f"wiki/queue/{n}.steps")]
     open_prs = open_retire_prs()
     if open_prs is None:
         return
