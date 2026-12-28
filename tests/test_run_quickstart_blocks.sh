@@ -30,6 +30,13 @@ out=$(bash "$R" "$T/left.md" 2>&1); rc=$?
 echo "$out" | grep -q 'left behind: x$' || bad "left-behind file x not named: $out"
 printf '%s\n' '```' 'echo hi > x' '```' '```' 'rm x' '```' > "$T/gone.md"
 bash "$R" "$T/gone.md" >/dev/null 2>&1 || bad "a later block removed x but run failed"
+# #3585: npm writes a debug log under HOME unless npm_config_logs_max is 0; the runner sets it.
+mkdir "$T/fakebin"
+printf '%s\n' '#!/bin/sh' 'if [ "${npm_config_logs_max:-}" != 0 ]; then' \
+  '  mkdir -p "$HOME/.npm/_logs"; echo log > "$HOME/.npm/_logs/x-debug-0.log"; fi' > "$T/fakebin/npm"
+chmod +x "$T/fakebin/npm"
+printf '%s\n' '```' 'npm view x' '```' > "$T/npm.md"
+out=$(PATH=$T/fakebin:$PATH bash "$R" "$T/npm.md" 2>&1) || bad "npm page left a log: $out"
 # the real page leaves nothing (needs the network: only when it is reachable).
 # The runner itself gives blocks no terminal and empty-line stdin (#3585): ssh-keygen never waits.
 if curl -fsS -m 5 -o /dev/null https://claude.ai/install.sh 2>/dev/null; then
