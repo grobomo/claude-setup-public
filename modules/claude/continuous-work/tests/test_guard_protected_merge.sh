@@ -29,6 +29,7 @@ P=tools/check-protected-paths
 T0=2026-12-16T04:10:00Z T1=2026-12-16T04:14:40Z
 T2=2026-12-16T04:18:58Z C='<!-- manager: changes -->'
 T3=2026-12-16T04:20:00Z
+echo "$*" >>"${0%/*}/argv.log"
 if [ "$1 $2" = "pr view" ]; then
   n=${3##*/}
   [ "$n" = 5 ] && { echo "boom" >&2; exit 1; }
@@ -36,7 +37,7 @@ if [ "$1 $2" = "pr view" ]; then
 "\"url\":\"https://github.com/o/r/pull/$n\"}"
   exit 0
 fi
-case "$4" in
+case "${4%%\?*}" in
   repos/o/r/pulls/4/files) echo '[[{"filename":"wiki/x.md"}]]' ;;
   repos/o/r/pulls/6/files)
     echo "[[{\"filename\":\"t/x\",\"previous_filename\":\"$P\"}]]" ;;
@@ -154,5 +155,9 @@ m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 2"}}' \
   python3 -I "$M/guard-protected-merge.py" 2>&1)
 case "$m" in *"tools/hand-merge-pr 2"*) echo "ok   board.env";;
   *) echo "FAIL board.env: $m"; fail=1;; esac
+# #3614: comments read asks 100 per page
+if grep -q 'issues/7/comments?per_page=100$' "$T/bin/argv.log"
+then echo "ok   comments per_page=100"
+else echo "FAIL comments per_page"; fail=1; fi
 echo "fail=$fail"
 [ "$fail" = 0 ]

@@ -65,7 +65,7 @@ case "\$4" in
   *compare*) echo 0 ;;
   */files) echo '[[{"filename":"wiki/x.md"}]]' ;;
   */reviews) echo "\$OK" ;;
-  */comments) echo '[[]]' ;;
+  */comments*) echo '[[]]' ;;
   *) exit 1 ;;
 esac
 GH
