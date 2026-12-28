@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""record-consent-acceptance: log a customer's consent acceptance (#3603).
+
+  tools/record-consent-acceptance --profile NAME --issue REF --log FILE --line TEXT
+
+Runs tools/render-consent NAME, compares TEXT with the acceptance line it
+prints (exact match), and appends one JSON line to FILE: profile, version,
+full 64-hex sha256, issue REF. The same entry is never written twice.
+FILE is private: created at mode 0600, must not be a symlink and must not
+be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RENDER = os.path.join(ROOT, "tools", "render-consent")
+
+
+def refuse(msg):
+    print("record-consent-acceptance: %s" % msg, file=sys.stderr)
+    return 2
+
+
+def parse(argv):
+    keys = ("--profile", "--issue", "--log", "--line")
+    if len(argv) != 8 or sorted(argv[0::2]) != sorted(keys):
+        return None
+    return dict(zip(argv[0::2], argv[1::2]))
+
+
+def inside_repo(path):
+    real = os.path.join(os.path.realpath(os.path.dirname(path) or "."),
+                        os.path.basename(path))
+    return os.path.commonpath([real, os.path.realpath(ROOT)]) == \
+        os.path.realpath(ROOT)
+
+
+def main(argv):
+    a = parse(argv)
+    if a is None:
+        return refuse("usage: --profile NAME --issue REF --log FILE --line TEXT")
+    if not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", a["--issue"]):
+        return refuse("bad --issue")
+    r = subprocess.run([RENDER, a["--profile"]], capture_output=True, text=True)
+    if r.returncode != 0:
+        return refuse("unknown or broken profile: %s" % a["--profile"])
+    lines = r.stdout.splitlines()
+    m = re.fullmatch(r"sha256:([0-9a-f]{64})", lines[0]) if lines else None
+    acc = re.fullmatch(r"I accept terms (\S+) v(\S+) sha256:[0-9a-f]{12}",
+                       lines[-1]) if len(lines) >= 2 else None
+    if not m or not acc:
+        return refuse("cannot read render-consent output")
+    if a["--line"] != lines[-1]:
+        return refuse("the acceptance line does not match the rendered terms")
+    log = a["--log"]
+    if os.path.islink(log):
+        return refuse("log is a symlink")
+    if inside_repo(log):
+        return refuse("log is inside the repo tree")
+    entry = {"profile": acc.group(1), "version": acc.group(2),
+             "sha256": m.group(1), "issue": a["--issue"]}
+    try:
+        fd = os.open(log, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
+                     0o600)
+    except OSError as e:
+        return refuse("cannot open log: %s" % e)
+    with os.fdopen(fd, "r+") as f:
+        f.seek(0)
+        for old in f:
+            try:
+                if json.loads(old) == entry:
+                    print("already recorded")
+                    return 0
+            except ValueError:
+                pass
+        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    print("recorded")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
