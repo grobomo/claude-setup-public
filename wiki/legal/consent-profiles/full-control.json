@@ -1,6 +1,6 @@
 {
   "profile": "full-control",
-  "version": "0.1",
+  "version": "0.2",
   "allowed_actions": [
     "Open and read the pages of the one server you name.",
     "Add your SSH key to that server.",

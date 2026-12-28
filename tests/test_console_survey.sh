@@ -48,13 +48,14 @@ def survey(name, sid, ip, accepted=line):
     return r, lines, sl
 
 
+VER = json.load(open(os.path.join(D, "wiki/legal/consent-profiles/no-billing.json")))["version"]
 try:
     r, lines, sl = survey("ok", "srv-1", "203.0.113.10")
     t("good run exits 0", r.returncode == 0, (r.returncode, r.stderr))
     t("chain verifies", bool(lines) and verify_chain(lines))
     acts = [json.loads(x)["action"] for x in lines or []]
     t("first line names profile and version",
-      bool(acts) and "no-billing" in acts[0] and "v0.1" in acts[0], acts)
+      bool(acts) and "no-billing" in acts[0] and "v" + VER in acts[0], acts)
     t("exactly one line holds the IP",
       sum("203.0.113.10" in a for a in acts) == 1, acts)
     t("no click or type line",

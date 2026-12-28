@@ -13,11 +13,12 @@ rec() { $R --profile "${P:-no-billing}" --issue REF-1 --log "${F:-$L}" --line "$
 rec; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$L")" = 1 ] && ok "1 appends one line, exit 0" || bad "1 appends one line"
 [ "$(stat -c %a "$L")" = 600 ] && ok "1 mode 0600" || bad "1 mode 0600"
-python3 -I - "$L" "$(tools/render-consent no-billing | head -1)" <<'PY' && ok "1 fields" || bad "1 fields"
+python3 -I - "$L" "$(tools/render-consent no-billing | head -1)" "$(python3 -I -c 'import json;print(json.load(open("wiki/legal/consent-profiles/no-billing.json"))["version"])')" <<'PY' && ok "1 fields" || bad "1 fields"
 import json, sys
 e = json.loads(open(sys.argv[1]).readline())
 h = sys.argv[2].split(":")[1]
-assert e == {"profile": "no-billing", "version": "0.1", "sha256": h, "issue": "REF-1"}, e
+VER = sys.argv[3]
+assert e == {"profile": "no-billing", "version": VER, "sha256": h, "issue": "REF-1"}, e
 assert len(h) == 64
 PY
 rec; rc=$?

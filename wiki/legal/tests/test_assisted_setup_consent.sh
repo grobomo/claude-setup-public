@@ -45,6 +45,13 @@ has "hash-chained" 'hash-chained'
 has "secret test" 'Secret test'
 has "customer gets log" 'You get the log'
 has "retention 30 d" 'Retention: 30 days'
+# #3753: the record is page text, never an image
+if grep -qi screenshot "$F"
+then echo "FAIL  page holds the word screenshot"; fail=$((fail+1))
+else echo "PASS  no screenshot kept"; pass=$((pass+1)); fi
+has "page text kept, masked" 'visible page text.*masked'
+has "page-text files returned" 'You get the log and the page-text files'
+has "secret test names page text" 'Secret test.*page-text files'
 # public page: no provider names (plan: "your provider")
 if grep -qiwE 'hetzner|digitalocean|linode|vultr|ovh|aws|azure' "$F"
 then echo "FAIL  names a provider"; fail=$((fail+1))

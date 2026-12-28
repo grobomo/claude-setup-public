@@ -54,13 +54,13 @@ $allowed_pages
 - Any lock above (wrong server, wrong page, blocked button) also stops it by itself.
 
 ## How the record is kept
-- **Action log**: time, page URL, action, and which of your taps approved it, plus a masked screenshot per action.
+- **Action log**: time, page URL, action, and which of your taps approved it, plus the visible page text of that page, with known secrets masked. No image is kept.
 - No full browser trace by default: traces can hold typed values and cookies.
 - The runner account (not Claude) writes the log and sends each line to our log host as it happens, hash-chained. The final hash goes on your private setup issue, so the log cannot be rewritten afterwards.
-- **Secret test**: before use, a run with a fake password and token is searched (log, screenshots, any trace) for them; it must find none.
-- **You get the log and screenshots** at the end.
+- **Secret test**: before use, a run with a fake password and token is searched (log, page-text files, any trace) for them; it must find none.
+- **You get the log and the page-text files** at the end.
 - **Retention: $retention_days days**, then deleted.
-- Your setup issue, IPs, screenshots and logs are kept in a private place for you, never in the public repo.
+- Your setup issue, IPs, page-text files and logs are kept in a private place for you, never in the public repo.
 
 ## Open (for the lawyer, not decided here)
 Business entity, insurance, jurisdiction, and a contract with a liability cap. See "Liability and gap cover" in the [plan](../plans/new-customer-deploy.md).

@@ -20,7 +20,8 @@ for p in no-billing full-control; do
 done
 a=$($R no-billing | head -1); b=$($R no-billing | head -1)
 [ -n "$a" ] && [ "$a" = "$b" ] && ok "same hash twice" || bad "same hash twice"
-$R no-billing | tail -1 | grep -qE '^I accept terms no-billing v0\.1 sha256:[0-9a-f]{12}$' \
+v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' wiki/legal/consent-profiles/no-billing.json)
+$R no-billing | tail -1 | grep -qE "^I accept terms no-billing v${v//./\\.} sha256:[0-9a-f]{12}\$" \
   && ok "acceptance line" || bad "acceptance line"
 [ "$($R no-billing | tail -1 | sed 's/.*sha256://')" = "$(sha256sum <"$T/no-billing.md" | cut -c1-12)" ] \
   && ok "hash is of the rendered text" || bad "hash is of the rendered text"
