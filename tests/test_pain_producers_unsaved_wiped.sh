@@ -28,6 +28,20 @@ o=$(STATE_DIR=$S python3 -I $P/data-wiped-baseline)
 chk "wiped: state dir fallback" "$(echo "$o" | grep -c '"files": 9')" 1
 STATE_DIR=$T/none python3 -I $P/data-wiped-baseline >/dev/null 2>&1
 chk "wiped: no dir exits 1" $? 1
+mkdir -p $T/in $T/empty
+echo '{"files": 3, "bytes": 30}' > $T/in/data-wiped-baseline
+o=$(STATE_DIR=$S PAIN_INPUTS_DIR=$T/in python3 -I $P/data-wiped-baseline $T/empty)
+chk "wiped: PAIN_INPUTS_DIR default" "$o" '{"files": 3, "bytes": 30}'
+o=$(STATE_DIR=$S PAIN_DATA_DIR=$T/empty PAIN_INPUTS_DIR=$T/in python3 -I $P/data-wiped-baseline)
+chk "wiped: inputs dir wins over state dir" "$o" '{"files": 3, "bytes": 30}'
+o=$(STATE_DIR=$S PAIN_DATA_DIR=$T/empty python3 -I $P/data-wiped-baseline)
+chk "wiped: inputs dir unset reads state dir" "$o" '{"files": 9, "bytes": 90}'
+echo '{"files": 1, "bytes": 1}' > $T/one
+o=$(STATE_DIR=$S PAIN_DATA_DIR=$T/empty PAIN_INPUTS_DIR=$T/in python3 -I $P/data-wiped-baseline $T/empty $T/one)
+chk "wiped: explicit arg only" "$o" '{"files": 1, "bytes": 1}'
+mkdir -p $T/ln; ln -s $T/one $T/ln/data-wiped-baseline
+STATE_DIR=$S PAIN_DATA_DIR=$T/empty PAIN_INPUTS_DIR=$T/ln python3 -I $P/data-wiped-baseline >/dev/null 2>&1
+chk "wiped: symlink exits 1" $? 1
 python3 -I $P/tool-crash >/dev/null 2>&1
 chk "tool-crash: no args stays exit 1" $? 1
 exit $fail

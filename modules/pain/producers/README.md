@@ -16,7 +16,7 @@ Each line: file (pain kind it feeds): source; when (max age); output file under 
 
 - `bad-post` (bad_post): comment bodies from `gh api` issue comments, cut to the text the sensor matches; every 5 min; `bad-post` (`PAIN_COMMENTS_FILE`).
 - `ci-failing` (ci_failing): `gh run list`, all workflows and branches; every 5 min; `ci-failing` (`PAIN_CI_RUNS_FILE`).
-- `data-wiped-baseline` (data_wiped): file and byte counts of `PAIN_DATA_DIR`, never below the last baseline; every 24 h; `data-wiped-baseline` (`PAIN_BASELINE_FILE`).
+- `data-wiped-baseline` (data_wiped): file and byte counts of `PAIN_DATA_DIR`, never below the last baseline (read from `PAIN_INPUTS_DIR/data-wiped-baseline` when set, else `STATE_DIR/data-wiped-baseline.json`); every 24 h; `data-wiped-baseline` (`PAIN_BASELINE_FILE`).
 - `detached-jobs` (detached_job_stale, card ND of #1728): `PAIN_JOBS_DIR` manifests (default `modules/clock/user-jobs-fast.d`) and their `NAME.last` mtimes in `PAIN_STATE_DIR` or `CLOCK_STATE_DIR` (both unset: exit 3); every 5 min; `detached-jobs` (`PAIN_DETACHED_JOBS_FILE`).
 - `duplicate-post` (duplicate_post): claude replies from issue comments, body as a sha256; every 5 min; `duplicate-post` (`PAIN_POSTS_FILE`).
 - `guard-refused` (guard_refused): the claim gate log `flow-claims.jsonl` in the state dir; every 5 min; `guard-refused` (`PAIN_GUARD_FILE`).
