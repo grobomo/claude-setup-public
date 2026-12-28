@@ -25,6 +25,10 @@ at most about 1 min instead of one claude-wake cycle (7-10 min).
 - The same ended runs trigger one pass per ROUTE_NOW_QUIET seconds
   (600): a router that cannot clear the row is not run every minute.
   Stamp: STATE/route-now.json.
+- Lock held (#3734): when another process holds the flock on
+  routes.db.lock (a wake run's pass), it prints "route-now: lock
+  held; retry next minute", keeps the stamp as it was, starts no
+  ROUTE_CMD and exits 0, so the next minute still runs the pass.
 Exit: the router's rc after a pass, else 0. Prints one line.
 """
 import importlib.machinery
@@ -157,6 +161,9 @@ def main():
             return 0
     except (ValueError, TypeError):
         pass
+    if r.lock_held(r.db_path() + ".lock"):
+        print("route-now: lock held; retry next minute")
+        return 0
     rec = {"ended": ended, "at": now}
     if skips:
         rec["skip"] = skips

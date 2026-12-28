@@ -68,11 +68,12 @@ rm -f "$ROUTE_DB" "$S"; : >"$T/passes"
 OUT=$("$R" 2>&1); export RC=$?
 chk "T8 no routes.db yet: no pass, rc 0" '[ $RC = 0 ] && [ "$(passes)" = 0 ]'
 
-# T9: the real router obeys the lock: held -> it exits at once, rc 0
+# T9: lock held -> quiet exit, rc 0 (since #3734 route-now stops
+# before the router; before it the router said "another route run")
 db "CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT, st INTEGER DEFAULT 0, miss INTEGER DEFAULT 0);
 INSERT INTO routes VALUES(13,'claude2',1,7777,'running','',5,0);"
 OUT=$(ROUTE_CMD="" flock "$ROUTE_DB.lock" timeout 30 "$R" 2>&1); export RC=$?
-chk "T9 real router under a held lock: quiet exit, rc 0" '[ $RC = 0 ] && grep -q "another route run is active" <<<"$OUT"'
+chk "T9 held lock with the real router: quiet exit, rc 0" '[ $RC = 0 ] && grep -q "lock held; retry next minute" <<<"$OUT"'
 
 # T11-T14 (#1485): remote worker claude5 on vps2, row card 14 pid 8888 st 5
 rm -f "$XDG_STATE_HOME"/claude-setup/route-now.json "$XDG_STATE_HOME/route-now.json" "$T/ssh.log"; : >"$T/passes"
@@ -106,6 +107,21 @@ db "INSERT INTO routes VALUES(16,'claude2',1,6161,'running','',5,0);"
 OUT=$(ROUTE_REMOTE=1 "$R" 2>&1)
 chk "T16 host skipped: local ended run still reported" 'grep -q "16:6161" <<<"$OUT" && [ "$(wc -l <"$T/ssh.log")" = 1 ]'
 rm -f "$T/ssh.rc"
+
+# T17-T18 (#3734): lock held -> stamp kept, no pass, rc 0; then free
+rm -f "$S"; : >"$T/passes"; printf 'local claude2 1\n' >"$T/roster"
+db "DELETE FROM routes; INSERT INTO routes VALUES(17,'claude2',1,1717,'running','',5,0);"
+touch "$ROUTE_DB.lock"; echo '{"ended":["0:1"],"at":1}' >"$S"; OLD=$(cat "$S")
+OUT=$(flock "$ROUTE_DB.lock" "$R" 2>&1); export RC=$?
+chk "T17 run ended, lock held: message, stamp kept, no pass, rc 0" '[ $RC = 0 ] && [ "$OUT" = "route-now: lock held; retry next minute" ] && [ "$(cat "$S")" = "$OLD" ] && [ "$(passes)" = 0 ]'
+OUT=$("$R" 2>&1)
+chk "T17b lock free next call: one pass" '[ "$(passes)" = 1 ] && grep -q "17:1717" <<<"$OUT"'
+rm -f "$S"; : >"$T/passes"
+printf '#!/bin/bash\nexit 0\n' >"$T/ok"; chmod +x "$T/ok"
+OUT=$(ROUTE_CMD=$T/ok "$R" 2>&1); export RC=$?
+chk "T18 lock free, ROUTE_CMD exits 0: stamp written" '[ $RC = 0 ] && grep -q "17:1717" "$S"'
+OUT=$(ROUTE_CMD=$T/ok "$R" 2>&1)
+chk "T18b next call: already passed" 'grep -q "already passed" <<<"$OUT"'
 
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
