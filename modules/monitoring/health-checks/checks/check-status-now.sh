@@ -94,29 +94,36 @@ def open_pr_cards():  # #763: card numbers named by an open PR title
     try:
         cmd = os.environ.get("STATUS_NOW_PRS")
         if cmd:
-            argv = [cmd]
+            argvs = [[cmd]]
         else:
             repo = (cfg_get("PR_REPO") or cfg_get("PUBLIC_REPO")
                     or cfg_get("REPO"))
             if not repo:
                 return set()
-            argv = ["gh", "pr", "list", "-R", repo,
-                    "--state", "all", "--limit", "100", "--json",
+            gh = os.environ.get("STATUS_NOW_GH") or "gh"  # test hook
+            # #3899: open PRs apart from recent merged ones, so an open
+            # PR older than the newest 100 PRs still counts
+            base = [gh, "pr", "list", "-R", repo, "--json",
                     "title,state,mergedAt"]
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=15,
-                           stdin=subprocess.DEVNULL)
-        if p.returncode:
-            return set()
+            argvs = [base + ["--state", "open", "--limit", "200"],
+                     base + ["--state", "merged", "--limit", "50"]]
+        texts = []
+        for argv in argvs:
+            p = subprocess.run(argv, capture_output=True, text=True,
+                               timeout=15, stdin=subprocess.DEVNULL)
+            if p.returncode:
+                return set()
+            texts.append(p.stdout)
         out = set()
         try:  # gh prints JSON; a test hook may print plain titles
             titles = []
-            for j in json.loads(p.stdout):
+            for j in [x for t in texts for x in json.loads(t)]:
                 m = re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", j.get("mergedAt") or "")
                 ts = (calendar.timegm(time.strptime(j["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))) if m else 0
                 if j.get("state") == "OPEN" or (m and now - ts <= 3600):  # merge lag
                     titles.append(j.get("title", ""))
         except (ValueError, TypeError, AttributeError):
-            titles = p.stdout.splitlines()
+            titles = "".join(texts).splitlines()
         for t in titles:
             m = re.match(r"#(\d+)(?!\d)", t)
             if m: out.add(m.group(1))
