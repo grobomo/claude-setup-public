@@ -4,7 +4,7 @@
 
 > **Draft. Not legal advice. Needs review by a lawyer before use with real customers.** Claude wrote this page; Claude is not a lawyer and this is not a final contract.
 
-Terms: `no-billing` v0.1 (draft, 2026-12-17). Plan: [new-customer-deploy](../plans/new-customer-deploy.md), phase 2.1. Decision: [0109 provider console access](../decisions/0109-provider-console-access.md).
+Terms: `no-billing` v0.2 (draft, 2026-12-17). Plan: [new-customer-deploy](../plans/new-customer-deploy.md), phase 2.1. Decision: [0109 provider console access](../decisions/0109-provider-console-access.md).
 
 ## In one line
 You let an automated browser, driven by Claude, work in your VPS provider's web console to set up one server. **Console access means root access to that server**: anything root can do there, a mistake in the console can do too.
@@ -12,7 +12,7 @@ You let an automated browser, driven by Claude, work in your VPS provider's web 
 ## What you agree to
 - Claude may open your provider console pages for the one server you name, read them, and make the changes you approve one by one.
 - You accept the risks on this page and in the [terms and risks](terms-and-risks.md) page. You keep your own backups; you own the server and the provider account.
-- To accept, comment on your private setup issue: `I accept terms no-billing v0.1 sha256:` followed by the first 12 characters of the hash we send with this page. The profile, version and full hash are logged in a private place.
+- To accept, comment on your private setup issue: `I accept terms no-billing v0.2 sha256:` followed by the first 12 characters of the hash we send with this page. The profile, version and full hash are logged in a private place.
 
 ## What Claude will see
 - The pages of the one named server: its ID, IP address, hostname, size, operating system and console host key.
@@ -62,13 +62,13 @@ These are enforced, not just promised:
 - Any lock above (wrong server, wrong page, blocked button) also stops it by itself.
 
 ## How the record is kept
-- **Action log**: time, page URL, action, and which of your taps approved it, plus a masked screenshot per action.
+- **Action log**: time, page URL, action, and which of your taps approved it, plus the visible page text of that page, with known secrets masked. No image is kept.
 - No full browser trace by default: traces can hold typed values and cookies.
 - The runner account (not Claude) writes the log and sends each line to our log host as it happens, hash-chained. The final hash goes on your private setup issue, so the log cannot be rewritten afterwards.
-- **Secret test**: before use, a run with a fake password and token is searched (log, screenshots, any trace) for them; it must find none.
-- **You get the log and screenshots** at the end.
+- **Secret test**: before use, a run with a fake password and token is searched (log, page-text files, any trace) for them; it must find none.
+- **You get the log and the page-text files** at the end.
 - **Retention: 30 days**, then deleted.
-- Your setup issue, IPs, screenshots and logs are kept in a private place for you, never in the public repo.
+- Your setup issue, IPs, page-text files and logs are kept in a private place for you, never in the public repo.
 
 ## Open (for the lawyer, not decided here)
 Business entity, insurance, jurisdiction, and a contract with a liability cap. See "Liability and gap cover" in the [plan](../plans/new-customer-deploy.md).
