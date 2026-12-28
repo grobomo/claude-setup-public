@@ -6,6 +6,9 @@
 # manager off, worker-ok on). A card with no flag row (the
 # manager's own card), or a FLAG USER / DONE ALREADY row, keeps
 # the manager label: only the reply is posted.
+# answer-flag N --keep TEXT (#3740): post the reply and the
+# answer row, but keep the manager label: no relabel. Not with
+# --done (exit 2).
 # answer-flag N --done "REASON" --test FILE (#2179): the card
 # is met: post the answer, then board verify N with the test
 # steps (to Verify). No relabel. REASON needs a line "Evidence:
@@ -26,11 +29,18 @@ ACT=${ROUTE_ACT_CMD:-$H/route-act}
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 F=${ROUTE_FLAGS:-$ST/worker-flags.jsonl}
 if [ $# -lt 2 ] || ! [[ $1 =~ ^[0-9]+$ ]]; then
-  sed -n 2,20p "$0" >&2; exit 2
+  sed -n 2,23p "$0" >&2; exit 2
 fi
 n=$1; shift
 BRD=${BOARD_VERIFY_CMD:-$H/board}
-done_why=""; test_file=""
+done_why=""; test_file=""; keep=0
+if [ "${1:-}" = --keep ]; then
+  keep=1; shift
+  if [ $# -eq 0 ] || [ "$1" = --done ]; then
+    echo 'usage: answer-flag N --keep TEXT (not with --done)' >&2
+    exit 2
+  fi
+fi
 if [ "${1:-}" = --done ]; then
   if [ $# -ne 4 ] || [ "$3" != --test ] || [ -z "$2" ] \
      || [ ! -r "$4" ]; then
@@ -89,6 +99,8 @@ PY2
 if [ -n "$done_why" ]; then
   "$BRD" verify "$n" "$done_why" --test "$test_file" || exit
   echo "answer-flag: #$n done, in Verify (no relabel)"
+elif [ "$keep" = 1 ]; then
+  echo "answer-flag: #$n keeps manager (--keep)"
 elif [ "$kind" = flag ]; then
   "$ACT" relabel "$n" || exit
   echo "answer-flag: #$n back to workers (relabel)"
