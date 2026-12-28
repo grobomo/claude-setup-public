@@ -22,7 +22,8 @@ Lending idle reserved capacity while the owner keeps a reserve is the common pat
 - Counter-example, Cloudera YARN reservations stay locked to one application (https://docs.cloudera.com/runtime/7.3.3/yarn-allocate-resources/topics/yarn-application-reservations.html): safe but idle, like option 1.
 The keep count is our "do not delay the owner" rule: the pinned worker always finds its next card.
 
-Stack Exchange: a web search found no thread on this; vendor docs above instead. Reddit: asked via broker (PR body), summary to follow as a PR comment.
+Stack Exchange: a web search found no thread on this; vendor docs above instead. Reddit (community opinion, not official docs; broker summary, #3032): one r/kubernetes thread fits (https://reddit.com/r/kubernetes/comments/1yc1dtz/how_i_stopped_ml_teams_from_hoarding_gpus_with/). One comment says Kueue cohorts plus preemption let teams share a pool without starving each other; the post says a plain quota is a ceiling, not a share. No comment covers an owner reserve lent out while idle.
+- Kueue (official docs, checked) has that exact pattern: ClusterQueue `lendingLimit` caps what others in the cohort may borrow, `borrowingLimit` caps what a queue may borrow(quoted from https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/#flavors-and-resources); `reclaimWithinCohort` preemption takes lent quota back (#preemption section, read as a summary only, not quoted). Our PIN_OVERFLOW_KEEP works like a lending limit. We do not preempt a running borrowed run; the kept card covers the owner instead.
 
 ## Undo
 Revert the PR, or set PIN_OVERFLOW_KEEP very high (no overflow).
