@@ -119,4 +119,27 @@ one "Console runner: retry the survey session" tools/console-gizmo
 add "Console runner: retry survey session on timeout" "Files: tools/console-gizmo"
 check "24 real twin, same verb + object: exit 3" '[ $rc = 3 ]'
 rm -f "$EXTRA"
+# #3679: a leading step key is not the area
+cat > "$T/unit.py" <<'PY'
+import importlib.machinery, sys
+b = importlib.machinery.SourceFileLoader("board", sys.argv[1]).load_module()
+f = {"body": "Files: tools/board"}
+def tw(x, y):
+    return b.likely_twin((x, f["body"]), (y, f["body"]))
+r = []
+r.append(not tw("dl-e79a33ed: Manager start: log the command line of the other process",
+                "dl-fdf70070: Manager start: skip claude -p runs in the same check"))
+r.append(all(b.area_prefix(t + ": Manager start: x") == "manager start"
+             for t in ("dl-e79a33ed", "CR-urllock", "3")))
+r.append(b.area_prefix("4: CR-urllock: Console runner URL lock: x") == "console runner url lock")
+r.append(b.area_prefix("3: CR-uninstall: Console runner: x") == "console runner")
+r.append(b.area_prefix("Console runner: x") == "console runner")
+r.append("main" not in b.twin_terms("Pain diagnose: report a tree off main"))
+r.append(tw("dl-aaaa1111: Router split: log left-out plan items",
+            "LO-log: Router split: log left-out plan items"))
+print(r)
+sys.exit(0 if all(r) else 1)
+PY
+out=$(python3 -I "$T/unit.py" "$ROOT/tools/board" 2>&1); rc=$?
+check "25 step key skipped in area; real twins match" '[ $rc = 0 ]'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
