@@ -18,7 +18,7 @@ case "\$*" in
   "api "*) cat "$T/files.json" ;;
   *"pr review "*) exit \${REVIEW_RC:-0} ;;
   *"-R x/pub "*|*"-R x/env "*|*"-R o/p "*)
-    echo '{"state":"OPEN","headRefOid":"$H","title":"'"\${TITLE-#1 x}"'"}' ;;
+    echo '{"state":"OPEN","headRefOid":"$H","title":"'"\${TITLE-#1 x}"'","body":"'"\${BODY-B}"'"}' ;;
   *) echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1 ;;
 esac
 G
@@ -57,25 +57,28 @@ t "only REPO set: no repo, exit 1" '[ $rc = 1 ] && grep -q "no repo" <<<"$out" &
 # #907: never OK over a changes review
 mkdir -p "$T/rv"
 R=$T/rv/pr-479-${H:0:12}
+TAG=$(printf B | sha256sum | cut -c1-8)
 rv() { printf '[auto-review] %s (PR 479)\n\nFixes:\n1. fix the thing\n' "$1" >"$2"; }
 pre() { rm -rf "$T/rv"; mkdir -p "$T/rv"; rm -f "$T/gh.log" "$T/sec.log"; }
 go2() { out=$(python3 -I "$AP" "$@" 2>&1); rc=$?; }
-pre; rv changes "$R-aaaaaaaa.md"; go2 479
-t "changes review: exit 5" '[ $rc = 5 ] && grep -q "fix the thing" <<<"$out" && grep -q "aaaaaaaa.md" <<<"$out"'
+pre; rv changes "$R-$TAG.md"; go2 479
+t "changes review: exit 5" '[ $rc = 5 ] && grep -q "fix the thing" <<<"$out" && grep -q "$TAG.md" <<<"$out"'
 t "changes review: no .ok, no comment" '[ ! -e "$R.ok" ] && [ ! -e "$T/sec.log" ]'
-pre; rv no-blocking-findings "$R-aaaaaaaa.md"; go2 479
+pre; rv no-blocking-findings "$R-$TAG.md"; go2 479
 t "ok review: approved" '[ $rc = 0 ] && [ -f "$R.ok" ]'
 pre; go2 479
 t "no review: approved" '[ $rc = 0 ] && [ -f "$R.ok" ]'
-pre; rv changes "$R-aaaaaaaa.md"; rv changes "$R-bbbbbbbb.md"; touch -d '2 hours ago' "$R-bbbbbbbb.md"; rv no-blocking-findings "$R-cccccccc.md"; go2 479
-t "newest review wins (ok)" '[ $rc = 0 ]'
-pre; rv changes "$R-aaaaaaaa.md"; go2 479 --over-changes "nit only"
+pre; rv changes "$R-$TAG.md"; BODY=B2 go2 479
+t "#3840 body changed since changes review: not blocked" '[ $rc = 0 ] && [ -f "$R.ok" ]'
+pre; rv changes "$R-$TAG.md"; BODY=B go2 479
+t "#3840 same body: still blocked" '[ $rc = 5 ]'
+pre; rv changes "$R-$TAG.md"; go2 479 --over-changes "nit only"
 t "over-changes: approved, reason in trail" '[ $rc = 0 ] && [ -f "$R.ok" ] && grep -q "Manager: OK over auto-review changes: nit only" "$T/sec.log"'
-pre; rv changes "$R-aaaaaaaa.md"; go2 479 --over-changes ""
+pre; rv changes "$R-$TAG.md"; go2 479 --over-changes ""
 t "over-changes empty: usage, exit 4" '[ $rc = 4 ] && [ ! -e "$R.ok" ]'
 go2 479 --over-changes
 t "over-changes no reason: exit 4" '[ $rc = 4 ]'
-pre; rv changes "/$T/rv/pr-479-ffffffffffff-aaaaaaaa.md"; go2 479
+pre; rv changes "/$T/rv/pr-479-ffffffffffff-$TAG.md"; go2 479
 t "other head's changes review ignored" '[ $rc = 0 ]'
 
 # #1577: protected PR gets the "Manager: OK" review
@@ -86,7 +89,7 @@ pre; echo '[[{"filename":"x","previous_filename":"modules/claude/gsu-run/x"}]]' 
 t "protected by rename source: review" 'grep -q "^pr review 479" "$T/gh.log"'
 pre; echo '[[{"filename":"README.md"}]]' >"$T/files.json"; go2 479
 t "unprotected: no review, says so" '[ $rc = 0 ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "not protected" <<<"$out"'
-pre; echo "$P" >"$T/files.json"; rv changes "$R-aaaaaaaa.md"; go2 479
+pre; echo "$P" >"$T/files.json"; rv changes "$R-$TAG.md"; go2 479
 t "changes: refused, no review" '[ $rc = 5 ] && ! grep -q "^pr review" "$T/gh.log"'
 pre; echo "$P" >"$T/files.json"; REVIEW_RC=1 go2 479
 t "review post fails: exit 6" '[ $rc = 6 ]'
