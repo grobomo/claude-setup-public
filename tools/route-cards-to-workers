@@ -2591,9 +2591,10 @@ class Router:
         return bool(pid) and bool(r) and r.get("state") == "running" \
             and r.get("pid") == pid and r.get("start") == st
 
-    def fetch_result(self, worker, card):
+    def fetch_result(self, worker, card, name=None):
         """Copy a finished remote run's output to ROUTE_OUT/CARD.out (and
-        .err), so flag() reads it as for a local run; remember the rc."""
+        .err), so flag() reads it as for a local run; remember the rc.
+        name (#3639): write NAME.out instead, rc not kept (a pin-step)."""
         try:
             r = self.ssh(self.where(worker), f"result {worker} {card}")
             j = json.loads(r.stdout) if r.returncode == 0 else {}
@@ -2603,11 +2604,11 @@ class Router:
         out = env("ROUTE_OUT", os.path.join(STATE, "routes"))
         os.makedirs(out, mode=0o700, exist_ok=True)
         for ext, text in (("out", j.get("out") or ""), ("err", j.get("err_tail") or "")):
-            fd = os.open(os.path.join(out, f"{card}.{ext}"),
+            fd = os.open(os.path.join(out, f"{name or card}.{ext}"),
                          os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as f:
                 f.write(text)
-        if isinstance(j.get("rc"), int):
+        if isinstance(j.get("rc"), int) and not name:
             self.rcs[card] = j["rc"]
 
     def stop(self, worker, card, pid, st):
@@ -2624,17 +2625,20 @@ class Router:
         if alive(pid, st) and not self.dry:
             run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), worker, card, pid, st)
 
-    def launch(self, w, n, fix=None, mode="--fix"):
+    def launch(self, w, n, fix=None, mode="--fix", pin=False):
         """Start the worker on card n: (pid, start time). Remote: the
         prompt is built here (route-start, ROUTE_PROMPT_ONLY=1: checks and
-        hint as ever, no process) and piped to worker-ctl start."""
-        self.notice_clear(w)  # #554: a new run never sees an old notice
-        extra = [mode, fix] if fix else []
+        hint as ever, no process) and piped to worker-ctl start.
+        pin (#3639): a pin-step run (route-start --pin-step); remote it
+        runs under the plain card number (worker-ctl takes digits only)."""
+        if not pin:
+            self.notice_clear(w)  # #554: a new run never sees an old notice
+        args = ["--pin-step", n] if pin else [n] + ([mode, fix] if fix else [])
         cmd = env("ROUTE_START_CMD", os.path.join(HERE, "route-start"))
         h = self.where(w)
         if not h:
-            return map(int, run(cmd, w, n, *extra).split()[-2:])
-        prompt = run(cmd, w, n, *extra, extra_env={"ROUTE_PROMPT_ONLY": "1"})
+            return map(int, run(cmd, w, *args).split()[-2:])
+        prompt = run(cmd, w, *args, extra_env={"ROUTE_PROMPT_ONLY": "1"})
         r = self.ssh(h, f"start {w} {n}", data=prompt)
         if r.returncode:
             raise RuntimeError(f"remote start rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
@@ -3942,9 +3946,14 @@ class Router:
             if (only and worker != only) or (pick and not pick(card, worker)):
                 continue
             print(f"pin-step #{card} {worker}: stop")
-            self.save_wip(worker, card, pid, st)
+            h = self.where(worker)  # #3639: remote key is the card
+            if h:
+                self.rstatus(h)
+                self.save_remote(h, worker, card, pid, st)
+            else:
+                self.save_wip(worker, card, pid, st)
             try:
-                self.stop(worker, f"pin-step-{card}", pid, st)
+                self.stop(worker, card if h else f"pin-step-{card}", pid, st)
             except HostDown as e:
                 print(f"  NOT stopped: {e}; row kept")
                 ok = False
@@ -3963,7 +3972,21 @@ class Router:
         for id_, card, worker, pid, st, started in self.c.execute(
                 "SELECT id, card, worker, pid, st, started FROM pin_steps"
                 " WHERE state='running'").fetchall():
-            if pid and alive(pid, st):
+            h = self.where(worker)
+            if h:  # #3639: the remote's own status says if it runs
+                rs = self.rstatus(h)
+                if rs is None:
+                    print(f"pin-step #{card} {worker}: {h} unreachable; row kept")
+                    continue
+                r = (rs.get(worker) or {}).get(card)
+                if r and r.get("state") == "running":
+                    if not pid and not self.dry:  # start unanswered: adopt it
+                        self.c.execute("UPDATE pin_steps SET pid=?, st=? WHERE id=?",
+                                       (r.get("pid") or 0, r.get("start") or 0, id_))
+                    print(f"pin-step #{card} {worker}: running on {h} (pid {r.get('pid')})")
+                    continue
+                self.fetch_result(worker, card, name=f"pin-step-{card}")
+            elif pid and alive(pid, st):
                 print(f"pin-step #{card} {worker}: running (pid {pid})")
                 continue
             got = self.prs(worker, card, since=started, fresh=True) or []
@@ -3985,8 +4008,9 @@ class Router:
         PIN_STEP_AFTER_MIN: start one pin-step run on n (route-start
         --pin-step). Also during a P0: p0_held lets the pin card of its
         own worker through. Not after a 'stuck' or 'waiting' end for
-        PIN_STEP_RETRY_MIN. Local workers only (no remote verb, as splits).
-        True if it started."""
+        PIN_STEP_RETRY_MIN. A remote worker starts through launch() as a
+        route does (#3639), if its host is up and has room. True if it
+        started."""
         if env("ROUTE_PIN_STEP", "on") == "off":
             return False
         x = next((c for c in cards if c["number"] == n), None)
@@ -4008,8 +4032,12 @@ class Router:
             print(f"pin-step #{n} {w}: last one ended {last[0]};"
                   f" next in {(wait - now + last[1]) // 60} min")
             return False
-        if self.where(w) or worker_stopped(w) or os.path.exists(stop_file()):
-            print(f"pin-step #{n} {w}: remote or stopped; no pin-step")
+        if worker_stopped(w) or os.path.exists(stop_file()):
+            print(f"pin-step #{n} {w}: stopped; no pin-step")
+            return False
+        h = self.where(w)
+        if h and not self.room(w):
+            print(f"pin-step #{n} {w}: {h} down or full; no pin-step")
             return False
         print(f"pin-step #{n} {w}: pinned {m} min, no startable pin card -> pin-step run")
         if self.dry:
@@ -4021,9 +4049,11 @@ class Router:
         cur = self.c.execute("INSERT INTO pin_steps(card, worker, started, pid, st, state)"
                              " VALUES(?,?,?,0,0,'running')", (n, w, now))
         try:
-            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
-                                   w, "--pin-step", n).split()[-2:])
+            pid, st = self.launch(w, n, pin=True)
             self.c.execute("UPDATE pin_steps SET pid=?, st=? WHERE id=?", (pid, st, cur.lastrowid))
+            return True
+        except HostDown as e:  # may have started: keep the row (pid 0), as start()
+            print(f"pin-step #{n} {w}: start unanswered ({e}); row kept")
             return True
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
             print(f"pin-step #{n} {w}: start failed: {e}")

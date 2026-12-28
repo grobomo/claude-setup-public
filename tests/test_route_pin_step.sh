@@ -100,6 +100,50 @@ reset; ticks 11; r; rm -rf "$T/proc"/*
 printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; r; rm -f "$T/prs/20"
 chk "R5 a PR: done, and a new pin-step may start" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
 
+# #3639: the pinned worker on a remote host (roster). Fake ssh =
+# worker-ctl with its state in remote.json; rstart = route-start
+# (ROUTE_PROMPT_ONLY=1: a prompt, as the remote path asks).
+cat >"$T/bin/fakessh" <<'EOF'
+#!/usr/bin/python3 -I
+import json, os, sys
+rt = os.environ["RT"]; t = sys.argv[-1].split()
+open(rt + "/ssh.log", "a").write(sys.argv[-2] + " " + sys.argv[-1] + "\n")
+p = rt + "/remote.json"
+st = json.load(open(p)) if os.path.exists(p) else {}
+if t[0] == "start":
+    open(rt + "/rprompt", "w").write(sys.stdin.read())
+    st.setdefault(t[1], {})[t[2]] = {"pid": 5000 + int(t[2]), "start": 111,
+                                     "state": "running", "out": "did nothing"}
+    json.dump(st, open(p, "w")); print(5000 + int(t[2]), 111)
+elif t[0] == "status":
+    print(json.dumps({"user": "claude2", "routes": [
+        {"card": int(c), "pid": r["pid"], "start": r["start"], "state": r["state"]}
+        for c, r in st.get("claude2", {}).items()]}))
+elif t[0] == "result":
+    r = st.get(t[1], {}).get(t[2], {})
+    print(json.dumps({"card": int(t[2]), "state": r.get("state", "none"),
+                      "rc": 0, "out": r.get("out", ""), "err_tail": ""}))
+EOF
+sh_ rstart 'echo "start $* only=$ROUTE_PROMPT_ONLY" >>"$RT/log"
+echo "PIN PROMPT $*"'
+chmod +x "$T/bin/fakessh" "$T/bin/rstart"
+rr() { OUT=$(ROUTE_START_CMD=$T/bin/rstart ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster \
+  ROUTE_SSH=$T/bin/fakessh ROUTE_SSH_TIMEOUT=5 python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+printf 'vps2 claude2 1\n' >"$T/roster"
+echo "[$C20]" >"$T/cards.json"
+reset; rm -f "$T/remote.json" "$T/ssh.log"; ticks 11; rr
+chk "M1 remote pinned 11 min: one start on its host with --pin-step 20" '[ "$(grep -c "start claude2 --pin-step 20 only=1" "$T/log")" = 1 ] && [ "$(grep -c "@vps2 start claude2 20$" "$T/ssh.log")" = 1 ] && grep -q "PIN PROMPT claude2 --pin-step 20" "$T/rprompt"'
+chk "M2 the row has the remote pid" '[ "$(db "SELECT state, pid FROM pin_steps")" = "('"'"'running'"'"', 5020)" ]'
+rr
+chk "M3 next tick: running on vps2, no second start" '[ "$(grep -c "start claude2 20" "$T/ssh.log")" = 1 ] && [[ $OUT == *"pin-step #20 claude2: running on vps2"* ]]'
+python3 -I -c 'import json,sys;p=sys.argv[1];j=json.load(open(p));j["claude2"]["20"]["state"]="done";json.dump(j,open(p,"w"))' "$T/remote.json"
+rr
+chk "M4 remote run ended: an end state stored, not running" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'stuck'"'"',)" ] && [[ $OUT != *"pin-step #20 claude2: running"* ]] && grep -q "did nothing" "$T/out/pin-step-20.out"'
+reset; rm -f "$T/remote.json" "$T/ssh.log"; ticks 11; mkdir -p "$STATE_DIR/STOP-ONE"; : >"$STATE_DIR/STOP-ONE/claude2"; rr
+rm -f "$STATE_DIR/STOP-ONE/claude2"
+chk "M5 remote worker stopped: no start call" '! grep -q "start claude2" "$T/ssh.log" 2>/dev/null && [[ $LOG != *"--pin-step"* ]]'
+rm -f "$T/roster"
+
 # route-start --pin-step: the prompt lists the files of open pin PRs
 cat >"$T/bin/gh" <<G
 #!/bin/bash
