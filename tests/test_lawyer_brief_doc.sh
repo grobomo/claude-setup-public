@@ -18,5 +18,20 @@ awk '/^## Sources/{b=1;next} /^## /{b=0} b&&/https?:\/\//{c++} END{exit c<2}' "$
 grep -q 'github.com' "$P" && bad "full github URL"
 LC_ALL=C grep -nP '[^\x00-\x7F]' "$P" && bad "non-ASCII"
 grep -nE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' "$P" && bad "IP address"
+T=$(dirname "$P")/terms-and-risks.md
+# #3704: a terms-and-risks.md part quoted on a Now: line must be a ## heading there
+grep '^Now: ' "$P" | grep -oE '(part|and) "[A-Z][^"]*"' | sed -E 's/^(part|and) "(.*)"$/\2/' | while IFS= read -r h; do
+  grep -qxF "## $h" "$T" || echo "FAIL Now: names part '$h', not a heading of terms-and-risks.md"
+done | grep . && f=1
+if grep -q '^## What we keep$' "$T"; then
+  grep '^Now: ' "$P" | grep -qi 'no retention period' && bad "Now: says no retention period but terms-and-risks.md has What we keep"
+fi
+# mutant case: a copy naming a part that is no heading must fail (not for the mutant run itself)
+if [ -z "${LB_MUTANT:-}" ]; then
+  M=$(mktemp -d); cp "$T" "$M/"
+  sed 's/part "What we keep"/part "What we store"/' "$P" > "$M/lawyer-brief.md"
+  LB_MUTANT=1 bash "$0" "$M/lawyer-brief.md" >/dev/null 2>&1 && bad "mutant page (bad part name) passed"
+  rm -rf "$M"
+fi
 [ $f = 0 ] && echo "ok lawyer brief"
 exit $f
