@@ -34,7 +34,8 @@ Env: REPO, PENDING_HOURS (24), L1_PENDING_PER_RUN (2), GH_BIN, CLAUDE_BIN, SECRE
      L1_COMMITS (0 = no recent commits in the input, #174),
      L1_COMMITS_REPO (default PUBLIC_REPO in board.env; BOARD_CONFIG).
 Exit: 0 posted, 1 failed or refused (logged), 2 bad usage,
-      3 skipped (daily cap, usage pause; dispatch: off, STOP-ALL),
+      3 skipped (daily cap, usage pause, open ask; dispatch: off,
+        STOP-ALL),
       dispatch only: 4 already labelled or briefed, 5 gh error
       (try again later; the sweep writes no marker).
 """
@@ -899,6 +900,13 @@ def main(argv):
     why = cap_reason()
     if why:
         print(f"skipped: {why}", file=sys.stderr)
+        return 3
+    # #3689: as in dispatch (#2675), no model call and no post while
+    # the card has an open ask; no "posted" key, so no failed line
+    if open_ask_marker(ref):
+        log({"issue": ref, "mode": mode, "model": False,
+             "why": "card has an open ask"})
+        print("skipped: card has an open ask", file=sys.stderr)
         return 3
     try:
         in_flags, iss, shown, commits, data = build_input(rp, num)
