@@ -217,6 +217,22 @@ class T(unittest.TestCase):
         for line, n in zip(out, ((1, "a"), (3, "b"), (2, "c"))):
             self.assertTrue(line.startswith("would raise %s (exit %d)" % (n[1], n[0])), line)
 
+    def test_unset_variable_is_unknown(self):  # #3615
+        for n, var in (("chain-unsealed", "PAIN_SEAL_FILE"), ("data-wiped", "PAIN_DATA_DIR")):
+            sensor(self.s, n, "exit 1")
+            r = self.run_it()
+            self.assertEqual(r.returncode, 0)
+            self.assertEqual(r.stdout, "")
+            self.assertIn("run-pain-detectors: unknown %s: %s not set" % (n, var), r.stderr)
+            os.remove(os.path.join(self.s, n))
+
+    def test_set_variable_runs_sensor(self):  # #3615
+        sensor(self.s, "chain-unsealed", "exit 1")
+        open(os.path.join(self.i, "seal.json"), "w").write("{}")
+        r = self.run_it(PAIN_SEAL_FILE=os.path.join(self.i, "seal.json"))
+        self.assertNotIn("unknown", r.stderr)
+        self.assertEqual(r.stdout.strip(), "would raise chain-unsealed (exit 1)")
+
 
 if __name__ == "__main__":
     unittest.main()
