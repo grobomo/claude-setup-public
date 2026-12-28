@@ -12,9 +12,9 @@ DAY = 86400
 
 
 class Rca(_stub.StubCase):
-    def case_for(self, fp="fp1", signals=1):
+    def case_for(self, fp="fp1", signals=1, kind="ci_failing"):
         for _ in range(signals):
-            st, c = self.call("POST", "/pain", {"kind": "ci_failing", "text": "x", "fingerprint": fp})
+            st, c = self.call("POST", "/pain", {"kind": kind, "text": "x", "fingerprint": fp})
         self.call("POST", "/cases/%s/close" % c["id"], {})
 
     def msgs(self):
@@ -105,6 +105,67 @@ class Rca(_stub.StubCase):
             self.case_for()
         os.environ.pop("PAIN_RCA_CARD", None)
         self.assertEqual(rca_card.check(self.call, "fp1", gh=lambda t, b: self.fail("gh called")), "requested")
+
+    def env(self, **kw):
+        for k, v in kw.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+            self.addCleanup(os.environ.pop, k, None)
+
+    def run_default(self):
+        self.ghs = []
+        return rca_card.check(self.call, "fp1", gh=lambda t, b: self.ghs.append((t, b)))
+
+    def dry_runs(self):
+        return [json.loads(m["body"])["dry_run"] for m in self.msgs()]
+
+    def test_idle_with_work_is_live_by_default(self):
+        """#3675 case 1."""
+        self.env(PAIN_RCA_CARD=None, PAIN_RCA_LIVE_KINDS=None)
+        self.open_case(age_min=121)
+        self.assertEqual(self.run_default(), "requested")
+        self.assertEqual((self.dry_runs(), len(self.ghs)), ([False], 1))
+
+    def test_other_kind_stays_dry_run_by_default(self):
+        """#3675 case 2."""
+        self.env(PAIN_RCA_CARD=None, PAIN_RCA_LIVE_KINDS=None)
+        for _ in range(3):
+            self.case_for(kind="state_mismatch")
+        self.assertEqual(self.run_default(), "requested")
+        self.assertEqual((self.dry_runs(), self.ghs), ([True], []))
+
+    def test_empty_live_kinds_makes_idle_dry_run(self):
+        """#3675 case 3."""
+        self.env(PAIN_RCA_CARD=None, PAIN_RCA_LIVE_KINDS="")
+        self.open_case(age_min=121)
+        self.assertEqual(self.run_default(), "requested")
+        self.assertEqual((self.dry_runs(), self.ghs), ([True], []))
+
+    def test_flag_one_makes_every_kind_live(self):
+        """#3675 case 4."""
+        self.env(PAIN_RCA_CARD="1", PAIN_RCA_LIVE_KINDS=None)
+        self.open_case(age_min=121)
+        self.assertEqual(self.run_default(), "requested")
+        self.assertEqual(len(self.ghs), 1)
+
+    def test_flag_one_makes_other_kind_live_too(self):
+        self.env(PAIN_RCA_CARD="1", PAIN_RCA_LIVE_KINDS=None)
+        for _ in range(3):
+            self.case_for(kind="state_mismatch")
+        self.assertEqual(self.run_default(), "requested")
+        self.assertEqual(len(self.ghs), 1)
+
+    def test_dry_run_record_does_not_block_live_idle_request(self):
+        """#3675 case 5."""
+        self.env(PAIN_RCA_CARD=None, PAIN_RCA_LIVE_KINDS="")
+        self.open_case(age_min=121)
+        self.assertEqual(self.run_default(), "requested")
+        self.env(PAIN_RCA_LIVE_KINDS=None)
+        self.assertEqual(self.run_default(), "requested")
+        self.assertEqual((self.dry_runs(), len(self.ghs)), ([True, False], 1))
+        self.assertEqual(self.run_default(), "exists")
 
     def test_default_gh_is_board_add_queued(self):
         """#1854: the live card goes through board add, not raw gh."""

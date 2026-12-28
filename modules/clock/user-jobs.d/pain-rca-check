@@ -1,7 +1,9 @@
 #!/bin/bash
 # Clock user job (#3516, part of #1728): hand each pain case fingerprint seen in
 # the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card.
-# Dry run unless PAIN_RCA_CARD=1 (hub message only); rca_card keeps it once per 7 days.
+# Live (a board card) only for the kinds in PAIN_RCA_LIVE_KINDS (comma-separated,
+# default idle_with_work, #3675; set empty for none); other kinds stay a dry run
+# (hub message only) unless PAIN_RCA_CARD=1 makes all live. Once per 7 days per fingerprint.
 # Hub down or no token: one stderr line, exit 0 (README). BOARD names the board tool.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
