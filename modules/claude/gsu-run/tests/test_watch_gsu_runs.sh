@@ -27,6 +27,10 @@ run; check "W1c next pass: no second note" '[ "$(wc -l < "$T/q")" = 1 ]'
 mk 20261209-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
 run; check "W2 failed gsu-check is a gate: no fail item, note says skipped" '! grep -q gsu-fail "$T/q" && grep -q "^o/board#8|.*a check failed, 1 step(s) skipped" "$T/q"'
 : > "$T/q"
+# #3815: a failing gsu-ask-check (needs-input gate) is a gate too
+mk 20261209-110500 '== step 1 (gsu-ask-check): sh x\n| Script done [COMMAND_EXIT_CODE="1"]\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
+run; check "W2b failed gsu-ask-check is a gate: no fail item" '! grep -q gsu-fail "$T/q"'
+: > "$T/q"
 
 mk 20261209-120000 '== step 1 (gsu-run): true\n== step 1 exit 0\n== step 2 (gsu-run): nosuch\nsh: nosuch: not found\n== step 2 exit 127\n'
 run; check "W3 run step exit 127: one item" '[ "$(wc -l < "$T/q")" = 1 ] && grep -q "gsu-fail|gsu run 20261209-120000 failed: step 2 exit 127" "$T/q"'
