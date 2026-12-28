@@ -64,6 +64,17 @@ chk "A2 11 min pinned: one pin-step run on N" '[ "$(grep -c "start claude2 --pin
 r
 chk "A3 next tick: the run is alive, no second start" '[ "$(grep -c -- "--pin-step" "$T/log")" = 1 ] && [[ $OUT == *"pin-step #20 claude2: running"* ]]'
 
+# #3618: lock-held error rows (log_skip, #1668) do not break the run
+row() { printf '{"t":%s,"w":"claude2","state":"%s","why":"%s"}\n' $((now - $1*60)) "$2" "$3" >>"$TK"; }
+lk() { now=$(date +%s); : >"$TK"; for a in 11 9 7 5 3 1; do
+  row "$a" pinned "pinned to #20"; [ "$a" = 1 ] || row $((a-1)) error lock-held; done; }
+reset; lk; r
+chk "L1 lock-held rows between pinned rows: one pin-step" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
+reset; ticks 11; row 0 error lock-held; r
+chk "L2 newest row lock-held after 11 min pinned: one pin-step" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
+reset; now=$(date +%s); : >"$TK"; for a in 11 9 7 5; do row "$a" pinned "pinned to #20"; done; row 3 busy x; row 1 pinned "pinned to #20"; r
+chk "L3 a busy row 3 min ago breaks the run: no pin-step" '[[ $LOG != *"--pin-step"* ]]'
+
 # P0 active (a startable p0 card claude2 may not take)
 echo "[$C20,$P0C]" >"$T/cards.json"
 reset; p0; ticks 11; r

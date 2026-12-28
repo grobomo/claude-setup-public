@@ -990,6 +990,10 @@ def pinned_min(w, n, now):
                     continue
                 if not isinstance(r, dict) or r.get("w") != w:
                     continue
+                if r.get("state") == "error" and r.get("why") == "lock-held":
+                    # #3618: a tick that lost the router lock (#1668,
+                    # log_skip) says nothing about the worker: pass over.
+                    continue
                 if r.get("state") == "pinned" and r.get("why") == f"pinned to #{n}":
                     first = r.get("t") if first is None else first
                 else:
