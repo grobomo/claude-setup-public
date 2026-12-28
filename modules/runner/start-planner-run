@@ -369,11 +369,55 @@ HOW_TO_READ = ("How to read this: each numbered item is a draft card"
                " you do not need to reply.")
 
 
+def how_source():
+    """#3672: (repo-relative path, line number, first string literal)
+    of the HOW_TO_READ assignment, read from this file, so the
+    rendered quote and its path:line entry never drift."""
+    me = os.path.realpath(__file__)
+    with open(me, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            if line.startswith("HOW_TO_READ = "):
+                lit = re.search(r'"([^"]+)"', line).group(1)
+                return os.path.relpath(me, REPO), n, lit
+    raise RuntimeError("no HOW_TO_READ line")
+
+
+def how_line():
+    """#3672: line 2 is a pure quote of the start of HOW_TO_READ with
+    an evidence tag; the gate checks it in code, no model call."""
+    return '"%s" (evidence 2).' % how_source()[2]
+
+
+def _words(t):
+    return re.findall(r"[a-z0-9]+", t.lower())
+
+
+def _has_clause(cw, rw):
+    """CW words in RW in order, at most one extra word inside."""
+    for i in range(len(rw)):
+        j, k, extra = 0, i, 0
+        while j < len(cw) and k < len(rw):
+            if rw[k] == cw[j]:
+                j += 1
+            elif j and not extra:
+                extra = 1
+            else:
+                break
+            k += 1
+        if j == len(cw):
+            return True
+    return False
+
+
 def quotes_how(reason):
-    """#3627: the reason quotes a clause of the How-to-read line."""
+    """#3627: the reason quotes a clause of the How-to-read line;
+    #3672: any letter case, one added word allowed, and the quoted
+    start counts as a clause too."""
     body = HOW_TO_READ.split(": ", 1)[1]
-    return any(len(c.strip(" .")) >= 8 and c.strip(" .") in reason
-               for c in body.split(";"))
+    start = how_source()[2].split(": ", 1)[-1]
+    rw = _words(reason)
+    return any(len(c.strip(" .")) >= 8 and _has_clause(_words(c), rw)
+               for c in body.split(";") + [start])
 
 
 def render(items, p0, how=True):
@@ -382,7 +426,7 @@ def render(items, p0, how=True):
     out = [f"Plan: no p0-of-{p0} card is startable (evidence 1)."
            " Draft cards, stop-the-bleeding first:"]
     # #3602: say what the numbered items are; #3627: unless refused
-    out += [HOW_TO_READ] if how else []
+    out += [how_line()] if how else []
     out += [""]
     for i, it in enumerate(items, 1):
         out += item_lines(it, i) + [""]
@@ -413,7 +457,11 @@ def evidence_part(starved_line, text, feed_path=""):
     # path. Any word after it counts as one more entry and the claim
     # gate refuses the post. The kept file's '--- feed file ---' line
     # says it holds the feed.
-    return f"\nEvidence:\n1. {path}\n"
+    out = f"\nEvidence:\n1. {path}\n"
+    if "(evidence 2)" in text:  # #3672: the How-to-read quote
+        src, n, _ = how_source()
+        out += f"2. {src}:{n}\n"
+    return out
 
 
 def memory_dir():
