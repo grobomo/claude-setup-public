@@ -31,8 +31,31 @@ st=$t/state; mkdir -p "$st"
 
 out=$(PAIN_STATE_DIR=$st "$P/idle-with-work") || bad "idle-with-work rc"
 want=$(date -u -d "@$old" +%FT%TZ)
-exp="{\"startable\": 3, \"idle\": [{\"slot\": \"w1\", \"idleSince\": \"$want\"}]}"
+exp="{\"startable\": 3, \"queued\": 3, \"idle\": [{\"slot\": \"w1\", \"idleSince\": \"$want\"}]}"
 chk "idle from ticks" "idle: $out" "$out" = "$exp"
+# c-938: router "startable" (P0 rules) wins over queued_ok, and a
+# newer lock-held tick (queued_ok 0, no verdict) is skipped.
+s2=$t/s2; mkdir -p "$s2"
+lk='"state": "error", "why": "lock-held", "queued_ok": 0'
+p0='"queued_ok": 86, "startable": 0'
+{
+  echo "{\"t\": $old, \"w\": \"w1\", \"state\": \"p0-standby\", $p0}"
+  echo "{\"t\": $((now-60)), \"w\": \"w1\", \"state\": \"p0-standby\", $p0}"
+  echo "{\"t\": $((now-60)), \"w\": \"w2\", \"state\": \"busy\", $p0}"
+  echo "{\"t\": $now, \"w\": \"w1\", $lk}"
+  echo "{\"t\": $now, \"w\": \"w2\", $lk}"
+} >"$s2/router-worker-ticks.jsonl"
+out=$(PAIN_STATE_DIR=$s2 "$P/idle-with-work") || bad "c938 rc"
+exp="{\"startable\": 0, \"queued\": 86, \"idle\": [{\"slot\": \"w1\", \"idleSince\": \"$want\"}]}"
+chk "router startable, lock-held skipped" "c938: $out" "$out" = "$exp"
+echo "$out" >"$t/c938.json"
+out=$(env -u PAIN_RAISE PAIN_IDLE_FILE="$t/c938.json" "$S/idle-with-work" x)
+chk "sensor names startable of queued" "c938 sensor: $out" \
+  "$out" = "idle with work: 0 startable of 86 queued, idle w1"
+grep '"lock-held"' "$s2/router-worker-ticks.jsonl" >"$s2/only"
+mv "$s2/only" "$s2/router-worker-ticks.jsonl"
+PAIN_STATE_DIR=$s2 "$P/idle-with-work" >/dev/null
+chk "only lock-held rows exit 1" "only lock-held" $? = 1
 out=$(PAIN_STATE_DIR=$st "$P/guard-refused") || bad "guard rc"
 case $out in
   *'"subject": "claim gate", "ts": '$now', "status": "refused"}]}')
