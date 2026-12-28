@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #3518: wiki/howto/assisted-console-run.md keeps its shape: an Index
-# line, 13 numbered steps in run order, each with one command block
+# line, 14 numbered steps in run order, each with one command block
 # (<= 38 columns), a Check: and an Undo: line; a step that needs root
 # or a real credential says "Needs the user and manager"; every
 # --flag in a block exists in the script it names; an Open part; the
@@ -50,7 +50,7 @@ check_page() {
       echo "FAIL step $n: runs ansible-playbook but lacks 'Needs the user and manager'"; rc=1
     fi
     # steps that read the 0700 session dir need root (#3595)
-    if grep -qE '^python3 -I (survey_summary|change_summary|log_sender)\.py' "$step" &&
+    if grep -qE '^python3 -I (survey_summary|change_summary|log_sender|export_session)\.py' "$step" &&
        ! grep -q 'Needs the user and manager' "$step"; then
       echo "FAIL step $n: reads the session dir but lacks 'Needs the user and manager'"; rc=1
     fi
@@ -63,6 +63,7 @@ check_page() {
       *credential_intake.py*) script=credential_intake.py ;;
       *change_summary.py*) script=change_summary.py ;;
       *log_sender.py*) script=log_sender.py ;;
+      *export_session.py*) script=export_session.py ;;
       *run_change.py*) script=run_change.py ;;
       *survey_summary.py*) script=survey_summary.py ;;
       *ansible-playbook*) script= ;; # its flags are ansible's
@@ -77,7 +78,7 @@ check_page() {
       done
     fi
   done
-  [ "$n" -eq 13 ] || { echo "FAIL expected 13 steps, found $n"; rc=1; }
+  [ "$n" -eq 14 ] || { echo "FAIL expected 14 steps, found $n"; rc=1; }
   return $rc
 }
 
@@ -89,13 +90,13 @@ PAGE_USED=${PAGE:-$PAGE_DEFAULT}
 if grep -q 'howto/assisted-console-run.md' "${README:-$M/README.md}"; then
   ok "README links the page"; else bad "README links the page"; fi
 
-# the order of the 13 commands
+# the order of the 14 commands
 order=$(awk '
   /^### [0-9]+\. /{blk=""; inb=0; n++}
   /^```$/ {inb=!inb; if (!inb) print n": "blk; next}
   inb {blk=blk" "$0}' "$PAGE_USED" | sed 's/ *[\\]//g' | tr -s ' ')
 i=0
-exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "start-console-session.sh prune")
+exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "start-console-session.sh prune" "export_session.py")
 for e in "${exp[@]}"; do
   i=$((i + 1))
   echo "$order" | grep -E "^$i: " | grep -qF -- "$e" ||
@@ -112,7 +113,9 @@ if [ -z "${PAGE:-}" ]; then
   }
   neg "one step without Undo:" '0,/^Undo: /s/^Undo: /Redo: /'
   neg "39-column command line" '0,/^CR_ROOT=/s/$/                                   /'
-  neg "no step 13" '/^### 13\./,/^## Open/{/^## Open/!d}'
+  neg "no step 13" '/^### 13\./,/^### 14\./{/^### 14\./!d}'
+  neg "no step 14" '/^### 14\./,/^## Open/{/^## Open/!d}'
+  neg "export step without Needs line" '/^### 14\./,/^## Open/s/^Needs the user and manager/Needs a person/'
   neg "no vps-builder step" '/^### 12\./,/^### 13\./{/^### 13\./!d}'
   neg "vps-builder step without Needs line" '/^### 12\./,/^### 13\./s/^Needs the user and manager/Needs a person/'
   neg "no change summary step" '/^### 9\./,/^### 10\./{/^### 10\./!d}'

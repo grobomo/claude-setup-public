@@ -169,6 +169,18 @@ Needs the user and manager: root (it removes dirs under `/var/lib/console-runner
 Check: the dry run names the session dirs older than `retention_days`; after the second run they are gone, newer ones stay.
 Undo: none for a removed dir; the dry run is how you check first.
 
+### 14. Export one packed copy of each session
+
+```
+python3 -I export_session.py \
+  --session <session> \
+  --out <dir>/<session-name>.tar.gz
+```
+
+Needs the user and manager: root reads the session dir (the runner makes it mode 0700). Run it once for the survey session and once for the change session, then give the customer both files.
+Check: exit 0 and the last stdout line is `export ok SHA256` (SHA256 = the hash of the file); the customer checks the file against it. Exit 2 (a broken chain, a symlink, a missing shot or an `--out` that exists) writes no file.
+Undo: remove the `--out` file; the session dir is never changed.
+
 ## Open
 
 No script covers these yet:
