@@ -52,4 +52,17 @@ cards 43 Done CLOSED p0-of-20
 touch "$T/postfail"; run
 rm "$T/postfail"; run
 check "failed post is retried next run" '[ "$(n)" = 4 ]'
+# --dry-run (#3700): prints the note, posts nothing, writes no state.
+S=$STATE_DIR/p0-card-events.json
+cp "$S" "$T/before"
+cards 43 Done CLOSED p0-of-20 44 "Waiting on user" OPEN p0-of-20
+sed -i 's/"title":"T44"/"title":"Dry title"/' "$T/cards"
+python3 -I "$ROOT/tools/post-p0-card-events" --p0 20 --dry-run >"$T/out" 2>"$T/err"
+check "dry run prints the note" 'grep -qx "#44 Dry title: needs you: Waiting on user" "$T/out"'
+check "dry run posts nothing" '[ "$(n)" = 4 ]'
+check "dry run leaves state unchanged" 'cmp -s "$S" "$T/before"'
+STATE_DIR=$T/dry python3 -I "$ROOT/tools/post-p0-card-events" --p0 20 --dry-run >/dev/null 2>&1
+check "dry run writes no new state file" '[ ! -e "$T/dry/p0-card-events.json" ]'
+run
+check "after dry run, live run still posts it" '[ "$(n)" = 5 ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
