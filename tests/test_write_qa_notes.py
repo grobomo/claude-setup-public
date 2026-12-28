@@ -658,11 +658,24 @@ class WriteQaNotes(unittest.TestCase):
 
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)  # #1752: not a failed run
+        self.assertIn("gate refused the note", self.alerts())  # #1752
         self.assertIn("#70: note refused, still due", r.stderr)  # #3049
         self.assertNotIn("note refused", r.stdout)
         self.assertNotIn("cards failed", r.stderr)  # one card: no count line
         self.assertFalse(self.marked("70"))
+
+    def test_negative_finding_quotes_kept_search_output(self):  # #1752
+        self.run_tool()
+        note = read(self.p("said.70"))
+        self.assertIn("Follow-up cards", note)
+        q = [l for l in note.splitlines() if "command output in evidence 1 says" in l]
+        self.assertEqual(len(q), 2, note)  # follow-ups and bugs
+        for l in q:
+            quote = l.split('says "', 1)[1].rsplit('"', 1)[0]
+            ev = note.rsplit("Evidence: ", 1)[1].split()[0]
+            self.assertIn(quote, read(ev))  # the kept file holds the quoted output
+            self.assertIn("$ search", read(ev))  # and the search itself
 
     def test_unreadable_card_named_on_stderr(self):  # #3049
         self.fix["fail_cards"] = ["70"]
@@ -812,7 +825,7 @@ class WriteQaNotes(unittest.TestCase):
         t0 = time.monotonic()
         r = self.run_tool(WQN_BOARD=fake, WQN_CALL_TIMEOUT="1", OUTER="40")
         self.assertLess(time.monotonic() - t0, 12)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         line = [l for l in r.stderr.splitlines() if l.startswith("#70: note refused")]
         self.assertEqual(len(line), 1, r.stderr)
         self.assertIn("timed out", line[0])

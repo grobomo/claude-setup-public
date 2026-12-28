@@ -762,13 +762,19 @@ def chain_floor(state_dir):
     return int(vals[(len(vals) * 9 + 9) // 10 - 1])
 
 
+CHAIN_AFTER = ("posted",)  # #3748: results that chain a second draft
+
+
 def tick(p0, state_dir, dry, now=None):
-    """#3507: one pass; when it posted and the board is still starved,
-    a second pass at once (no 15-min wait), if the budget allows."""
+    """#3507, #3748: one pass; when it drafted and posted items and the
+    board is still short (the second pass re-checks startable < need and
+    says not-starved otherwise), a second pass at once (no 15-min wait),
+    if the budget allows. Not after not-starved, no-input, empty,
+    refused, pii or a cut draft: those have nothing posted to chain on."""
     t0 = time.monotonic()
     out = []
     rc = tick_once(p0, state_dir, dry, now, out=out)
-    if dry or not out or out[0] != "posted" or env("PLANNER_CHAIN", "1") == "0":
+    if dry or not out or out[0] not in CHAIN_AFTER or env("PLANNER_CHAIN", "1") == "0":
         return rc
     left = (TICK_BUDGET_S - (time.monotonic() - t0)
             - REVISE_TIMEOUT_S - 2 * POST_TIMEOUT_S - 2 * CARDS_TIMEOUT_S)
@@ -776,7 +782,7 @@ def tick(p0, state_dir, dry, now=None):
     if left < need:
         print(f"no second draft: {int(left)} s left, p90 draft {need} s")
         return rc
-    print("posted and still starved? second draft")
+    print("posted and still short? second draft")
     try:
         return tick_once(p0, state_dir, dry, None if now is None else now + 1,
                          chain=True, draft_s=min(DRAFT_TIMEOUT_S, int(left)))

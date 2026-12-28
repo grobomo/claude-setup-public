@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""forget-customer-records: delete one issue's lines from acceptance logs (#3746).
+
+  tools/forget-customer-records --issue REF --log FILE [--log FILE ...] [--dry-run]
+
+For each FILE (the logs written by tools/record-terms-acceptance and
+tools/record-consent-acceptance) removes every JSON line whose "issue" is
+exactly REF; other lines are kept byte for byte. Prints one line per log:
+"removed N lines from FILE" (with --dry-run the same count, nothing written).
+Same FILE rules as the record tools: no symlink, not inside this repo tree.
+All logs are checked first: one bad log means exit 2 with nothing changed.
+The rewrite is a temp file in the same directory (0600) renamed over FILE.
+Exit: 0 done, 2 refused. See wiki/howto/customer-deletion-request.md.
+"""
+import json
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def refuse(msg):
+    print("forget-customer-records: %s" % msg, file=sys.stderr)
+    return 2
+
+
+def inside_repo(path):
+    real = os.path.join(os.path.realpath(os.path.dirname(path) or "."),
+                        os.path.basename(path))
+    return os.path.commonpath([real, os.path.realpath(ROOT)]) == \
+        os.path.realpath(ROOT)
+
+
+def parse(argv):
+    issue, logs, dry, i = None, [], False, 0
+    while i < len(argv):
+        k = argv[i]
+        if k == "--dry-run":
+            dry = True
+            i += 1
+        elif k in ("--issue", "--log") and i + 1 < len(argv):
+            if k == "--log":
+                logs.append(argv[i + 1])
+            elif issue is None:
+                issue = argv[i + 1]
+            else:
+                return None
+            i += 2
+        else:
+            return None
+    return (issue, logs, dry) if issue and logs else None
+
+
+def matches(line, issue):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(e, dict) and e.get("issue") == issue
+
+
+def main(argv):
+    p = parse(argv)
+    if p is None:
+        return refuse("usage: --issue REF --log FILE [--log FILE ...] [--dry-run]")
+    issue, logs, dry = p
+    if not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", issue):
+        return refuse("bad --issue")
+    for log in logs:
+        if os.path.islink(log):
+            return refuse("log is a symlink: %s" % log)
+        if inside_repo(log):
+            return refuse("log is inside the repo tree: %s" % log)
+        if not os.path.isfile(log):
+            return refuse("no such log: %s" % log)
+    for log in logs:
+        with open(log, "rb") as f:
+            lines = f.read().splitlines(keepends=True)
+        keep = [x for x in lines if not matches(x.decode("utf-8", "replace"), issue)]
+        n = len(lines) - len(keep)
+        if n and not dry:
+            tmp = "%s.forget.%d" % (log, os.getpid())
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(b"".join(keep))
+            os.replace(tmp, log)
+        print("removed %d lines from %s" % (n, log))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

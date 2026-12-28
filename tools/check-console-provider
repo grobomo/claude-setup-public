@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""check-console-provider PROFILE.json  (#3650, part of #1199)
+
+Checks a console provider profile against every key that
+modules/console-runner/run_survey.py and run_change.py read.
+Writes no file and calls no network.
+Exit 0: prints one line "profile ok NAME N keys".
+Exit 2: prints one line naming the bad key (or the usage error).
+Guide: wiki/howto/console-provider-profile.md
+"""
+import json
+import re
+import sys
+
+KEYS = ("provider", "server_url", "allow_pages", "net_allow",
+        "deny_labels", "target_keys", "add_ssh_key")
+TARGETS = ("server_id", "ip", "hostname")
+VALS = {"base": "https://console.invalid", "server_id": "123"}
+
+
+def fill(s):
+    return s.format(**VALS)
+
+
+def strlist(prof, key):
+    v = prof[key]
+    if not isinstance(v, list) or not v or \
+            not all(isinstance(x, str) and x for x in v):
+        return "%s must be a non-empty list of strings" % key
+    return None
+
+
+def regexes(prof, key, need_id, need_end):
+    err = strlist(prof, key)
+    if err:
+        return err
+    for x in prof[key]:
+        if need_id and "{server_id}" not in x:
+            return "%s entry has no {server_id}: %s" % (key, x)
+        if need_end and not x.endswith("$"):
+            return "%s entry does not end in $: %s" % (key, x)
+        try:
+            re.compile(fill(x))
+        except (re.error, KeyError, IndexError, ValueError) as e:
+            return "%s invalid regex after fill: %s (%s)" % (key, x, e)
+    return None
+
+
+def problem(prof):
+    if not isinstance(prof, dict):
+        return "profile is not a JSON object"
+    for k in KEYS:
+        if k not in prof:
+            return "missing key: " + k
+    for k in prof:
+        if k not in KEYS:
+            return "unknown key: " + k
+    if not isinstance(prof["provider"], str) or not prof["provider"]:
+        return "provider must be a non-empty string"
+    u = prof["server_url"]
+    if not isinstance(u, str) or "{server_id}" not in u:
+        return "server_url has no {server_id}"
+    if "{base}" not in u:
+        return "server_url has no {base}"
+    for k, nid, end in (("allow_pages", True, True),
+                        ("net_allow", False, False)):
+        err = regexes(prof, k, nid, end)
+        if err:
+            return err
+    try:
+        fill(u)
+    except (KeyError, IndexError, ValueError) as e:
+        return "server_url cannot be filled (%s)" % e
+    err = strlist(prof, "deny_labels")
+    if err:
+        return err.replace("non-empty list", "non-empty list (empty "
+                           "deny_labels allows every click)")
+    err = strlist(prof, "target_keys")
+    if err:
+        return err
+    bad = [x for x in prof["target_keys"] if x not in TARGETS]
+    if bad or sorted(prof["target_keys"]) != sorted(TARGETS):
+        return "target_keys must be exactly server_id, ip, hostname"
+    a = prof["add_ssh_key"]
+    if not isinstance(a, dict):
+        return "add_ssh_key must be an object with label and field"
+    for k in ("label", "field"):
+        if not isinstance(a.get(k), str) or not a[k]:
+            return "add_ssh_key has no %s" % k
+    return None
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: check-console-provider PROFILE.json")
+        return 2
+    try:
+        with open(argv[1], encoding="utf-8") as f:
+            prof = json.load(f)
+    except (OSError, ValueError) as e:
+        print("cannot read profile: %s" % e)
+        return 2
+    err = problem(prof)
+    if err:
+        print(err)
+        return 2
+    print("profile ok %s %d keys" % (prof["provider"], len(KEYS)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
