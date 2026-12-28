@@ -5,6 +5,7 @@ card C, duty 6).
 
   tools/run-live-checks OLD NEW     # deploy-main step 7d, in LIVE
   tools/run-live-checks --lint < BODY   # CI: refuse bad lines (#1306)
+  tools/run-live-checks --delete-old-notes [--dry-run]   # #3830
 
 --lint reads a PR body on stdin, runs allowed() on each Live check
 line, prints every refusal, exits 1 if any (also for a heading with
@@ -26,7 +27,7 @@ able to run anything):
   test -e|-f|-d|-x PATH
   bash tests/X.sh | python3 -I tests/X.py (reviewed repo files)
 A refused line counts as a failure (it says why).
-Pass: one line on the card (SAY_CMD). Fail: output tail on the
+Pass: silent on the card, one log line (#3830). Fail: output tail on the
 card plus one Queued deploy card per PR (CARD_CMD, #1211). No section: log line only.
 An open ask on the card (secretary open-ask, #850) gets its marker
 repeated as the note's last line, so the note keeps the buttons
@@ -285,6 +286,10 @@ def report(card, pr, ok, text, kind="Live check", ok_msg=None):
         print(f"live check: card #{card}: no board or PR repo, not reported")
         return 1
     kept = keep_text(card, pr, kind, text)
+    if ok and kind == "Live check":
+        # card #3830: a pass is silent on the card; the log keeps it
+        print(f"live check #{card} PR {pr}: pass (kept {kept})")
+        return 0
     if ok:
         # #2561: quote each check line and tie it to evidence 1, then list
         # the kept file; a bare count is refused by the gate. ok_msg is a
@@ -366,7 +371,80 @@ def lint(body):
     return not bad, "\n".join(bad + warn) or ok_text
 
 
+NOTE_LINE = re.compile(r'^("ok .*" \(evidence 1\)|Evidence:|1\. /\S+'
+                       r'|<!-- ask: .*-->)$')
+OLD_COUNT = re.compile(r"^\d+ Live check\(s\) passed after deploy")
+
+
+def is_raw_note(body):
+    """True for an old raw pass note (#3830): every line is a quoted
+    "ok ..." check, Evidence:, the kept path or an ask marker, or the
+    older count wording."""
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+    if not lines:
+        return False
+    if OLD_COUNT.match(lines[0]):
+        return True
+    return (any(ln.endswith("(evidence 1)") for ln in lines)
+            and all(NOTE_LINE.match(ln) for ln in lines))
+
+
+def gh_out(*a):
+    p = subprocess.run(["gh", *a], capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else None
+
+
+def delete_old_notes(dry):
+    """remove old raw live-check notes from the board cards (#3830).
+    A note holding a card's open ask marker is kept (the newest one
+    only: later notes repeat the marker, #1193)."""
+    import json
+    crepo = os.environ.get("CARD_REPO") or board_repo()
+    if not REPO_RE.fullmatch(crepo or ""):
+        print("live check: no board repo, nothing deleted")
+        return 1
+    nums = gh_out("issue", "list", "-R", crepo, "--state", "all",
+                  "--limit", "1000", "--json", "number",
+                  "-q", ".[].number")
+    if nums is None:
+        print("live check: cannot list cards")
+        return 1
+    hits = []
+    for n in nums.split():
+        raw = gh_out("issue", "view", n, "-R", crepo, "--json", "comments")
+        if raw is None:
+            continue
+        comments = json.loads(raw).get("comments", [])
+        marker = open_ask(full_ref(n)) if any(
+            is_raw_note(c["body"]) for c in comments) else ""
+        keep = None
+        if marker:
+            for c in comments:
+                if marker in c["body"]:
+                    keep = c
+        for c in comments:
+            if c is not keep and is_raw_note(c["body"]):
+                hits.append((n, c))
+    verb = "would delete" if dry else "deleting"
+    print(f"live check: {verb} {len(hits)} old live-check notes")
+    for n, c in hits[:3]:
+        print(f"  card #{n}: {c['body'].splitlines()[0][:60]}")
+    if dry:
+        return 0
+    bad = 0
+    for n, c in hits:
+        cid = c["url"].rsplit("-", 1)[-1]
+        r = subprocess.run(["gh", "api", "-X", "DELETE",
+                            f"repos/{crepo}/issues/comments/{cid}"],
+                           capture_output=True)
+        bad |= r.returncode != 0
+    print(f"live check: deleted {len(hits)} notes" + (" (some failed)" if bad else ""))
+    return 1 if bad else 0
+
+
 def main(argv):
+    if argv[1:] in (["--delete-old-notes"], ["--delete-old-notes", "--dry-run"]):
+        return delete_old_notes(len(argv) == 3)
     if argv[1:] == ["--lint"]:
         ok, text = lint(sys.stdin.read())
         print(text)
