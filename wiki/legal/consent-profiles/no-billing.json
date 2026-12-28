@@ -1,6 +1,6 @@
 {
   "profile": "no-billing",
-  "version": "0.2",
+  "version": "0.3",
   "allowed_actions": [
     "Open and read the pages of the one server you name.",
     "Add your SSH key to that server.",

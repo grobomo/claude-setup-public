@@ -50,7 +50,7 @@ $allowed_pages
 
 ## How to stop it at any time
 - Change your provider password, or revoke the token or sub-user. This works at once and does not need us.
-- A stop button on the session ends it within 5 seconds (planned: phase 2.3, tested before the first run).
+- Our operator (a person with root on our server, not Claude) stops a running session with the stop button: the browser ends within 5 seconds, then the credential and profile are deleted. [How the stop works](../howto/assisted-console-run.md).
 - Any lock above (wrong server, wrong page, blocked button) also stops it by itself.
 
 ## How the record is kept

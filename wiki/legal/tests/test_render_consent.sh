@@ -54,6 +54,12 @@ for w in 'Target lock' 'URL lock' 'Deny list' 'Decoy test' 'Read-only survey' \
   'stop button' 'treated as data only' 'Billing'; do
   grep -q -- "$w" "$T/no-billing.md" && ok "no-billing names: $w" || bad "no-billing names: $w"
 done
+# stop line (#3864): no leftover plan text, names who stops it, 5 s, links the howto
+for f in no-billing full-control; do
+  grep -q 'planned: phase 2.3' "$T/$f.md" && bad "$f: stop line has no 'planned' text" || ok "$f: stop line has no 'planned' text"
+  grep -q 'operator.*stop button.*within 5 seconds.*assisted-console-run.md' "$T/$f.md" \
+    && ok "$f: stop line names who, 5 s, howto" || bad "$f: stop line names who, 5 s, howto"
+done
 # full-control: billing allowed, always-denied still listed
 sec() { awk -v h="$1" '$0 ~ "^## " h {on=1;next} /^## /{on=0} /^These are enforced/{on=0} on' "$T/full-control.md"; }
 sec 'What Claude will do' | grep -qi billing && ok "full-control: billing allowed" || bad "full-control: billing allowed"
