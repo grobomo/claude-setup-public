@@ -551,13 +551,14 @@ def check(text):
                 % (len(pairs), MAX_CLAIMS)], len(pairs), False
     reasons, unchecked = [], False
     for claim, entry, quote in pairs:
+        qc = '"%s" %s' % (quote.strip(), claim)  # #3745: quote, then claim
         if not entry:
-            reasons.append("no evidence entry: %s" % claim)
+            reasons.append("no evidence entry: %s" % qc)
             continue
         try:
             ev = load_evidence(entry)
         except Refuse as e:
-            reasons.append("%s: %s (%s)" % (claim, e, entry))
+            reasons.append("%s: %s (%s)" % (qc, e, entry))
             continue
         if verbatim(quote, ev, text):  # copied from the evidence: no model call
             VERBATIM += 1
@@ -570,7 +571,7 @@ def check(text):
             unchecked = True  # evidence resolved: the structural pass
             continue
         if v != "yes":
-            reasons.append("evidence says %s: %s (%s)" % (v, claim, entry))
+            reasons.append("evidence says %s: %s (%s)" % (v, qc, entry))
     return reasons, len(pairs), unchecked
 
 

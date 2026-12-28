@@ -59,7 +59,7 @@ check "valid Evidence quote: gate allows, draft printed" \
   "$([ $rc = 0 ] && echo "$out" | grep -q 'never posts' && ! grep -q refused "$T/err" && echo ok)"
 out=$(real "The tick NOEVID is fast."); rc=$?
 check "no Evidence entry: refused, reason line (real gate)" \
-  "$([ $rc = 1 ] && [ -z "$out" ] && grep -q '^draft-shadow-reply: draft 1 refused: refused: no evidence entry: The tick NOEVID is fast$' "$T/err" && echo ok)"
+  "$([ $rc = 1 ] && [ -z "$out" ] && grep -q '^draft-shadow-reply: draft 1 refused: refused: no evidence entry: "The tick NOEVID is fast" The tick NOEVID is fast$' "$T/err" && echo ok)"
 
 # #2696: a hanging check allows the draft and says so
 printf '#!/bin/bash\nexec sleep 300\n' > "$T/hang"; chmod +x "$T/hang"
