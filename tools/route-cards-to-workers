@@ -4610,6 +4610,8 @@ class Router:
         title = re.sub(r"\s*\(part of #\d+\)\s*$", "", str(x.get("title") or "")).strip()
         if self.split_event_once(x["number"], event):
             self.act("note", int(m[0].group(1)), f"#{x['number']} {title}: {text}")
+            return True
+        return False
 
     def split_event_notes(self, cards):
         """#3801 (part of #1728): one note on the P0 card when a p0-of-N
@@ -4618,14 +4620,46 @@ class Router:
         split_event_note at the flag handler. Each event posts once.
         A closed card whose key is already in the file is skipped before
         the PR lookup: 1,487 closed p0-of cards x 5 workers of route-prs
-        calls ran every tick into its 960 s cap (part of #1728)."""
+        calls ran every tick into its 960 s cap (part of #1728).
+        #3824: no readable state file seeds all keys, posts nothing; at
+        most SPLIT_EVENT_NOTES_MAX (5) notes per tick."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-event-notes.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                ok = isinstance(json.load(f), dict)
+        except (OSError, ValueError):
+            ok = False
+        if not ok:
+            # #3824: a missing or unreadable file would post one note per
+            # old event (1,487 closed p0-of cards); seed every current key
+            # instead and post nothing this tick.
+            keys = {}
+            for x in cards:
+                st, n = x.get("status"), x.get("number")
+                if not n or not any(l.startswith("p0-of-") for l in x.get("labels") or []):
+                    continue
+                if st in ("Waiting on user", "Pending approval"):
+                    keys[f"{n}:wait-{st}"] = int(time.time())
+                elif st == "Done" or x.get("state") == "CLOSED":
+                    keys[f"{n}:closed"] = int(time.time())
+            if not self.dry:
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(keys, f)
+                os.replace(path + ".tmp", path)
+            print(f"event notes: seeded {len(keys)} keys, no notes posted")
+            return
+        cap = int(env("SPLIT_EVENT_NOTES_MAX", "5") or 5)
+        posted = 0
         seen = self.split_event_keys()
         for x in cards:
+            if posted >= cap:
+                print(f"event notes: cap {cap} reached, the rest wait a tick")
+                break
             st = x.get("status")
             if not x.get("number"):
                 continue
             if st in ("Waiting on user", "Pending approval"):
-                self.split_event_note(x, f"needs you: {st.lower()}", f"wait-{st}")
+                posted += bool(self.split_event_note(x, f"needs you: {st.lower()}", f"wait-{st}"))
             elif st == "Done" or x.get("state") == "CLOSED":
                 if not any(l.startswith("p0-of-") for l in x.get("labels") or []):
                     continue
@@ -4637,7 +4671,7 @@ class Router:
                     url = next((p["url"] for p in got if p.get("state") == "MERGED"), "")
                     if url:
                         break
-                self.split_event_note(x, "closed" + (f", PR {url}" if url else ""), "closed")
+                posted += bool(self.split_event_note(x, "closed" + (f", PR {url}" if url else ""), "closed"))
 
     def split_map_note(self, n, plan_txt, filed):
         """#3598 (card SF-map of #1728): after a split filed cards from a
