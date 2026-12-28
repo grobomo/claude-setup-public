@@ -31,7 +31,7 @@ Cause: worker sessions run under sudo `log_subcmds` (decision 0040), which insta
 
 To prove `--container`, run it from a shell with `Seccomp_filters: 0` (the manager account) and paste the output here. Host-direct runs (no flag) are the tested path.
 
-Manager result, 2026-12-21 (#2014), shell with `Seccomp_filters: 0`: `run-all-scenarios --container` gave 65 pass, 2 fail of 67. The two fails (`cutover-review`, `vps-restore`) were `FileNotFoundError: 'git'`: the image had no git. Fixed by adding `git` to the Containerfile; `tests/test_harness_containerfile_tools_2014.py` now checks every tool the harness runs through subprocess is installed. Frozen-clock mutant (`HARNESS_FREEZE_CLOCK=1 ... --container lease-expires`): `FAIL: expect 1`, exit 1 (caught). Still to rerun by the manager: `--only cutover-review` and `--only vps-restore` with `--container`.
+Manager result, 2026-12-21 (#2014), shell with `Seccomp_filters: 0`: `run-all-scenarios --container` gave 65 pass, 2 fail of 67. The two fails (`cutover-review`, `vps-restore`) were `FileNotFoundError: 'git'`: the image had no git. Fixed by adding `git` to the Containerfile; `tests/test_harness_containerfile_tools_2014.py` now checks every tool the harness runs through subprocess is installed. Frozen-clock mutant (`HARNESS_FREEZE_CLOCK=1 ... --container lease-expires`): `FAIL: expect 1`, exit 1 (caught). Manager-shell rerun, 2026-12-27 (results as reported on #3725): PASS cutover-review 3s, PASS vps-restore 71s, PASS clock-24h 13s, PASS pain-0001-cursor-stuck 2s (#3725).
 
 ## Failover scenarios, part B (#2126, plan rebuild-phase-8 section 4)
 
