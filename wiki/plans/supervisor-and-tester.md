@@ -56,6 +56,7 @@ Fields:
 - `supervisor.clear`: the alert id and why it ended.
 - `tester.verdict`: card, pr, result (`met` `missed` `unclear`), checks run, kept-output path.
 - `role.skipped`: role, key, reason (dropped as duplicate, cap reached).
+- `supervisor.clear` doubles as the heartbeat: the pre-check sends one each tick, with no model run, so a healthy idle supervisor is never silent.
 
 ## Audit fields
 
@@ -88,8 +89,10 @@ Columns: Part, Who notices, How fast, Next.
 - false `met`: who notices next audit; how fast 1 day; next tester prompt card
 - run too long: who notices 20 min cap; how fast 20 min; next kill, log, no retry
 
-- Dead-man: the supervisor writes `supervisor.clear` or a heartbeat each tick; `tools/worker-alarm` gets a line when none is newer than 30 min. Who watches the watcher: the alarm tool, which is plain code with no model.
-- A tester run that finds no checks to run posts `unclear`, never `met`.
+- Dead-man: the pre-check sends a `supervisor.clear` heartbeat each tick; `tools/worker-alarm` gets a line when none is newer than 30 min. Who watches the watcher: the alarm tool, which is plain code with no model.
+- A tester run that finds no checks to run posts `unclear`, never `met`. The same card with `unclear` twice raises one manager card, so it is not ignored.
+- Hub down: card 3 gives the audit log a local queue; events wait there and are sent on the next tick.
+- The tester runs check commands from a merged PR. It runs them in a throwaway copy, without secrets in its environment, with the same rules as a worker run (no network beyond the local port, free high port).
 
 ## Research (global rule 7)
 
@@ -110,36 +113,36 @@ Choice: roles are our own small scripts plus a short model run, not a new agent 
 Cards 2 to 8, in order. Each is one PR.
 
 ### Card 2: role contract and hub kinds
-Files: modules/hub/contract/hub-api.json, modules/hub/stub, tests/hub/test_contract.py
+Files: modules/hub/contract/hub-api.json, modules/hub/stub/hub-stub.py, tests/hub/test_contract.py
 Done when: the five kinds are accepted by stub and hub with their fields; an unknown field is refused with 400; the contract version is bumped; a mutant that drops `who_must_act` fails the test.
 
 ### Card 3: audit log
-Files: modules/runner/role_audit.py (new), tests/test_role_audit.py (new)
-Done when: one run appends one chained line with every audit field; an edited, cut or reordered line fails verify; a line with a write outside the allowed kinds is listed; mode is 0600.
+Files: modules/runner/role_audit.py (new, reuses the chain code of modules/comms-app/notes_chain.py), tests/test_role_audit.py (new)
+Done when: events that cannot be sent wait in a local queue and go out next tick; a cut tail fails verify (a `.head` file as in 0264); one run appends one chained line with every audit field; an edited, cut or reordered line fails verify; a line with a write outside the allowed kinds is listed; mode is 0600.
 
 ### Card 4: supervisor pre-check
 Files: tools/supervisor-precheck (new), tests/test_supervisor_precheck.sh (new)
 Done when: no model run starts when nothing is stuck; a fixture with a stuck worker gives one trigger key; a repeat inside 30 min gives `role.skipped`; a mutant that drops the dedupe fails.
 
 ### Card 5: supervisor run
-Files: modules/runner/start-supervisor-run (new), tests/test_start_supervisor_run.sh (new)
-Done when: a fixture stuck state produces one `supervisor.alert` with who_must_act and evidence; the run has no write tool beyond the hub and card comment; a second run on the same cause posts no new alert; the 20 min cap kills a hung run.
+Files: modules/runner/start-supervisor-run (new), modules/runner/roles/supervisor.json (new), tests/test_start_supervisor_run.sh (new)
+Done when: supervisor.json lists only read tools plus the hub and card-comment writes, and a test fails if it lists more; a fixture stuck state produces one `supervisor.alert` with who_must_act and evidence; the run has no write tool beyond the hub and card comment; a second run on the same cause posts no new alert; the 20 min cap kills a hung run.
 
 ### Card 6: tester run
-Files: modules/runner/start-tester-run (new), tests/test_start_tester_run.sh (new)
-Done when: a merged fixture card with a passing check gets `met` with the kept-output path; a failing check gets `missed` and one planner feed line; a card with no checks gets `unclear`; the run edits no tracked file (checked by `git status`).
+Files: modules/runner/start-tester-run (new), modules/runner/roles/tester.json (new), tests/test_start_tester_run.sh (new)
+Done when: the tester has the same dedupe as card 4 (one run per card per 30 min); the run uses a throwaway copy, a free high port and no secrets in its environment, and a test fails if a secret variable is visible to a check; a card with `unclear` twice raises one manager card; a merged fixture card with a passing check gets `met` with the kept-output path; a failing check gets `missed` and one planner feed line; a card with no checks gets `unclear`; the run edits no tracked file (checked by `git status`).
 
 ### Card 7: triggers and timers
-Files: modules/clock (supervisor timer unit), tools/route-merge-green-prs, tests/test_role_triggers.sh (new)
+Files: modules/clock/jobs.d (supervisor job), tools/route-merge-green-prs, tools/deploy-main, tests/test_role_triggers.sh (new)
 Done when: a merge fires one tester trigger after deploy-main; the timer fires every 15 min; a storm of 10 merges makes at most one run per card. The unit is installed by the manager (gsu), listed under "Needs the manager".
 
 ### Card 8: dead-man alarm and review
 Files: tools/worker-alarm, tests/test_worker_alarm.sh, wiki/howto/supervisor-and-tester.md (new)
-Done when: a hub with no supervisor line for 30 min gives one `SUPERVISOR-DEAD` alarm line; 29 min gives none; the how-to has first-time steps; a one-week review card is booked with the number of alerts, false alerts and `missed` verdicts.
+Done when: a hub with no supervisor heartbeat for 30 min gives one `SUPERVISOR-DEAD` alarm line; 29 min gives none; the how-to has first-time steps; the how-to names the one-week review (count of alerts, false alerts, `missed` verdicts), and the card opens that review card as a follow-up.
 
 ## Order
 
-Cards 2 and 3 touch different files and can run in parallel. Card 4 waits on 2, card 5 on 3 and 4, card 6 on 2 and 3, card 7 on 5 and 6, card 8 on 5.
+Cards 2 and 3 touch different files and can run in parallel. Card 4 waits on 2, card 5 on 3 and 4, card 6 on 2, 3 and 4 (dedupe), card 7 on 5 and 6, card 8 on 5.
 
 ## Open questions
 
