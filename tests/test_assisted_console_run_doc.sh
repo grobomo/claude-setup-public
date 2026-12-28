@@ -4,6 +4,7 @@
 # (<= 38 columns), a Check: and an Undo: line; a step that needs root
 # or a real credential says "Needs the user and manager"; every
 # --flag in a block exists in the script it names; an Open part; the
+# steps 4, 6, 7 have Send:, a quote block and Where: (#3708); the
 # module README links the page. PAGE overrides the page (mutations).
 # Usage: bash tests/test_assisted_console_run_doc.sh
 set -u
@@ -39,6 +40,13 @@ check_page() {
     local long
     long=$(awk '/^```$/ {b=!b; next} b && length($0) > 38 {print length($0)": "$0}' "$step")
     [ -z "$long" ] || { echo "FAIL step $n: line over 38 columns: $long"; rc=1; }
+    # steps 4, 6, 7 tell what to send the customer and where (#3708)
+    case $(basename "$step") in s04|s06|s07)
+      grep -q '^Send: ' "$step" || { echo "FAIL step $n: no Send: line"; rc=1; }
+      grep -q '^> ' "$step" || { echo "FAIL step $n: no quote block"; rc=1; }
+      grep -q '^Where: .*private setup issue.*never the public repo' "$step" ||
+        { echo "FAIL step $n: no Where: line naming the private setup issue"; rc=1; }
+      ;; esac
     # root / credential steps
     if grep -qE 'start-console-session\.sh|credential_intake\.py|^sh install-console-runner\.sh$' "$step" &&
        ! grep -q 'Needs the user and manager' "$step"; then
@@ -120,6 +128,9 @@ if [ -z "${PAGE:-}" ]; then
   neg "vps-builder step without Needs line" '/^### 13\./,/^### 14\./s/^Needs the user and manager/Needs a person/'
   neg "no change summary step" '/^### 9\./,/^### 10\./{/^### 10\./!d}'
   neg "no Needs line on survey summary" '/^### 6\./,/^### 7\./s/^Needs the user and manager/Needs a person/'
+  neg "no Send: line in step 6" '/^### 6\./,/^### 7\./s/^Send: /Note: /'
+  neg "no quote block in step 4" '/^### 4\./,/^### 5\./s/^> /  /'
+  neg "no Where: line in step 7" '/^### 7\./,/^### 8\./s/^Where: /Note: /'
   neg "prune flag the script lacks" 's/--dry-run --profile/--dry-run --bogus-flag/'
   neg "flag the script lacks" 's/--dry-run/--bogus-flag/'
   neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
