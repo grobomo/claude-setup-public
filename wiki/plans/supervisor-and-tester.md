@@ -104,9 +104,27 @@ Practitioner and official pages (not community):
 - https://docs.temporal.io/best-practices/worker-alerting (an idle queue false-fires a "no work" alarm; pair it with a demand signal)
 - https://oneuptime.com/blog/post/2026-07-31-verify-postmortem-actions/view (a merged PR does not prove the fix works; verify it)
 
+Reddit (r/sre, 3 threads, small sample, community opinion, two vendor posts discounted; #3032):
+- Keep state outside the model: each event starts a fresh run that reads state, takes one step and exits. Matches our pre-check plus hub (cards 4, 5).
+- Lock or idempotency key against conflicting runs. Matches the 30 min dedupe (cards 4, 6).
+- Cap bulk actions per run (an AI triage pilot opened 186 tickets in the wrong scope). Added to card 5: at most 3 alerts per run.
+- A clean re-check can mean the path was idle, not fixed. Added to card 6: a check that never exercised the changed path gives `unclear`, not `met`.
+- Alert on rejected steps and timeouts, so a silent loop is not read as a hang. Covered by the 20 min cap and card 8 alarm.
+
 GitHub search (web engine): not run yet; card 2 must run it before code and list any project found, each still subject to rule 6.
 
 Choice: roles are our own small scripts plus a short model run, not a new agent framework. Reason: the roles need only the hub, the card text and the repo, which we already have.
+
+## Phases
+
+1. Plan and decision 0266 (this PR).
+2. Card 2: role contract and hub kinds.
+3. Card 3: audit log.
+4. Card 4: supervisor pre-check.
+5. Card 5: supervisor run.
+6. Card 6: tester run.
+7. Card 7: triggers and timers.
+8. Card 8: dead-man alarm and review.
 
 ## Cards
 
@@ -126,11 +144,11 @@ Done when: no model run starts when nothing is stuck; a fixture with a stuck wor
 
 ### Card 5: supervisor run
 Files: modules/runner/start-supervisor-run (new), modules/runner/roles/supervisor.json (new), tests/test_start_supervisor_run.sh (new)
-Done when: supervisor.json lists only read tools plus the hub and card-comment writes, and a test fails if it lists more; a fixture stuck state produces one `supervisor.alert` with who_must_act and evidence; the run has no write tool beyond the hub and card comment; a second run on the same cause posts no new alert; the 20 min cap kills a hung run.
+Done when: supervisor.json lists only read tools plus the hub and card-comment writes, and a test fails if it lists more; a fixture stuck state produces one `supervisor.alert` with who_must_act and evidence; the run has no write tool beyond the hub and card comment; a second run on the same cause posts no new alert; the 20 min cap kills a hung run; one run posts at most 3 alerts.
 
 ### Card 6: tester run
 Files: modules/runner/start-tester-run (new), modules/runner/roles/tester.json (new), tests/test_start_tester_run.sh (new)
-Done when: the tester has the same dedupe as card 4 (one run per card per 30 min); the run uses a throwaway copy, a free high port and no secrets in its environment, and a test fails if a secret variable is visible to a check; a card with `unclear` twice raises one manager card; a merged fixture card with a passing check gets `met` with the kept-output path; a failing check gets `missed` and one planner feed line; a card with no checks gets `unclear`; the run edits no tracked file (checked by `git status`).
+Done when: the tester has the same dedupe as card 4 (one run per card per 30 min); the run uses a throwaway copy, a free high port and no secrets in its environment, and a test fails if a secret variable is visible to a check; a card with `unclear` twice raises one manager card; a merged fixture card with a passing check gets `met` with the kept-output path; a failing check gets `missed` and one planner feed line; a card with no checks, or whose check never touches the changed path, gets `unclear`; the run edits no tracked file (checked by `git status`).
 
 ### Card 7: triggers and timers
 Files: modules/clock/jobs.d (supervisor job), tools/route-merge-green-prs, tools/deploy-main, tests/test_role_triggers.sh (new)
