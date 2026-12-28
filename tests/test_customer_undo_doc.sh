@@ -54,6 +54,18 @@ $(echo "$l" | ssh-keygen -E md5 -lf -)
 "
 done < "$T/.ssh/authorized_keys"
 [ "$got" = "${want%$'\n'}" ] && ok "block output: hash12, SHA256, MD5 per key" || { echo "$got"; bad "block output differs"; }
+# #3891: the key-removal block removes one key by KEYHASH12
+rb() { awk '/^### [0-9]+\. /{f=0} /^### [0-9]+\. Remove the key from/{f=1} f && /^```/{c++; next} f && c==1' "$1"; }
+rb "$PAGE" > "$T/rm.sh"
+H=$(mkdir -p "$T/h1/.ssh" "$T/h2/.ssh"; for h in h1 h2; do cp "$T/.ssh/authorized_keys" "$T/$h/.ssh/"; chmod 644 "$T/$h/.ssh/authorized_keys"; done; printf %s "$(head -n1 "$T/.ssh/authorized_keys")" | sha256sum | cut -c1-12)
+k2=$(sed -n 2p "$T/.ssh/authorized_keys")
+HOME=$T/h1 K=$H bash "$T/rm.sh" >/dev/null 2>&1
+A=$T/h1/.ssh/authorized_keys
+[ "$(cat "$A")" = "$k2" ] && [ "$(stat -c %a "$A")" = 600 ] && ok "key removed by KEYHASH12, mode 0600" || bad "key removal case 1"
+grep -qxF "$(head -n1 "$T/.ssh/authorized_keys")" "$A.bak" && ok "backup holds the removed line" || bad "backup lacks removed line"
+before=$(cksum < "$T/h2/.ssh/authorized_keys")
+HOME=$T/h2 K=000000000000 bash "$T/rm.sh" >/dev/null 2>&1
+[ "$(cksum < "$T/h2/.ssh/authorized_keys")" = "$before" ] && [ "$(stat -c %a "$T/h2/.ssh/authorized_keys")" = 644 ] && ok "no match: file unchanged" || bad "no-match case changed the file"
 # the provider step comes after the key-list step and names KEYHASH12 fingerprints
 awk '/^### [0-9]+\. /{n++} /List the keys/ && /^###/{a=n} /provider/ && /^### /&&/Remove the key/{b=n} END{exit !(a && b>a)}' "$PAGE" && ok "provider removal after key list" || bad "provider removal not after key list"
 awk '/^### [0-9]+\. Remove the key at/{f=1;next} /^### /{f=0} f' "$PAGE" | grep -q 'fingerprint shown next to KEYHASH12' && ok "provider step matches fingerprint" || bad "provider step lacks fingerprint match"
