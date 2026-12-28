@@ -1,0 +1,52 @@
+#!/bin/bash
+# Offline test for #3801: one note on the P0 card when a p0-of-N card
+# closes (names the PR) or needs the user; each event posts once.
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/state"
+printf '#!/bin/bash\necho "$*" >>"%s/notes"\n' "$T" >"$T/bin/act"
+printf '#!/bin/bash\necho "[{\\"state\\":\\"MERGED\\",\\"url\\":\\"https://x/pull/55\\",\\"merged\\":\\"2026-12-28T00:00:00Z\\"}]"\n' >"$T/bin/prs"
+chmod +x "$T"/bin/*
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_PRS_CMD=$T/bin/prs STATE_DIR=$T/state
+export ROUTE_DB=$T/routes.db XDG_STATE_HOME=$T/xdg ROUTE_WORKERS=w1 S
+mkdir -p "$T/xdg/claude-setup"
+cat >"$T/drive.py" <<'P'
+import importlib.machinery, importlib.util, json, os, sys
+l = importlib.machinery.SourceFileLoader("r", os.environ["S"])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("r", l)); l.exec_module(m)
+r = m.Router(False)
+cards = json.loads(sys.argv[1])
+r.card_by_num = {c["number"]: c for c in cards}
+r.split_event_notes(cards)
+if len(sys.argv) > 2:
+    r.split_event_note(r.card_by_num[int(sys.argv[2])], "needs you: " + sys.argv[3], "flag")
+P
+run() { python3 -I "$T/drive.py" "$@" >/dev/null 2>&1; OUT=$(cat "$T/notes" 2>/dev/null); }
+mk() { printf '[{"number":%s,"status":"%s","title":"Do it (part of #9)","labels":["p0-of-9"],"state":"OPEN"}]' "$1" "$2"; }
+run "$(mk 11 Done)"
+chk "C1 closed: one note on #9 with the PR" '[ "$(wc -l <"$T/notes")" = 1 ] && [[ $OUT == "note 9 #11 Do it: closed, PR https://x/pull/55" ]]'
+run "$(mk 11 Done)"
+chk "C2 repeat: nothing new" '[ "$(wc -l <"$T/notes")" = 1 ]'
+rm -f "$T/notes"
+run "$(mk 12 'Waiting on user')"
+chk "W1 Waiting on user: one note" '[ "$(wc -l <"$T/notes")" = 1 ] && [[ $OUT == "note 9 #12 Do it: needs you: waiting on user" ]]'
+run "$(mk 12 'Waiting on user')"
+chk "W2 repeat: nothing new" '[ "$(wc -l <"$T/notes")" = 1 ]'
+rm -f "$T/notes"
+run "$(mk 13 'Pending approval')"
+chk "A1 Pending approval: one note" '[[ $OUT == "note 9 #13 Do it: needs you: pending approval" ]]'
+run "$(mk 13 'Pending approval')"
+chk "A2 repeat: nothing new" '[ "$(wc -l <"$T/notes")" = 1 ]'
+rm -f "$T/notes"
+run "$(mk 14 Now)" 14 "bad key"
+chk "F1 flag: one note with the reason" '[[ $OUT == "note 9 #14 Do it: needs you: bad key" ]]'
+run "$(mk 14 Now)" 14 "bad key"
+chk "F2 repeat: nothing new" '[ "$(wc -l <"$T/notes")" = 1 ]'
+rm -f "$T/notes"
+run '[{"number":15,"status":"Done","title":"Plain","labels":[],"state":"OPEN"},{"number":16,"status":"Now","title":"t","labels":["p0-of-9"]}]'
+chk "N1 no p0-of label or no event: no note" '[ ! -s "$T/notes" ]'
+echo "passed $P failed $F"; [ "$F" = 0 ]
