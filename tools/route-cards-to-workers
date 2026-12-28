@@ -3059,13 +3059,22 @@ class Router:
                 open_prs = self.prs(worker, card, since=started)
                 if open_prs is None:
                     continue
+                looked = ""
                 if not open_prs:
                     # #2062: the tick's PR snapshot can predate a PR the
                     # worker opened minutes before it ended; ask fresh
                     # before calling the run "ended without a PR".
-                    open_prs = self.prs(worker, card, since=started, fresh=True)
+                    # #3852: a PR opened seconds before the run ended may
+                    # not be listed yet either: look a few more times.
+                    tries = max(0, int(env("ROUTE_ENDED_PR_RETRIES", "2")))
+                    for i in range(tries + 1):
+                        open_prs = self.prs(worker, card, since=started, fresh=True)
+                        if open_prs is None or open_prs or i == tries:
+                            break
+                        time.sleep(float(env("ROUTE_ENDED_PR_DELAY", "5")))
                     if open_prs is None:
                         continue
+                    looked = f"; fresh PR lookup {i + 1}x: none"
                 done = [p for p in open_prs if p.get("state") == "MERGED"]
                 open_prs = [p for p in open_prs if p.get("state") == "OPEN"]
                 if done and not open_prs and not pr:
@@ -3140,7 +3149,7 @@ class Router:
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
                 self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
-                                       f" {end_cause(card, started, now, self.rcs.get(card))}{tmo});"
+                                       f" {end_cause(card, started, now, self.rcs.get(card))}{tmo}{looked});"
                                        " card back to Queued")
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
