@@ -362,7 +362,11 @@ def render(items, p0):
     # #3369: the header claims "starved"; entry 1 of evidence_part()
     # is the kept file holding that line, so cite it here.
     out = [f"Plan: no p0-of-{p0} card is startable (evidence 1)."
-           " Draft cards, stop-the-bleeding first:", ""]
+           " Draft cards, stop-the-bleeding first:",
+           # #3602: say what the numbered items are
+           "How to read this: each numbered item is a draft card"
+           " the router files for one worker to build in one PR;"
+           " you do not need to reply.", ""]
     for i, it in enumerate(items, 1):
         out += item_lines(it, i) + [""]
     return "\n".join(out).rstrip() + "\n"
