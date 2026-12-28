@@ -112,7 +112,7 @@ python3 -I "$T/fakehub.py" "$T/h.sock" "$HJ" & HP=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$T/h.sock" ] && break; sleep 0.5; done
 : > "$HJ"; HUB_SOCKET=$T/h.sock run "#12 Fixing X"
 check "28 #2276 hub set: one note on the board-card task" '[ $rc -eq 0 ] && [ "$(wc -l < "$HJ")" = 1 ] && grep -q "\"task\": \"T9\"" "$HJ" && grep -q "\"type\": \"note\"" "$HJ" && grep -q "#12 Fixing X" "$HJ"'
-: > "$HJ"; HUB_SOCKET=$T/h.sock run ""
+: > "$HJ"; CLAUDE_AGENT=claude3 HUB_SOCKET=$T/h.sock run ""
 check "29 #2276 empty line: no note" '[ $rc -eq 0 ] && [ ! -s "$HJ" ]'
 : > "$HJ"; HUB_SOCKET=$T/h.sock run "#13 No task"
 check "30 #2276 no hub task for the card: skipped quietly" '[ $rc -eq 0 ] && [ ! -s "$HJ" ] && [[ "$out" != *hub* ]]'
@@ -123,5 +123,25 @@ check "32 #2276 dead socket: rc 0, line written, one warning" '[ $rc -eq 0 ] && 
 kill $HP 2>/dev/null
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
+# #1631: the manager with no card works on today's admin card
+TODAY=$(date +%F)
+waitlog() { for _ in $(seq 50); do grep -q "$1" "$CALLS" && return 0; sleep 0.1; done; return 1; }
+run ""
+waitlog admin-log
+check "33 #1631 empty line (manager): ensure today's admin card, line = that card" '[ $rc -eq 0 ] && grep -qx "ensure Manager admin $TODAY" "$CALLS" && grep -rq "#77 Manager admin $TODAY" "$STATE_DIR" && grep -q sync-now "$CALLS"'
+check "34 #1631 ... and one admin-log line (no text placeholder)" 'grep -qx "admin-log 77 (no text)" "$CALLS"'
+run "admin restart session"
+waitlog admin-log
+check "35 #1631 admin TEXT: same card, TEXT logged" '[ $rc -eq 0 ] && grep -qx "ensure Manager admin $TODAY" "$CALLS" && grep -qx "admin-log 77 restart session" "$CALLS" && grep -rq "#77 Manager admin" "$STATE_DIR"'
+CLAUDE_AGENT=claude3 run ""
+check "36 #1631 a worker still clears: no ensure, no admin-log" '[ $rc -eq 0 ] && ! grep -q "ensure\|admin-log" "$CALLS"'
+run "administer the thing"
+check "37 #1631 first word must be exactly admin" '[ $rc -eq 0 ] && grep -q "^ensure administer" "$CALLS" && ! grep -q admin-log "$CALLS"'
+printf '#!/bin/sh\n[ "$1" = ensure ] && exit 1\nexit 0\n' > "$T/board2"; chmod +x "$T/board2"
+BOARD_CMD=$T/board2 run ""
+check "38 #1631 ensure fails: falls back to clearing, rc 0" '[ $rc -eq 0 ]'
+printf '#!/bin/sh\n[ "$1" = admin-log ] && sleep 60\n[ "$1" = ensure ] && echo 77\nexit 0\n' > "$T/board3"; chmod +x "$T/board3"
+t0=$(date +%s); BOARD_CMD=$T/board3 run ""
+check "39 #1631 a hanging admin-log never blocks doing" '[ $rc -eq 0 ] && [ $(( $(date +%s) - t0 )) -lt 15 ]'
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
