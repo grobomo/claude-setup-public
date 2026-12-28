@@ -1,0 +1,77 @@
+#!/bin/bash
+# Clock user job (#3629, part of #1728): hand the oldest `diagnosing` pain case to
+# diagnose.process (one claude -p run, sensor re-check, close or escalate), at most
+# 4 runs a UTC day (hub clock). A run takes up to 30 min, over the clock runner's
+# budget (decision 0202), so the tick only starts a transient user unit (this same
+# script, PAIN_DIAGNOSE_INLINE=1) and returns at once; a unit still running: one
+# skip line. Unit RuntimeMaxSec 2400 is above diagnose.LIMIT_S (1800).
+# Hub down or no token: one stderr line, exit 0 (README). Claude gets Read, Grep, Glob only.
+# SYSTEMD_RUN, SYSTEMCTL, PAIN_CLAUDE_CMD, PAIN_SENSOR_DIR, PAIN_DIAGNOSE_STATE,
+# PAIN_DIAGNOSE_SAY (a command that takes the text as its last argument): tests only.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+if [ -z "$PAIN_DIAGNOSE_INLINE" ]; then
+    unit=pain-diagnose-run
+    if "${SYSTEMCTL:-/usr/bin/systemctl}" --user --quiet is-active "$unit.service"; then
+        echo "pain-diagnose: skipped: $unit still running"
+        exit 0
+    fi
+    set_env=(--setenv=PATH --setenv=PAIN_DIAGNOSE_INLINE=1)
+    for v in PAIN_CLAUDE_CMD PAIN_SENSOR_DIR PAIN_DIAGNOSE_STATE PAIN_DIAGNOSE_SAY PAIN_INPUTS_DIR HUB_SOCKET HUB_AGENT_TOKEN HUB_TOKEN_FILE; do
+        [ -n "${!v}" ] && set_env+=("--setenv=$v")
+    done
+    exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect --no-block \
+        --unit="$unit" --property=RuntimeMaxSec=2400 --property=MemoryMax=2G \
+        "${set_env[@]}" /bin/bash "$here/pain-diagnose"
+fi
+export PAIN_ROOT=$root
+export PAIN_CLAUDE_CMD=${PAIN_CLAUDE_CMD:-claude -p --allowedTools Read,Grep,Glob}
+exec /usr/bin/python3 -I - <<'PY'
+import json, os, subprocess, sys
+root = os.environ["PAIN_ROOT"]
+sys.path[:0] = [os.path.join(root, "modules", "pain"), os.path.join(root, "modules", "hub")]
+import client_env, diagnose, notify_gate, responder
+
+CAP = 4
+state = os.environ.get("PAIN_DIAGNOSE_STATE") or os.path.join(
+    os.path.expanduser("~"), ".local", "state", "claude-setup", "pain-diagnose")
+say = notify_gate.default_say
+if os.environ.get("PAIN_DIAGNOSE_SAY"):
+    import shlex
+    say = lambda t: subprocess.run(shlex.split(os.environ["PAIN_DIAGNOSE_SAY"]) + [t], check=True, timeout=120)
+
+try:
+    responder._TOKEN[:] = [client_env.token()]
+    sock = client_env.socket_path()
+    call = lambda m, p, b=None: responder.call(sock, m, p, b)
+    now = call("GET", "/time")[1]["now"]
+    cases = [c for c in call("GET", "/cases")[1]["cases"] if c["state"] == "diagnosing"]
+except (OSError, client_env.ClientEnvError, KeyError, ValueError) as e:
+    print("pain-diagnose: skipped: %s" % e, file=sys.stderr)
+    sys.exit(0)
+if not cases:
+    print("pain-diagnose: nothing to do (no diagnosing case)")
+    sys.exit(0)
+day = int(now // 86400)
+os.makedirs(state, exist_ok=True)
+cf = os.path.join(state, "runs")
+try:
+    d, n = open(cf).read().split()
+    n = int(n) if int(d) == day else 0
+except (OSError, ValueError):
+    n = 0
+if n >= CAP:
+    print("pain-diagnose: cap: %d runs already counted for day %d" % (n, day))
+    sys.exit(0)
+case = min(cases, key=lambda c: (c["opened_at"], c["id"]))
+with open(cf, "w") as f:  # counted before the run: a crash still uses the slot
+    f.write("%d %d\n" % (day, n + 1))
+catalog = json.load(open(os.path.join(root, "modules", "pain", "catalog.json")))
+try:
+    res = diagnose.process(call, case, catalog, say=say, out_dir=os.path.join(state, "out"))
+except (OSError, subprocess.SubprocessError, ValueError) as e:
+    print("pain-diagnose: %s: %s" % (case["id"], e), file=sys.stderr)
+    sys.exit(0)
+print("pain-diagnose: %s: %s (run %d of %d today)" % (case["id"], res, n + 1, CAP))
+PY
