@@ -5,6 +5,7 @@ and exits 0 when every part is ok, else 1 (2 for bad usage). Parts:
   survey      the survey log chain verifies and ends in "survey done"
               (a session check line may follow, as run_change.py allows)
   change      the change log chain verifies and ends in "change done"
+              (a session check line may follow, as run_change.py logs it)
   recap       an ansible recap file: at least one host, every host has
               failed=0 and unreachable=0
   credential  the credential file path no longer exists
@@ -102,7 +103,7 @@ def main(argv):
     a = ap.parse_args(argv)
     results = [
         ("survey", check_chain(a.survey, "survey done", True)),
-        ("change", check_chain(a.change, "change done")),
+        ("change", check_chain(a.change, "change done", True)),
         ("recap", check_recap(a.recap)),
         ("credential", check_credential(a.credential)),
         ("log copy", check_copy([("survey", a.survey), ("change", a.change)],

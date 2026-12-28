@@ -103,9 +103,9 @@ try:
     os.makedirs(nd)
     lc = lines(cd)
     open(os.path.join(nd, "actions.jsonl"), "w").write(
-        "\n".join(lc[:-1]) + "\n")
+        "\n".join(lc[:-2]) + "\n")
     broken("change log without change done", "change", change=nd,
-           copy=syslog(os.path.join(T, "c2"), lines(sd) + lc[:-1]))
+           copy=syslog(os.path.join(T, "c2"), lines(sd) + lc[:-2]))
     # recap host failed=1
     bad = os.path.join(T, "badrecap")
     open(bad, "w").write(open(good_recap).read().replace(
