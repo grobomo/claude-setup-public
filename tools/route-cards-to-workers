@@ -2335,6 +2335,7 @@ def route_of(cl):
 class Router:
     def __init__(self, dry):
         self.twin_kept = {}  # #3550: title -> (body, labels)
+        self.card_texts = {}  # #3613: card -> read-card text, per run
         self.dry = dry
         self.exam_now = ""  # #756: worker whose exam started in this tick
         self.files = {}  # #877: card -> paths in its Plan, per run
@@ -4486,12 +4487,26 @@ class Router:
             self.act("note", N, f"Adopted into #{P} by the planner Plan: card NM of #1728 "
                      f"(label p0-of-{P}, key {key}).")
 
-    def plan_text(self, n):
-        """#2800: text of the newest "Plan:" comment of card n ("" if none
-        or the read failed)."""
+    def card_text(self, n):
+        """#3613: read-card text of card n, read once per run (saved on
+        this object); None when the read failed (not saved, so the next
+        call reads again)."""
+        # setdefault: tests build Router via object.__new__ (no __init__)
+        cache = self.__dict__.setdefault("card_texts", {})
+        if n in cache:
+            return cache[n]
         try:
             txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), n)
         except (RuntimeError, subprocess.SubprocessError, OSError):
+            return None
+        cache[n] = txt
+        return txt
+
+    def plan_text(self, n):
+        """#2800: text of the newest "Plan:" comment of card n ("" if none
+        or the read failed)."""
+        txt = self.card_text(n)
+        if txt is None:
             return ""
         blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
         plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
@@ -4502,9 +4517,8 @@ class Router:
         with "Plan:" (after an optional tag "[L4 ...]": "[L4]" or the
         secretary's "[L4 claude]", #1907), read with read-card;
         "none" when it has no Plan comment, None when the read failed."""
-        try:
-            txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), n)
-        except (RuntimeError, subprocess.SubprocessError, OSError):
+        txt = self.card_text(n)
+        if txt is None:
             return None
         blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
         plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
