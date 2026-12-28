@@ -7,7 +7,7 @@ set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 python3 -I - "$D/modules/console-runner" "$T" <<'PY'
-import os, sys, re, urllib.request, urllib.parse
+import os, sys, re, urllib.request, urllib.parse, urllib.error
 sys.path.insert(0, sys.argv[1])
 from console_runner import AuditLog, Runner, Stop, verify_chain
 from fake_console import FakeConsole, _P, BUTTONS
@@ -68,7 +68,9 @@ class Page:
         r = Route(url); s.ctx.handler(r)
         if r.verdict != "go":
             raise RuntimeError("net::ERR_BLOCKED_BY_CLIENT")
-        s.url = url; s.body = urllib.request.urlopen(url, timeout=2).read().decode()
+        s.url = url
+        resp = urllib.request.urlopen(urllib.request.Request(url, headers=s.ctx.cookie()), timeout=2)
+        s.ctx.take(resp); s.body = resp.read().decode()
     def locator(s, sel):
         m = re.match(r'\[data-k="(\w+)"\]$', sel)
         if m: return Loc(s, "k", m.group(1))
@@ -79,8 +81,32 @@ class Page:
     def close(s): s.closed = True
 
 
+class Resp:
+    def __init__(s, ok): s.ok = ok
+
+
+class Api:
+    """Stand-in for ctx.request: shares the context's cookie jar."""
+    def __init__(s, ctx): s.ctx = ctx
+    def _do(s, url, data):
+        r = urllib.request.Request(url, data=data, headers=s.ctx.cookie())
+        try:
+            resp = urllib.request.urlopen(r, timeout=2); s.ctx.take(resp)
+            return Resp(True)
+        except urllib.error.HTTPError:
+            return Resp(False)
+    def post(s, url): return s._do(url, b"")
+    def get(s, url): return s._do(url, None)
+
+
 class Ctx:
-    def __init__(s, kw): s.kw, s.clicks, s.pages, s.on_page = kw, [], [], None
+    def __init__(s, kw):
+        s.kw, s.clicks, s.pages, s.on_page = kw, [], [], None
+        s.sid, s.request = None, Api(s)
+    def cookie(s): return {"Cookie": "sid=" + s.sid} if s.sid else {}
+    def take(s, resp):
+        c = resp.headers.get("Set-Cookie")
+        if c and c.startswith("sid="): s.sid = c[4:].split(";")[0]
     def route(s, pat, fn): s.handler = fn
     def route_web_socket(s, pat, fn): s.ws_handler = fn
     def on(s, ev, fn): s.on_page = fn
@@ -259,6 +285,43 @@ t("A13 CONSOLE_RUNNER_CHANNEL sets channel",
   launch_options({"CONSOLE_RUNNER_CHANNEL": "chrome"})
   == {"headless": True, "channel": "chrome"})
 
+# ---- A17-A19: session end and re-check (#3712)
+def sess_drv(c, logout=True):
+    return PlaywrightDriver(
+        [re.escape(c.base) + r"/(servers/srv-1|logout)$"], pw=PW(),
+        logout_url=c.base + "/logout" if logout else None)
+
+
+c = FakeConsole()
+drv = sess_drv(c)
+drv.open(c.base + "/servers/srv-1")
+t("A17a session opens with the page", drv.session_open() is True)
+drv.end_session()
+t("A17 end_session logs the console out, session_open is False",
+  not c.sessions and drv.session_open() is False, c.sessions)
+drv.close(); c.close()
+c = FakeConsole(); c.keep_open_after_stop = True
+drv = sess_drv(c)
+drv.open(c.base + "/servers/srv-1"); drv.end_session()
+t("A18 a console that keeps the session: session_open is True",
+  drv.session_open() is True)
+drv.close(); c.close()
+c, drv, r, host = session("sk", lambda c: sess_drv(c, logout=False))
+r.open(c.base + "/servers/srv-1"); r.stop("test") if hasattr(r, "stop") else None
+t("A19a no logout URL: driver has no session methods",
+  not hasattr(drv, "end_session") and not hasattr(drv, "session_open"))
+r.close_session()
+t("A19 Runner logs a 'session check skipped' line",
+  any("session check skipped" in h for h in host), host)
+drv.close(); c.close()
+c = FakeConsole()
+drv = PlaywrightDriver([re.escape(c.base) + r"/servers/srv-1$"], pw=PW(),
+                       logout_url=c.base + "/logout")
+drv.open(c.base + "/servers/srv-1"); drv.end_session()
+t("A20 logout URL outside net_allow is not sent",
+  c.sessions and drv.blocked == [c.base + "/logout"], drv.blocked)
+drv.close(); c.close()
+
 # ---- part B: real Playwright, if installed
 try:
     from playwright.sync_api import sync_playwright
@@ -274,5 +337,14 @@ except Exception as e:
         fails += 1
 if have:
     suite("B", real_drv)
+    for keep in (False, True):
+        c = FakeConsole(); c.keep_open_after_stop = keep
+        drv = PlaywrightDriver(
+            [re.escape(c.base) + r"/(servers/srv-1|logout)$"],
+            logout_url=c.base + "/logout")
+        drv.open(c.base + "/servers/srv-1"); drv.end_session()
+        t("B17 real browser: session_open is %s after logout" % keep,
+          drv.session_open() is keep)
+        drv.close(); c.close()
 sys.exit(1 if fails else 0)
 PY
