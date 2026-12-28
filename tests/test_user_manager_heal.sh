@@ -62,6 +62,26 @@ chk "--probe down: rc 1, prints why, never repairs" '[ $RC = 1 ] && echo "$OUT" 
 reset; printf '#!/bin/bash\nexit 1\n' >"$T/scope2"; chmod +x "$T/scope2"
 OUT=$(SCOPE_CMD=$T/scope2 "$H" 2>&1); RC=$?
 chk "scope probe fails alone: not repaired, alarm" '[ $RC = 1 ] && [ ! -e $T/bus.log ] && grep -q "not the known failure" $T/log'
+# pain c-924: sudo !pam_session leaves XDG_RUNTIME_DIR unset; the
+# fake fails like systemctl --user does then, unless it is set.
+cat >"$T/sysctl3" <<'X'
+#!/bin/bash
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+  echo 'Failed to connect to user scope bus via local transport: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined' >&2
+  exit 1
+fi
+echo "$XDG_RUNTIME_DIR" >"$T/xdg-seen"; echo running
+X
+chmod +x "$T/sysctl3"; mkdir -p "$T/rt"
+reset; rm -f "$T/xdg-seen"
+OUT=$(env -u XDG_RUNTIME_DIR SYSTEMCTL=$T/sysctl3 USER_RUNTIME_DIR=$T/rt "$H" 2>&1); RC=$?
+chk "no XDG_RUNTIME_DIR, runtime dir exists: uses it, rc 0, no pain" '[ $RC = 0 ] && [ "$(cat $T/xdg-seen)" = $T/rt ] && [ ! -s $T/log ]'
+reset; rm -f "$T/xdg-seen"
+OUT=$(XDG_RUNTIME_DIR=$T/keep SYSTEMCTL=$T/sysctl3 USER_RUNTIME_DIR=$T/rt "$H" 2>&1); RC=$?
+chk "XDG_RUNTIME_DIR already set: kept as is" '[ $RC = 0 ] && [ "$(cat $T/xdg-seen)" = $T/keep ]'
+reset
+OUT=$(env -u XDG_RUNTIME_DIR SYSTEMCTL=$T/sysctl3 USER_RUNTIME_DIR=$T/none "$H" --probe 2>&1); RC=$?
+chk "no runtime dir at all: --probe still says down" '[ $RC = 1 ] && echo "$OUT" | grep -q "not defined"'
 
 # ---- deploy-main: a head is not rejected while the manager is down ----
 mkdeploy() {

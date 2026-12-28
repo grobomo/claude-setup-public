@@ -11,8 +11,17 @@
 # "Connection refused" for 68 min. Reexecute keeps running units.
 # No loop: one re-exec per run; failure alarms and stops.
 # Env (tests): SYSTEMCTL BUSCTL SCOPE_CMD PAIN_CMD ALARM_CMD
-#   SETTLE_S (wait after Reexecute, default 3).
+#   SETTLE_S (wait after Reexecute, default 3)
+#   USER_RUNTIME_DIR (default /run/user/UID).
 set -u
+# Pain c-924: sudo with !pam_session (runner, #3383) sets no
+# XDG_RUNTIME_DIR, so every --user call said "not defined" and
+# the probe failed on a healthy manager. Same fallback as
+# install-worker-user-units.sh.
+R=${USER_RUNTIME_DIR:-/run/user/$(id -u)}
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then
+  XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR
+fi
 SC=${SYSTEMCTL:-systemctl --user}
 BUSCTL=${BUSCTL:-busctl --user}
 SCOPE_CMD=${SCOPE_CMD:-systemd-run --user --scope true}
