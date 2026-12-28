@@ -222,6 +222,31 @@ printf '%s\n' $((n-30)) $((n-20)) $((n-10)) > "$STATE_DIR/claude-work.starts"
 check "HO5 fresh marker with 3 crashes in window: handoff start is allowed" '[[ "$out" == *STARTED* ]]'
 rm -f "$STATE_DIR/ALERT-claude-work"
 
+# #3876 planned restart: wait for the old session's lock.
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+( exec 9>"$CLAUDE_LOCK"; flock 9; sleep 1 ) & HW=$!
+sleep 0.3; echo $HW > "$STATE_DIR/RESTART-HANDOFF"
+out=$(HANDOFF_WAIT=10 HANDOFF_POLL=0.2 sh "$S"); wait $HW
+check "HW1 fresh marker, holder frees the lock in the window: session starts" '[[ "$out" == *STARTED* ]] && alive'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+bash -c 'trap "" TERM; exec 9>"$1"; flock 9; while :; do sleep 0.2 9>&-; done' x "$CLAUDE_LOCK" & HK=$!
+sleep 0.5; echo $HK > "$STATE_DIR/RESTART-HANDOFF"
+out=$(HANDOFF_WAIT=10 KILL_AFTER=1 HANDOFF_POLL=0.2 sh "$S"); wait $HK 2>/dev/null
+check "HW2 holder ignores SIGTERM: that pid gets SIGKILL, session starts" '[[ "$out" == *STARTED* ]] && ! kill -0 $HK 2>/dev/null && grep -q "SIGKILL to it only" $STATE_DIR/claude-work.log'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+( exec 9>"$CLAUDE_LOCK"; flock 9; sleep 5 ) & HN=$!
+sleep 0.3; s0=$(date +%s)
+out=$(HANDOFF_WAIT=10 sh "$S"); s1=$(date +%s)
+check "HW3 held lock, no marker: exits at once as before" '[[ "$out" == *"nothing to do"* ]] && [ $((s1 - s0)) -lt 3 ]'
+kill $HN 2>/dev/null; wait $HN 2>/dev/null
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+( exec 9>"$CLAUDE_LOCK"; flock 9; sleep 5 ) & HN=$!
+sleep 0.3; echo 999999 > "$STATE_DIR/RESTART-HANDOFF"
+out=$(HANDOFF_WAIT=1 HANDOFF_POLL=0.2 sh "$S")
+check "HW4 wait over, lock still held (no such pid): gives up, no kill" '[[ "$out" == *"nothing to do"* ]] && kill -0 $HN'
+kill $HN 2>/dev/null; wait $HN 2>/dev/null; rm -f "$STATE_DIR/RESTART-HANDOFF"
+reset_tm
+
 # #305 Hand start: start-work takes the same lock and session, so the
 # watchdog sees it as running; a dead holder is stale (restart).
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"

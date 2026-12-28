@@ -29,7 +29,7 @@
 #    (JUDGE=0: leave the judge out)
 #    Backs up settings.json first. Safe to re-run (no duplicates).
 # 2. Installs claude-work.service + .timer (systemd user units) and
-#    enables the timer: autostart after boot + watchdog every 5 min;
+#    enables the timer: autostart after boot + watchdog every minute;
 #    and claude-wake.service + .timer: every 2 min, wake an idle Claude
 #    when the user wrote on the board (wake-idle-claude.sh); and
 #    (office-watchdog is a health check since #1890);
