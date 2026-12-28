@@ -1110,6 +1110,19 @@ def p0_card(x, p0):
     return x["number"] == p0["card"] or f"p0-of-{p0['card']}" in x.get("labels", [])
 
 
+def pr_meta(p):
+    """#3769: (card number or None, red?) of one `gh pr list` entry. The card
+    comes from the WORKER/CARD-* branch (or a fake's "card"); red = a failed check
+    (or a fake's "red")."""
+    m = re.match(r"claude[0-9]+/([0-9]+)-", p.get("headRefName") or "")
+    card = p.get("card") if isinstance(p.get("card"), int) else (int(m.group(1)) if m else None)
+    bad = ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE")
+    red = bool(p.get("red")) or any(
+        (c.get("conclusion") or c.get("state")) in bad
+        for c in p.get("statusCheckRollup") or [] if isinstance(c, dict))
+    return card, red
+
+
 def p0_pending(cards, p0):
     """#467: the P0 card is on the board but nothing of it may start yet:
     no open card N or p0-of-N card passes held_back (not manager, not
@@ -4231,6 +4244,18 @@ class Router:
         if busy is None:  # fail closed: an unknown overlap is never written
             print(f"split #{n}: open PR files unknown; no cards this run")
             return
+        # #3769: a red PR of a non-P0 card is held until the P0 ends (no fix
+        # run, #555): it cannot conflict now, so it does not block P0 cards.
+        by_num = {x["number"]: x for x in cards}
+        ignored = set()
+        for pr, (pc, red) in getattr(self, "_pr_meta", {}).items():
+            if red and self.p0 and pc in by_num and not p0_card(by_num[pc], self.p0) \
+                    and pr in busy:
+                ignored.add(pr)
+        if ignored:
+            busy = {pr: fs for pr, fs in busy.items() if pr not in ignored}
+            for pr in sorted(ignored):
+                print(f"split #{n}: overlap ignored: PR {pr} held until P0 ends")
         plan_txt = None  # #2800: newest Plan text, read once
         made = []
         refused = []  # #2447: (title, twin number) the board refused as a twin
@@ -5039,9 +5064,12 @@ class Router:
                         self._pr_files = None
                         return None
                     out = run("gh pr list", "-R", repo, "--state", "open",
-                              "--limit", "200", "--json", "number,files")
+                              "--limit", "200", "--json",
+                              "number,files,headRefName,statusCheckRollup")
+                prl = json.loads(out or "[]")
                 self._pr_files = {p["number"]: [f["path"] for f in p.get("files") or []]
-                                  for p in json.loads(out or "[]")}
+                                  for p in prl}
+                self._pr_meta = {p["number"]: pr_meta(p) for p in prl}  # #3769
             except (RuntimeError, ValueError, KeyError, TypeError,
                     OSError, subprocess.SubprocessError) as e:
                 print(f"open PR files: lookup failed ({e})")
