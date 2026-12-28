@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Print the planner's drafts per card as JSON (#3636, decision 0249).
+
+Usage: measure-drafts-per-card [--hours N] [--now EPOCH] [TICKS_FILE]
+TICKS_FILE defaults to $PLANNER_STATE_DIR/planner-ticks.jsonl, else
+~/.local/state/planner-run/planner-ticks.jsonl (start-planner-run).
+
+Rows: {t, result, why, keys, adopted, tokens, draft_s?}, within the
+last N hours (default 24). drafts = rows with draft_s set; cards = sum
+of len(keys) over rows with result "posted". Prints
+{drafts, cards, drafts_per_card, over_1_5}: drafts_per_card has 2
+places, null with 0 cards; over_1_5 is true above 1.5 (decision 0249:
+then switch from the p0-step route to option b). Rows that do not
+parse are skipped.
+"""
+import json
+import os
+import sys
+import time
+
+
+def count(lines, since):
+    drafts = cards = 0
+    for line in lines:
+        try:
+            row = json.loads(line)
+            t = float(row["t"])
+            has_draft = row.get("draft_s") is not None
+            n = len(row.get("keys") or []) if row.get("result") == "posted" else 0
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+        if t < since:
+            continue
+        drafts += has_draft
+        cards += n
+    return drafts, cards
+
+
+def main(argv):
+    hours, now, path = 24.0, time.time(), None
+    args = list(argv)
+    try:
+        while args:
+            a = args.pop(0)
+            if a == "--hours":
+                hours = float(args.pop(0))
+            elif a == "--now":
+                now = float(args.pop(0))
+            else:
+                path = a
+    except (IndexError, ValueError):
+        print(__doc__, file=sys.stderr)
+        return 2
+    if path is None:
+        d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser(
+            "~/.local/state/planner-run")
+        path = os.path.join(d, "planner-ticks.jsonl")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            drafts, cards = count(f, now - hours * 3600)
+    except OSError as e:
+        print(f"measure-drafts-per-card: {e}", file=sys.stderr)
+        return 2
+    dpc = round(drafts / cards, 2) if cards else None
+    print(json.dumps({"drafts": drafts, "cards": cards,
+                      "drafts_per_card": dpc,
+                      "over_1_5": dpc is not None and dpc > 1.5}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
