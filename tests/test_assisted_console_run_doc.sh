@@ -88,7 +88,9 @@ check_page() {
       *) script= ;;
     esac
     if [ -n "$script" ]; then
-      flags=$(sed -n "$FENCE" "$step" | grep -oE -- '--[a-z][a-z-]*' | sort -u)
+      # the step 4 Undo block runs forget-customer-records (#3879): its
+      # flags are checked against that tool below, not against $script
+      flags=$(awk '/^```$/ {if (b && blk !~ /forget-customer-records/) printf "%s", blk; b=!b; blk=""; next} b {blk=blk $0 "\n"}' "$step" | grep -oE -- '--[a-z][a-z-]*' | sort -u)
       for fl in $flags; do
         grep -qE -- "(${fl}|\"${fl#--}\")" "$M/$script" ||
           { echo "FAIL step $n: $fl is not in $script"; rc=1; }

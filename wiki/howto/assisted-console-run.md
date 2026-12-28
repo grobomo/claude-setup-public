@@ -58,7 +58,17 @@ tools/record-consent-acceptance \
 ```
 
 Check: exit 0 and one new JSON line in the log (profile, version, full sha256, issue); run again with the same line and it adds nothing. Exit 2 means the line differs from the rendered one or the log path is refused (a symlink, or inside the repo): nothing was written.
-Undo: the log is private, outside the repo: delete that one JSON line from it by hand. If the customer does not accept, stop here.
+Undo: take that customer's lines out of the private log (#3746): the dry run counts them, the second command deletes them, other issues' lines stay byte for byte. If the customer does not accept, stop here.
+
+```
+tools/forget-customer-records \
+  --issue <setup-issue-ref> \
+  --log <private-dir>/consent.log \
+  --dry-run
+tools/forget-customer-records \
+  --issue <setup-issue-ref> \
+  --log <private-dir>/consent.log
+```
 
 ### 5. Run the survey
 
