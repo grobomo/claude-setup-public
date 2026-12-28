@@ -244,7 +244,8 @@ RECEPTION_PROMPT = (
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, open your reply with a short "
     "acknowledgment in your own words (never in the middle or at the end), "
-    "saying you are passing it on. Then write the request yourself from the chat, do not ask the "
+    "saying you are passing it on: say I sent it, never I filed (a card "
+    "number exists only once Claude files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
     "request makes no sense without it. Say I cannot only when the request "
@@ -289,6 +290,12 @@ WEB_PROMPT = (
     "nothing in this turn is passed on. Say plainly that the answer is from "
     "the web and unverified, and that you read only the link the user sent.")
 ROUTE = re.compile(r"^\s*ROUTE:\s*(.*?)\s*$", re.M)
+TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
+# #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
+TITLE_ASK = ("Your last answer routed a new request but has no Title: line. "
+             "Write the request now as three lines: Title: (short), Details: "
+             "(what and why), Priority: P0-P4. Then the same ROUTE: new line again.")
+ROUTE_QUEUED = {"id": ""}  # #3880: request id of the last route_chat
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -1578,6 +1585,22 @@ def chat(text, sid, pics=()):
             routed, why = (("#" + m.group(1), m.group(2)) if m else
                            ("new", tags[-1][3:].strip()) if tags[-1].lower().startswith("new") else
                            ("?", tags[-1]))
+        if routed == "new" and not TITLE_LINE.search(answer) and d.get("session_id"):
+            try:  # #3880: one follow-up in the same session
+                i = len(SCOPE_CMD) + 2  # the prompt after CLAUDE_BIN -p (SCOPE_CMD may hold -p)
+                r2, d2 = run_turn(base_cmd[:i] + [TITLE_ASK] + base_cmd[i + 1:]
+                                  + ["--resume", d["session_id"]])
+            except (subprocess.TimeoutExpired, ChatCancelled):
+                d2 = None
+            if isinstance(d2, dict) and "result" in d2:
+                answer += "\n" + ROUTE.sub("", d2["result"]).strip()
+                u2 = d2.get("usage") or {}
+                d.setdefault("usage", {})
+                for k, v in u2.items():
+                    if isinstance(v, int):
+                        d["usage"][k] = int(d["usage"].get(k) or 0) + v
+            if not TITLE_LINE.search(answer):
+                print("comms-app: route: new without Title (queued anyway)", file=sys.stderr)
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
                   "cache_read_input_tokens", "cache_creation_input_tokens"))
@@ -1591,7 +1614,10 @@ def chat(text, sid, pics=()):
         # #234: every #N in the turn (question, answer, ROUTE tag)
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
         if routed:
+            ROUTE_QUEUED["id"] = ""
             routed = route_chat(log, d.get("session_id") or "", routed, why)
+            if routed and ROUTE_QUEUED["id"]:  # #3880: one line naming the request
+                answer += "\nI sent it as request " + ROUTE_QUEUED["id"] + "."
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
                      "routed": routed,
                      # #117: the turn cap, so the app can say it.
@@ -1722,10 +1748,13 @@ def route_chat(log, sid, target, why):
         tid = ""
         handoff_log(sid, target, "add-local (replies not new)")
     if tid:
+        ROUTE_QUEUED["id"] = "hub " + tid
         return target
     q = subprocess.run([SECRETARY, "add-local", "chat", title[:200], body],
                        capture_output=True, text=True, timeout=30)
     m = re.search(r"queued: item (\d+)", q.stdout)
+    if q.returncode == 0 and m:
+        ROUTE_QUEUED["id"] = "item " + m.group(1)
     if q.returncode == 0 and m and sid:
         watch_add(sid, int(m.group(1)), int(target[1:]) if target[1:].isdigit() else 0)
     return target if q.returncode == 0 else ""
