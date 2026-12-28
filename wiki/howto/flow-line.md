@@ -22,4 +22,4 @@ Approved->merged p95: a merged PR with no APPROVED review (most router merges) c
 
 `wake-idle-claude.sh` (the claude-wake timer) calls `tools/flow-line alarms` when nothing else waits (no user item, no PR review wait). If an alarm is active it types one line into the idle manager session: `flow target broken: busy (busy share, target >= 80%), ...; run tools/flow-line facts and fix the cause`. A clean run types nothing. The same set of metrics is not typed again for `FLOW_WAKE_REPEAT_MIN` (60) minutes; a different set wakes at once. Because alarms have hysteresis, one bad row never wakes it. `FLOW_CMD` overrides the tool (tests).
 
-Note (decision 0247): "every 15 min" here describes one lane or one cap, not a rule that makes work wait for the next 15 min tick.
+Note (decision 0247): "every 15 min" here describes one lane or one cap, not a rule that makes work wait for the next slow-lane run.

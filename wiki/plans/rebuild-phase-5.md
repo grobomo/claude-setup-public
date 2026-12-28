@@ -213,4 +213,4 @@ Official docs:
 - Strangler fig (practitioner, opinion): https://martinfowler.com/bliki/StranglerFigApplication.html
 - Master plan: wiki/plans/rebuild-master-plan.md (PR 1547); sub-plans rebuild-phase-1.md to rebuild-phase-4.md on main.
 
-Note (decision 0247): "switch back" is not tied to the 15 min clock tick; the old timers set the pace.
+Note (decision 0247): "switch back" is not tied to the slow clock lane; the old timers set the pace.

@@ -72,4 +72,4 @@ Why: option 5 changes a safety gate and its gain is unknown, so data first; opti
 - https://bors.tech/essay/2017/02/02/pitch/ (batch and bisect)
 - Decision 0114, wiki/plans/batch-merge-train.md, #1357, #1430, #1444, #1287, #1281.
 
-Note (decision 0247): this formula has no wait for the 15 min clock; the merge step does not wait for a 15 min tick.
+Note (decision 0247): this formula has no clock wait; the merge step does not wait for the slow clock lane.

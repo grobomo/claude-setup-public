@@ -1,0 +1,29 @@
+#!/bin/bash
+# Refuse the 15-min tick as a wait or pacing rule in docs (#3716,
+# decision 0247). Greps modules/, wiki/howto/ and wiki/plans/ for
+# PATTERN; each hit file must be listed in the allow file as
+# 'PATH: reason' (a job's own schedule or quoted history).
+# Usage: check-pacing-text [ROOT]   (default: repo root)
+# Env: PACING_ALLOW=FILE (default ROOT/tools/check-pacing-text.allow)
+# Exit 0 clean, 1 with one 'FAIL: PATH:LINE: text' per hit.
+set -u
+root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+allow=${PACING_ALLOW:-$root/tools/check-pacing-text.allow}
+pat='church bell|15.min(ute)? (tick|clock|cycle|bell)'
+cd "$root" || exit 2
+dirs=()
+for d in modules wiki/howto wiki/plans; do
+  [ -d "$d" ] && dirs+=("$d")
+done
+[ ${#dirs[@]} -eq 0 ] && { echo "OK: no dirs"; exit 0; }
+allowed=$(sed -n 's/^\([^#][^:]*\): .*/\1/p' "$allow" 2>/dev/null)
+rc=0
+while IFS= read -r hit; do
+  f=${hit%%:*}
+  grep -qxF -- "$f" <<<"$allowed" && continue
+  echo "FAIL: $hit"
+  rc=1
+done < <(grep -rnEi -- "$pat" "${dirs[@]}")
+[ $rc -eq 0 ] && echo "OK: no unlisted 15-min tick text"
+[ $rc -ne 0 ] && echo "Fix: reword it, or add 'PATH: reason' to $allow"
+exit $rc

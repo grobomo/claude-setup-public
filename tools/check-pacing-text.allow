@@ -1,0 +1,11 @@
+# Kept hits of tools/check-pacing-text (#3716): PATH: reason.
+# A reason names a job's own schedule or quoted history.
+modules/clock/jobs.py: own schedule: the gap alarm counts missed slow-lane runs
+modules/clock/user-jobs.d/claude-sudo-audit-post: own schedule: every 4 runs of its lane is hourly
+modules/monitoring/cleanups/run-cleanups.sh: own schedule: the cleanup lane's period (#2655)
+modules/monitoring/scheduled-jobs/README.md: own schedule: names the user lanes' period
+modules/runner/start-planner-run: quoted history: #3390 early tick fix
+modules/social-secretary/README.md: own schedule: daily 05:00 job runs within its lane
+wiki/howto/install-vps-restore.md: own schedule: ship-backup runs on each lane run
+wiki/howto/phase2-exit-report.md: own schedule: the test's fake clock steps
+wiki/plans/rebuild-phase-5.md: own schedule: the test's fake clock steps
