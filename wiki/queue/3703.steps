@@ -1,4 +1,4 @@
 # Pain scorer token (card #3703, part of #1728): pin the root installer into /opt/claude-setup, then run it; it reads the pasted read-only GitHub token and writes /etc/credstore/pain-scorer-github (0600, root). It shows the token nowhere and keeps an old file if the paste is bad. Check: ls -l shows -rw------- root. Undo: revoke the token on GitHub; rm /etc/credstore/pain-scorer-github.
 # needs-input: paste the scorer GitHub token
-gsu-file modules/pain/scorer/install-scorer-token.sh /opt/claude-setup/modules/pain/scorer/install-scorer-token.sh a8a0e041d9ec48a231b662e4111652f14c7a48c12c15a3bd0a5cb55c9898981f
+gsu-file modules/pain/scorer/install-scorer-token.sh /opt/claude-setup/modules/pain/scorer/install-scorer-token.sh a99fd6190f69f29e9b51dda481f09d72a4c20ee99ca9323b0e22ab41c53f9dbc
 /opt/claude-setup/modules/pain/scorer/install-scorer-token.sh

@@ -20,7 +20,6 @@ DC=$R/etc/credstore; TK=$DC/pain-scorer-github
 for p in "$R/etc" "$DC" "$TK" "$TK.tmp"; do
   if [ -L "$p" ]; then echo "refused: $p is a symlink" >&2; exit 1; fi
 done
-umask 077
 if [ -t 0 ]; then
   printf 'Paste the token (hidden), then Enter: ' >&2
   stty -echo
@@ -39,9 +38,11 @@ case $TOKEN in
 esac
 mkdir -p "$DC"
 rm -f "$TK.tmp"
+# Empty file first, chmod, then write: no open window (no umask).
+: > "$TK.tmp"
+chmod 0600 "$TK.tmp"
 printf '%s' "$TOKEN" > "$TK.tmp"
 TOKEN=
-chmod 0600 "$TK.tmp"
 if [ -z "$R" ]; then chown root:root "$TK.tmp"; fi
 mv "$TK.tmp" "$TK"
 echo "written: $TK"

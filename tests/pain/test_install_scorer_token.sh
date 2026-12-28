@@ -4,6 +4,7 @@
 set -u
 D=$(cd "$(dirname "$0")/../.." && pwd)
 S=${S:-$D/modules/pain/scorer/install-scorer-token.sh}
+umask 022
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fails=0
 ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)); fi; }
