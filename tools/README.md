@@ -54,6 +54,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
 - `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
 - `check-console-provider`: check a console provider profile JSON against every key the runner reads
+- `check-provider-terms-review`: check a provider terms review record answers points 1 to 7, each with a URL clause line
 - `check-claims`: Haiku claim check for a reply before it is posted
 - `check-comms-app-browser`: run the comms-app browser check before you push
 - `check-container-exec`: check rootless podman can exec a script from a bind mount
@@ -74,6 +75,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-test-env-leaks`: find tests whose result depends on inherited env
 - `check-test-tool-copies`: a test that copies a tool must copy what it imports
 - `check-wiki-code-width`: fail on a wiki code line over 38 columns
+- `check-wiki-comment-browser`: run the wiki comment flow in a real Chromium and save phone-width screenshots (#1616)
 - `check-wiki-links.py`: every wiki page is indexed and every relative link exists
 - `check-wiki-numbers`: fail when two records share a number prefix
 - `check-workflow-images`: fail if a CI workflow pulls an image from Docker Hub
@@ -108,6 +110,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `fail-loud-pain-raise`: test stand-in for pain-raise that leaves a file
 - `file-manager-reminders`: file a manager card when a reminder is due
 - `file-standing-card`: file the first due standing job as a card
+- `forget-customer-records`: delete one issue's lines from acceptance logs, or a customer's sessions (#3746)
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `follow-up`: check an announced fix after a delay (#3522)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
@@ -188,6 +191,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `post-daily-briefing`: build the daily briefing and post it once a day
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
+- `push-and-open-pr`: detached git push, then open the PR unless one exists; `--wait STATUSFILE` reads the result (#3773)
 - `print-hub-tasks`: print the hub GET /tasks body (source for the state-mismatch pain producer, #3139).
 - `promote-release`: move prod to a release tag
 - `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed

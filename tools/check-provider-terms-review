@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""check-provider-terms-review RECORD  (#3808, part of #1199)
+
+Checks a provider terms review record (wiki/howto/
+provider-terms-review.md, point 7): points 1 to 7, each a line
+'DATE point N yes|no' followed by a line 'URL clause CLAUSE'.
+Blank lines and lines starting with # are skipped.
+Reads one file, writes no file, calls no network.
+Exit 0: one line 'terms review ok 7 points Y yes', plus
+'; no: N N' when some points are answered no (follow the
+'If no:' lines of those points).
+Exit 2: one line naming the bad point (or the usage error).
+"""
+import re
+import sys
+
+POINT = re.compile(r"^(\S+) point (\S+) (\S+)$")
+CLAUSE = re.compile(r"^https?://\S+ clause \S.*$")
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+N = 7
+
+
+def problem(lines):
+    ans = {}
+    i = 0
+    while i < len(lines):
+        m = POINT.match(lines[i])
+        if not m:
+            return "line is not 'DATE point N yes|no': " + lines[i], None
+        date, n, a = m.groups()
+        if n not in [str(k) for k in range(1, N + 1)]:
+            return "point %s is not 1 to %d" % (n, N), None
+        if n in ans:
+            return "point %s is given twice" % n, None
+        if not DATE.match(date):
+            return "point %s date is not YYYY-MM-DD: %s" % (n, date), None
+        if a not in ("yes", "no"):
+            return "point %s answer must be yes or no: %s" % (n, a), None
+        if i + 1 >= len(lines) or not CLAUSE.match(lines[i + 1]):
+            return "point %s has no 'URL clause CLAUSE' line" % n, None
+        ans[n] = a
+        i += 2
+    missing = [str(k) for k in range(1, N + 1) if str(k) not in ans]
+    if missing:
+        return "point %s missing" % missing[0], None
+    return None, ans
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: check-provider-terms-review RECORD")
+        return 2
+    try:
+        with open(argv[1], encoding="ascii") as f:
+            raw = f.read().splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        print("cannot read record: %s" % e)
+        return 2
+    lines = [x.strip() for x in raw
+             if x.strip() and not x.lstrip().startswith("#")]
+    err, ans = problem(lines)
+    if err:
+        print(err)
+        return 2
+    yes = sum(1 for a in ans.values() if a == "yes")
+    no = sorted(n for n, a in ans.items() if a == "no")
+    out = "terms review ok %d points %d yes" % (N, yes)
+    if no:
+        out += "; no: " + " ".join(no)
+    print(out)
+    return 0
+
+
+sys.exit(main(sys.argv))
