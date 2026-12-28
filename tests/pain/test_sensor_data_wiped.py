@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Sensor data_wiped (#2282). usage: python3 -I tests/pain/test_sensor_data_wiped.py"""
-import json, os, subprocess, tempfile, unittest
+import io, json, os, runpy, subprocess, tempfile, unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 SENSOR = os.path.join(ROOT, "modules", "pain", "sensors", "data-wiped")
@@ -58,6 +60,57 @@ class DataWiped(unittest.TestCase):
         self.assertEqual(self.run_s({"files": -1, "bytes": 1}), 1)
         os.rename(self.data, self.data + ".gone")  # dir missing
         self.assertEqual(self.run_s({"files": 1, "bytes": 1}), 1)
+
+    def run_inproc(self, baseline):
+        """Run the sensor in-process, counting the dirs os.walk yields."""
+        with open(self.base, "w") as f:
+            json.dump(baseline, f)
+        real, seen = os.walk, []
+
+        def walk(*a, **k):
+            for t in real(*a, **k):
+                seen.append(t[0])
+                yield t
+        env = {"PAIN_DATA_DIR": self.data, "PAIN_BASELINE_FILE": self.base}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch("os.walk", walk), \
+                redirect_stdout(out):
+            try:
+                runpy.run_path(SENSOR, run_name="__main__")
+                code = 0
+            except SystemExit as e:
+                code = e.code or 0
+        return code, len(seen), out.getvalue()
+
+    def test_stops_at_first_data_file(self):  # #3625
+        for i in range(50):
+            for j in range(10):
+                self.put("d%02d/f%d.log" % (i, j), "line\n")
+        code, dirs, _ = self.run_inproc({"files": 500, "bytes": 500})
+        self.assertEqual(code, 0)
+        self.assertLessEqual(dirs, 2)
+
+    def test_only_empty_files_inproc(self):
+        for i in range(3):
+            self.put("d%d/f.log" % i, "")
+        code, _, out = self.run_inproc({"files": 3, "bytes": 900})
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("data wiped:"), out)
+
+    def test_only_data_is_symlink(self):
+        tgt = os.path.join(self.tmp, "outside.log")
+        with open(tgt, "w") as f:
+            f.write("line\n")
+        self.put("d/empty.log", "")
+        os.symlink(tgt, os.path.join(self.data, "d", "link.log"))
+        code, _, out = self.run_inproc({"files": 3, "bytes": 900})
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("data wiped:"), out)
+
+    def test_empty_baseline_inproc(self):
+        self.put("d/empty.log", "")
+        code, _, _ = self.run_inproc({"files": 0, "bytes": 0})
+        self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":
