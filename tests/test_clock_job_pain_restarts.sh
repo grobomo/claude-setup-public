@@ -90,6 +90,14 @@ last=$("$K" --pass 2>&1 | tail -n 1)
 [ "$last" = "pain-restarts: failed steps: run-pain-detectors" ] \
   && ok "detector fail, no names: plain summary" || no "detector plain ($last)"
 cp "$T/det.keep" "$T/tools/run-pain-detectors"
+# #3841: write-pain-readings failed sensors are named on the last line
+cp "$T/tools/write-pain-readings" "$T/wpr.keep"
+printf '#!/bin/bash\necho "write-pain-readings: data-wiped: ValueError: x" >&2\nexit 1\n' > "$T/tools/write-pain-readings"
+o=$("$K" --pass 2>&1); rc=$?; last=$(echo "$o" | tail -n 1)
+if [ $rc = 1 ] && echo "$o" | grep -qx 'write-pain-readings: data-wiped: ValueError: x' \
+  && [[ $last = *"write-pain-readings (data-wiped: ValueError: x)"* ]]; then
+  ok "write-pain-readings failed sensor named on the last line"; else no "wpr names (rc=$rc o=$o)"; fi
+cp "$T/wpr.keep" "$T/tools/write-pain-readings"
 grep -q "^py -I $T/tools/run-pain-detectors\$" "$T/argv" \
   && ok "run-pain-detectors started by python3 -I" || no "run-pain-detectors argv"
 rm -f "$T/cwds" "$T/dd"
