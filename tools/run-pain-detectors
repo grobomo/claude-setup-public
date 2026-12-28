@@ -6,7 +6,7 @@ at most verify.SENSOR_TIMEOUT), PAIN_DETECT_LIVE, PAIN_REFILL_CMD (#3519: run on
 appended, for a stale idle-with-work or session-overrun input; default tools/fill-pain-inputs --only). Exit 2: no inputs dir. Exit 1: a bad
 input (stale, future or partly missing) or a timeout. All inputs absent = unknown, not bad (0232). Else 0 (a sensor that reports pain is not a failure).
 """
-import os, shlex, signal, subprocess, sys, time
+import os, re, shlex, signal, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
@@ -23,18 +23,34 @@ def err(msg):
 
 def run_sensor(path, env, tmo):
     """Run one sensor in its own process group; on timeout kill the whole group,
-    so a grandchild holding the pipes cannot block us (#3099)."""
-    p = subprocess.Popen([path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, env=env, start_new_session=True)
-    try:
-        return p.wait(timeout=tmo)
-    except subprocess.TimeoutExpired:
+    so a grandchild holding the pipes cannot block us (#3099). Output (stdout and
+    stderr) goes to a temp file, not a pipe, for the same reason (#3607).
+    Returns (exit code, last output line)."""
+    with tempfile.TemporaryFile() as out:
+        p = subprocess.Popen([path], stdin=subprocess.DEVNULL, stdout=out,
+                             stderr=subprocess.STDOUT, env=env, start_new_session=True)
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        p.wait()
-        raise
+            rc = p.wait(timeout=tmo)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait()
+            raise
+        return rc, last_line(out)
+
+
+def last_line(f):
+    """Last non-blank line of the last 8 KB of file f: ASCII only (other bytes
+    and control chars become ?), cut to 200 chars (#3607)."""
+    size = f.seek(0, os.SEEK_END)
+    f.seek(max(0, size - 8192))
+    for line in reversed(f.read().split(b"\n")):
+        line = re.sub(rb"[^\x20-\x7e]", b"?", line.strip()).decode("ascii")
+        if line:
+            return line[:200]
+    return ""
 
 
 def refill(name):
@@ -95,7 +111,7 @@ def main():
         if live or name in live_list:
             env["PAIN_RAISE"] = "1"
         try:
-            rc = run_sensor(path, env, tmo)
+            rc, why = run_sensor(path, env, tmo)
         except subprocess.TimeoutExpired:
             err("%s timed out after %gs" % (name, tmo))
             bad = True
@@ -105,7 +121,7 @@ def main():
             bad = True
             continue
         if rc != 0:  # same reading as verify.cleared: exit 0 = no pain
-            print("would raise %s (exit %d)" % (name, rc))
+            print("would raise %s (exit %d)%s" % (name, rc, ": " + why if why else ""))
     if skipped:
         err("out of time (%gs), skipped: %s" % (budget, " ".join(skipped)))
         bad = True
