@@ -207,6 +207,49 @@ tie = five(i1={"accept": "totals rounding monthly"},
 check(dropped(tie, "rounding monthly totals are unproven", "tie",
               "number1") == [], "word tie: none marked")
 
+# #3627: a reason quoting the How-to-read line drops that line only
+HOWR = ("no evidence entry: each numbered item is a draft card the"
+        " router files for one worker to build in one PR")
+n_post = ('n=$(cat @D/n 2>/dev/null || echo 0); n=$((n+1));'
+          ' echo $n > @D/n; cp "$5" @D/post$n.md\n')
+
+
+def posts(tag):
+    d = os.path.join(T, tag)
+    return [open(os.path.join(d, f)).read() for f in sorted(os.listdir(d))
+            if f.startswith("post") and f != "posted.md"]
+
+
+def how_free(t):
+    return not any(l.startswith("How to read this:")
+                   for l in t.splitlines())
+
+
+pst, r = case(items, n_post + 'if [ $n = 1 ]; then\n' + refuse(HOWR)
+              + 'fi\ncp "$5" @D/posted.md\n', "how1")
+ps = posts("how1")
+check(r["result"] == "posted" and r["keys"] == ["C1", "C2", "C3"],
+      f"How-to-read refused: all 3 kept (got {r['result']} {r['keys']})")
+check(len(ps) == 2 and how_free(ps[1]) and all(
+      t in ps[1] for t in ("first fix", "second fix", "third fix")),
+      "second post: same 3 items, no How-to-read line")
+pst, r = case(items, n_post + 'if [ $n = 1 ]; then\n'
+              + refuse('\"C2: second fix\" has no source')
+              + 'fi\nif [ $n = 2 ]; then\n' + refuse(HOWR)
+              + 'fi\ncp "$5" @D/posted.md\n', "how2")
+ps = posts("how2")
+check(r["result"] == "posted" and r["keys"] == ["C1", "C3"],
+      f"item 2 then How-to-read: C1, C3 (got {r['result']} {r['keys']})")
+check(len(ps) == 3 and how_free(ps[2]) and "first fix" in ps[2]
+      and "third fix" in ps[2] and "second fix" not in ps[2],
+      "third post: items 1 and 3, no How-to-read line")
+pst, r = case(items, n_post + 'if [ $n = 1 ]; then\n'
+              + refuse('\"C2: second fix\" has no source')
+              + 'fi\ncp "$5" @D/posted.md\n', "how3")
+ps = posts("how3")
+check(ps and not any(how_free(t) for t in ps),
+      "no header quoted: every post keeps the How-to-read line")
+
 if not os.environ.get("PRB_MUT"):
     m = subprocess.run(
         [os.path.join(D, "tools", "run-mutation"),
@@ -246,4 +289,14 @@ if not os.environ.get("PRB_MUT"):
         cwd=D, capture_output=True, text=True, timeout=300)
     check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
           "mutation: drop the file-token rule -> test fails")
+    m = subprocess.run(
+        [os.path.join(D, "tools", "run-mutation"),
+         "modules/runner/start-planner-run",
+         "    out += [HOW_TO_READ] if how else []",
+         "    out += [HOW_TO_READ]", "--",
+         "env", "PRB_MUT=1", sys.executable, "-I",
+         "tests/runner/test_planner_refused_batch.py"],
+        cwd=D, capture_output=True, text=True, timeout=300)
+    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
+          "mutation: keep How-to-read after a header refusal -> fails")
 sys.exit(1 if fails else 0)

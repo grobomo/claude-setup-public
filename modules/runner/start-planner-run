@@ -369,15 +369,26 @@ def names_own(it, items, reasons):
     return False
 
 
-def render(items, p0):
+HOW_TO_READ = ("How to read this: each numbered item is a draft card"
+               " the router files for one worker to build in one PR;"
+               " you do not need to reply.")
+
+
+def quotes_how(reason):
+    """#3627: the reason quotes a clause of the How-to-read line."""
+    body = HOW_TO_READ.split(": ", 1)[1]
+    return any(len(c.strip(" .")) >= 8 and c.strip(" .") in reason
+               for c in body.split(";"))
+
+
+def render(items, p0, how=True):
     # #3369: the header claims "starved"; entry 1 of evidence_part()
     # is the kept file holding that line, so cite it here.
     out = [f"Plan: no p0-of-{p0} card is startable (evidence 1)."
-           " Draft cards, stop-the-bleeding first:",
-           # #3602: say what the numbered items are
-           "How to read this: each numbered item is a draft card"
-           " the router files for one worker to build in one PR;"
-           " you do not need to reply.", ""]
+           " Draft cards, stop-the-bleeding first:"]
+    # #3602: say what the numbered items are; #3627: unless refused
+    out += [HOW_TO_READ] if how else []
+    out += [""]
     for i, it in enumerate(items, 1):
         out += item_lines(it, i) + [""]
     return "\n".join(out).rstrip() + "\n"
@@ -891,8 +902,16 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     code, err = post_file(p0, draft)
     if code == 2 and GATE_REFUSED in err:
         refused = refused_lines(err)
-        bad = refused_items(items, refused)
-        if bad and len(bad) < len(items):
+        # #3627: a reason quoting the How-to-read line drops that
+        # line, not the items; only the other reasons pick items
+        how = not any(quotes_how(r) for r in refused)
+        rest = [r for r in refused if not quotes_how(r)]
+        bad = refused_items(items, rest) if rest else []
+        if not how and not bad:
+            res["why"] += "dropped How-to-read line; "
+            print("gate refused the How-to-read line; posting without it")
+            body = render(items, p0, how)
+        elif bad and len(bad) < len(items):
             # #3395: drop only the quoted cards, post the rest as is
             drop = [res["keys"][i] for i in bad]
             items = [it for i, it in enumerate(items) if i not in bad]
@@ -902,7 +921,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             res["why"] += "dropped refused " + ", ".join(map(str, drop)) + "; "
             print(f"gate refused card(s) {drop}; posting the other"
                   f" {len(items)}")
-            body = render(items, p0)
+            body = render(items, p0, how)
         else:
             print(f"gate refused {len(refused)} line(s); one revise call")
             body = revise(text.split("\nEvidence:\n")[0], refused)
@@ -917,17 +936,24 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
         if code == 2 and GATE_REFUSED in err:
             # #3453: the reworded text was refused naming a card: drop
             # it from the original items and post the rest
-            bad2 = refused_items(items, refused_lines(err))
-            if bad2 and len(bad2) < len(items):
+            ref2 = refused_lines(err)
+            hit2 = any(quotes_how(r) for r in ref2)
+            how = how and not hit2
+            rest2 = [r for r in ref2 if not quotes_how(r)]
+            bad2 = refused_items(items, rest2) if rest2 else []
+            if hit2 and not bad2:
+                res["why"] += "dropped How-to-read line; "
+            if (bad2 and len(bad2) < len(items)) or (hit2 and not bad2):
                 drop = [res["keys"][i] for i in bad2]
                 items = [it for i, it in enumerate(items) if i not in bad2]
                 res["keys"] = [k for i, k in enumerate(res["keys"])
                                if i not in bad2]
                 res["adopted"] = [it["adopt"] for it in items
                                   if it.get("adopt")]
-                res["why"] += ("dropped refused "
-                               + ", ".join(map(str, drop)) + "; ")
-                body = render(items, p0)
+                if drop:
+                    res["why"] += ("dropped refused "
+                                   + ", ".join(map(str, drop)) + "; ")
+                body = render(items, p0, how)
                 text2 = body.rstrip() + "\n" + evidence_part(
                     starved_line, body, feed)
                 draft = os.path.join(state_dir, "planner-last-draft-3.md")
