@@ -124,17 +124,27 @@ OUT=$(ROUTE_CMD=$T/ok "$R" 2>&1)
 chk "T18b next call: already passed" 'grep -q "already passed" <<<"$OUT"'
 
 # T19-T21 (#3833): a pain request (route-now runbook) forces one pass
-# with no ended run, inside the quiet window; lock held keeps it
-export PAIN_CTL_DIR=$T/ctl; mkdir -p "$T/ctl"; : >"$T/passes"
+# with no ended run, inside the quiet window; lock held keeps it.
+# Production layout: the responder (DynamicUser) writes the request in
+# its runtime dir; the done stamp is in the main user's state dir; its
+# PAIN_CTL_DIR is private (0700) and unset here, so a ctl-dir read fails.
+export PAIN_ROUTE_DIR=$T/run/pain-responder/route XDG_STATE_HOME=$T/state
+mkdir -p "$PAIN_ROUTE_DIR" "$T/private/ctl"; chmod 700 "$T/private"; : >"$T/passes"
+unset PAIN_CTL_DIR PAIN_ROUTE_DONE
 db "DELETE FROM routes;"; echo '{"ended":["0:1"],"at":'"$(date +%s)"'}' >"$S"
-echo "case c-7" >"$T/ctl/route-now.req"
+echo "case c-7" >"$PAIN_ROUTE_DIR/route-now.req"
+cp "$PAIN_ROUTE_DIR/route-now.req" "$T/private/ctl/"
+DONE=$T/state/pain/route-now.done
 OUT=$(flock "$ROUTE_DB.lock" "$R" 2>&1); export RC=$?
-chk "T19 request, lock held: no pass, request kept, no done" '[ $RC = 0 ] && grep -q "lock held" <<<"$OUT" && [ "$(passes)" = 0 ] && [ -f "$T/ctl/route-now.req" ] && [ ! -e "$T/ctl/route-now.done" ]'
+chk "T19 request, lock held: no pass, request kept, no done" '[ $RC = 0 ] && grep -q "lock held" <<<"$OUT" && [ "$(passes)" = 0 ] && [ -f "$PAIN_ROUTE_DIR/route-now.req" ] && [ ! -e "$DONE" ]'
 OUT=$("$R" 2>&1)
-chk "T20 request newer than last pass, no ended run, quiet window: one pass, done stamp" '[ "$(passes)" = 1 ] && grep -q "pain request (case c-7)" <<<"$OUT" && grep -q "c-7" "$T/ctl/route-now.done"'
+chk "T20 request newer than last pass, no ended run, quiet window: one pass, done stamp in state dir" '[ "$(passes)" = 1 ] && grep -q "pain request (case c-7)" <<<"$OUT" && grep -q "c-7" "$DONE" && [ ! -e "$PAIN_ROUTE_DIR/route-now.done" ]'
 OUT=$("$R" 2>&1)
 chk "T21 same request again: no second pass" '[ "$(passes)" = 1 ] && [ "$OUT" = "route-now: no ended run" ]'
-unset PAIN_CTL_DIR
+rm "$PAIN_ROUTE_DIR/route-now.req"; touch "$T/private/ctl/route-now.req"
+OUT=$("$R" 2>&1)
+chk "T22 request only in the ctl dir: not read" '[ "$(passes)" = 1 ]'
+unset PAIN_ROUTE_DIR XDG_STATE_HOME
 
 echo "passed $P, failed $F"
 [ "$F" = 0 ]

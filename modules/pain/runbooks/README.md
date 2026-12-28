@@ -12,7 +12,7 @@ Phase 3 of the rebuild (plan: wiki/plans/rebuild-phase-3.md). After the responde
 - `restore-handoff`: copies the newest journal entry of type `handoff` back to a file (exit 4 if none).
 - `resync-from-hub`: writes a resync request under `resync/`.
 - `retry-task`: adds a hub task (prefix `retry`) to retry the work.
-- `route-now` (#3833): writes `route-now.req` (the case id); `tools/route-if-run-ended` (main user, every minute) then runs one router pass and writes `route-now.done`. The runbook waits until that stamp is newer than the request and the idle-with-work input is newer than the stamp, or `PAIN_ROUTE_NOW_WAIT_S` (300 s), so the sensor re-check sees the new state.
+- `route-now` (#3833): writes `route-now.req` (the case id) in `PAIN_ROUTE_DIR` (the unit sets `/run/pain-responder/route`, 0755, since the ctl dir is private to the DynamicUser) and returns at once; `tools/route-if-run-ended` (main user, every minute) runs one router pass and writes its done stamp in its own state dir. The sensor re-check decides (lesson 1785), so the one-at-a-time responder never waits.
 - `slow-down`: lowers the `slots` flag.
 - `README.md`: this page.
 

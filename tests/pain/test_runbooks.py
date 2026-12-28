@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
         script(os.path.join(self.bin, "systemctl"), '#!/bin/sh\necho "$@" >> "%s/systemctl.log"\n' % t)
         self.env = dict(os.environ, PAIN_HUB_SOCKET=self.sock, PAIN_CTL_DIR=self.ctl, PAIN_SPOOL_DIR=os.path.join(t, "spool"),
                         PATH=self.bin + ":" + os.environ["PATH"], PAIN_SENSOR_DIR=self.sensors,
-                        PAIN_ROUTE_NOW_WAIT_S="0", PAIN_IDLE_FILE=os.path.join(t, "idle.json"))
+                        PAIN_ROUTE_DIR=os.path.join(t, "run", "route"))
         env = {k: v for k, v in os.environ.items() if k != "HUB_CLOCK_FILE"}
         self.stub = subprocess.Popen([sys.executable, "-I", STUB, "--socket", self.sock, "--test-mode"], env=env)
         for _ in range(100):
@@ -119,33 +119,18 @@ class Runbooks(Base):
         c = self.raise_(("workers",), kind="idle_with_work")
         for _ in range(2):
             self.assertEqual(self.run_rb("route-now", c["id"]), 0)
-        self.assertEqual([n for n in os.listdir(self.ctl) if "route-now" in n], ["route-now.req"])
-        with open(os.path.join(self.ctl, "route-now.req")) as f:
+        rd = self.env["PAIN_ROUTE_DIR"]  # the runtime dir, not the private ctl dir (#3833)
+        self.assertEqual([n for n in os.listdir(rd) if "route-now" in n], ["route-now.req"])
+        self.assertFalse(os.path.exists(os.path.join(self.ctl, "route-now.req")))
+        with open(os.path.join(rd, "route-now.req")) as f:
             self.assertIn(c["id"], f.read())
 
-    def test_route_now_waits_for_done_then_fresh_idle_input_or_cap(self):
+    def test_route_now_returns_at_once(self):
+        # the responder runs cases one at a time under RUNBOOK_TIMEOUT: no wait (#3833)
         c = self.raise_(("workers",), kind="idle_with_work")
-        env = dict(self.env, PAIN_ROUTE_NOW_WAIT_S="20", PAIN_ROUTE_NOW_POLL_S="0.1")
-        p = subprocess.Popen([os.path.join(PAIN, "runbooks", "route-now"), c["id"]], env=env)
-        self.procs.append(p)
-        req = os.path.join(self.ctl, "route-now.req")
-        for _ in range(100):
-            if os.path.exists(req):
-                break
-            time.sleep(0.1)
-        time.sleep(0.3)
-        with open(os.path.join(self.ctl, "route-now.done"), "w") as f:
-            f.write("x\n")  # the pass ran, but the idle input is not newer yet
-        time.sleep(0.5)
-        self.assertIsNone(p.poll())
-        time.sleep(0.05)
-        with open(self.env["PAIN_IDLE_FILE"], "w") as f:
-            f.write("{}\n")
-        self.assertEqual(p.wait(timeout=10), 0)
-        t0 = time.time()  # cap: no done stamp newer than a new request -> returns at the cap
-        env["PAIN_ROUTE_NOW_WAIT_S"] = "1"
-        self.assertEqual(subprocess.run([os.path.join(PAIN, "runbooks", "route-now"), c["id"]], env=env, timeout=10).returncode, 0)
-        self.assertGreaterEqual(time.time() - t0, 1)
+        t0 = time.time()
+        self.assertEqual(self.run_rb("route-now", c["id"]), 0)
+        self.assertLess(time.time() - t0, 5)
 
     def test_restore_handoff_from_journal_fixture_and_without_one(self):
         c = self.raise_(("t-9",), kind="handoff_missing")

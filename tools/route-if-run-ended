@@ -29,12 +29,14 @@ at most about 1 min instead of one claude-wake cycle (7-10 min).
   routes.db.lock (a wake run's pass), it prints "route-now: lock
   held; retry next minute", keeps the stamp as it was, starts no
   ROUTE_CMD and exits 0, so the next minute still runs the pass.
-- Pain request (#3833): the pain runbook route-now writes
-  PAIN_CTL_DIR/route-now.req (default ~/.local/state/pain/ctl).
-  A request newer than route-now.done forces one pass, with no
-  ended run and inside the ROUTE_NOW_QUIET window; the pass writes
-  route-now.done first. Lock held: the request is kept for the
-  next minute.
+- Pain request (#3833): the pain runbook route-now (the
+  responder, a DynamicUser service) writes route-now.req in
+  PAIN_ROUTE_DIR (default /run/pain-responder/route, 0755).
+  A request newer than PAIN_ROUTE_DONE (default
+  ~/.local/state/pain/route-now.done, ours) forces one pass, with
+  no ended run and inside the ROUTE_NOW_QUIET window; the pass
+  writes the done stamp first. Lock held: the request is kept
+  for the next minute.
 Exit: the router's rc after a pass, else 0. Prints one line.
 """
 import importlib.machinery
@@ -127,8 +129,10 @@ def ended_runs(r, skips=None, now=0):
 def req_paths():
     base = os.environ.get("XDG_STATE_HOME") or os.path.join(
         os.path.expanduser("~"), ".local", "state")
-    d = os.environ.get("PAIN_CTL_DIR") or os.path.join(base, "pain", "ctl")
-    return os.path.join(d, "route-now.req"), os.path.join(d, "route-now.done")
+    d = os.environ.get("PAIN_ROUTE_DIR") or "/run/pain-responder/route"
+    done = os.environ.get("PAIN_ROUTE_DONE") or os.path.join(
+        base, "pain", "route-now.done")
+    return os.path.join(d, "route-now.req"), done
 
 
 def requested():
@@ -173,6 +177,7 @@ def main():
             print("route-now: lock held; retry next minute")
             return 0
         done = req_paths()[1]
+        os.makedirs(os.path.dirname(done), exist_ok=True)
         with open(done + ".tmp", "w") as f:
             f.write(f"{now} {want}\n")
         os.replace(done + ".tmp", done)
