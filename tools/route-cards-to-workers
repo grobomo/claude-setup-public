@@ -5373,11 +5373,11 @@ class Router:
 
     def borrow_ok(self, w, p0):
         """#3655 (decision 0254): True when w has been in p0-standby for
-        P0_BORROW_AFTER_MIN (15) min and no P0 card in the pool can start
+        P0_BORROW_AFTER_MIN (8, #3851) min and no P0 card in the pool can start
         for it: it may then start a non-P0 card. ROUTE_P0_BORROW=off: never."""
         if env("ROUTE_P0_BORROW", "on") == "off":
             return False
-        if standby_for(w, int(time.time())) < 60 * int(env("P0_BORROW_AFTER_MIN", "15")):
+        if standby_for(w, int(time.time())) < 60 * int(env("P0_BORROW_AFTER_MIN", "8")):
             return False
         return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
 
@@ -5807,7 +5807,7 @@ class Router:
                         b = read_borrows()
                         b[w] = x["number"]
                         write_borrows(b, self.dry)
-                        print(f"{w}: borrowed #{x['number']} after {int(env('P0_BORROW_AFTER_MIN', '15'))} min in p0-standby (#3655)")
+                        print(f"{w}: borrowed #{x['number']} after {int(env('P0_BORROW_AFTER_MIN', '8'))} min in p0-standby (#3655)")
                     self.now_cards.append(x["number"])  # #877: now in progress
                     self.now_labels += x.get("labels", [])  # #1243: Single, same tick
                     self.overlaps.clear()
