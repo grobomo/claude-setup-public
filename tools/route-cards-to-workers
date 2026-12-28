@@ -373,7 +373,8 @@ CARD_WINDOW = 3600
 SPLIT_BODY_MAX = 3000
 # #3550: the one answer that re-files twin-refused cards
 TWIN_ANSWER = ("Check the twin. If it is not a twin, defer this item with a "
-               "note that starts with not-twin and the router files the "
+               "note that starts with not-twin (or 'not-twin #N, #M' to name "
+               "the twins) and the router files the "
                "cards; with any other note (or after 48 hours) the router "
                "drops them.")
 TWIN_MAX_AGE = 48 * 3600  # #3550: a kept twin row older than this is dropped
@@ -4313,7 +4314,8 @@ class Router:
     def twin_refile(self):
         """#3550 (part of #1728): a kept card whose p0 item the manager
         deferred with a note starting "not-twin" is filed once with
-        --not-twin, then dropped from the state file. Any other deferred
+        --not-twin, then dropped. "not-twin #N, #M" re-files only the rows
+        whose twin is named (#3719); other rows are dropped. from the state file. Any other deferred
         note drops the row, and so does age over 48 h."""
         rows = self.twin_load()
         if not rows or self.dry:
@@ -4340,6 +4342,12 @@ class Router:
                 continue
             if not ans.startswith("not-twin"):
                 print(f"twin: drop {r['title']} (answer: {ans[:40]})")
+                stamped = True
+                continue
+            named = {int(x) for x in re.findall(r"#(\d+)", ans)}
+            if named and r["twin"] not in named:
+                # #3719: 'not-twin #N' names the twins; this row's twin is not named
+                print(f"twin: drop {r['title']} (not-twin names #{sorted(named)}, not #{r['twin']})")
                 stamped = True
                 continue
             print(f"twin: re-file {r['title']} (not a twin of #{r['twin']})")
