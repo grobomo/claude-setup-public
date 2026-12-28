@@ -1,4 +1,4 @@
-# 0254: P0 card gets three kinds of note (filed, closed, needs you)
+# 0255: P0 card gets three kinds of note (filed, closed, needs you)
 <!-- Index: P0 card notes: filed, closed, needs you || #3685 -->
 Topics: workers
 
