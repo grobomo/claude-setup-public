@@ -150,6 +150,32 @@ class T(unittest.TestCase):
         self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
                      {"key": "dl-bbbb2222", "text": "b"})
 
+    def two_posts(self):
+        self.dl_rows({"key": "dl-aaaa1111", "text": "a"})
+        self.ticks({"result": "posted", "keys": ["dl-aaaa1111"]},
+                   {"result": "posted", "keys": ["dl-aaaa1111"]})
+
+    def test_fd_named_by_title_no_rows(self):
+        self.two_posts()
+        cards = CARDS + [dict(card(30, "Verify"), title="dl-aaaa1111: x")]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "C2", json.dumps(cards))
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertNotIn("feed-dropped-dl-aaaa1111", k)
+
+    def test_fd_named_by_main_subject_no_rows(self):
+        self.two_posts()
+        self.mainlog("dl-aaaa1111: built it (#9001)\n")
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertNotIn("feed-dropped-dl-aaaa1111", k)
+
+    def test_fd_unnamed_keeps_feed_dropped(self):
+        self.two_posts()
+        self.assertEqual([k for k in self.keys() if "aaaa1111" in k],
+                         ["feed-dropped-dl-aaaa1111"])
+
     def test_delegate_posted_key_left_out(self):
         self.two_dl()
         self.ticks({"result": "posted", "keys": ["dl-aaaa1111"]})
