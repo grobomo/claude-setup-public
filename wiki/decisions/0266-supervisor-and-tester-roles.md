@@ -18,5 +18,10 @@ Option 3. Roles write only hub events and card comments, each run is logged in a
 ## Why
 A role that cannot change code or merge cannot break the system, so it can run without the manager. Alerts and verdicts are cheap to review. A merged PR does not prove the fix works, so the tester checks the card's own "Done when" after deploy.
 
+## Added after review (manager request, evidence 1)
+- Tester job B uses the todo app in staging with fake data (decision 0237) via tools/run-app-flow.
+- Supervisor triggers: a pain case still bad after its runbook, and a twice-daily hub log review (at most 3 improvement cases, with evidence).
+- One owner per duty against the as-is parts: see the plan, section "Roles against the as-is parts". No push to the user.
+
 ## Later
 Cards 2 to 8 of the plan build it. Accept this record when card 2 merges.
