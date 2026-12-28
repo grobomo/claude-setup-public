@@ -118,9 +118,9 @@ def main(argv):
     print("Card %s: %s\n" % (("%s#%s" % (rp, n)) if full else "#" + n, issue.get("title", "")))
     print("[body, by %s]\n%s" % ((issue.get("user") or {}).get("login", "?"),
                                  issue.get("body") or ""))
-    out = reaction_lines(gh_json("%s/%s/reactions" % (base, n)), owner)
+    out = reaction_lines(gh_json("%s/%s/reactions?per_page=100" % (base, n)), owner)
     print("\n".join(out))
-    for c in gh_json("%s/%s/comments" % (base, n)):
+    for c in gh_json("%s/%s/comments?per_page=100" % (base, n)):
         body = c.get("body") or ""
         print("\n[comment by %s]" % (c.get("user") or {}).get("login", "?"))
         # #3579: a comment that quotes lines: own lines first.
@@ -136,7 +136,7 @@ def main(argv):
         if (c.get("reactions") or {}).get("total_count", 1) == 0:
             rs = []
         else:
-            rs = gh_json("%s/comments/%s/reactions" % (base, c["id"]))
+            rs = gh_json("%s/comments/%s/reactions?per_page=100" % (base, c["id"]))
         print("\n".join(reaction_lines(rs, owner)))
 
 
