@@ -105,12 +105,21 @@ def write_ok(path, text):
     os.replace(tmp, path)
 
 
-def changes_review(d, n, head):
+def body_tag(body):
+    """Same 8 hex as review-worker-pr body_tag (#635)."""
+    import hashlib
+    t = (body or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
+
+
+def changes_review(d, n, head, body=""):
     """(path, first Fixes line) of the newest saved review of this head
-    when it says changes, else None (#907)."""
+    AND this PR body when it says changes, else None (#907). A review
+    of an older body is stale: a body-only fix clears it (#3840)."""
     import glob
     fs = sorted(glob.glob(os.path.join(
-        glob.escape(d), f"pr-{n}-{head[:12]}-*.md")), key=os.path.getmtime)
+        glob.escape(d),
+        f"pr-{n}-{head[:12]}-{body_tag(body)}.md")), key=os.path.getmtime)
     if not fs:
         return None
     try:
@@ -181,7 +190,7 @@ def main(a):
         print("not approved: no repo (PR_REPO or PUBLIC_REPO)")
         return 1
     r = subprocess.run(["gh", "pr", "view", n, "-R", repo, "--json",
-                        "state,headRefOid,title"], capture_output=True, text=True)
+                        "state,headRefOid,title,body"], capture_output=True, text=True)
     try:
         pr = json.loads(r.stdout) if r.returncode == 0 else {}
     except ValueError:
@@ -202,7 +211,7 @@ def main(a):
               " and run approve-pr again")
         return 2
     d = review_dir()
-    bad = changes_review(d, n, head)
+    bad = changes_review(d, n, head, pr.get("body"))
     if bad and over is None:
         print(f"not approved: the auto-review of head {head[:7]} says"
               f" changes: {bad[0]}\nfirst fix: {bad[1]}\n"
