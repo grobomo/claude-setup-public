@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""record-terms-acceptance: log a customer's terms acceptance (#3608).
+
+  tools/record-terms-acceptance --issue REF --log FILE --line TEXT
+
+Reads the terms page (env TERMS_PAGE, default wiki/legal/terms-and-risks.md),
+takes its "Version: vN" line, and requires TEXT to be exactly
+"I accept terms vN". Appends one JSON line to FILE: version, full 64-hex
+sha256 of the page, issue REF. The same entry is never written twice.
+FILE is private: created at mode 0600, must not be a symlink and must not
+be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused.
+Modeled on tools/record-consent-acceptance (#3603).
+"""
+import hashlib
+import json
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_PAGE = os.path.join(ROOT, "wiki", "legal", "terms-and-risks.md")
+
+
+def refuse(msg):
+    print("record-terms-acceptance: %s" % msg, file=sys.stderr)
+    return 2
+
+
+def parse(argv):
+    keys = ("--issue", "--log", "--line")
+    if len(argv) != 6 or sorted(argv[0::2]) != sorted(keys):
+        return None
+    return dict(zip(argv[0::2], argv[1::2]))
+
+
+def inside_repo(path):
+    real = os.path.join(os.path.realpath(os.path.dirname(path) or "."),
+                        os.path.basename(path))
+    return os.path.commonpath([real, os.path.realpath(ROOT)]) == \
+        os.path.realpath(ROOT)
+
+
+def main(argv):
+    a = parse(argv)
+    if a is None:
+        return refuse("usage: --issue REF --log FILE --line TEXT")
+    if not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", a["--issue"]):
+        return refuse("bad --issue")
+    try:
+        with open(os.environ.get("TERMS_PAGE") or DEFAULT_PAGE, "rb") as f:
+            raw = f.read()
+    except OSError as e:
+        return refuse("cannot read terms page: %s" % e)
+    m = re.search(r"^Version: (v[A-Za-z0-9._-]+)", raw.decode("utf-8", "replace"),
+                  re.M)
+    if not m:
+        return refuse("terms page has no Version line")
+    version = m.group(1)
+    if a["--line"] != "I accept terms " + version:
+        return refuse("the acceptance line does not match the terms version")
+    log = a["--log"]
+    if os.path.islink(log):
+        return refuse("log is a symlink")
+    if inside_repo(log):
+        return refuse("log is inside the repo tree")
+    entry = {"version": version, "sha256": hashlib.sha256(raw).hexdigest(),
+             "issue": a["--issue"]}
+    try:
+        fd = os.open(log, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
+                     0o600)
+    except OSError as e:
+        return refuse("cannot open log: %s" % e)
+    with os.fdopen(fd, "r+") as f:
+        f.seek(0)
+        for old in f:
+            try:
+                if json.loads(old) == entry:
+                    print("already recorded")
+                    return 0
+            except ValueError:
+                pass
+        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    print("recorded")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
