@@ -1598,6 +1598,7 @@ import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
 import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
+import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import scores_view  # noqa: E402  #3239: Scores screen S1
@@ -1971,7 +1972,7 @@ AUDIT_PAGE = 50
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
-    "feedread": "Read an update", "pin": "Pinned", "unpin": "Unpinned",
+    "feedread": "Read an update", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
@@ -5393,6 +5394,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid var(--link)}
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
+#notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:20;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
 #chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
@@ -6432,6 +6434,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
+<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p></div></div>
 <div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
@@ -6442,6 +6445,14 @@ var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
 var ps=/[?&]sid=([0-9a-f-]{36})\b/.exec(location.search);if(ps){sid=ps[1];localStorage.setItem("sid",sid);window.history.replaceState(null,"","chat"+(/[?&]embed=1/.test(location.search)?"?embed=1":""));
  fetch("api/chat-seen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sid:sid,token:T})}).catch(function(){})}
 function $(i){return document.getElementById(i)}
+// #3733: sticky-note row; one box per open note, tap for details
+function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");n.textContent="";
+ if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
+ n.hidden=!j.notes.length;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
+  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");$("ndet").hidden=false};n.appendChild(b)})}).catch(function(){})}
+(function(){var d=$("ndet"),y0=null;function cl(){d.hidden=true}$("ndx").onclick=cl;d.addEventListener("click",function(e){if(e.target===d)cl()});
+ d.addEventListener("touchstart",function(e){y0=e.touches[0].clientY});d.addEventListener("touchend",function(e){if(y0!==null&&e.changedTouches[0].clientY-y0>60)cl();y0=null})})();
+notesLoad();setInterval(notesLoad,15000);
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
 addEventListener("storage",function(e){if(e.key=="mode")document.body.classList.toggle("dark",e.newValue!="light")});// #210: an open chat panel follows a mode switch
 // #80: #N and URLs become links (DOM text nodes only: no HTML)
@@ -6786,6 +6797,13 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/chat-unread":  # #794
                 with THREADS_LOCK:
                     return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
+            if p == "/api/chat/notes":  # #3733: open notes; a broken chain is a loud 500
+                try:
+                    ns = notes_chain.open_notes(STATE)
+                except notes_chain.NotesError as e:
+                    return self.out(500, json.dumps({"error": str(e)}))
+                return self.out(200, json.dumps({"notes": [
+                    {"id": n["id"], "ask": n["ask"], "waits": n["waits"], "last": n["last"]} for n in ns]}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
@@ -6877,7 +6895,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.login_post()
             if not self.gate(self.path):
                 return
-        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel",
+        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
@@ -6953,6 +6971,15 @@ class H(http.server.BaseHTTPRequestHandler):
             code, res = case_sum(d.get("issue"), str(d.get("range", "")))
             self.audit("case-summary" + ("" if code == 200 else f" {code}"))
             return self.out(code, json.dumps(res))
+        if self.path == "/api/chat/notes":  # #3733: add one sticky note
+            try:
+                nid = notes_chain.add(STATE, d.get("text", ""), d.get("waits", ""), str(d.get("sid", "")))
+            except ValueError as e:
+                return self.out(400, json.dumps({"error": str(e)}))
+            except notes_chain.NotesError as e:
+                return self.out(500, json.dumps({"error": str(e)}))
+            self.audit("chat-note")
+            return self.out(200, json.dumps({"ok": True, "id": nid}))
         if self.path == "/api/chat/cancel":  # #3728: the Stop x
             if not chat_cancel():
                 return self.out(409, '{"error":"nothing running"}')
@@ -6983,6 +7010,12 @@ class H(http.server.BaseHTTPRequestHandler):
             if not text and not pics:
                 return self.out(400, '{"error":"empty"}')
             code, res = chat(text or "(picture)", str(d.get("sid", "")), pics)
+            if code == 200:  # #3733: an answer in chat closes that thread's notes
+                try:
+                    for s_ in {str(d.get("sid", "")), str(res.get("sid", ""))} - {""}:
+                        notes_chain.done_for_sid(STATE, s_)
+                except notes_chain.NotesError as e:
+                    print("comms-app: " + str(e), file=sys.stderr)
             return self.out(code, json.dumps(res))
         if self.path == "/api/sketch":  # #80 step 1
             try:
