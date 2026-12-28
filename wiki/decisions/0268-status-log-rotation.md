@@ -1,5 +1,6 @@
 # 0268: Status log rotation: 1 MB x 5 files, O_APPEND plus flock
 <!-- Index: 0268 Status log rotation: 1 MB x 5 files, O_APPEND plus flock || #3896 #3897 -->
+Topics: monitoring workers
 
 Status: accepted (records the design merged in #3896, PR #3502).
 
