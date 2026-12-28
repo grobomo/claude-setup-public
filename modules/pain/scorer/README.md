@@ -40,3 +40,5 @@ Install drafts (#3107). Nothing here runs as root; a later sudo card applies the
 - `pain-report-reader.service`, `pain-report.sysusers.conf`: DRAFT, not installed: user `pain-report` (group `pain-view`) reads `/run/pain-rewards` through `SupplementaryGroups=pain-rewards`, no network, no stdout. The installer copies both; a later gsu step runs them.
 
 Test: `python3 -I tests/pain/test_install_pain_scorer.py`
+
+- `install-scorer-token.sh` (#3703): root script; reads a `github_pat_` token on stdin, writes `/etc/credstore/pain-scorer-github` (0600), shows it nowhere, refuses symlinks, keeps the old file on bad input. Steps: `wiki/queue/3703.steps`; guide: `wiki/howto/pain-scorer-token.md`. Test: `bash tests/pain/test_install_scorer_token.sh`
