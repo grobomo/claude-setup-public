@@ -572,6 +572,25 @@ class T(unittest.TestCase):
         self.assertIn("disk", rows[0]["fact"])
         self.assertIn("open", rows[0]["fact"])
 
+    def test_malformed_case_is_skipped_not_fatal(self):
+        cs = [{"id": "g-1", "kind": "disk", "state": "open", "text": "x",
+               "opened_at": 5},
+              {"kind": "disk", "state": "open", "text": "no id"},
+              {"id": "n-1", "kind": "disk", "state": "open", "text": "n",
+               "opened_at": None}]
+        self.env["PLANNER_FEED_CASES_CMD"] = "cat " + self.write(
+            "CASES5", json.dumps({"cases": cs}))
+        p = subprocess.run([FEEDS, "--state-dir", self.state], env=self.env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("cases: skipped case (", p.stderr)
+        keys = self.keys()
+        self.assertEqual(sorted(k for k in keys if k.startswith("case-g-")
+                                or k.startswith("case-n-")
+                                or k == "case-None"),
+                         ["case-g-1", "case-n-1"])
+        self.assertIn("plan-6.1", keys)
+
     def test_case_cap_per_kind(self):
         cs = [{"id": "j%02d" % i, "kind": "job.failed", "state": "open",
                "text": "t", "opened_at": i} for i in range(30)]

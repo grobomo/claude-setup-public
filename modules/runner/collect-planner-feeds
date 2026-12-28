@@ -372,6 +372,11 @@ def src_cases(_):
         return []
     by_kind = {}
     for c in cases:
+        if not isinstance(c, dict) or not c.get("id"):
+            # one malformed hub case must not drop the other rows
+            print("cases: skipped case (no id: %.80r)" % (c,),
+                  file=sys.stderr)
+            continue
         if c.get("state") != "closed":
             by_kind.setdefault(c.get("kind"), []).append(c)
     out = []
