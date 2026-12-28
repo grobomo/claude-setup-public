@@ -1,0 +1,29 @@
+#!/bin/bash
+# Clock user job (#3685, part of #1728): one note on the P0
+# card when a p0-of-N card closes or needs the user.
+# A 10 s launcher: the 15-min lane budget is full, so the pass
+# (gh and secretary calls) runs as a transient user unit and this
+# job returns at once. Same-named unit still running: skip the tick.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# SYSTEMCTL: tests only
+sc=${SYSTEMCTL:-/usr/bin/systemctl}
+u=p0-card-events-run.service
+st=$("$sc" --user is-active "$u" 2>/dev/null) && {
+  echo "p0-card-events: skipped, still running"
+  exit 0
+}
+case $st in
+deactivating)
+  echo "p0-card-events: skipped, still stopping"
+  exit 0 ;;
+failed) "$sc" --user reset-failed "$u" ;;
+esac
+# SYSTEMD_RUN: tests only
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+  --no-block --unit=p0-card-events-run \
+  --property=RuntimeMaxSec=300 \
+  --setenv=PATH \
+  /usr/bin/flock -n "$HOME/.cache/p0-card-events.lock" \
+  "$r/tools/post-p0-card-events" --p0 1728
