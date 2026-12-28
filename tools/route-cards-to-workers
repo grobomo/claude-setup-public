@@ -1175,6 +1175,39 @@ def p0_standby_check(verdict, p0, now, dry):
                  f"startable p0-of-{p0['card']} cards (#597).", dry)
 
 
+def borrow_file():
+    return os.path.join(env("STATE_DIR", STATE), "p0-borrow.json")
+
+
+def read_borrows():
+    """#3655: {worker: card} of runs started by a p0-standby borrow."""
+    try:
+        with open(borrow_file(), encoding="utf-8") as f:
+            return {str(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def write_borrows(b, dry):
+    if dry:
+        return
+    try:
+        with open(borrow_file() + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        os.replace(borrow_file() + ".tmp", borrow_file())
+    except OSError as e:
+        print(f"p0-borrow not written: {e}")
+
+
+def standby_for(w, now):
+    """#3655: seconds w has sat in p0-standby (STATE/p0-standby-seen.json), else 0."""
+    try:
+        with open(os.path.join(env("STATE_DIR", STATE), "p0-standby-seen.json"), encoding="utf-8") as f:
+            return max(0, now - int(json.load(f)[w]))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return 0
+
+
 def p0_unlabeled(cards, p0):
     """#1677: open worker-ok cards whose title names the P0 card (#N) but
     lack p0-of-N: the router routes only labeled cards under P0, so they
@@ -4937,9 +4970,17 @@ class Router:
             x = by.get(card)
             if x and worker in pins and pin_card(x, pins[worker]):
                 return False  # dl-91bcff01 (#1728): may() allows it, keep it
+            if x and borrows.get(worker) == card:
+                return False  # #3655: a borrowed run ends on its own
             return not (x and p0_card(x, p0))
+        borrows = read_borrows()
         pick.p0 = p0  # #554: the notice text names the P0
         self.stop_all(pick=pick)
+        live = {(c, w) for c, w in self.c.execute(
+            "SELECT card, worker FROM routes WHERE state='running'")}
+        kept = {w: c for w, c in borrows.items() if (c, w) in live}
+        if kept != borrows:
+            write_borrows(kept, self.dry)
         self.p0_stale(cards, p0, now)
 
     def p0_stale(self, cards, p0, now):
@@ -4975,11 +5016,21 @@ class Router:
                 return False
         elif any(pin_card(x, n) for v, n in pins.items() if v != w):
             return False  # another worker's pinned card
-        elif p0 and not p0_card(x, p0):
+        elif p0 and not p0_card(x, p0) and not self.borrow_ok(w, p0):
             return False
         return (not worker_card.not_for(x.get("labels", []), w)
                 and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
                 and not self.remote_for_local(w, x))
+
+    def borrow_ok(self, w, p0):
+        """#3655 (decision 0253): True when w has been in p0-standby for
+        P0_BORROW_AFTER_MIN (15) min and no P0 card in the pool can start
+        for it: it may then start a non-P0 card. ROUTE_P0_BORROW=off: never."""
+        if env("ROUTE_P0_BORROW", "on") == "off":
+            return False
+        if standby_for(w, int(time.time())) < 60 * int(env("P0_BORROW_AFTER_MIN", "15")):
+            return False
+        return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
 
     def single(self, x):
         """#1243: True when card x's process is Single and a card with
@@ -5257,6 +5308,7 @@ class Router:
         pool = worker_card.first_order(pool, lambda c: c.get("labels", []),
                                        lambda c: now - since.get(c["number"], now))
         self.pins = read_pins()  # #3384
+        self.pool_now = pool  # #3655: borrow_ok looks for a startable P0 card
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
@@ -5349,6 +5401,11 @@ class Router:
                          if self.may(w, x, p0))  # #1210: deploy cards first for DEPLOY_WORKER
                 pool.remove(x)
                 if self.start(w, x, now):
+                    if p0 and not p0_card(x, p0) and pin is None:  # #3655: borrowed
+                        b = read_borrows()
+                        b[w] = x["number"]
+                        write_borrows(b, self.dry)
+                        print(f"{w}: borrowed #{x['number']} after {int(env('P0_BORROW_AFTER_MIN', '15'))} min in p0-standby (#3655)")
                     self.now_cards.append(x["number"])  # #877: now in progress
                     self.now_labels += x.get("labels", [])  # #1243: Single, same tick
                     self.overlaps.clear()
