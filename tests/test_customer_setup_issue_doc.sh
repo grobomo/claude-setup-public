@@ -6,7 +6,7 @@
 # vVERSION sha256:FIRST12' (new-customer-deploy wording); a
 # stuck-point form (step number, message in words); the private-place
 # line; code lines <= 38 columns; no IP outside the documentation
-# ranges. PAGE overrides the page (mutations).
+# ranges; (#3652) the send-back lines part. PAGE overrides the page (mutations).
 # Usage: bash tests/test_customer_setup_issue_doc.sh
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,6 +48,22 @@ chk "code lines fit 38 columns${long:+: $long}" test -z "$long"
 badip=$(grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' "$PAGE" |
   grep -vE '^(192\.0\.2|198\.51\.100|203\.0\.113)\.' || true)
 chk "no IP outside documentation ranges${badip:+: $badip}" test -z "$badip"
+
+# #3652: the lines the customer sends back
+CR=$D/modules/console-runner
+lines=$(block "## Assisted run: the lines you send back")
+chk "send-back block has the survey line" grep -qx 'survey ok ID HASH12' <<<"$lines"
+chk "send-back block has the change line" grep -qx 'change done ID HASH12' <<<"$lines"
+chk "send-back text: check ID, IP and hostname" \
+  grep -q 'names your server ID, IP and hostname' "$PAGE"
+chk "send-back text: survey line unchanged, before any change session" \
+  grep -q 'survey ok. line back unchanged, before any change session' "$PAGE"
+chk "send-back text: change line the same way" \
+  grep -q 'change done. line back the same way' "$PAGE"
+chk "send-back text: one changed character stops it" \
+  grep -q 'one changed character stops the change session with nothing done' "$PAGE"
+chk "survey_summary.py holds survey ok" grep -q 'survey ok' "$CR/survey_summary.py"
+chk "change_summary.py holds change done" grep -q 'change done' "$CR/change_summary.py"
 
 echo "fails: $fails"
 [ "$fails" -eq 0 ]
