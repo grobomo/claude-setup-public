@@ -94,6 +94,15 @@ Sources, each one replaceable command (env, run without a shell):
             (SECRETARY, default ~/claude-setup/tools/secretary) with the
             key and the full delegate text, once per key (STATE_DIR/
             dropped-told.txt) (FD-tell, #3947).
+  stuck     PLANNER_STUCK_CMD (note: no FEED in the name; unset: no
+            call, no rows, #3771) prints one JSON row per line:
+            {"key": "...", "kind": "stuck-point", "fact": "..."}
+            (kind and "card" optional; the row's source is "stuck").
+            A line that is not a JSON object, or has no key or no
+            fact: dropped with one stderr line. A key named in the
+            title of an open card (any status) is left out. Exit
+            non-zero or more than PLANNER_STUCK_S (default 10) s:
+            one feed-error-stuck row, the other sources run on.
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
 Planner unit (#3364): every command runs with cwd = this repo (gh needs
@@ -164,8 +173,9 @@ def default_cmd(name):
     return cmd
 
 
-def run(name, cap=None, extra=(), ok=(0,), info=None):
-    cmd = os.environ.get("PLANNER_FEED_%s_CMD" % name) or default_cmd(name)
+def run(name, cap=None, extra=(), ok=(0,), info=None, var=None):
+    cmd = (os.environ.get(var or "PLANNER_FEED_%s_CMD" % name)
+           or default_cmd(name))
     env = dict(os.environ)
     env.setdefault("PAIN_INPUTS_DIR", PAIN_INPUTS)
     env.setdefault("PAIN_DETECT_BUDGET", str(PAIN_BUDGET_S))
@@ -233,6 +243,7 @@ def why_keys(text):
     # First word after "planner draft", less one trailing . , ; : (#4113)
     return [a.lower() or re.sub(r"[.,;:]$", "", b.lower())
             for a, b in WHY_RE.findall(text or "")]
+OPEN_CARD_TITLES = []  # titles of the open ones (#3771)
 
 
 def src_cards(_):
@@ -242,6 +253,8 @@ def src_cards(_):
         CARD_WHY.extend(why_keys(c.get("body")))
         if "body" not in c and c.get("number") is not None:
             BODYLESS.append(c["number"])
+        if c.get("state") == "OPEN":
+            OPEN_CARD_TITLES.append(c.get("title") or "")
         labels = set(c.get("labels") or [])
         title = c.get("title") or ""
         if (c.get("state") == "OPEN" and c.get("status") == "Queued"
@@ -646,8 +659,39 @@ def src_delegate(state):
     return res
 
 
+def src_stuck(_):
+    """Stuck-point rows of PLANNER_STUCK_CMD (#3771); see the docstring."""
+    if not os.environ.get("PLANNER_STUCK_CMD"):
+        return []
+    try:
+        cap = float(os.environ.get("PLANNER_STUCK_S", "10"))
+    except ValueError:
+        cap = 10.0
+    out = []
+    for n, line in enumerate(run("STUCK", cap, var="PLANNER_STUCK_CMD")
+                             .splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            d = None
+        if (not isinstance(d, dict) or not str(d.get("key") or "").strip()
+                or not str(d.get("fact") or "").strip()):
+            print("stuck: dropped line %d (not JSON with key and fact)" % n,
+                  file=sys.stderr)
+            continue
+        key = str(d["key"]).strip()
+        if named(key, OPEN_CARD_TITLES):
+            continue
+        out.append(row(key, str(d.get("kind") or "stuck-point"),
+                       str(d["fact"]).strip(), "stuck", d.get("card")))
+    return out
+
+
 SOURCES = (("plan", src_plan), ("cards", src_cards), ("units", src_units),
-           ("pain", src_pain), ("cases", src_cases), ("ci", src_ci), ("delegate", src_delegate))
+           ("pain", src_pain), ("cases", src_cases), ("ci", src_ci), ("delegate", src_delegate),
+           ("stuck", src_stuck))
 
 
 def named(key, titles):
