@@ -6473,7 +6473,7 @@ function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
  d.appendChild(links(t));
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
-$("chatlog").appendChild(d);if(!$("csbar").hidden&&$("csq").value)csrun(true);else d.scrollIntoView();return d}
+$("chatlog").appendChild(d);d.scrollIntoView();return d}
 // #243: pictures: paste or Picture button; shrunk to under 950 KB; max 5
 var PICS=[],PMAX=5,DOCS=[];// #774: DOCS = PDF/text files {name,size,data}, sent inline
 function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length&&!DOCS.length;DOCS.forEach(function(e){b.appendChild(window.fileKit.chip(e.name,e.size,"",function(){DOCS.splice(DOCS.indexOf(e),1);showpics()}))});PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
@@ -6516,6 +6516,7 @@ $("darkmode").checked=localStorage.getItem("mode")!="light";$("darkmode").onchan
 $("gear").onclick=function(){$("setmodal").hidden=false};$("setclose").onclick=function(){$("setmodal").hidden=true};
 // #3804: plain-text search over the chat (restored history too); highlights, N of M, wrapping next/prev
 var HITS=[],CUR=0;
+var add0=add;add=function(){var d=add0.apply(this,arguments);if(!$("csbar").hidden&&$("csq").value)csrun(true);return d};// #3804: re-run an open search on a new message
 function csclear(){var l=$("chatlog");[].slice.call(l.querySelectorAll("mark.hit")).forEach(function(m){m.replaceWith(document.createTextNode(m.textContent))});l.normalize();HITS=[]}
 function csrun(keep){csclear();var q=$("csq").value.toLowerCase(),n=$("csn");if(!q){n.textContent="";return}
  var W=document.createTreeWalker($("chatlog"),NodeFilter.SHOW_TEXT,{acceptNode:function(t){var e=t.parentNode;return e.closest("small,button")?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT}}),L=[],t;
