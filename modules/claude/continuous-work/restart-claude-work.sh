@@ -4,7 +4,7 @@
 #   1. refuses unless Claude wrote a handoff in the last 30 minutes
 #      (~/.local/state/claude-setup/handoff.md: what it did, what is next);
 #   2. writes the session state (write-session-state.py);
-#   3. schedules claude-work.service to start in 20 seconds (systemd-run);
+#   3. schedules claude-work.service to start in 20 and 90 seconds (systemd-run);
 #   4. ends the Claude that ran it (SIGTERM); refuses (exit 3) unless
 #      that Claude or its direct parent (the cl wrapper) holds the lock.
 # Before ending Claude it touches $STATE/RESTART-HANDOFF: start-claude-work.sh
@@ -15,7 +15,7 @@
 # The fresh session's start hook shows handoff + state + facts.
 # Run by Claude itself (via Bash) at a logical break. No sudo.
 # Env (tests): CLAUDE_LOCK, STATE_DIR, START_CMD,
-# SESSION_TRANSCRIPT, DELAY (20), DOING_CMD.
+# SESSION_TRANSCRIPT, DELAY (20), DELAY2 (90), DOING_CMD.
 # #1631: before ending Claude it sets the task line to the daily admin card.
 set -eu
 # A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
@@ -69,17 +69,20 @@ if [ -n "${SESSION_TRANSCRIPT:-}" ]; then T="--transcript $SESSION_TRANSCRIPT"; 
 python3 -I "$HERE/write-session-state.py" $T --out "$ST/session-state.md" >/dev/null \
   || { log "ERROR: could not write session state"; exit 1; }
 
-D=${DELAY:-20}
+D=${DELAY:-20}; D2=${DELAY2:-90}  # second start: the old lock may be slow (#3876)
 if [ -n "${START_CMD:-}" ]; then
-  sh -c "sleep $D; $START_CMD" >/dev/null 2>&1 &
+  sh -c "sleep $D; $START_CMD" >/dev/null 2>&1 9>&- &
+  sh -c "sleep $D2; $START_CMD" >/dev/null 2>&1 9>&- &
 else
-  systemd-run --user --quiet --on-active="${D}s" --timer-property=AccuracySec=1s \
-    systemctl --user start claude-work.service || { log "ERROR: could not schedule the start"; exit 1; }
+  for d in "$D" "$D2"; do
+    systemd-run --user --quiet --on-active="${d}s" --timer-property=AccuracySec=1s \
+      systemctl --user start claude-work.service || { log "ERROR: could not schedule the start"; exit 1; }
+  done
 fi
-log "handoff ok, state written, fresh start in ${D}s; ending Claude pid $pid"
+log "handoff ok, state written, fresh start in ${D}s and ${D2}s; ending Claude pid $pid"
 # #1631: Now must not go empty while the session is down: point the task
 # line at today's admin card (best effort, capped; DOING_CMD: tests).
 timeout 40 "${DOING_CMD:-$HERE/../../../tools/doing}" "admin restart session" >/dev/null 2>&1 || true
-touch "$ST/RESTART-HANDOFF"
+echo "$pid" > "$ST/RESTART-HANDOFF"  # pid ended: start-claude-work may SIGKILL it (#3876)
 touch "$ST/HANDOFF-EXPECTED"
 kill -TERM "$pid"
