@@ -133,6 +133,43 @@ class T(unittest.TestCase):
         self.assertNotIn("dl-aaaa1111", k)
         self.assertIn("dl-bbbb2222", k)
 
+    def ticks(self, *rows):
+        os.makedirs(self.state, exist_ok=True)
+        with open(os.path.join(self.state, "planner-ticks.jsonl"), "w") as f:
+            f.write("not json\n")
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+
+    def two_dl(self):
+        self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
+                     {"key": "dl-bbbb2222", "text": "b"})
+
+    def test_delegate_posted_key_left_out(self):
+        self.two_dl()
+        self.ticks({"result": "posted", "keys": ["dl-aaaa1111"]})
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+
+    def test_delegate_error_tick_keeps_both(self):
+        self.two_dl()
+        self.ticks({"result": "error", "keys": ["dl-aaaa1111"]})
+        k = self.keys()
+        self.assertIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+
+    def test_delegate_no_ticks_file_keeps_both(self):
+        self.two_dl()
+        k = self.keys()
+        self.assertIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+
+    def test_usage_names_posted_rule(self):
+        with open(FEEDS) as f:
+            doc = f.read().split('"""')[1]
+        self.assertIn("planner-ticks.jsonl", doc)
+        self.assertIn('result "posted"', doc)
+
     def test_delegate_longer_key_in_main_subject_keeps_row(self):
         self.dl_rows({"key": "dl-aaaa1111", "text": "a"})
         self.mainlog("dl-aaaa11112: other (#9002)\n")
