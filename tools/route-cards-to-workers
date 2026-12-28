@@ -4536,29 +4536,52 @@ class Router:
         cache[n] = txt
         return txt
 
+    def plan_log_issue(self, n):
+        """#3674: issue number STATE_DIR/plan-log.json maps card n to
+        (its plan-log issue), or None (no file, bad file, no entry)."""
+        try:
+            with open(os.path.join(env("STATE_DIR", STATE), "plan-log.json"),
+                      encoding="utf-8") as f:
+                v = json.load(f).get(str(n))
+            return int(v) if v else None
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+
+    def newest_plan(self, n):
+        """#3674: (found, text) of the newest Plan comment: the plan-log
+        issue of card n first, then card n. text is None when the card
+        read failed."""
+        failed = False
+        for src in (self.plan_log_issue(n), n):
+            if src is None:
+                continue
+            txt = self.card_text(src)
+            if txt is None:  # a failed log read falls to the card
+                failed = src == n
+                continue
+            blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
+            plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
+            if plans:
+                return True, plans[-1]
+        return False, (None if failed else "")
+
     def plan_text(self, n):
         """#2800: text of the newest "Plan:" comment of card n ("" if none
-        or the read failed)."""
-        txt = self.card_text(n)
-        if txt is None:
-            return ""
-        blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
-        plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
-        return plans[-1] if plans else ""
+        or the read failed). #3674: its plan-log issue is read first."""
+        return self.newest_plan(n)[1] or ""
 
     def plan_hash(self, n):
         """#1745: short hash of the newest comment of card n that starts
         with "Plan:" (after an optional tag "[L4 ...]": "[L4]" or the
-        secretary's "[L4 claude]", #1907), read with read-card;
-        "none" when it has no Plan comment, None when the read failed."""
-        txt = self.card_text(n)
+        secretary's "[L4 claude]", #1907), read with read-card (#3674:
+        the plan-log issue first); "none" when it has no Plan comment,
+        None when the read failed."""
+        found, txt = self.newest_plan(n)
         if txt is None:
             return None
-        blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
-        plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
-        if not plans:
+        if not found:
             return "none"
-        return hashlib.sha1(plans[-1].strip().encode("utf-8", "replace")).hexdigest()[:12]
+        return hashlib.sha1(txt.strip().encode("utf-8", "replace")).hexdigest()[:12]
 
     def split_mem(self, n=None, new=None):
         """#1745: STATE/split-empty.json {card: {plan, t, item}}: the Plan
