@@ -14,7 +14,7 @@ os.environ.setdefault("HUB_AGENT_TOKEN", "pain.responder")  # test hub token (#1
 
 CAT = json.load(open(os.path.join(PAIN, "catalog.json")))
 NAMES = ["retry-task", "restart-unit", "resync-from-hub", "requeue-review", "freeze-merges", "restore-handoff",
-         "slow-down", "diagnose-only"]
+         "slow-down", "diagnose-only", "route-now"]
 SLOW = """#!/bin/sh
 echo "start $1" >> "%(log)s"
 if [ -e "%(slow)s" ]; then rm -f "%(slow)s"; sleep 30; fi
@@ -38,7 +38,8 @@ class Base(unittest.TestCase):
             os.mkdir(d)
         script(os.path.join(self.bin, "systemctl"), '#!/bin/sh\necho "$@" >> "%s/systemctl.log"\n' % t)
         self.env = dict(os.environ, PAIN_HUB_SOCKET=self.sock, PAIN_CTL_DIR=self.ctl, PAIN_SPOOL_DIR=os.path.join(t, "spool"),
-                        PATH=self.bin + ":" + os.environ["PATH"], PAIN_SENSOR_DIR=self.sensors)
+                        PATH=self.bin + ":" + os.environ["PATH"], PAIN_SENSOR_DIR=self.sensors,
+                        PAIN_ROUTE_DIR=os.path.join(t, "run", "route"))
         env = {k: v for k, v in os.environ.items() if k != "HUB_CLOCK_FILE"}
         self.stub = subprocess.Popen([sys.executable, "-I", STUB, "--socket", self.sock, "--test-mode"], env=env)
         for _ in range(100):
@@ -113,6 +114,23 @@ class Runbooks(Base):
         self.assertTrue(os.path.exists(os.path.join(self.ctl, "merges.frozen")))
         titles = self.snapshot()[1]
         self.assertEqual(len(titles), 6)  # 3 subjects x (retry, review), twice each -> still 6
+
+    def test_route_now_twice_one_request_with_the_case_id(self):
+        c = self.raise_(("workers",), kind="idle_with_work")
+        for _ in range(2):
+            self.assertEqual(self.run_rb("route-now", c["id"]), 0)
+        rd = self.env["PAIN_ROUTE_DIR"]  # the runtime dir, not the private ctl dir (#3833)
+        self.assertEqual([n for n in os.listdir(rd) if "route-now" in n], ["route-now.req"])
+        self.assertFalse(os.path.exists(os.path.join(self.ctl, "route-now.req")))
+        with open(os.path.join(rd, "route-now.req")) as f:
+            self.assertIn(c["id"], f.read())
+
+    def test_route_now_returns_at_once(self):
+        # the responder runs cases one at a time under RUNBOOK_TIMEOUT: no wait (#3833)
+        c = self.raise_(("workers",), kind="idle_with_work")
+        t0 = time.time()
+        self.assertEqual(self.run_rb("route-now", c["id"]), 0)
+        self.assertLess(time.time() - t0, 5)
 
     def test_restore_handoff_from_journal_fixture_and_without_one(self):
         c = self.raise_(("t-9",), kind="handoff_missing")
