@@ -18,3 +18,4 @@ Later, closing twin cards (#1337), three more:
 
 Check: before `say`, every number and every "because" in the draft has "(evidence N)" or reads as "I think"; no claim uses "it" or "this" for something named in an earlier sentence; no sentence links two cards without a quoted fact.
 Update 2026-12-25: Evidence: must start its own line (use $'TEXT\nEvidence: A, B' in approve-pr and secretary done); on the same line as the text it gave 0 entries. That line holds only refs, split by comma and space (`evidence_entries` in `tools/check-claims`): free words between refs become entries. A merged-on-green claim cites the CI run, not only the merge sha (a bare sha came back no). A quote holds no inner double quote (it can come back unclear): quote a part without one. See the shadow drafter card of the #1728 Plan.
+Update 2026-12-27: the "I think" rule here (heading, label and Check line) is superseded by decision 0252: an unproven claim is dropped, never hedged (#3641).

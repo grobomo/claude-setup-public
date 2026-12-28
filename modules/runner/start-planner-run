@@ -1008,21 +1008,40 @@ def refused_lines(err):
             if l.startswith("  - ")]
 
 
+HEDGE_RE = re.compile(r"\bI think\b", re.I)
+
+
+def drop_hedges(text):
+    """#3641, decision 0252: prove or drop. A sentence with 'I think'
+    proves nothing: drop it, and a line left empty. Other lines stay."""
+    out = []
+    for line in text.split("\n"):
+        if not HEDGE_RE.search(line):
+            out.append(line)
+            continue
+        parts = re.split(r"(?<=[.!?])\s+", line)
+        kept = [x for x in parts if not HEDGE_RE.search(x)]
+        if kept:
+            out.append(" ".join(kept))
+    return "\n".join(out)
+
+
 def revise(body, refused):
     """#3367: one reword call (PLANNER_REVISE_CMD; default claude -p,
     no tools). Input on stdin: the refused reasons and the draft.
-    Output: the whole post text, refused sentences reworded as
-    'I think' or dropped."""
-    prompt = ("The evidence gate refused this post. Reword only the"
-              " sentences the reasons name, as an 'I think' opinion,"
-              " or drop them. Keep every other line as it is. Print"
-              " only the post text.")
-    cmd = env("PLANNER_REVISE_CMD", "claude -p " + shlex.quote(prompt)
+    Output: the whole post text, refused sentences dropped (#3641,
+    decision 0252: never hedged); drop_hedges drops any left."""
+    prompt = ("The evidence gate refused this post. Drop the"
+              " sentences the reasons name. Do not reword them as an"
+              " opinion or a guess. Keep every other line as it is."
+              " Print only the post text.")
+    # the prompt goes on stdin, so a fake reviser can record it
+    cmd = env("PLANNER_REVISE_CMD", "claude -p"
               + " --model opus --strict-mcp-config --setting-sources ''"
               + " --tools '' --no-session-persistence"
               + " --output-format json")
     try:
-        out = run(cmd, stdin="Reasons:\n" + "\n".join(refused)
+        out = run(cmd, stdin=prompt + "\n\nReasons:\n" + "\n".join(refused)
                   + "\n\nPost:\n" + body, timeout=REVISE_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise StepTimeout("revise-timeout",
@@ -1035,7 +1054,7 @@ def revise(body, refused):
         pass
     if not out.strip():
         raise RuntimeError("revise printed nothing")
-    return out
+    return drop_hedges(out)
 
 
 def main():
