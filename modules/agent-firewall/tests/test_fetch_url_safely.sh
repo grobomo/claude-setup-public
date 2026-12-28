@@ -84,6 +84,23 @@ def cc(addr, *a, **k):
     raise OSError("stub: no real network")
 socket.getaddrinfo, socket.create_connection = gai, cc
 
+# --- S: a real stackoverflow.com question URL (#3837). The guards
+# (scheme, port, host, address screen) must let it through; the live
+# fetch of it ends in "HTTP 403" from the site (checked by hand), not
+# in a guard. There is no host allowlist in this fetcher.
+SO = "https://stackoverflow.com/questions/35430584/how-to-read"
+NAMES["stackoverflow.com"] = [PUB]
+sc, sh, sp, spath = f.check_url(SO)
+check("S1 stackoverflow URL passes check_url",
+      (sc, sh, sp, spath) == ("https", "stackoverflow.com", 443, "/questions/35430584/how-to-read"),
+      (sc, sh, sp, spath))
+check("S2 stackoverflow host passes the address screen",
+      str(f.resolve(sh, sp, set())) == PUB)
+NAMES["stackoverflow.com"] = ["10.0.0.5"]
+check("S3 same host on a private address IS refused (screen is live)",
+      refused(SO, "address not allowed")[0])
+del NAMES["stackoverflow.com"]
+
 # --- G: address guards (real getaddrinfo on numeric forms, no DNS)
 for u in ["http://127.0.0.1/", "http://2130706433/", "http://0x7f.0.0.1/",
           "http://0177.0.0.1/", "http://[::ffff:127.0.0.1]/", "http://10.1.2.3/",
