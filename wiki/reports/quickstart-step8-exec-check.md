@@ -16,7 +16,7 @@ Run 2026-12-28 in rootless podman, image quay.io/almalinuxorg/almalinux:10 (Alma
 The second run (20261228-125116-PyzE1x.txt) used a bare image with no extra packages: only `curl -fsSL https://claude.ai/install.sh -o i.sh`, `bash i.sh`, `claude --version`. So the first run's extra `binutils` and `file` did not change the result.
 
 ## Newest quickstart-ci run on almalinux:10
-Run https://github.com/grobomo/claude-setup-public/actions/runs/52336493479 (2026-12-28, job `quickstart (quay.io/almalinuxorg/almalinux:10)`, success). Its log has, for block 14 (step 8, `bash i.sh`) and block 15 (step 9):
+Quickstart-ci run 52336493479 (2026-12-28, job `quickstart (quay.io/almalinuxorg/almalinux:10)`, success). Its log has, for block 14 (step 8, `bash i.sh`) and block 15 (step 9):
 
     ok block 14
     2.1.358 (Claude Code)
