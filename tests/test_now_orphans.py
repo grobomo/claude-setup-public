@@ -81,5 +81,18 @@ cards5 = [card(1790)]
 r.now_orphans(cards5, 40000); acts.clear()
 r.now_orphans(cards5, 41000)
 check("(d) verify fails: kept in Now, no move", not [a for a in acts if a[0] == "move"])
+# #3680: no note on the P0 card; others and no-P0 keep it
+r.act = lambda *a: acts.append(a)
+r.prs = lambda w, n, since=None, fresh=False: []
+r.c.execute("DELETE FROM now_orphans")  # (d) left 1790 recorded
+cards6 = [card(1790), card(1791)]
+r.now_orphans(cards6, 50000, {"card": 1790}); acts.clear()
+r.now_orphans(cards6, 51000, {"card": 1790})
+check("P0 card: move, no note", ("move", 1790, "Queued") in acts and not [a for a in acts if a[0] == "note" and a[1] == 1790])
+check("non-P0 card: note and move", [a[0] for a in acts if a[1] == 1791] == ["note", "move"])
+cards7 = [card(1792), card(1793)]
+r.now_orphans(cards7, 60000); acts.clear()
+r.now_orphans(cards7, 61000)
+check("no P0: every orphan noted", [a[1] for a in acts if a[0] == "note"] == [1792, 1793])
 print("FAILED" if fails else "ok")
 sys.exit(1 if fails else 0)

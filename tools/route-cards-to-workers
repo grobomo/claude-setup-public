@@ -2437,7 +2437,7 @@ class Router:
                     raise
                 print(f"  WARNING: note refused, routing goes on: {e}")
 
-    def now_orphans(self, cards, now):
+    def now_orphans(self, cards, now, p0=None):
         """#1756: a card in Now with no route row, no open PR and no
         blocked/manager label for ORPHAN_GRACE_S goes back to Queued
         (route-act move clears the Agent), so the router routes the rest
@@ -2480,8 +2480,9 @@ class Router:
                     print(f"#{n}: verify of merged PR failed ({str(e)[:100]}) -> kept in Now")
                 continue
             print(f"#{n}: in Now with no route, no open PR for {now - since[n]} s -> Queued (#1756)")
-            self.act("note", n, "in Now with no running route and no open PR;"
-                                " card back to Queued so the rest of its work is routed")
+            if not (p0 and p0.get("card") == n):  # no note on the P0 card
+                self.act("note", n, "in Now with no running route and no open PR;"
+                                    " card back to Queued so the rest of its work is routed")
             self.act("move", n, "Queued")
             self.c.execute("DELETE FROM now_orphans WHERE card=?", (n,))
 
@@ -5570,10 +5571,11 @@ def main(a):
         errors.append(f"cards: {type(e).__name__}: {e}"[:200])
         ok, cards = False, None
     untri = []
-    p0 = None
+    p0 = p0_raw = None
     if ok:
         step("unblock", r.unblock, cards)  # #445: before the pool is built
         p0 = read_p0()  # #382: once per tick; before the limits check
+        p0_raw = p0  # the P0 even while pending: p0 is nulled below
         wait = bool(p0) and p0_pending(cards, p0)
         r.p0 = None if wait else p0  # #555: check() gates fix/wake runs on it
         step("check", r.check, cards, int(time.time()))
@@ -5624,7 +5626,7 @@ def main(a):
         if assigned:
             step("split_start", r.split_start, cards, p0, int(time.time()))
     if ok and not dry:  # #1756: after assign: a card it just routed has a row
-        step("now_orphans", r.now_orphans, cards, int(time.time()))
+        step("now_orphans", r.now_orphans, cards, int(time.time()), p0_raw)
     if ok and not dry and env("ROUTE_ASSIGNMENT_CHECK") != "off":  # #1680: report-only; #2466: tests skip the spawn
         step("assignment_check", assignment_check, cards)
     star = []
