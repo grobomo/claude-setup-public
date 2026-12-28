@@ -41,8 +41,9 @@ No feed file, no free key, a picker error or a timeout gives no key line. The sp
 
 ## Check: one key per worker, none twice
 ```
-bash tests/test_planner_supply_no_repeat_step_key.sh
-bash tests/test_route_start_p0_step.sh
+T=tests/test_
+bash ${T}route_start_p0_step.sh
+bash ${T}planner_supply_no_repeat_step_key.sh
 ```
 The first checks the picker: three workers get three different keys, a second round gets other keys, and no key is twice in the claims file. The second checks route-start: two split runs name two different keys, and with all keys claimed or no feed the split runs without a key line.
 
