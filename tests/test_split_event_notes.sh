@@ -9,7 +9,11 @@ P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
 mkdir -p "$T/bin" "$T/state"
 printf '#!/bin/bash\necho "$*" >>"%s/notes"\n' "$T" >"$T/bin/act"
-printf '#!/bin/bash\necho "[{\\"state\\":\\"MERGED\\",\\"url\\":\\"https://x/pull/55\\",\\"merged\\":\\"2026-12-28T00:00:00Z\\"}]"\n' >"$T/bin/prs"
+cat >"$T/bin/prs" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/prs-calls"
+echo '[{"state":"MERGED","url":"https://x/pull/55","merged":"2026-12-28T00:00:00Z"}]'
+EOF
 chmod +x "$T"/bin/*
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_PRS_CMD=$T/bin/prs STATE_DIR=$T/state
 export ROUTE_DB=$T/routes.db XDG_STATE_HOME=$T/xdg ROUTE_WORKERS=w1 S
@@ -31,6 +35,7 @@ run "$(mk 11 Done)"
 chk "C1 closed: one note on #9 with the PR" '[ "$(wc -l <"$T/notes")" = 1 ] && [[ $OUT == "note 9 #11 Do it: closed, PR https://x/pull/55" ]]'
 run "$(mk 11 Done)"
 chk "C2 repeat: nothing new" '[ "$(wc -l <"$T/notes")" = 1 ]'
+chk "C3 repeat: no PR lookup for a posted key" '[ "$(wc -l <"$T/prs-calls")" = 1 ]'
 rm -f "$T/notes"
 run "$(mk 12 'Waiting on user')"
 chk "W1 Waiting on user: one note" '[ "$(wc -l <"$T/notes")" = 1 ] && [[ $OUT == "note 9 #12 Do it: needs you: waiting on user" ]]'
