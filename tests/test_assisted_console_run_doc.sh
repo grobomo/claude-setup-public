@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #3518: wiki/howto/assisted-console-run.md keeps its shape: an Index
-# line, 14 numbered steps in run order, each with one command block
+# line, 15 numbered steps in run order, each with one command block
 # (<= 38 columns), a Check: and an Undo: line; a step that needs root
 # or a real credential says "Needs the user and manager"; every
 # --flag in a block exists in the script it names; an Open part; the
@@ -115,7 +115,7 @@ check_page() {
     { echo "FAIL step 14: does not name the console-runner-prune clock job"; rc=1; }
   [ -f "$D/modules/clock/jobs.d/console-runner-prune" ] ||
     { echo "FAIL console-runner-prune clock job is missing"; rc=1; }
-  [ "$n" -eq 14 ] || { echo "FAIL expected 14 steps, found $n"; rc=1; }
+  [ "$n" -eq 15 ] || { echo "FAIL expected 15 steps, found $n"; rc=1; }
   return $rc
 }
 
@@ -127,13 +127,13 @@ PAGE_USED=${PAGE:-$PAGE_DEFAULT}
 if grep -q 'howto/assisted-console-run.md' "${README:-$M/README.md}"; then
   ok "README links the page"; else bad "README links the page"; fi
 
-# the order of the 14 commands
+# the order of the 15 commands
 order=$(awk '
   /^### [0-9]+\. /{blk=""; inb=0; n++}
   /^```$/ {inb=!inb; if (!inb) print n": "blk; next}
   inb {blk=blk" "$0}' "$PAGE_USED" | sed 's/ *[\\]//g' | tr -s ' ')
 i=0
-exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "export_session.py" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "start-console-session.sh prune")
+exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "export_session.py" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "start-console-session.sh prune" "start-console-session.sh stop")
 for e in "${exp[@]}"; do
   i=$((i + 1))
   echo "$order" | grep -E "^$i: " | grep -qF -- "$e" ||
