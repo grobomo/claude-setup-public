@@ -84,9 +84,9 @@ case "\$4" in
   */files) echo "[[{\"filename\":\"\$P\"}]]" ;;
   repos/o/r/pulls/2/reviews) echo '[[]]' ;;
   */reviews) echo "\$OK" ;;
-  repos/o/r/issues/6/comments)
+  repos/o/r/issues/6/comments*)
     echo "[[{\"body\":\"\$C\",\"created_at\":\"2026-12-16T05:00:00Z\"}]]" ;;
-  */comments) echo '[[]]' ;;
+  */comments*) echo '[[]]' ;;
   *) exit 1 ;;
 esac
 GH
