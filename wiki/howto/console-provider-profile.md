@@ -36,5 +36,8 @@ The facts the page must show about the target. It must be exactly `server_id`, `
 ## `add_ssh_key`
 The one change the run may make. It needs a `label` (the button text) and a `field` (the name of the key input).
 
+## `logout_url`
+Optional. The page the run opens to end the session. It must hold `{base}`, and after the fill it must match one `net_allow` entry (a full match, like the run), or the run could not reach it. The tool refuses a value that is not a string, has no `{base}`, or matches no `net_allow` entry. A profile without it stays valid.
+
 ## Keep the real profile private
 Write the real profile in the private wiki. Do not commit it here, and do not paste a provider name, host or address into a public page. Check it with the tool above before the first survey, and again after every edit.

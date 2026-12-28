@@ -45,6 +45,22 @@ bad_case "target_keys short" "target_keys" 'p["target_keys"] = ["server_id"]'
 bad_case "add_ssh_key no label" "add_ssh_key has no label" 'del p["add_ssh_key"]["label"]'
 bad_case "add_ssh_key no field" "add_ssh_key has no field" 'del p["add_ssh_key"]["field"]'
 
+LO='p["logout_url"] = "{base}/logout"'
+ok_case() {
+  local n=$1 e=$2 o rc
+  python3 -I -c '
+import json, sys
+p = json.load(open(sys.argv[1])); exec(sys.argv[3])
+json.dump(p, open(sys.argv[2], "w"))' "$P" "$T/p.json" "$e"
+  o=$(python3 -I "$TOOL" "$T/p.json"); rc=$?
+  if [ $rc = 0 ]; then ok "$n"; else bad "$n (rc=$rc: $o)"; fi
+}
+ok_case "logout_url matches net_allow" "$LO"'; p["net_allow"].append("{base}/logout")'
+bad_case "logout_url no base" "logout_url" 'p["logout_url"] = "/logout"; p["net_allow"].append("/logout")'
+bad_case "logout_url not in net_allow" "logout_url" "$LO"
+bad_case "logout_url not a string" "logout_url" 'p["logout_url"] = 5'
+ok_case "no logout_url" 'pass'
+
 o=$(python3 -I "$TOOL" "$T/none.json"); rc=$?
 chk "unreadable file exits 2" test $rc = 2
 after=$(find "$T" "$D/modules/console-runner/providers" | wc -l)
@@ -54,6 +70,7 @@ chk "index line" grep -q '^<!-- Index: ' "$PAGE"
 for k in provider server_url allow_pages net_allow deny_labels target_keys add_ssh_key; do
   chk "part $k" grep -q "^## \`$k\`$" "$PAGE"
 done
+chk "part logout_url" grep -q "^## \`logout_url\`" "$PAGE"
 chk "private wiki part" bash -c 'grep -A3 "^## Keep the real profile private" "$1" | grep -q "private wiki"' _ "$PAGE"
 chk "code lines <= 38" bash -c '! awk "/^\`\`\`/{f=!f;next} f && length>38{bad=1} END{exit !bad}" "$1"' _ "$PAGE"
 chk "no IP" bash -c '! grep -Eq "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$1"' _ "$PAGE"
