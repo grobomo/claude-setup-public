@@ -15,6 +15,9 @@ import verify  # noqa: E402
 TOTAL_BUDGET = 120
 # 120 s inputs: the 5 min fill timer cannot keep them fresh (#3519).
 REFILL = {"idle-with-work", "session-overrun"}
+# Sensors that read a path from the unit env, not from the inputs dir (#3615). With the
+# variable unset they would crash on a KeyError and read as pain: say unknown instead.
+NEEDS_VAR = {"chain-unsealed": "PAIN_SEAL_FILE", "data-wiped": "PAIN_DATA_DIR"}
 
 
 def err(msg):
@@ -91,6 +94,9 @@ def main():
             continue
         if time.monotonic() - start > budget:
             skipped.append(name)
+            continue
+        if name in NEEDS_VAR and not os.environ.get(NEEDS_VAR[name]):
+            err("unknown %s: %s not set" % (name, NEEDS_VAR[name]))
             continue
         # Card MW of #1728: a sensor whose listed inputs are ALL absent has no
         # producer yet -> unknown, not bad. A producer that fails is still seen
