@@ -51,6 +51,8 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `check-card-repo-audit`: find tools that read cards without board_repo
+- `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
+- `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
 - `check-console-provider`: check a console provider profile JSON against every key the runner reads
 - `check-claims`: Haiku claim check for a reply before it is posted
 - `check-comms-app-browser`: run the comms-app browser check before you push
@@ -142,6 +144,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `lint-processes`: check the process pages in wiki/processes
 - `list-inbound-attachments`: print inbound attachments and opened files as JSON (source for the unread-attachment producer)
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
+- `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `pin-worker`: pin one worker to one card on the user's word (#3384)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
 - `list-lessons`: print the index of wiki/lessons
