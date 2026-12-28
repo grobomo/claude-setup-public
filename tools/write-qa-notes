@@ -511,11 +511,19 @@ def board_status():
         return {}
 
 
+def search_line(kind, n, read, since):
+    """#1752: the output line of a search that found nothing. The note quotes
+    it and the kept evidence file holds it, so the gate can check a negative."""
+    return f"{kind} search for #{n}: 0 matches in {read} issues created since {cst(since)}"
+
+
 def note_bullets(n, units, deploy="", errs=None, react=None,
-                 fixed_bugs=(), fixed_follow=(), jsince="deploy"):
+                 fixed_bugs=(), fixed_follow=(), jsince="deploy", scan=None):
     """The "- X: ..." lines of a note. keep_evidence writes the same lines
     to the kept file, so the #1607 gate finds every claim there (#1676).
-    fixed_*: [(M, column)] bug / follow-up cards already in Verify or Done."""
+    fixed_*: [(M, column)] bug / follow-up cards already in Verify or Done.
+    scan: (issues read, watch start, evidence number) when the kept file holds
+    the search output (#1752): a "none" then quotes that output."""
     errs = errs or {}
     react = react or {}
     svc = ", ".join(f"{u} {w}" for u, w in units)
@@ -524,10 +532,16 @@ def note_bullets(n, units, deploy="", errs=None, react=None,
 
     def fixed(items):
         return ", ".join(f"#{m} fixed (in {st})" for m, st in items) or "none"
+    def negative(items, kind, label):
+        if scan and not items:
+            q = search_line(kind, n, scan[0], scan[1])
+            return f'{label}: none. The command output in evidence {scan[2]} says "{q}".'
+        return f"{label}: {fixed(items)}."
     return [f"- Deploy: {deploy or 'unknown'}.",
             "- Comments from the user: none.",
-            f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): {fixed(fixed_follow)}.",
-            f"- Bugs naming this card: {fixed(fixed_bugs)}.",
+            "- " + negative(fixed_follow, "follow-up",
+                            f"Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\")"),
+            "- " + negative(fixed_bugs, "bug", "Bugs naming this card"),
             f"- Reactions on the card: {rx}.",
             f"- Services: {svc}. Journal errors since {jsince}: {jr}."]
 
@@ -537,13 +551,14 @@ def watch_claim(hours, due):
 
 
 def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
-              fixed_bugs=(), fixed_follow=(), evidence=(), jsince="deploy"):
+              fixed_bugs=(), fixed_follow=(), evidence=(), jsince="deploy",
+              scan=None):
     """Always 9 lines (the card: under 10), whatever the units.
     evidence: entries for the closing "Evidence:" line (#1652, the gate)."""
     lines = [f"QA watch status note, {cst(now())} ({watch_claim(hours, due)})."
              f" Checked since {cst(since)}:"]
     lines += note_bullets(n, units, deploy, errs, react, fixed_bugs, fixed_follow,
-                          jsince)
+                          jsince, scan)
     lines.append("Nothing found; the watch goes on. (tools/write-qa-notes)")
     if evidence:
         lines.append("Evidence: " + " ".join(evidence))
@@ -695,13 +710,21 @@ def run(dry=False):
         short_units = [(u, w) for u, _, w in units]
         errn = {u: len(e or []) for u, e in errs.items()}
         checks += ["- Watch: " + watch_claim(hours, due) + "."]
+        # #1752: the search and its output go in the kept file (evidence 1),
+        # so a "none" in the note quotes output the gate can read.
+        scan = (len(issues), since, 1)
+        checks += ["$ search the issues created since the watch start (follow-up: body says"
+                   f' "(from #{n})" or "part of #{n}"; bug: open, labelled bug, names #{n})']
+        checks += [search_line(k, n, len(issues), since) for k, f in
+                   (("follow-up", fups + fixed_fups), ("bug", bugs + fixed_bugs)) if not f]
         checks += note_bullets(n, short_units, dtext, errn, react,
-                               fixed_bugs, fixed_fups, jsince)
+                               fixed_bugs, fixed_fups, jsince, scan)
         kept = keep_evidence(n, checks)
         text = note_text(n, hours, since, due, short_units,
                          dtext, errn, react,
                          fixed_bugs, fixed_fups,
-                         ([kept] if kept else []) + prref, jsince)
+                         ([kept] if kept else []) + prref, jsince,
+                         scan if kept else None)
         if dry:
             print(f"#{n}: would post:\n{text}")
             continue
@@ -710,8 +733,11 @@ def run(dry=False):
             print(f"#{n}: note posted")
         else:
             print(f"#{n}: note refused, still due: {error_tail(msg)}", file=sys.stderr)
-            failed.append(n)
-            bad = 1
+            failed.append(n)  # #1752: still due and retried; not a failed run
+            seen = set(alerted.get(n, []))
+            keep[n] = sorted(seen | {"refused"})
+            if "refused" not in seen:  # one alert per card, not one per hour
+                alerts.append(f"#{n}: the gate refused the note: {short(error_tail(msg), 100)}")
     # Keep alert keys only for cards still due with findings; a card the
     # manager noted (or that left Verify) starts clean next time.
     if alerts:
