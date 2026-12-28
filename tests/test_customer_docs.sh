@@ -47,6 +47,13 @@ echo "$blk" | grep -qx 'cat ~/.ssh/vps.pub' || bad "step 6: no cat ~/.ssh/vps.pu
 grep -q 'starts with `ssh-ed25519`' "$Q" || bad "step 6: no ssh-ed25519 line"
 grep -q 'provider has a field for your public key.*ask for help' "$Q" && bad "step 6: key field still says ask for help"
 grep -q '^## Uninstall' "$Q" || bad "no uninstall"
+# #3774: Uninstall has boxes for ~/vb and ~/.config/claude-setup above the "Then type" line
+un=$(awk '/^## /{u=($0=="## Uninstall");next} u' "$Q")
+pre=$(echo "$un" | awk '/^Then type `exit`/{exit} 1')
+for p in '~/vb' '~/.config/claude-setup'; do
+  echo "$pre" | grep -qx "rm -rf $p" || bad "uninstall: no box rm -rf $p above Then type"
+  echo "$un" | grep '^Does: ' | grep -qF "\`$p\`" || bad "uninstall Does: line lacks $p"
+done
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
 grep -qx 'Version: v1 (draft)' "$T" || bad "version not v1 (draft)"

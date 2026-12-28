@@ -239,11 +239,17 @@ rm -rf ~/.claude ~/.claude.json
 ```
 rm -f ~/i.sh ~/set-up-new-vps.md
 ```
+```
+rm -rf ~/vb
+```
+```
+rm -rf ~/.config/claude-setup
+```
 Then type `exit` and tap Enter to go back to the phone, and paste:
 ```
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
-Does: removes Claude Code, its settings and the two downloaded files from the VPS, and the key from the phone.
+Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, and the key from the phone.
 Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
 
