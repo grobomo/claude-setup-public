@@ -1,7 +1,7 @@
 # How to run an assisted console session (#3518)
 <!-- Index: Assisted console run: VPS B steps in run order, each with Check and Undo (#3518, pin of #1199) -->
 
-The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Each step has one command block (at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs the user and manager": a worker never runs it. The gsu part of the install is a separate steps file (#3512). Placeholders in angle brackets: never write a real address, key or credential on this page.
+The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Steps 4, 6 and 7 also have a `Send:` line (the message for the customer, as a quote block) and a `Where:` line (where it goes). Each step has one command block (at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs the user and manager": a worker never runs it. The gsu part of the install is a separate steps file (#3512). Placeholders in angle brackets: never write a real address, key or credential on this page.
 
 Run the scripts from `modules/console-runner` (installed copy: `/usr/local/lib/console-runner`).
 
@@ -44,6 +44,9 @@ tools/render-consent no-billing
 ```
 
 Check: the last line is `I accept terms no-billing vVERSION sha256:FIRST12`; the customer reads the page and sends exactly that line back.
+Send: the consent page and this message.
+> Please read the page (<consent-page-link>). If you agree, comment exactly this line on your setup issue: `<consent line>`
+Where: the customer's private setup issue (<setup-issue-link>), never the public repo.
 Undo: nothing is stored; if the customer does not accept, stop here.
 
 ### 5. Run the survey
@@ -73,7 +76,10 @@ python3 -I survey_summary.py \
 ```
 
 Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
-Check: exit 0; it prints the target, the pages opened and, last, `survey ok ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `survey done` and `session closed`) prints no ok line.
+Check: exit 0; it prints the target, the pages opened and, last, `survey ok ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Exit 2 (a broken chain, or a log not ending in `survey done` and `session closed`) prints no ok line.
+Send: the summary, then this message.
+> The survey only looked, it changed nothing. Target: <target>. Pages opened: <pages>. If that is right, comment exactly this line on your setup issue: `<survey ok line>`
+Where: the customer's private setup issue (<setup-issue-link>), never the public repo.
 Undo: it only reads; if the answer differs, ask again; step 8 refuses a wrong line.
 
 ### 7. Print the change line
@@ -84,7 +90,10 @@ python3 -I run_change.py \
   --pubkey-file <key.pub>
 ```
 
-Check: one line (add this SSH key to the server); the customer approves exactly that line.
+Check: one line (add this SSH key to the server).
+Send: the change line, then this message.
+> The one change we will make is: `<change line>`. If you approve exactly that line, comment it on your setup issue: `<change line>`
+Where: the customer's private setup issue (<setup-issue-link>), never the public repo.
 Undo: it only prints; nothing to undo.
 
 ### 8. Run the change
@@ -186,4 +195,3 @@ Undo: none for a removed dir; the dry run is how you check first.
 No script covers these yet:
 
 - Fetching the received syslog copy from the log host for step 10.
-- Sending the survey summary and relaying the customer's lines (steps 4, 6, 7): by hand.
