@@ -18,7 +18,8 @@ again with the old session: "session closed" is the last line; if the
 console still answers, "session still open" is the last line (#3654).
 Exit: 0 survey done, 1 the runner stopped (a STOP line is logged),
 2 bad usage or wrong --accepted (nothing is written then), or the
-old session is still open after stop.
+old session is still open after stop. SIGTERM or SIGINT (#3749): a
+"STOP: stopped by user" line, then "session closed", exit 1.
 """
 import argparse
 import importlib.machinery
@@ -30,7 +31,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from console_runner import AuditLog, Runner, Stop  # noqa: E402
+from console_runner import AuditLog, Runner, Signalled, Stop  # noqa: E402
 from log_sender import SyslogSink  # noqa: E402
 
 # Installed copy: render-consent sits in tools/ next to this file.
@@ -130,6 +131,7 @@ def main(argv):
     log.add("", "target %s %s %s" % (a.server_id, a.ip, a.hostname),
             "survey")
     rc = 0
+    run.install_signal_stop()
     try:
         run.open(prov["server_url"])
         run._note("survey done", "survey")
@@ -140,6 +142,10 @@ def main(argv):
             rc = 2
     except Stop as e:
         print("STOP: %s" % e, file=sys.stderr)
+        rc = 1
+    except Signalled:
+        run.finish_signal()
+        print("STOP: %s" % run.reason, file=sys.stderr)
         rc = 1
     finally:
         if hasattr(driver, "close"):

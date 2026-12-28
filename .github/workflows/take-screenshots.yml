@@ -8,7 +8,7 @@ on:
     branches: [main]  # PRs run via pull_request (#271)
     # no paths (#1069): every main push is a baseline (#1042)
   pull_request:
-    paths: ["modules/comms-app/**", ".github/workflows/take-screenshots.yml"]
+    paths: ["modules/comms-app/**", ".github/workflows/take-screenshots.yml", "tools/run-app-flow", "tests/run_app_flow_cases.py", "tests/fixtures/app-flow/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/req.txt"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - run: google-chrome --version
+      - run: CHROME=$(command -v google-chrome) python3 -B tests/run_app_flow_cases.py x "$RUNNER_TEMP/flow"  # #3854
       - run: tools/install-shellcheck "$RUNNER_TEMP/sc" && echo "$RUNNER_TEMP/sc" >> "$GITHUB_PATH"  # #329 pin
       - run: tools/shellcheck-ci modules/comms-app/tests/take-screenshots.sh
       - run: bash modules/comms-app/tests/take-screenshots.sh "$RUNNER_TEMP/shots"

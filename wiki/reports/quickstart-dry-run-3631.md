@@ -20,6 +20,8 @@ Run 2026-12-28 in a rootless podman container (image quay.io/almalinuxorg/almali
 ## Step 8 detail
 The 326 MB binary has the right ELF header and its loader `/lib64/ld-linux-x86-64.so.2` exists. Run through the loader (`ld-linux-x86-64.so.2 BINARY --version`) it prints `2.1.358 (Claude Code)`. Run directly (also after a copy to /tmp) the shell says "required file not found". The cause is not found. The host is the shared worker host with rootless podman on overlayfs, so a container quirk is likely, not a customer problem. It was not reproduced on a real VPS or VM, so I changed no quickstart text for it.
 
+Update 2026-12-28 (#3867): the binary that `bash i.sh` installs (2.1.358, ELF 64-bit x86-64, dynamic) asks for the interpreter `/lib64/ld-linux-x86-64.so.2` (read from the program header). That path exists in the same rootless almalinux:10 container (`-rwxr-xr-x. 1 root root 937864`), and `claude --version` run directly there exits 0 and prints `2.1.358 (Claude Code)`: the "required file not found" above did not reproduce (details: `quickstart-step8-exec-check.md`, #3818). Newest quickstart-ci almalinux:10 job: success, run 52381009375, job 162021261865. No guide change needed, so no proposed card.
+
 ## Doc changes
 None: no stuck point here can be fixed by a text change, and I did not invent one. Steps 1 to 7 and 10 need a phone, a real VPS, or accounts.
 
