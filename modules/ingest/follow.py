@@ -13,6 +13,7 @@ import argparse
 import calendar
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -30,6 +31,7 @@ PAIR = "builds"
 READ_TIMEOUT_S = float(os.environ.get("FOLLOW_READ_TIMEOUT_S") or 45)  # per gh / cards-json read (#3477)
 PASS_MAX_S = float(os.environ.get("FOLLOW_PASS_MAX_S") or 100)  # whole follow pass (#3500)
 _deadline = None  # monotonic time the running follow pass must end by; None = no budget
+_doing = None  # the read in progress, named for the SIGTERM line (#3694)
 HUB_OWNED = ("column", "labels")  # the hub owns these once builds is new (#3028)
 
 
@@ -46,6 +48,14 @@ def read_timeout(what):
     if left <= 0:
         raise HubError("follow pass budget FOLLOW_PASS_MAX_S=%g s used up before %s" % (PASS_MAX_S, what))
     return (left, True) if left < READ_TIMEOUT_S else (READ_TIMEOUT_S, False)
+
+
+def on_term(signum, frame):
+    """SIGTERM (a runtime-limit kill): say which read was in progress, then exit 143 (#3694).
+    SystemExit unwinds subprocess.run, which kills its child; the state file is only
+    written at the end of a pass, so it stays as it was."""
+    print("follow: killed by TERM in %s" % (_doing or "no read"), file=sys.stderr, flush=True)
+    sys.exit(128 + signal.SIGTERM)
 
 
 def ts(iso):
@@ -66,7 +76,9 @@ def card_of(issue):
 
 def columns(board_cmd):
     """card number -> column (Status), from `board cards-json` (one read; the REST issue has no column)."""
+    global _doing
     t, _ = read_timeout("board cards-json")
+    _doing = "board cards-json"
     r = subprocess.run(board_cmd.split() + ["cards-json"], capture_output=True, text=True, timeout=t)
     if r.returncode != 0:
         raise HubError("board cards-json: %s" % r.stderr.strip()[:200])
@@ -77,9 +89,11 @@ def read_board(repo, since=None, board_cmd="board"):
     """All issues (open only, or every state changed since T0), every page, each with its real
     column from `board cards-json`. A card the board has no column for keeps None (#2687)."""
     q = "state=open" if since is None else "state=all&since=%s" % since
+    global _doing
     out, page = [], 1
     while True:
         t, by_budget = read_timeout("gh api page %d" % page)
+        _doing = "gh api page %d" % page
         try:
             r = subprocess.run(["gh", "api", "repos/%s/issues?%s&per_page=%d&page=%d" % (repo, q, PAGE, page)],
                                capture_output=True, text=True, timeout=t)
@@ -133,6 +147,8 @@ def hub_call(sock, method, path, body=None):
     """One hub request. Inside a follow pass a used-up budget ends it before the call (#3583)."""
     if _deadline is not None and _deadline - time.monotonic() <= 0:
         raise HubError("follow pass budget FOLLOW_PASS_MAX_S=%g s used up before %s %s" % (PASS_MAX_S, method, path))
+    global _doing
+    _doing = "hub %s %s" % (method, path)
     return call(sock, method, path, body)
 
 
@@ -230,6 +246,8 @@ def main(argv=None):
     ap.add_argument("--board-cmd", default="board", help="command that answers `cards-json`")
     ap.add_argument("--export", help="import mode: a JSON file {cards: [issue...]}")
     a = ap.parse_args(argv)
+    if a.mode == "follow":
+        signal.signal(signal.SIGTERM, on_term)
     try:
         if a.mode == "import":
             with open(a.export) as f:
