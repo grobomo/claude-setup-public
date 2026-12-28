@@ -198,7 +198,7 @@ class T(unittest.TestCase):
 
     def test_items_filtered_ordered_capped(self):
         out = self.tick("--dry-run").stdout
-        self.assertIn("\n[L4 planner] 1. ", "\n" + out)
+        self.assertIn("\n1. ", "\n" + out)
         self.assertLess(out.index("B21"), out.index("B20"))  # bleed first
         for gone in ("B22", "B23", "B24"):  # open card, main, no accept
             self.assertNotIn(gone, out)

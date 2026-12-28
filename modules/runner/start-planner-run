@@ -501,9 +501,11 @@ def quotes_how(reason):
 def render(items, p0, how=True):
     # #3369: the header claims "starved"; entry 1 of evidence_part()
     # is the kept file holding that line, so cite it here.
-    # #3828: no fixed header and no How-to-read line (p0 and how are
-    # kept so callers need no change): each item carries its own reasoning
-    out = []
+    # #3828: no claim header and no How-to-read line (p0 and how are
+    # kept so callers need no change): each item carries its own reasoning.
+    # The bare "Plan:" line stays: plan_comment(), route-cards-to-workers
+    # (adopt, #3349) and the Plan-comment readers find a plan by it.
+    out = ["Plan:", ""]
     for i, it in enumerate(items, 1):
         out += item_lines(it, i) + [""]
     return "\n".join(out).rstrip() + "\n"

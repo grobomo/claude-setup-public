@@ -44,7 +44,7 @@ class Reasoning(unittest.TestCase):
                 "Found: a.py:3 says: y", "Approach: change y because z",
                 "Unknowns: Not checked: q", "Files: a.py",
                 "Acceptance: Done when t passes"]
-        self.assertEqual(lines[:7], want)
+        self.assertEqual(lines[2:9], want)
 
     def test_no_unknowns_no_line(self):
         m = load()
@@ -56,7 +56,7 @@ class Reasoning(unittest.TestCase):
         self.assertNotIn(m.HOW_TO_READ, post)
         self.assertNotIn("How to read", post)
         self.assertNotIn("no p0-of-", post)
-        self.assertTrue(post.startswith("1. B1"))
+        self.assertTrue(post.startswith("Plan:\n\n1. B1"))
 
     def test_item_without_required_field_dropped_with_one_log_line(self):
         m = load()

@@ -49,7 +49,7 @@ class EvidencePart(unittest.TestCase):
                       "problem": "p", "found": "f", "approach": "a",
                       "accept": "x"} for n in (1, 2)]
             text = mod.render(items, 1728)
-            self.assertTrue(text.startswith("1. S1: t\n"))
+            self.assertTrue(text.startswith("Plan:\n\n1. S1: t\n"))
             self.assertNotIn("(evidence", text)
             self.assertNotIn("no p0-of-", text)
             self.assertNotIn("How to read", text)
