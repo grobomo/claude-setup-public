@@ -129,7 +129,11 @@ You should see: three things in order.
 If you see "Permission denied" instead: the password or user name is wrong. Check the provider's email and do step 5 again.
 - No password in the email: use "reset root password" on the provider's control panel.
 - The provider allows only key login, or makes you set a new password at the first login: log in once with the provider's web console (a "console" or "VNC" button in the control panel), set the new password there, and repeat this step.
-- The provider has a field for your public key when you create the VPS: ask for help (below) and we will give you the text to paste there.
+- The provider has a field for your public key when you create the VPS: paste this box, tap Enter, and it prints one line.
+```
+cat ~/.ssh/vps.pub
+```
+  Copy that one line (it starts with `ssh-ed25519`) into the provider's key field, create the VPS, and go on to step 7. You do not need the rest of this step.
 
 If you see "Could not resolve hostname" or "usage:" instead: the app was closed and `S` is lost; do step 5 again.
 If you see "Connection timed out" instead: the IP address is wrong or the VPS is off; check the provider's control panel.
