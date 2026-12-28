@@ -58,7 +58,9 @@ class Rca(_stub.StubCase):
         self.assertNotIn("http", self.ghs[0][1])
 
     def open_case(self, kind="idle_with_work", state="diagnosing", age_min=121, close=False):
-        c = self.call("POST", "/pain", {"kind": kind, "text": "x", "fingerprint": "fp1"})[1]
+        st, c = self.call("POST", "/pain", {"kind": kind, "text": "x", "fingerprint": "fp1"})
+        self.assertIn(st, (200, 201), c)  # #3623: the case must exist
+        self.assertIn("id", c)
         path = ["open", "runbook", "verifying", "diagnosing"]
         for a, b in zip(path, path[1:]):
             if path.index(b) <= path.index(state):
@@ -66,6 +68,7 @@ class Rca(_stub.StubCase):
         if close:
             self.call("POST", "/cases/%s/close" % c["id"], {})
         self.advance(age_min * 60)
+        return c
 
     def test_open_case_over_twice_deadline_requests_once(self):
         self.open_case(age_min=121)
@@ -85,8 +88,17 @@ class Rca(_stub.StubCase):
         self.assertEqual(self.msgs(), [])
 
     def test_kind_without_deadline_keeps_only_three_cases_rule(self):
-        self.open_case(kind="no_such_kind", age_min=5000)
+        c = self.open_case(kind="no_such_kind", age_min=5000)
+        ids = [x["id"] for x in self.call("GET", "/cases")[1]["cases"]]
+        self.assertIn(c["id"], ids)  # #3623: the case was really created
         self.assertEqual(self.check(enabled=False), "none")
+
+    def test_case_open_over_7_days_still_requests(self):
+        """#3623: long_open looks at all cases, not only the last 7 days."""
+        c = self.open_case(age_min=8 * 24 * 60)
+        self.assertEqual(self.check(enabled=False), "requested")
+        body = json.loads(self.msgs()[0]["body"])
+        self.assertEqual(body["cases"], [c["id"]])
 
     def test_default_flag_is_off(self):
         for _ in range(3):

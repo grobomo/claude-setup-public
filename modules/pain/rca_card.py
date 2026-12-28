@@ -49,9 +49,10 @@ def check(call, fingerprint, now=None, enabled=None, gh=default_gh):
     if now is None:
         now = call("GET", "/time", None)[1]["now"]
     st, out = call("GET", "/cases", None)
-    mine = sorted((c for c in out["cases"] if c.get("fingerprint") == fingerprint and c["opened_at"] >= now - WINDOW),
-                  key=lambda c: (c["opened_at"], c["id"]))
-    old = long_open(mine, now)
+    allfp = sorted((c for c in out["cases"] if c.get("fingerprint") == fingerprint),
+                   key=lambda c: (c["opened_at"], c["id"]))
+    mine = [c for c in allfp if c["opened_at"] >= now - WINDOW]
+    old = long_open(allfp, now)  # #3623: a case open over 7 days is long-open too
     if len(mine) < NEEDED and not old:
         return "none"
     if len(mine) < NEEDED:
