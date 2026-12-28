@@ -276,6 +276,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import zoneinfo
@@ -4817,7 +4818,63 @@ class Router:
             except ValueError:
                 floor = 900
             return now - int(m.get("t", 0)) < floor
+        if self.p0_free_key():  # #3737: a step waits, retry after the floor
+            try:
+                floor = int(env("ROUTE_SPLIT_FLOOR_S", "900"))
+            except ValueError:
+                floor = 900
+            return now - int(m.get("t", 0)) < floor
         return True
+
+    def p0_free_key(self):
+        """#3737 (part of #1728): the first free delegate step key, from
+        modules/runner/p0_step.py free (read-only: writes no claim), with
+        the same feed, claims, ticks and main log as tools/route-start
+        p0_step_key. Once per tick; "" when none or on any error."""
+        if getattr(self, "_p0_free", None) is not None:
+            return self._p0_free
+        self._p0_free = ""
+        d = env("PLANNER_STATE_DIR", "") or os.path.expanduser("~/.local/state/planner-run")
+        feed = env("P0_STEP_FEED", "")
+        if not feed:
+            try:
+                with open(os.path.join(env("STATE_DIR", STATE), "planner-feed.path"),
+                          encoding="utf-8") as f:
+                    feed = f.readline().strip()
+            except (OSError, UnicodeDecodeError):
+                feed = ""
+        feed = feed or os.path.join(d, "planner-feed.jsonl")
+        if not os.path.exists(feed):
+            return ""
+        e = dict(os.environ)
+        e.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
+        e.setdefault("P0_STEP_TICKS", os.path.join(d, "planner-ticks.jsonl"))
+        log = None
+        try:
+            g = subprocess.run(["git", "-C", os.path.join(HERE, ".."), "log", "-300",
+                                "--format=%s", "origin/main"],
+                               capture_output=True, text=True, timeout=15)
+            args = []
+            if g.returncode == 0 and g.stdout.strip():
+                fd, log = tempfile.mkstemp(prefix="p0-main-log-")
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(g.stdout)
+                args = ["--main-log", log]
+            r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "modules",
+                                "runner", "p0_step.py"), "free", "--feed", feed] + args,
+                               capture_output=True, text=True, timeout=20, env=e)
+            k = (r.stdout.split() or [""])[0] if r.returncode == 0 else ""
+            if re.fullmatch(r"[A-Za-z0-9_.:-]+", k):
+                self._p0_free = k
+        except (OSError, subprocess.SubprocessError):
+            pass
+        finally:
+            if log:
+                try:
+                    os.unlink(log)
+                except OSError:
+                    pass
+        return self._p0_free
 
     def split_empty(self, n, worker, refused=(), asked=0, overlaps=()):
         """#1517: a split run that proposed no cards while workers still
