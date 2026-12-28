@@ -8,7 +8,7 @@
 # that ssh as its input, like the user pasting it after login.
 # Exit 0 only when the output has "Number of key(s) added: 1" and a
 # PRETTY_NAME line with QS_SSHD_EXPECT (default "AlmaLinux 10"); else 1
-# and a "FAIL step N" line. Exit 2: no podman or other setup problem.
+# and a "FAIL step N" line.  UsePAM is off in the container: the password check then reads shadow only (#3826, the CI runner refused the password with PAM on). Exit 2: no podman or other setup problem.
 set -u
 wrong=0
 [ "${1:-}" = --wrong-password ] && { wrong=1; shift; }
@@ -31,8 +31,9 @@ ANS=$PW; [ $wrong = 1 ] && ANS=wrong-$PW
 podman run -d --log-driver k8s-file --name "$C" -p 127.0.0.1::22 "$IMG" bash -c "
   dnf -y -q install openssh-server passwd >/tmp/qs-dnf.log 2>&1 || { cat /tmp/qs-dnf.log; exit 3; }
   ssh-keygen -A >/dev/null
-  echo 'root:$PW' | chpasswd
-  printf 'PermitRootLogin yes\nPasswordAuthentication yes\nUsePAM yes\n' > /etc/ssh/sshd_config.d/00-qs.conf
+  echo 'root:$PW' | chpasswd || { echo chpasswd failed; exit 3; }
+  grep -q '^root:[^!*:][^:]*:' /etc/shadow || { echo 'root has no password hash'; exit 3; }
+  printf 'PermitRootLogin yes\nPasswordAuthentication yes\nUsePAM no\nLogLevel VERBOSE\n' > /etc/ssh/sshd_config.d/00-qs.conf
   echo SSHD-READY
   exec /usr/sbin/sshd -D -e" >/dev/null || { echo "cannot start container" >&2; exit 2; }
 n=0
@@ -97,7 +98,8 @@ for b in "${boxes[@]}"; do
     ( cd "$H" && setsid -w bash -c "S=root@127.0.0.1; $(cat "$b")" < /dev/null ) >> "$OUT" 2>&1 || { echo "FAIL step $step: $(head -1 "$b")"; fail=1; break; }
   fi
 done
-if [ $fail = 1 ]; then tail -8 "$OUT"; tail -3 "$OUT" | sed 's/^/FAIL detail: /'; exit 1; fi
+if [ $fail = 1 ]; then tail -8 "$OUT"; tail -3 "$OUT" | sed 's/^/FAIL detail: /'
+  podman logs "$C" 2>&1 | tail -6 | sed 's/^/FAIL sshd log: /'; exit 1; fi
 sed "s/^ssh-ed25519 .*/ssh-ed25519 (key hidden)/" "$OUT"
 grep -q 'Number of key(s) added: 1' "$OUT" || { echo "FAIL step 6: no 'Number of key(s) added: 1'"; exit 1; }
 grep -q "PRETTY_NAME=.*$EXPECT" "$OUT" || { echo "FAIL step 7: no PRETTY_NAME line with $EXPECT"; exit 1; }
