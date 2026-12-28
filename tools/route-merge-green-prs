@@ -71,7 +71,9 @@ alert per head; tools/approve-pr N then passes it (self-merge-pr).
 is also merged, but only with a valid pr-N-HEAD12.ok for its head (the
 file checks of gate 4), green CI and no conflict: self-merge-pr
 --manager-pr. No .ok, draft, conflict or CI pending: silent skip.
-Protected path or red CI: one log line, no PR comment (#805: a protected
+#3673: a worker PR red on CI gets one comment per head naming the
+failed checks, ending with the changes marker, so route-prs sends it
+back to its worker. Protected path or red CI: one log line, no PR comment (#805: a protected
 path with a valid .ok also queues one secretary alert per head, "run
 tools/hand-merge-pr N"). After the merge:
 a leading "#N" title gets board verify N like a worker PR; a title with
@@ -478,6 +480,17 @@ def ci_state(pr):
         if (c.get("conclusion") or c.get("state") or "").upper() in bad:
             return "red"
     return "green"
+
+
+def failed_checks(pr):
+    """#3673: names of the finished checks that failed at the head."""
+    bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"}
+    out = []
+    for c in newest_runs(pr.get("statusCheckRollup")):
+        if (c.get("conclusion") or c.get("state") or "").upper() in bad:
+            name = str(c.get("name") or c.get("context") or "a check")
+            out.append("".join(ch if 32 <= ord(ch) < 127 else "?" for ch in name).replace("@", "(at)"))
+    return sorted(set(out))
 
 
 def agent_dir():
@@ -1649,6 +1662,13 @@ class Sweep:
             text = (f"Merge sweep: not merged at commit {head[:7]}: {why}."
                     " The manager or the worker acts on it; I check again"
                     " after the next push.")
+            red = failed_checks(pr)
+            if red and "needs-main-review" not in why and not why.startswith("protected path"):
+                # #3673: red CI goes back to the worker, once per head
+                text = (f"Merge sweep: CI failed at commit {head[:7]}: "
+                        + ", ".join(red) + ". Fix the failing checks and push;"
+                        " I check again after the next push.\n"
+                        "<!-- manager: changes -->")
             src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
                           f"{self.repo}#{n}", text)
             if src:
