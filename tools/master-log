@@ -134,6 +134,27 @@ def _prev(d, s):
     return "start"
 
 
+def _sync_tail(d, s):
+    """Take seq and last from the real tail of the log (#3626): a writer
+    stopped between the append and _save_state leaves the state one
+    line behind. A tail that is not JSON keeps the state numbers."""
+    for n in ("master.jsonl", "master.jsonl.1"):
+        ln = _last_line(os.path.join(d, n))
+        if ln is None:
+            continue
+        try:
+            seq = json.loads(ln)["seq"]
+            if not isinstance(seq, int) or isinstance(seq, bool):
+                raise ValueError("seq")
+        except (ValueError, KeyError, TypeError):
+            sys.stderr.write("master-log: last line of %s is not a "
+                             "log record, keeping master.state\n" % n)
+            return
+        s["seq"] = seq
+        s["last"] = _sha(ln)
+        return
+
+
 def _emit(d, s, rec):
     s["seq"] += 1
     rec["seq"] = s["seq"]
@@ -242,6 +263,7 @@ def add(part, kind, level, subject, msg, ev=""):
         return {"written": False, "act": act, "why": "spooled"}
     try:
         s = _load_state(d)
+        _sync_tail(d, s)
         _drain(d, s)
         _flush_repeats(d, s, now)
         r = s["rep"].get(fp)
