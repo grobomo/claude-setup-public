@@ -21,7 +21,7 @@ dup=$(grep -o '"key": "[^"]*"' "$C" | sort | uniq -d | wc -l)
 [ "$all" = 6 ] && [ "$dup" = 0 ] && ok "2 second round other keys" \
   || no "2 second round: all=$all dup=$dup"
 # 3: titles and posted ticks exclude
-: > "$C"
+: > "$C"; rm -f "$C.counts"
 { cat "$T/feed"; echo '{"key":"card-9","kind":"card","title":"x dl-k1 y","fact":""}'; } > "$T/f3"
 echo '{"t":1,"result":"posted","keys":["dl-k2"]}' > "$T/ticks"
 r=$(python3 -I "$P" pick --workers a,b,c,d,e --feed "$T/f3" --claims "$C" --ticks "$T/ticks")
@@ -29,10 +29,10 @@ echo "$r" | grep -qE 'dl-k1$|dl-k2$' && no "3 excluded key picked: $r" \
   || { [ "$(echo "$r" | wc -l)" = 4 ] && ok "3 named/posted keys skipped" || no "3 count: $r"; }
 # 4: lease
 : > "$T/ticks"
-echo '{"key":"dl-k1","worker":"w9","t":1}' > "$C"
+echo '{"key":"dl-k1","worker":"w9","t":1}' > "$C"; rm -f "$C.counts"
 r=$(P0_STEP_LEASE_S=10 pick w1,w2,w3,w4,w5,w6)
 [ "$(echo "$r" | wc -l)" = 6 ] && ok "4 old claim free" || no "4 lease: $r"
-: > "$C"; echo "{\"key\":\"dl-k1\",\"worker\":\"w9\",\"t\":$(date +%s)}" > "$C"
+: > "$C"; echo "{\"key\":\"dl-k1\",\"worker\":\"w9\",\"t\":$(date +%s)}" > "$C"; rm -f "$C.counts"
 r=$(pick w1,w2,w3,w4,w5,w6)
 [ "$(echo "$r" | wc -l)" = 5 ] && ok "4b fresh claim held" || no "4b: $r"
 # 5: none free
@@ -40,7 +40,7 @@ pick w1,w2,w3,w4,w5,w6 > /dev/null
 r=$(pick w1); rc=$?
 [ -z "$r" ] && [ $rc = 0 ] && ok "5 none free: silent, exit 0" || no "5: rc=$rc $r"
 # 6: parallel
-: > "$C"
+: > "$C"; rm -f "$C.counts"
 for i in 1 2 3; do pick w$i > "$T/o$i" & done; wait
 n=$(cat "$T"/o? | awk '{print $2}' | sort | wc -l)
 u=$(cat "$T"/o? | awk '{print $2}' | sort -u | wc -l)
