@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """test_chat_enter_newline.py BASE_URL OUT_DIR (#3528): in the chat
 box Enter adds a new line; only the Send button sends. Each message
-has a stable id and a link that scrolls to it.
+has a stable id; no visible 'link' anchor (#3682); a URL ending
+in #mN scrolls to that message after the messages load.
 
 Browser test (Playwright), run like test_chat_jump_button.py. The
 static part runs anywhere. FAIL lines and "failed N"; exit 1 on fail.
@@ -19,7 +20,9 @@ def check(name, ok, got=None):
 
 
 check("no Enter-sends handler on the chat box", '$("q").onkeydown' not in src)
-check("link handler uses window.history (history() is shadowed)", 'window.history.replaceState(null,"","#"+d.id)' in src)
+check("no .mlink style rule", ".mlink" not in src)
+check("no mlink anchor made", '"mlink"' not in src and 'textContent="link"' not in src)
+check("a #mN URL scrolls after load", "location.hash.slice(1));if(h)h.scrollIntoView()" in src)
 check("messages get a stable id", 'd.id="m"+(++MN)' in src)
 
 if len(sys.argv) < 3:
@@ -78,13 +81,23 @@ with sync_playwright() as p:
     check("one user message shown", n == 1, n)
     ids = page.evaluate("[...document.querySelectorAll('#chatlog .c')].map(e=>e.id)")
     check("each message has a stable id", ids == ["m1", "m2"], ids)
-    page.evaluate("document.getElementById('chatlog').insertAdjacentHTML('afterbegin',"
-                  "'<div style=\"height:3000px\"></div>')")
-    page.evaluate("window.scrollTo(0,0)")
-    page.click("#m2 a.mlink")
-    page.wait_for_timeout(400)
-    top = page.evaluate("document.getElementById('m2').getBoundingClientRect().top")
-    check("link scrolls to the message", 0 <= top < 700 and page.url.endswith("#m2"), (top, page.url))
+    bad = page.evaluate("[...document.querySelectorAll('#chatlog *')]"
+                        ".filter(e=>e.matches('a.mlink')||e.textContent.trim()=='link').length")
+    check("no visible link anchor in the chat", bad == 0, bad)
+    turns = ",".join('{"q":"question %d","a":"%s","ts":%d}' % (i, "answer " * 40, i + 1)
+                     for i in range(20))
+    p2 = ctx.new_page()
+    p2.add_init_script("localStorage.setItem('sid','00000000-0000-0000-0000-000000000002')")
+    p2.route("**/api/chat/history/**", lambda r: r.fulfill(
+        status=200, content_type="application/json", body='{"turns":[%s]}' % turns))
+    p2.route("**/api/chat/updates/**", lambda r: r.fulfill(
+        status=200, content_type="application/json", body='{"events":[]}'))
+    p2.goto(base + "/chat#m2")
+    p2.wait_for_selector("#m40")
+    p2.wait_for_timeout(400)
+    top = p2.evaluate("document.getElementById('m2').getBoundingClientRect().top")
+    # scrollIntoView can land a subpixel above 0 (CI got -0.015625)
+    check("a #m2 URL scrolls m2 into view after load", -2 <= top < 700, top)
     ctx.close()
 print("failed", len(fails))
 sys.exit(1 if fails else 0)
