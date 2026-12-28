@@ -93,6 +93,28 @@ t "no stderr text when silent" 'mk ci-failing "exit 1"; touch -d "2 hours ago" $
 t "no err temp files left" '[ -z "$(ls -A $I | grep "err")" ]'
 rm -f "$I/worker-unsaved"; mk ci-failing 'echo run-B'
 
+# Rate limit (#3604): exit 75 or a rate-limit last line is a SKIP.
+RL='failed to get runs: HTTP 403: API rate limit exceeded for user ID 1.'
+rl() { # PRODUCER-BODY
+  mk ci-failing 'echo run-Z'; touch -d '2 hours ago' "$I/.stamps/ci-failing"
+  run; [ -f "$I/ci-failing" ] || return 1
+  mk ci-failing "$1"; touch -d '2 hours ago' "$I/.stamps/ci-failing"; run
+}
+rlok() { grep -qxF "SKIP ci-failing: rate limited: $1" "$T/out" && rc 0 && ! [ -e "$I/ci-failing" ] && ! [ -e "$I/.stamps/ci-failing" ] && ! grep -q "^FAIL" "$T/out"; }
+rl "echo '$RL' >&2; exit 1"
+t "rate limit line: SKIP, file and stamp gone, exit 0" 'rlok "$RL"'
+rl "echo '$RL' >&2; exit 75"
+t "exit 75: SKIP, file and stamp gone, exit 0" 'rlok "$RL"'
+SL='HTTP 403: You have exceeded a secondary rate limit.'
+rl "echo '$SL' >&2; exit 1"
+t "secondary rate limit: SKIP, exit 0" 'rlok "$SL"'
+rl "echo 'HTTP 404: Not Found' >&2; exit 1"
+t "other exit-1 line still FAIL, exit 1" 'grep -qx "FAIL ci-failing: producer failed (exit 1): HTTP 404: Not Found" $T/out && rc 1 && [ -f $I/ci-failing ]'
+mk state-mismatch "echo '$RL' >&2; exit 1"
+run
+t "rate-limited two-row producer: both SKIP" 'grep -qxF "SKIP state-mismatch-board: rate limited: $RL" $T/out && grep -qxF "SKIP state-mismatch-hub-tasks: rate limited: $RL" $T/out'
+rm -f "$P/state-mismatch"; mk ci-failing 'echo run-B'; run; rm -f "$I/worker-unsaved"
+
 # A producer that fails on first run leaves no file.
 mk worker-unsaved 'exit 1'
 run
