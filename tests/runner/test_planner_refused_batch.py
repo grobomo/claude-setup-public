@@ -221,7 +221,8 @@ def posts(tag):
 
 
 def how_free(t):
-    return not any(l.startswith("How to read this:")
+    # #3672: the line is now a quote, so allow a leading '"'
+    return not any(l.lstrip('"').startswith("How to read this:")
                    for l in t.splitlines())
 
 
@@ -292,8 +293,8 @@ if not os.environ.get("PRB_MUT"):
     m = subprocess.run(
         [os.path.join(D, "tools", "run-mutation"),
          "modules/runner/start-planner-run",
-         "    out += [HOW_TO_READ] if how else []",
-         "    out += [HOW_TO_READ]", "--",
+         "    out += [how_line()] if how else []",
+         "    out += [how_line()]", "--",
          "env", "PRB_MUT=1", sys.executable, "-I",
          "tests/runner/test_planner_refused_batch.py"],
         cwd=D, capture_output=True, text=True, timeout=300)
