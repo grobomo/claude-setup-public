@@ -316,11 +316,30 @@ def quote_owner(items, reasons):
     return own
 
 
-def refused_items(items, reasons):
+KEY_RE = r"(?<![\w-])(?:dl-[0-9a-f]{4,}|#\d+)(?![\w-])"
+
+
+def key_owner(items, reasons, p0=None):
+    """#3779: indexes of items that alone hold a dl- key or #N (in
+    step, title, Files or Acceptance) that a reason names. A key in
+    two items, or the p0 #N, marks none."""
+    named = {k for r in reasons for k in re.findall(KEY_RE, r)}
+    named.discard(f"#{p0}")
+    held = []
+    for it in items:
+        text = " ".join([it.get("step") or "", it.get("title") or "",
+                         " ".join(it.get("files") or []),
+                         it.get("accept") or ""])
+        held.append(set(re.findall(KEY_RE, text)) & named)
+    return {i for i, h in enumerate(held)
+            if any(sum(k in o for o in held) == 1 for k in h)}
+
+
+def refused_items(items, reasons, p0=None):
     """#3395: indexes of the items a gate reason quotes a line of
     (the line without its 'N. ' number, so a renumber still hits)."""
     bad = []
-    owned = quote_owner(items, reasons)
+    owned = quote_owner(items, reasons) | key_owner(items, reasons, p0)
     for i, it in enumerate(items):
         for line in item_lines(it, i + 1):
             core = re.sub(r"^\d+\. ", "", line).strip()
@@ -993,7 +1012,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
         # line, not the items; only the other reasons pick items
         how = not any(quotes_how(r) for r in refused)
         rest = [r for r in refused if not quotes_how(r)]
-        bad = refused_items(items, rest) if rest else []
+        bad = refused_items(items, rest, p0) if rest else []
         if not how and not bad:
             res["why"] += "dropped How-to-read line; "
             print("gate refused the How-to-read line; posting without it")
@@ -1027,10 +1046,19 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             hit2 = any(quotes_how(r) for r in ref2)
             how = how and not hit2
             rest2 = [r for r in ref2 if not quotes_how(r)]
-            bad2 = refused_items(items, rest2) if rest2 else []
+            bad2 = refused_items(items, rest2, p0) if rest2 else []
+            force = False
+            if not bad2 and not hit2 and len(items) > 1:
+                # #3779: no card named twice: pick by both rounds'
+                # reasons; none found posts all cards as rendered
+                bad2 = refused_items(items, rest + rest2, p0)
+                if len(bad2) >= len(items):
+                    bad2 = []
+                force = True  # take the render-and-post path below
             if hit2 and not bad2:
                 res["why"] += "dropped How-to-read line; "
-            if (bad2 and len(bad2) < len(items)) or (hit2 and not bad2):
+            if ((bad2 and len(bad2) < len(items)) or (hit2 and not bad2)
+                    or force):
                 drop = [res["keys"][i] for i in bad2]
                 items = [it for i, it in enumerate(items) if i not in bad2]
                 res["keys"] = [k for i, k in enumerate(res["keys"])
