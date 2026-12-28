@@ -31,10 +31,9 @@ echo "$out" | grep -q 'left behind: x$' || bad "left-behind file x not named: $o
 printf '%s\n' '```' 'echo hi > x' '```' '```' 'rm x' '```' > "$T/gone.md"
 bash "$R" "$T/gone.md" >/dev/null 2>&1 || bad "a later block removed x but run failed"
 # the real page leaves nothing (needs the network: only when it is reachable).
-# setsid: no controlling terminal, so ssh-keygen reads the empty stdin like the
-# quickstart-ci container; with a tty (CI runner) it would wait for a passphrase.
+# The runner itself gives blocks no terminal and empty-line stdin (#3585): ssh-keygen never waits.
 if curl -fsS -m 5 -o /dev/null https://claude.ai/install.sh 2>/dev/null; then
-  out=$(setsid -w bash "$R" </dev/null 2>&1) || bad "real page failed: $(echo "$out" | grep -v '^ok block' | tr '\n' ' ' | cut -c1-600)"
+  out=$(bash "$R" </dev/null 2>&1) || bad "real page failed: $(echo "$out" | grep -v '^ok block' | tr "\n" " " | rev | cut -c1-600 | rev)"
 fi
 [ $f = 0 ] && echo "ok run-quickstart-blocks"
 exit $f

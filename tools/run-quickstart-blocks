@@ -32,8 +32,12 @@ snap() { (cd "$H" && find . \( -type f -o -type l \) | sort); }
 snap > "$H.before"
 trap 'rm -f "$S" "$H.before" "$H.after"; rm -rf "$H"' EXIT
 # The blocks start in HOME, like a login on the VPS (i.sh and the guide land there).
-cd "$H" && HOME=$H PATH=$H/.local/bin:$PATH bash -e -u "$S" </dev/null
-rc=$?
+# No block may wait for input (#3585): no controlling terminal (setsid), and stdin is a
+# stream of empty lines, so a prompt such as ssh-keygen's passphrase gets the empty answer
+# instead of EOF (which fails on some OpenSSH versions) or a hang.
+SETSID=; command -v setsid >/dev/null 2>&1 && SETSID="setsid -w"
+cd "$H" && yes '' 2>/dev/null | HOME=$H PATH=$H/.local/bin:$PATH $SETSID bash -e -u "$S"
+rc=${PIPESTATUS[1]}
 snap > "$H.after"
 left=$(comm -13 "$H.before" "$H.after")
 if [ -n "$left" ]; then
