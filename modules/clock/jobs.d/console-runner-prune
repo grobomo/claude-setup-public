@@ -1,0 +1,27 @@
+#!/bin/bash
+# Clock job (#3714, pin of #1199): prune old console-runner session
+# dirs, once a day, as root. Runs start-console-session.sh prune for
+# each consent profile the install copied under CR_LIB.
+# Env: CR_LIB (default /usr/local/lib/console-runner),
+#      CLOCK_STATE_DIR (default /var/lib/clock; day stamp
+#      console-runner-prune.day). The stamp is written only when
+#      every prune succeeded, so a failure is retried next tick.
+lib=${CR_LIB:-/usr/local/lib/console-runner}
+state=${CLOCK_STATE_DIR:-/var/lib/clock}
+if [ ! -d "$lib" ]; then
+  echo "console-runner-prune: not installed"
+  exit 0
+fi
+stamp=$state/console-runner-prune.day
+today=$(date +%Y-%m-%d)
+[ "$(cat "$stamp" 2>/dev/null)" = "$today" ] && exit 0
+bad=
+for p in "$lib"/wiki/legal/consent-profiles/*.json; do
+  [ -f "$p" ] || continue
+  "$lib/start-console-session.sh" prune --profile "$p" || bad="$bad $(basename "$p")"
+done
+if [ -n "$bad" ]; then
+  echo "console-runner-prune: prune failed for:$bad" >&2
+  exit 1
+fi
+mkdir -p "$state" && echo "$today" > "$stamp"
