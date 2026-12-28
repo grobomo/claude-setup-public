@@ -8,7 +8,7 @@ The job drop-dir the clock tick runs after each tick (#1920, #2094). `jobs.py` r
 - `send-push-subs`: copies push-subs.json to the VPS (#2524, was send-push-subs.timer); no change sends nothing. Off until /etc/clock/jobs.env sets PUSH_SUBS_FILE and DEADMAN_SUBS_SEND_CMD.
 - `send-push-subs.json`: manifest, `{"every": 4, "timeout": 60}`: run every 4th tick, kill after 60 s.
 - `console-runner-prune`: prunes old console-runner session dirs once a day (#3714): runs `start-console-session.sh prune --profile FILE` for each consent profile under CR_LIB (default /usr/local/lib/console-runner). Day stamp `console-runner-prune.day` in CLOCK_STATE_DIR; prints `console-runner-prune: not installed` and exits 0 without CR_LIB; a failed prune exits 1 naming the profile.
-- `console-runner-prune.json`: manifest, `{"every": 1, "timeout": 300}`: checked every tick, prunes at most once a day.
+- `console-runner-prune.json`: manifest, `{"every": 1, "timeout": 120}`: checked every tick, prunes at most once a day.
 
 ## Add a job
 

@@ -55,6 +55,7 @@ class JobsDir(unittest.TestCase):
             "REMINDERS_STATE": os.path.join(self.t, "rem.json"),
             "REMINDERS_LOG": os.path.join(self.t, "rem.log"),
         }
+        self.env["CR_LIB"] = os.path.join(self.t, "no-cr-lib")
         self.old = dict(os.environ)
         os.environ.update(self.env)
 
@@ -73,14 +74,16 @@ class JobsDir(unittest.TestCase):
         names = [ln.split("\t")[0]
                  for ln in r.stdout.splitlines()]
         self.assertEqual(names,
-                         ["send-push-subs", "ship-backup"])
+                         ["console-runner-prune", "send-push-subs",
+                          "ship-backup"])
         self.assertNotIn("ERROR", r.stdout)
 
     def test_one_tick_ships_once(self):
         hub = Hub()
         res = jobs.run_due(hub, JD,
                            os.path.join(self.t, "state"))
-        self.assertEqual(res, {"ship-backup": "ok"})
+        self.assertEqual(res, {"ship-backup": "ok",
+                               "console-runner-prune": "ok"})
         self.assertEqual(hub.pains, [])
         for _ in range(200):
             if os.path.exists(self.sends):
