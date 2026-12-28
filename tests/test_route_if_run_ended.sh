@@ -111,7 +111,7 @@ rm -f "$T/ssh.rc"
 # T17-T18 (#3734): lock held -> stamp kept, no pass, rc 0; then free
 rm -f "$S"; : >"$T/passes"; printf 'local claude2 1\n' >"$T/roster"
 db "DELETE FROM routes; INSERT INTO routes VALUES(17,'claude2',1,1717,'running','',5,0);"
-touch "$ROUTE_DB.lock"; echo '{"ended":["0:1"],"at":1}' >"$S"; OLD=$(cat "$S")
+touch "$ROUTE_DB.lock"; echo '{"ended":["0:1"],"at":1}' >"$S"; export OLD; OLD=$(cat "$S")
 OUT=$(flock "$ROUTE_DB.lock" "$R" 2>&1); export RC=$?
 chk "T17 run ended, lock held: message, stamp kept, no pass, rc 0" '[ $RC = 0 ] && [ "$OUT" = "route-now: lock held; retry next minute" ] && [ "$(cat "$S")" = "$OLD" ] && [ "$(passes)" = 0 ]'
 OUT=$("$R" 2>&1)
