@@ -46,6 +46,8 @@ if [ "\$1" = say ]; then
   case "\$5" in *"I think:"*) [ -e "$T/sec.gate1" ] && { echo "refused by the evidence gate: guess" >&2; exit 2; } ;; esac
   # #3645: sec.gate3 refuses a say with the model's answer
   case "\$5" in *"Answer (Claude"*) [ -e "$T/sec.gate3" ] && { echo "refused by the evidence gate: answer" >&2; exit 2; } ;; esac
+  # #3713: sec.hide refuses every say: it would hide an open question
+  [ -e "$T/sec.hide" ] && { echo "secretary: refused: would hide the open question on o/r#9 (its buttons)" >&2; exit 2; }
   [ -e "$T/sec.gate2" ] && { echo "refused by the evidence gate: guess" >&2; exit 2; }
 fi
 [ -e "$T/sec.refuse" ] && { echo "refused: REFUSEMARK text check" >&2; exit 2; }
@@ -526,6 +528,14 @@ check "gate refuses the answer: retry has no model text, fixed line (#3645)" '[ 
 touch "$T/sec.gate2"; : > "$T/st/l1.log"
 run '#9'; rm "$T/sec.gate2"
 check "answer refused twice: exit 1, posted false (#3645)" '[ $rc = 1 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 2 ] && tail -1 "$T/st/l1.log" | grep -q "\"posted\": false"'
+# #3713: say refused as it would hide an open question: a skip
+touch "$T/sec.hide"; : > "$T/st/l1.log"; : > "$T/sec.log"
+rm -f "$T/st/l1-unsent.jsonl"
+run '#9'; rm "$T/sec.hide"
+check "H1 hide refusal: one say, unsent row, skipped, exit 0 (#3713)" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && [ "$(wc -l < "$T/st/l1-unsent.jsonl")" = 1 ] && grep -q "would hide the open question" "$T/st/l1-unsent.jsonl" && tail -1 "$T/st/l1.log" | grep -q "\"skipped\": true" && ! grep -q "\"posted\"" "$T/st/l1.log"'
+touch "$T/sec.refuse"; : > "$T/st/l1.log"
+run '#9'; rm "$T/sec.refuse"
+check "H2 other refusal text: still exit 1 (#3713)" '[ $rc = 1 ] && tail -1 "$T/st/l1.log" | grep -q "\"posted\": false"'
 check "W2 prompt asks for the source page" 'grep -q "\"source\"" "$T/args"'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run it.","source":"howto/made-up.md"}' > "$T/answer"
 run '#9'
