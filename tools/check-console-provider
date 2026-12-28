@@ -14,6 +14,7 @@ import sys
 
 KEYS = ("provider", "server_url", "allow_pages", "net_allow",
         "deny_labels", "target_keys", "add_ssh_key")
+OPTIONAL = ("logout_url",)
 TARGETS = ("server_id", "ip", "hostname")
 VALS = {"base": "https://console.invalid", "server_id": "123"}
 
@@ -53,7 +54,7 @@ def problem(prof):
         if k not in prof:
             return "missing key: " + k
     for k in prof:
-        if k not in KEYS:
+        if k not in KEYS and k not in OPTIONAL:
             return "unknown key: " + k
     if not isinstance(prof["provider"], str) or not prof["provider"]:
         return "provider must be a non-empty string"
@@ -87,6 +88,23 @@ def problem(prof):
     for k in ("label", "field"):
         if not isinstance(a.get(k), str) or not a[k]:
             return "add_ssh_key has no %s" % k
+    if "logout_url" in prof:
+        return logout_problem(prof)
+    return None
+
+
+def logout_problem(prof):
+    u = prof["logout_url"]
+    if not isinstance(u, str) or not u:
+        return "logout_url must be a non-empty string"
+    if "{base}" not in u:
+        return "logout_url has no {base}"
+    try:
+        url = fill(u)
+    except (KeyError, IndexError, ValueError) as e:
+        return "logout_url cannot be filled (%s)" % e
+    if not any(re.fullmatch(fill(x), url) for x in prof["net_allow"]):
+        return "logout_url matches no net_allow entry: " + u
     return None
 
 
