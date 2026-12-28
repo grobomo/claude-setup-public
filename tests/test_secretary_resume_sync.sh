@@ -1,5 +1,6 @@
 #!/bin/bash
 # #3690: secretary done calls board sync-now only when the task line
+# shellcheck disable=SC2016
 # changed or items were handed over. Stub board logs argv. No network.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
@@ -16,7 +17,7 @@ $RCS --task "#50 main work"
 for i in $(seq 1 20); do
   $S add-local chat "c$i" "hi" >/dev/null
   id=$($S add-local chat "d$i" "hi" | sed -n 's/.*item \([0-9]*\).*/\1/p')
-  $S done "$id" >/dev/null 2>&1
+  $S "done" "$id" >/dev/null 2>&1
 done
 check "1 20 closes, line unchanged: no sync-now" '[ "$(syncs)" = 0 ]'
 # case 2: hand-off, then closing the last given item restores the task
@@ -25,7 +26,7 @@ $S next >/dev/null 2>&1
 $RCS --hand "#7 reading your comment"
 : > "$T/board.log"
 ids=$(python3 -I -c 'import sqlite3,sys;print(*[r[0] for r in sqlite3.connect(sys.argv[1]).execute("select id from items where status=\"given\"")])' "$T/s.db")
-for id in $ids; do $S done "$id" >/dev/null 2>&1; done
+for id in $ids; do $S "done" "$id" >/dev/null 2>&1; done
 check "2 last given closed, line changed: 1 sync-now" '[ "$(syncs)" = 1 ] && [ "$($RCS --current)" = "#50 main work" ]'
 # case 3: items handed over by focus_board -> still one sync-now
 export SECRETARY_DB=$T/s3.db
