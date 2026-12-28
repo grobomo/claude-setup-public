@@ -131,6 +131,8 @@ r.append(not tw("dl-e79a33ed: Manager start: log the command line of the other p
                 "dl-fdf70070: Manager start: skip claude -p runs in the same check"))
 r.append(all(b.area_prefix(t + ": Manager start: x") == "manager start"
              for t in ("dl-e79a33ed", "CR-urllock", "3")))
+r.append(b.area_prefix("4: CR-urllock: Console runner URL lock: x") == "console runner url lock")
+r.append(b.area_prefix("3: CR-uninstall: Console runner: x") == "console runner")
 r.append(b.area_prefix("Console runner: x") == "console runner")
 r.append("main" not in b.twin_terms("Pain diagnose: report a tree off main"))
 r.append(tw("dl-aaaa1111: Router split: log left-out plan items",

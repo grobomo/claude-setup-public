@@ -2414,10 +2414,14 @@ TWIN_KEY_RE = r"(?:[A-Za-z0-9]+-[\w-]+|\d+)"  # step key: dl-e79a33ed, CR-urlloc
 
 def area_prefix(title):
     """#3499: the area before the first ": " ("Console runner"), or "".
-    #3679: a leading step key ("dl-e79a33ed: ") is skipped, so the area
+    #3679: leading step keys ("dl-e79a33ed: ") are skipped, so the area
     of "dl-e79a33ed: Manager start: x" is "manager start"."""
-    m = re.match(r"\s*" + TWIN_KEY_RE + r":\s+(?=[^:]{1,40}:\s)", title or "")
-    rest = (title or "")[m.end():] if m else (title or "")
+    rest = title or ""
+    while True:  # every leading key: "4: CR-urllock: Console runner: x"
+        m = re.match(r"\s*" + TWIN_KEY_RE + r":\s+(?=[^:]{1,40}:\s)", rest)
+        if not m:
+            break
+        rest = rest[m.end():]
     m = re.match(r"\s*([^:]{1,40}):\s", rest)
     return m.group(1).strip().lower() if m else ""
 
