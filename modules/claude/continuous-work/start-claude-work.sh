@@ -192,12 +192,17 @@ fi
 # own Claudes under their own memory caps. Counting them kept this
 # session dead 12:49-15:14 on 2026-12-13 (claude3's setup-token).
 # CLAUDE_UID: owner to match (tests set a different one).
+# A one-shot "claude -p" / "claude --print" run of mine (a manager or
+# worker helper) ends by itself and holds no pane: it does not count,
+# or it blocks the manager start (#3638). Only the argv words -p and
+# --print are matched, as whole words.
 MY_UID=${CLAUDE_UID:-$(id -u)}
 for p in /proc/[0-9]*; do
   [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
   [ "$(stat -c %u "$p" 2>/dev/null)" = "$MY_UID" ] || continue
   a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
   [ "$a1" = daemon ] && continue
+  tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | grep -qx -e -p -e --print && continue
   log "another Claude is running (pid ${p#/proc/}, without the lock); not starting a second one"
   [ -n "$BYHAND" ] && echo "Stop it first (kill ${p#/proc/}), then run start-work again."
   exit 0
