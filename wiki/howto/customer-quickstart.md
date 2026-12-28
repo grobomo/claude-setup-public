@@ -21,7 +21,7 @@ Data flow: Anthropic API (your prompts and files Claude reads)
 Data flow: log forwarding (off by default, only if you ask)
 
 ## Checklist
-- A VPS you own. VPS means "virtual private server": a computer you rent from a provider and reach over the internet. You need its IP address (four numbers with dots, like 203.0.113.5) and the user name to log in as (often `root`). Both are in the welcome email from your provider or on its control panel.
+- A VPS you own. When you make it, pick AlmaLinux 10 from the provider's list of systems. VPS means "virtual private server": a computer you rent from a provider and reach over the internet. You need its IP address (four numbers with dots, like 203.0.113.5) and the user name to log in as (often `root`). Both are in the welcome email from your provider or on its control panel.
 - A GitHub account.
 - A Claude account (claude.ai).
 - A phone (iPhone or Android).
@@ -145,8 +145,15 @@ Undo: not needed: the key alone lets nobody in without the secret half on your p
 ssh -i ~/.ssh/vps $S
 ```
 Does: logs in to your VPS with the key. From now on, the commands you type run on the VPS, not on the phone.
+After the login, paste this second box and tap Enter:
+```
+grep PRETTY_NAME /etc/os-release
+```
+Does: prints the name of the system on the VPS.
 You should see: `Enter passphrase for key`: the passphrase from step 3 (type it, tap Enter), then a welcome text and a new prompt with an `@` in it, which the phone's prompt does not have, for example `[root@myserver ~]#`. If the passphrase question does not come, that is fine too: the phone remembered it.
+You should see after the second box: a line with `AlmaLinux 10`, for example `PRETTY_NAME="AlmaLinux 10.0 (Purple Lion)"`.
 If you see "Permission denied (publickey)" instead: step 6 did not finish. Do step 6 again.
+If you see another system name instead of AlmaLinux 10: stop and ask for help (below) before step 8.
 Undo: type `exit` and tap Enter to go back to the phone.
 
 ### Step 8: install Claude Code on the VPS
