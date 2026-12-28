@@ -23,7 +23,7 @@ KEEP = ("Plan: no p0-of-1728 card is startable (evidence 1). Draft"
 
 
 class T(unittest.TestCase):
-    def run_tick(self, reviser_out):
+    def run_tick(self, reviser_out, accept="alpha test passes"):
         """Fake post refuses once (reason names no card), then takes
         the text; fake reviser records stdin and prints REVISER_OUT."""
         t = tempfile.mkdtemp()
@@ -41,7 +41,7 @@ class T(unittest.TestCase):
             "labels": ["P0"], "title": "P0"}]))
         items = w("items.json", json.dumps([{
             "step": "C1", "title": "first fix", "files": ["tools/a"],
-            "accept": "alpha test passes"}]))
+            "accept": accept}]))
         w("log", "")
         w("out.txt", reviser_out)
         post = w("say", "#!/bin/sh\n"
@@ -76,10 +76,15 @@ class T(unittest.TestCase):
         self.assertIn("Drop the sentences the reasons name", prompt)
 
     def test_i_think_sentence_dropped_before_post(self):
-        p, _, posted = self.run_tick(
-            KEEP + "I think the router is idle. Test a passes.\n"
-            "I think this is slow.\nLast line.\n")
+        # #3754: the hedge is in the draft itself, so only_drops keeps
+        # the line and only drop_hedges can remove the sentence
+        acc = "alpha test passes. I think the router is idle."
+        p, prompt, _ = self.run_tick(KEEP, accept=acc)
+        line = [x for x in prompt.split("\n") if "router is idle" in x]
+        self.assertTrue(line, prompt)
+        p, _, posted = self.run_tick(KEEP + line[0] + "\n", accept=acc)
         self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn(line[0].split(" I think")[0].strip(), posted)
         self.assertNotRegex(posted, r"(?i)\bI think\b")
         self.assertNotIn("router is idle", posted)
         self.assertNotIn("this is slow", posted)
