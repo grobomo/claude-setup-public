@@ -294,5 +294,24 @@ REFUSALS_LOG=$T/ro/sub/log run 12
 t "L4 log not writable: still exit 3, review refused" 'rc 3 && grep -q "review refused" "$T/e"'
 chmod 700 "$T/ro"
 
+# ---- #3620: files the model was given ----
+FH="Files reviewed (diff given to the model):"
+reset; out no-blocking-findings
+printf 'diff --git a/tools/a-tool b/tools/a-tool\n+x\ndiff --git a/tests/test_a.sh b/tests/test_a.sh\n+y\n' >"$T/diff"; run 12
+t "RV1 header and both paths" 'rc 0 && grep -qx "$FH" "$F" && grep -qx "    tools/a-tool" "$F" && grep -qx "    tests/test_a.sh" "$F"'
+reset; out no-blocking-findings
+python3 -c 'print("diff --git a/tools/in b/tools/in"); print("+" + "x" * 90000); print("diff --git a/tools/late b/tools/late"); print("+z")' >"$T/diff"; run 12
+t "RV2 cut diff lists only sent paths" 'rc 0 && grep -qx "    tools/in" "$F" && ! grep -q "tools/late" "$F"'
+reset; out no-blocking-findings
+printf 'diff --git a/tools/a-tool b/tools/a-tool\n+x\ndiff --git a/README b/README\n+y\n' >"$T/diff"; run 12
+mkdir -p "$T/rd"; cp "$F" "$T/rd/"
+printf '#!/bin/bash\nprintf "tools/a-tool\\nREADME\\n"\n' >"$T/files-stub"; chmod +x "$T/files-stub"
+LV=$D/tools/list-review-verdicts
+t "RV3 list-review-verdicts: looked holds both" 'REVIEW_DIR=$T/rd FILES_CMD=$T/files-stub VERDICTS_CACHE= python3 "$LV" | python3 -c "
+import json,sys
+v=json.load(sys.stdin)[\"verdicts\"][0]
+assert {\"README\",\"tools/a-tool\"} <= set(v[\"looked\"]), v
+"'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

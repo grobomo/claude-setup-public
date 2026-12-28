@@ -33,6 +33,20 @@ PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*[A-Za-z0-9_]")
 NAME = re.compile(r"pr-(\d+)-[0-9a-f]+")
 
 
+def listed_files(text):
+    """#3620: the 'Files reviewed' block of an auto-review (also paths
+    with no slash, which PATH misses)."""
+    out, on = set(), False
+    for ln in text.splitlines():
+        if ln.startswith("Files reviewed (diff given"):
+            on = True
+        elif on and ln.startswith("    ") and not ln.startswith("    ..."):
+            out.add(ln.strip())
+        elif on:
+            break
+    return out
+
+
 def changed_files(n, timeout=60):
     cmd = os.environ.get("FILES_CMD")
     if cmd:
@@ -116,7 +130,7 @@ def main(argv):
             if ch is None:
                 continue
             new[key] = ch
-            looked = sorted(set(PATH.findall(text)))
+            looked = sorted(set(PATH.findall(text)) | listed_files(text))
             out.append({"pr": n, "changed": ch, "looked": looked, "text": text})
     except (OSError, ValueError, subprocess.SubprocessError):
         return 1

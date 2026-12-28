@@ -224,10 +224,34 @@ def body_tag(body):
     return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
 
 
-def render(n, head, verdict, grade_lines, fixes, cut=0):
+MAX_LISTED = 60
+FILES_HEADER = "Files reviewed (diff given to the model):"
+
+
+def sent_paths(diff, limit=MAX_DIFF):
+    """#3620: paths of the diff headers inside the part sent to the model
+    (the first `limit` chars; a header line cut in half is left out)."""
+    part = diff[:limit]
+    if len(diff) > limit:
+        part = part[:part.rfind("\n") + 1]
+    seen = []
+    for ln in part.splitlines():
+        if ln.startswith("diff --git a/") and " b/" in ln:
+            p = ln.rsplit(" b/", 1)[1]
+            if p not in seen:
+                seen.append(p)
+    return seen
+
+
+def render(n, head, verdict, grade_lines, fixes, cut=0, files=()):
     out = [f"[auto-review] {verdict} (PR {n}, head {head[:7]})", "",
            "Machine checks (grade-worker-pr):"]
     out += ["    " + clean(x) for x in grade_lines]
+    if files:
+        out += ["", FILES_HEADER]
+        out += ["    " + clean(x) for x in files[:MAX_LISTED]]
+        if len(files) > MAX_LISTED:
+            out.append(f"    ... and {len(files) - MAX_LISTED} more")
     if fixes:
         out += ["", "Fixes:"] + [f"{i}. {f.strip()}" for i, f in enumerate(fixes, 1)]
     if cut:
@@ -337,6 +361,7 @@ def main(a):
             answer += ("Manager send-back on the PR (overrides the card body):\n"
                        f"{back}\n\n")
         diff = grade_tool().pr_diff(n, repo)
+        sent = sent_paths(diff)
         if len(diff) > MAX_DIFF:
             # #1491: a 300+ file PR: the file list first, so the model
             # still sees every path the truncated diff leaves out.
@@ -361,7 +386,7 @@ def main(a):
         if why:
             refuse(path, why)
         verdict = out["verdict"]
-        body = render(n, head, verdict, grade_lines, out["fixes"], out["cut"])
+        body = render(n, head, verdict, grade_lines, out["fixes"], out["cut"], sent)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write(body)
     os.replace(path + ".tmp", path)
