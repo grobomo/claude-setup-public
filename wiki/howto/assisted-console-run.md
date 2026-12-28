@@ -152,7 +152,7 @@ Fetch the console-runner lines of the received syslog off the log host (#3709): 
 ```
 python3 -I log_sender.py check \
   --local <session>/actions.jsonl \
-  --received <syslog-copy>
+  --received <dir>/received.log
 ```
 
 Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
@@ -206,7 +206,7 @@ start-console-session.sh prune \
   --profile <profile.json>
 ```
 
-Needs the user and manager: root (it removes dirs under `/var/lib/console-runner`). Run the `--dry-run` line first and read the list; the profile's `retention_days` sets the age.
+Needs the user and manager: root (it removes dirs under `/var/lib/console-runner`). `<profile.json>` is the installed consent profile `/usr/local/lib/console-runner/wiki/legal/consent-profiles/NAME.json`, with the NAME that step 5 passes to `--profile` (`no-billing`). Run the `--dry-run` line first and read the list; the profile's `retention_days` sets the age.
 Check: the dry run names the session dirs older than `retention_days`; after the second run they are gone, newer ones stay.
 Undo: none for a removed dir; the dry run is how you check first.
 Daily: the clock job [console-runner-prune](../../modules/clock/jobs.d/console-runner-prune) (`modules/clock/jobs.d/console-runner-prune`) runs this prune once a day for each installed profile, so run the lines above only to check by hand.
