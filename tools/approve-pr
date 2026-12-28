@@ -30,7 +30,9 @@ purpose, --over-changes "reason" (reason required) approves and the
 trail reads "Manager: OK over auto-review changes: reason".
 
 REASON keeps its line breaks (#1751), so an "Evidence:" list starts
-a line. The evidence gate (tools/claim_gate.py) runs before the .ok
+a line. An empty or all-blank REASON is refused (exit 4, #3884):
+a shell variable that expanded to nothing must not skip the gate.
+The evidence gate (tools/claim_gate.py) runs before the .ok
 file is written: a refused review leaves nothing behind (exit 2).
 
 It does not refuse PRs that need no review. Whether gate 4 of
@@ -175,6 +177,10 @@ def main(a):
         # #1751: keep line breaks so an "Evidence:" list starts a line
         lines = (" ".join(x.split()) for x in a[1].splitlines())
         reason = "\n".join(x for x in lines if x)
+        if not reason:  # #3884: "$EMPTY" would skip the claim gate
+            print("empty reason: give a REASON or leave it out",
+                  file=sys.stderr)
+            return 4
         if len(reason) > 1000:  # #2082: no silent cut before the gate
             print(f"reason is {len(reason)} chars, max 1000: shorten it",
                   file=sys.stderr)
