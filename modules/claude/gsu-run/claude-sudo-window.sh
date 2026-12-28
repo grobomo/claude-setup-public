@@ -287,8 +287,14 @@ run_one() {
     sleep 1; t=$((t + 1))
   done
   set +e; wait "$pid"; rc=$?
-  [ -z "$sp" ] || wait "$sp"   # all output is in the log (and prefixed)
-  [ -n "$tp" ] && wait "$tp"; set -e
+  # all output is in the log (and prefixed). #3781: a child that left
+  # its session still holds the fifo, so sed gets no EOF: give sed (then
+  # tail, which follows sed) 3 s after the step ends, then stop it.
+  for w in "$sp" "$tp"; do
+    [ -n "$w" ] || continue
+    n=0; while [ "$n" -lt 3 ] && kill -0 "$w" 2>/dev/null; do sleep 1; n=$((n + 1)); done
+    kill "$w" 2>/dev/null; wait "$w"
+  done; set -e
   # output without a final newline must not swallow the next marker
   [ -z "$(tail -c1 "$log")" ] || echo >> "$log"
   [ -z "$why" ] || { [ "$rc" -ne 0 ] || rc=1; }
