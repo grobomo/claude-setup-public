@@ -2394,7 +2394,7 @@ def sibling_titles(a, b):
 
 TWIN_STOP = set("a an and the of to in on for from with by is are be not no it its at as or this that "
                 "add fix make board card cards tools tool new use when after before p0 p1 p2 p3 "
-                "part phase step wip".split())
+                "part phase step wip main".split())
 # #3499: file-extension words ("run_survey.py") say nothing about the work
 TWIN_EXT = set("py sh md json txt yml yaml toml js ts html css cfg ini service timer".split())
 TWIN_PATH_RE = re.compile(r"\b(?:tools|modules|tests|wiki)/[\w./-]*\w")
@@ -2409,9 +2409,16 @@ def twin_terms(title):
             if w not in TWIN_STOP and w not in TWIN_EXT and not re.search(r"-\d+$", w)}
 
 
+TWIN_KEY_RE = r"(?:[A-Za-z0-9]+-[\w-]+|\d+)"  # step key: dl-e79a33ed, CR-urllock, 3
+
+
 def area_prefix(title):
-    """#3499: the area before the first ": " ("Console runner"), or ""."""
-    m = re.match(r"\s*([^:]{1,40}):\s", title or "")
+    """#3499: the area before the first ": " ("Console runner"), or "".
+    #3679: a leading step key ("dl-e79a33ed: ") is skipped, so the area
+    of "dl-e79a33ed: Manager start: x" is "manager start"."""
+    m = re.match(r"\s*" + TWIN_KEY_RE + r":\s+(?=[^:]{1,40}:\s)", title or "")
+    rest = (title or "")[m.end():] if m else (title or "")
+    m = re.match(r"\s*([^:]{1,40}):\s", rest)
     return m.group(1).strip().lower() if m else ""
 
 
