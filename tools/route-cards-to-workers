@@ -2436,6 +2436,7 @@ def route_of(cl):
 
 class Router:
     def __init__(self, dry):
+        self.card_by_num = {}  # #3801: number -> card, set each tick
         self.twin_kept = {}  # #3550: title -> (body, labels)
         self.card_texts = {}  # #3613: card -> read-card text, per run
         self.dry = dry
@@ -3038,6 +3039,8 @@ class Router:
                         self.act("verify", card)
                         self.free(card, worker)
                         continue
+                    if kind in ("flag", "user"):  # #3801
+                        self.split_event_note(self.card_by_num.get(card), f"needs you: {text}", "flag")
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
@@ -4569,6 +4572,61 @@ class Router:
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: left-out p0 item not queued ({e})")
 
+    def split_event_once(self, card, event):
+        """#3801: True the first time (card, event) is seen; the key is
+        remembered in STATE/split-event-notes.json. Dry runs never write."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-event-notes.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                mem = json.load(f)
+            mem = mem if isinstance(mem, dict) else {}
+        except (OSError, ValueError):
+            mem = {}
+        key = f"{card}:{event}"
+        if key in mem:
+            return False
+        if not self.dry:
+            mem[key] = int(time.time())
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(mem, f)
+            os.replace(path + ".tmp", path)
+        return True
+
+    def split_event_note(self, x, text, event):
+        """#3801: one note on the P0 card of p0-of-N card x. Other split
+        comments are creation rows only (split_map_note)."""
+        if not x:
+            return
+        m = [re.fullmatch(r"p0-of-(\d+)", l) for l in x.get("labels") or []]
+        m = [g for g in m if g]
+        if not m:
+            return
+        title = re.sub(r"\s*\(part of #\d+\)\s*$", "", str(x.get("title") or "")).strip()
+        if self.split_event_once(x["number"], event):
+            self.act("note", int(m[0].group(1)), f"#{x['number']} {title}: {text}")
+
+    def split_event_notes(self, cards):
+        """#3801 (part of #1728): one note on the P0 card when a p0-of-N
+        card closes (names the merged PR) or waits on the user (status
+        Waiting on user / Pending approval). A flag goes through
+        split_event_note at the flag handler. Each event posts once."""
+        for x in cards:
+            st = x.get("status")
+            if not x.get("number"):
+                continue
+            if st in ("Waiting on user", "Pending approval"):
+                self.split_event_note(x, f"needs you: {st.lower()}", f"wait-{st}")
+            elif st == "Done" or x.get("state") == "CLOSED":
+                if not any(l.startswith("p0-of-") for l in x.get("labels") or []):
+                    continue
+                url = ""
+                for w in self.workers:
+                    got = self.prs(w, x["number"], since=0) or []
+                    url = next((p["url"] for p in got if p.get("state") == "MERGED"), "")
+                    if url:
+                        break
+                self.split_event_note(x, "closed" + (f", PR {url}" if url else ""), "closed")
+
     def split_map_note(self, n, plan_txt, filed):
         """#3598 (card SF-map of #1728): after a split filed cards from a
         Plan with numbered "N. KEY: TITLE" or "N. Card KEY: TITLE" lines,
@@ -5933,6 +5991,7 @@ def main(a):
     untri = []
     p0 = p0_raw = None
     if ok:
+        r.card_by_num = {c.get("number"): c for c in cards}  # #3801
         step("unblock", r.unblock, cards)  # #445: before the pool is built
         p0 = read_p0()  # #382: once per tick; before the limits check
         p0_raw = p0  # the P0 even while pending: p0 is nulled below
@@ -5972,6 +6031,7 @@ def main(a):
         if r.filed:  # #3729: reload, so assign sees the cards just filed
             cards = reload_cards(cards, r.filed)
         step("label_orphans", r.label_orphans, cards)  # #3727
+        step("split_event_notes", r.split_event_notes, cards)  # #3801
         step("pin_step_check", r.pin_step_check, int(time.time()))  # #3580
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row
