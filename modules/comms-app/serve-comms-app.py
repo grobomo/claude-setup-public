@@ -5346,7 +5346,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid var(--link)}
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}#chatlog .mlink{margin-left:.6em;font-size:var(--fs-s)}/* #514: size, font, border come from the shared outline rule */
+#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
@@ -6411,8 +6411,7 @@ function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0
  $("q").value="> "+q+"\n"+$("q").value.replace(/^> .*\n/,"");$("q").focus()}
 var MN=0;// #3528: stable message ids m1, m2... (same order on reload)
 function add(who,t,at){var d=document.createElement("div");d.className="c "+who;d.id="m"+(++MN);
- var ml=document.createElement("a");ml.className="mlink";ml.href="#"+d.id;ml.textContent="link";ml.setAttribute("aria-label","Link to this message");ml.onclick=function(e){e.preventDefault();d.scrollIntoView();window.history.replaceState(null,"","#"+d.id)};
- var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);d.appendChild(ml);
+ var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
  d.appendChild(links(t));
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
 $("chatlog").appendChild(d);d.scrollIntoView();return d}
@@ -6449,7 +6448,7 @@ function loadChatHistory(){if(!sid)return poll();Promise.all([J("api/chat/histor
  p=0;a[1].events.forEach(function(e){p=e.ts||p;L.push({k:p,e:e})});
  L.forEach(function(x,i){x.i=i});L.sort(function(x,y){return x.k-y.k||x.i-y.i});
  L.forEach(function(x){if(x.t){add("user",x.t.q+(x.t.pics?" ["+x.t.pics+" picture"+(x.t.pics>1?"s":"")+"]":""));add("claude",x.t.a);passed(x.t.routed,x.t.at)}else add("update",x.e.text,x.e.at)});
- shown=a[1].events.length}).catch(function(){}).then(poll)}
+ shown=a[1].events.length;var h=/^#m\d+$/.test(location.hash)&&document.getElementById(location.hash.slice(1));if(h)h.scrollIntoView()}).catch(function(){}).then(poll)}// #3682: a #mN URL scrolls to that message after load
 loadChatHistory();setInterval(poll,20000);
 // #144: gear -> settings (dark mode, same key as the todo page)
 $("darkmode").checked=localStorage.getItem("mode")!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
