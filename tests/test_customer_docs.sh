@@ -42,6 +42,10 @@ echo "$blk" | grep -q '^V=\$V1\$V2$\|^V=[0-9a-f]\{7,\}\|^V=v[0-9]' || bad "guide
 out=$(echo "$blk" | sed -n 's/^curl .* -o \(.*set-up-new-vps.md\)$/\1/p' | head -1)
 [ -n "$out" ] && echo "$blk" | grep -qF "claude \"follow $out\"" \
   || bad "claude line path does not match curl -o path"
+# #3767: step 6 has a cat box and the ssh-ed25519 line for a provider key field
+echo "$blk" | grep -qx 'cat ~/.ssh/vps.pub' || bad "step 6: no cat ~/.ssh/vps.pub box"
+grep -q 'starts with `ssh-ed25519`' "$Q" || bad "step 6: no ssh-ed25519 line"
+grep -q 'provider has a field for your public key.*ask for help' "$Q" && bad "step 6: key field still says ask for help"
 grep -q '^## Uninstall' "$Q" || bad "no uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
