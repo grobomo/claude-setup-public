@@ -27,6 +27,13 @@ run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey_file":"~/.ssh/own.pub"}}},
 check "own key file: ok" '[ $rc -eq 0 ]'
 run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"ssh-ed25519 AAA","vps_deploy_pubkey_file":"'"$DEF"'"}}},"all":{"hosts":["web1"]}}'
 check "pubkey set wins over default file: ok" '[ $rc -eq 0 ]'
+ADEF=$(sed -n 's/^vps_admin_keys_file: *"\(.*\)".*/\1/p' "$HERE/roles/vps_admin_user/defaults/main.yml")
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"k","vps_admin_user":"bob"}}},"all":{"hosts":["web1"]}}'
+check "admin user, no keys file: exit 2, one line naming host and vps_admin_keys_file" '[ $rc -eq 2 ] && [ "$(echo "$out" | wc -l)" -eq 1 ] && echo "$out" | grep -q "^web1: vps_admin_keys_file "'
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"k","vps_admin_user":"bob","vps_admin_keys_file":"'"$ADEF"'"}}},"all":{"hosts":["web1"]}}'
+check "admin keys file is the default: exit 2, one line naming host and vps_admin_keys_file" '[ -n "$ADEF" ] && [ $rc -eq 2 ] && [ "$(echo "$out" | wc -l)" -eq 1 ] && echo "$out" | grep -q "^web1: vps_admin_keys_file "'
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"k","vps_admin_user":"bob","vps_admin_keys_file":"~/.ssh/bob.keys"}}},"all":{"hosts":["web1"]}}'
+check "customer admin keys file: ok" '[ $rc -eq 0 ]'
 out=$(ANSIBLE_INVENTORY_CMD="false" python3 -I "$S" 2>&1); rc=$?
 check "unreadable inventory exits 3" '[ $rc -eq 3 ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
