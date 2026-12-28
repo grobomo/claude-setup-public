@@ -15,6 +15,8 @@ Format, pain lines and tests: the same as user-jobs.d. Each job names itself on 
 
 Failure log (#3281, part of #1728): each detached launcher (claude-flow, claude-route-now, deadline-tick, pain-restarts, run-health-checks, run-master-log-rules, secretary, task-line-writer) passes `-p ExecStopPost=modules/clock/log-detached-result NAME` to systemd-run, so a failed or timed-out pass writes one `job.failed` line to the master log. Test: tests/clock/test_fast_launchers_log_failure.py.
 
+Lock held (#3734, part of #1728): when the router lock (routes.db.lock) is held, tools/route-if-run-ended prints "route-now: lock held; retry next minute", keeps STATE/route-now.json as it was, starts no router and exits 0; the next minute runs the pass.
+
 Cut pass (#3584, part of #1728): `claude-route-now --pass` runs the router under `timeout` (ROUTE_NOW_CAP, 145 s). A pass cut at the cap (timeout exit 124) is not a failure: it exits 0 and writes one level 1 `job.cut` line ("pass cut at ROUTE_NOW_CAP=145s") to the master log; the next wake run redoes the pass. 6 such lines in 3600 s raise to level 2 (rule in modules/pain/master-log-rules/jobs.json). Any other non-zero exit still fails and logs `job.failed`.
 
 ## Phase 5 jobs (#2641)
