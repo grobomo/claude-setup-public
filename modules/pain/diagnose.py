@@ -30,7 +30,7 @@ def run_claude(call, case, cmd=None, poll=0.2, out_path=None):
     """Returns ok, failed or timeout. Kills the process group at LIMIT_S on the hub clock."""
     cmd = cmd or shlex.split(os.environ.get("PAIN_CLAUDE_CMD") or "claude -p")
     t0 = call("GET", "/time", None)[1]["now"]
-    out = open(out_path, "wb") if out_path else subprocess.DEVNULL
+    out = open(out_path, "wb") if out_path else subprocess.DEVNULL  # plain-write: one-shot claude output log, not state
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.DEVNULL,
                              start_new_session=True)
