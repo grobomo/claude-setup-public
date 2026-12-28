@@ -96,7 +96,7 @@ Columns: Part, Who notices, How fast, Next.
 
 ## Research (global rule 7)
 
-Community opinion: Reddit not checked (no access here). Queries are in the PR body and the router posts the answers there.
+Community opinion: Reddit was checked by the router (r/sre and r/devops, #3032); the findings are below.
 
 Practitioner and official pages (not community):
 - https://sre.google/sre-book/monitoring-distributed-systems/ (page on what to alert on: symptoms a human must act on, few alerts)
@@ -110,6 +110,11 @@ Reddit (r/sre, 3 threads, small sample, community opinion, two vendor posts disc
 - Cap bulk actions per run (an AI triage pilot opened 186 tickets in the wrong scope). Added to card 5: at most 3 alerts per run.
 - A clean re-check can mean the path was idle, not fixed. Added to card 6: a check that never exercised the changed path gives `unclear`, not `met`.
 - Alert on rejected steps and timeouts, so a silent loop is not read as a hang. Covered by the 20 min cap and card 8 alarm.
+
+Reddit (r/devops, "watch the watcher" query; #3032): no thread answered the dead-man switch question, so it gives no evidence for card 8. Two loosely related points, each from one low-score comment (weak evidence):
+- Monitor each change for days before calling it done. Matches the tester's re-check after a merge (card 6).
+- Savings or fixes that "go wrong quietly" need a per-item check, not an aggregate. Matches the per-card check in card 6.
+The dead-man switch design rests on the official and practitioner pages above, not on Reddit.
 
 GitHub search (web engine): not run yet; card 2 must run it before code and list any project found, each still subject to rule 6.
 
