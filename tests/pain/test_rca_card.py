@@ -57,6 +57,37 @@ class Rca(_stub.StubCase):
         self.assertEqual(len(self.ghs), 1)
         self.assertNotIn("http", self.ghs[0][1])
 
+    def open_case(self, kind="idle_with_work", state="diagnosing", age_min=121, close=False):
+        c = self.call("POST", "/pain", {"kind": kind, "text": "x", "fingerprint": "fp1"})[1]
+        path = ["open", "runbook", "verifying", "diagnosing"]
+        for a, b in zip(path, path[1:]):
+            if path.index(b) <= path.index(state):
+                self.call("POST", "/cases/%s/state" % c["id"], {"expect": a, "to": b})
+        if close:
+            self.call("POST", "/cases/%s/close" % c["id"], {})
+        self.advance(age_min * 60)
+
+    def test_open_case_over_twice_deadline_requests_once(self):
+        self.open_case(age_min=121)
+        self.assertEqual(self.check(enabled=False), "requested")
+        self.assertEqual(len(self.msgs()), 1)
+        self.assertEqual(self.check(enabled=False), "exists")
+        self.assertEqual(len(self.msgs()), 1)
+
+    def test_open_case_under_twice_deadline_gets_none(self):
+        self.open_case(age_min=119)
+        self.assertEqual(self.check(enabled=False), "none")
+        self.assertEqual(self.msgs(), [])
+
+    def test_closed_old_case_gets_none(self):
+        self.open_case(age_min=121, close=True)
+        self.assertEqual(self.check(enabled=False), "none")
+        self.assertEqual(self.msgs(), [])
+
+    def test_kind_without_deadline_keeps_only_three_cases_rule(self):
+        self.open_case(kind="no_such_kind", age_min=5000)
+        self.assertEqual(self.check(enabled=False), "none")
+
     def test_default_flag_is_off(self):
         for _ in range(3):
             self.case_for()
