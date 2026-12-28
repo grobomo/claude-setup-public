@@ -2,6 +2,14 @@
 # Run one survey or change session in the box (#3496, part of #1199).
 # Usage: start-console-session.sh survey|change [FLAGS for the script]
 #        start-console-session.sh prune [--dry-run] --profile FILE
+#        start-console-session.sh stop [console-session-XXXXXX]
+# Each session container is named console-session-SUFFIX, SUFFIX being
+# the six characters after "session." in its session dir (#3750).
+# stop ends the running one: podman stop -t 5 (5 s grace) through
+# runuser. With no name it needs exactly one running console-session-*
+# container (none: "no running session", exit 1; several: lists them,
+# exit 2). A name outside console-session-XXXXXX exits 2. Like prune,
+# it needs no image.conf and no /dev/log.
 # prune removes the session.* dirs under /var/lib/console-runner whose
 # newest file is older than the profile's retention_days (#3549). It needs
 # no image.conf, no /dev/log and calls no podman. A symlink named
@@ -25,8 +33,8 @@ MODE=${1:-}
 case "$MODE" in
   survey) SCRIPT=run_survey.py ;;
   change) SCRIPT=run_change.py ;;
-  prune) SCRIPT= ;;
-  *) echo "usage: $NAME.sh survey|change [flags] | prune [--dry-run] --profile FILE" >&2; exit 2 ;;
+  prune|stop) SCRIPT= ;;
+  *) echo "usage: $NAME.sh survey|change [flags] | prune [--dry-run] --profile FILE | stop [NAME]" >&2; exit 2 ;;
 esac
 shift
 if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
@@ -36,6 +44,32 @@ if [ -n "$ROOT" ] && { [ ! -d "$ROOT" ] || [ -L "$ROOT" ]; }; then
   die "CR_ROOT must be a real directory"
 fi
 STATE=$ROOT/var/lib/console-runner
+if [ "$MODE" = stop ]; then
+  [ $# -le 1 ] || { echo "$NAME: stop takes at most one name" >&2; exit 2; }
+  is_name() { case "$1" in
+    console-session-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]) return 0 ;;
+    *) return 1 ;; esac; }
+  if [ $# -eq 1 ]; then
+    is_name "$1" || { echo "$NAME: stop: $1 is not a console-session-XXXXXX name" >&2; exit 2; }
+    CNAME=$1
+  else
+    RUNNING=$("$RUNUSER" -u "$USERN" -- "$PODMAN" ps --filter name=console-session- --format '{{.Names}}') ||
+      die "podman ps failed"
+    # keep only well-formed names, one per line
+    RUNNING=$(printf '%s\n' "$RUNNING" | while IFS= read -r n; do
+      if is_name "$n"; then echo "$n"; fi; done)
+    if [ -z "$RUNNING" ]; then echo "$NAME: no running session" >&2; exit 1; fi
+    if [ "$(printf '%s\n' "$RUNNING" | wc -l)" -gt 1 ]; then
+      echo "$NAME: several running sessions, name one:" >&2
+      printf '%s\n' "$RUNNING" >&2
+      exit 2
+    fi
+    CNAME=$RUNNING
+  fi
+  "$RUNUSER" -u "$USERN" -- "$PODMAN" stop -t 5 "$CNAME" || die "podman stop $CNAME failed"
+  echo "$NAME: stopped $CNAME"
+  exit 0
+fi
 if [ "$MODE" = prune ]; then
   DRY=0; PROFILE=
   while [ $# -gt 0 ]; do
@@ -83,7 +117,8 @@ SESSION=$(mktemp -d "$STATE/session.XXXXXX") # keeps-tmp: the out folder outlive
 chmod 0700 "$SESSION"
 [ -n "$ROOT" ] || chown "$USERN" "$SESSION"
 echo "$NAME: session dir $SESSION"
-exec "$RUNUSER" -u "$USERN" -- "$PODMAN" run --rm \
+CNAME=console-session-${SESSION##*session.}
+exec "$RUNUSER" -u "$USERN" -- "$PODMAN" run --rm --name "$CNAME" \
   --volume "$CODE:/code:ro" --volume "$SESSION:/out" \
   --volume "$DEVLOG:/dev/log" --workdir /code \
   "$IMAGE" python3 -I "$SCRIPT" --out /out "$@"

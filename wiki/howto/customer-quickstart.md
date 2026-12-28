@@ -129,7 +129,11 @@ You should see: three things in order.
 If you see "Permission denied" instead: the password or user name is wrong. Check the provider's email and do step 5 again.
 - No password in the email: use "reset root password" on the provider's control panel.
 - The provider allows only key login, or makes you set a new password at the first login: log in once with the provider's web console (a "console" or "VNC" button in the control panel), set the new password there, and repeat this step.
-- The provider has a field for your public key when you create the VPS: ask for help (below) and we will give you the text to paste there.
+- The provider has a field for your public key when you create the VPS: paste this box, tap Enter, and it prints one line.
+```
+cat ~/.ssh/vps.pub
+```
+  Copy that one line (it starts with `ssh-ed25519`) into the provider's key field, create the VPS, and go on to step 7. You do not need the rest of this step.
 
 If you see "Could not resolve hostname" or "usage:" instead: the app was closed and `S` is lost; do step 5 again.
 If you see "Connection timed out" instead: the IP address is wrong or the VPS is off; check the provider's control panel.
@@ -186,11 +190,11 @@ B=OWNER/claude-setup-public
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
-V=b0ec333c545e32b9ea4d
+V=87c1de58ef4b30dade83
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
-W=90ae886ee70801662176
+W=ac6c70baf1c1ff151f62
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
@@ -235,11 +239,17 @@ rm -rf ~/.claude ~/.claude.json
 ```
 rm -f ~/i.sh ~/set-up-new-vps.md
 ```
+```
+rm -rf ~/vb
+```
+```
+rm -rf ~/.config/claude-setup
+```
 Then type `exit` and tap Enter to go back to the phone, and paste:
 ```
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
-Does: removes Claude Code, its settings and the two downloaded files from the VPS, and the key from the phone.
+Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, and the key from the phone.
 Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
 

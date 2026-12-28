@@ -9,7 +9,7 @@ set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 python3 -I - "$D" "$T" <<'PY'
-import json, os, shutil, subprocess, sys
+import hashlib, json, os, shutil, subprocess, sys
 D, T = sys.argv[1], sys.argv[2]
 M = os.path.join(D, "modules", "console-runner")
 sys.path.insert(0, M)
@@ -42,11 +42,11 @@ r = subprocess.run(
 t("survey setup exits 0", r.returncode == 0, r.stderr)
 
 
-def summary(d, ip="203.0.113.10"):
+def summary(d, ip="203.0.113.10", *extra):
     return subprocess.run(
         [sys.executable, "-I", os.path.join(M, "survey_summary.py"),
          "--survey", d, "--server-id", "srv-1", "--ip", ip,
-         "--hostname", "web1.example.test"],
+         "--hostname", "web1.example.test", *extra],
         capture_output=True, text=True)
 
 
@@ -58,6 +58,23 @@ def copy(name, edit):
     ls = edit(ls)
     open(p, "w").write("\n".join(ls) + "\n")
     return d
+
+
+def tail(name, actions):
+    """Copy S, drop its last line (session closed), append ACTIONS,
+    re-chained so the hash chain stays valid."""
+    def edit(ls):
+        ls = ls[:-1]
+        prev = json.loads(ls[-1])["hash"]
+        for a in actions:
+            rec = {"seq": len(ls) + 1, "ts": 1.0, "url": "-", "action": a,
+                   "approval": "-", "shot": "-", "prev": prev}
+            rec["hash"] = hashlib.sha256(
+                json.dumps(rec, sort_keys=True).encode()).hexdigest()
+            prev = rec["hash"]
+            ls.append(json.dumps(rec, sort_keys=True))
+        return ls
+    return copy(name, edit)
 
 
 try:
@@ -95,6 +112,35 @@ try:
 
     r = summary(os.path.join(T, "nope"))
     t("missing log: exit 2", r.returncode == 2, r.returncode)
+
+    t("good log ends in session closed", json.loads(open(os.path.join(
+        S, "actions.jsonl")).read().splitlines()[-1])["action"]
+      == "session closed")
+    A = "--allow-unchecked-session"
+    for nm, acts in (("skipped", ["session check skipped: driver cannot "
+                                  "check"]), ("bare survey done", [])):
+        d = tail(nm.replace(" ", "_"), acts)
+        r = summary(d)
+        t(nm + ": exit 2", r.returncode == 2, r.returncode)
+        t(nm + ": no survey ok line", "survey ok" not in r.stdout,
+          r.stdout)
+        t(nm + ": names the logout check", "logout check" in r.stderr,
+          r.stderr)
+        r = summary(d, "203.0.113.10", A)
+        out = r.stdout.splitlines()
+        t(nm + " + flag: exit 0", r.returncode == 0, r.stderr)
+        t(nm + " + flag: says check not done, ok line last",
+          "logout check not done" in out and out[-1].startswith(
+              "survey ok srv-1 "), out)
+    r = summary(S, "203.0.113.10", A)
+    t("closed + flag: no unchecked note", r.returncode == 0
+      and "logout check not done" not in r.stdout, r.stdout)
+    d = tail("open", ["session still open"])
+    for extra in ((), (A,)):
+        r = summary(d, "203.0.113.10", *extra)
+        t("session still open %s: exit 2, no ok line" % (extra or "plain"),
+          r.returncode == 2 and "survey ok" not in r.stdout,
+          (r.returncode, r.stdout))
 finally:
     c.close()
 print("failures: %d" % fails)

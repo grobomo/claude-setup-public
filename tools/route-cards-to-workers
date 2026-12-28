@@ -3448,6 +3448,11 @@ class Router:
                 # review notes; red CI (fix set) may be open-ended: held
                 print(f"#{card} {worker}: fix run under P0: worker in"
                       " p0-standby, send-back fix (#1524)")
+            elif standby and p.get("fix") and self.borrow_ok(worker, self.p0):
+                # #3764: past the borrow wait the worker may start a non-P0
+                # card anyway: its own red PR goes first, no borrow this tick
+                print(f"#{card} {worker}: fix run under P0: p0-standby past"
+                      " borrow wait, own red PR first (#3764)")
             else:
                 print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
                 # assign() retries it if the worker has no P0 card; only a conflict or send-back passes then
@@ -4407,6 +4412,10 @@ class Router:
             body, labs = self.twin_kept.get(t, (None, None))
             if body is None:
                 continue
+            try:
+                w = int(w)  # #3766: kept as a number, like the answer's #N
+            except (TypeError, ValueError):
+                pass
             rows.append({"head": head, "title": t, "twin": w, "body": body, "labs": labs,
                          "t": was.get(t, int(time.time()))})
         try:
@@ -4448,7 +4457,11 @@ class Router:
                 stamped = True
                 continue
             named = {int(x) for x in re.findall(r"#(\d+)", ans)}
-            if named and r["twin"] not in named:
+            try:
+                twin_n = int(r["twin"])  # #3766: a kept '11' equals the answer's #11
+            except (TypeError, ValueError):
+                twin_n = None  # not a number: never named, the old drop path
+            if named and twin_n not in named:
                 # #3719: 'not-twin #N' names the twins; this row's twin is not named
                 print(f"twin: drop {r['title']} (not-twin names #{sorted(named)}, not #{r['twin']})")
                 stamped = True
@@ -5190,7 +5203,7 @@ class Router:
             if not pin_card(x, pins[w]):
                 return False
         elif any(pin_card(x, n) for v, n in pins.items() if v != w):
-            if not self.overflow_ok(w, x, p0):  # #3747 (decision 0259)
+            if not self.overflow_ok(w, x, p0):  # #3747 (decision 0261)
                 return False  # another worker's pinned card
         elif p0 and not p0_card(x, p0) and not (self.borrow_ok(w, p0) and self.borrow_card(x)):
             return False
@@ -5209,7 +5222,7 @@ class Router:
         return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
 
     def overflow_ok(self, w, x, p0):
-        """#3747 (decision 0259): unpinned w, under P0 and with no startable
+        """#3747 (decision 0261): unpinned w, under P0 and with no startable
         P0 card, may start x, a spare pin-of-N card, when the worker pinned
         to N is busy and more than PIN_OVERFLOW_KEEP (1) startable pin-of-N
         cards wait: the rest stay for the pinned worker. Never a blocked,
@@ -5566,6 +5579,14 @@ class Router:
                 print(f"{w}: last exam failed ({last[0]}); no card until it passes")
                 v["state"] = "exam-failed"
                 continue
+            if p0 and pin is None and w in self.p0_rebase and self.borrow_ok(w, p0):
+                c_, p_, x_ = self.p0_rebase.pop(w)  # #3764: own held fix before a borrow
+                print(f"{w}: past borrow wait; standby-fix #{c_} before any borrow")
+                self.fix(c_, w, p_, now, x_, standby=True)
+                if self.has_running(w):
+                    v["state"] = "busy"
+                    v["why"] = f"standby-fix #{c_}"
+                    continue
             if not any(self.may(w, x, p0) for x in pool):
                 if pin is not None and self.pin_step(w, pin, now, cards):  # #3580
                     v["why"] = f"pin-step #{pin}"

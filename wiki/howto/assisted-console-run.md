@@ -211,6 +211,18 @@ Check: the dry run names the session dirs older than `retention_days`; after the
 Undo: none for a removed dir; the dry run is how you check first.
 Daily: the clock job [console-runner-prune](../../modules/clock/jobs.d/console-runner-prune) (`modules/clock/jobs.d/console-runner-prune`) runs this prune once a day for each installed profile, so run the lines above only to check by hand.
 
+### 15. Stop a running session
+
+```
+start-console-session.sh stop
+start-console-session.sh stop \
+  console-session-XXXXXX
+```
+
+Needs the user and manager: root. Each survey or change container is named `console-session-` plus the six characters after `session.` in the session dir name. The first line stops the one running session (`podman stop -t 5`: 5 s grace, then kill). With two running it stops none, lists them and exits 2: use the second line with a name from the list. A name outside `console-session-XXXXXX` is refused (exit 2).
+Check: exit 0 and `stopped console-session-XXXXXX`; `no running session` (exit 1) means none was running.
+Undo: none for a stopped run; start the survey or change again (steps 5 and 8 give a new session dir).
+
 ## Open
 
 Nothing is open: every step has a script.

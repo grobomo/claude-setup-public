@@ -27,6 +27,7 @@ in the prompt, 1 to 10):
  {"step": "pain", "pain": "one fact about what hurts"}]
 
 - step: the plan step id (or a short unique name).
+- An item made from a delegate feed row (kind delegate, key dl- plus 8 hex) uses that row's key as its step, never a new short name.
 - files: every file the card changes.
 - accept: the acceptance line ("Done when ...").
 - bleed: true for a stop-the-bleeding step (stops the harm now), false
