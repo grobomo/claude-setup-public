@@ -70,6 +70,14 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   nothing removed; symlinks are never followed; no image, socket or
   podman needed). Test:
   `bash tests/test_console_session_start.sh`.
+- Outside this folder, the clock job `../clock/jobs.d/console-runner-prune` (#3714): clock job, once a day
+  as root: runs `start-console-session.sh prune` for each consent
+  profile under the install dir. The day stamp is written only when
+  every prune succeeded. Test: `bash tests/test_console_session_start.sh`.
+- Outside this folder, the script `../vps-builder/fetch-received-log.sh` (#3709): copies the
+  console-runner lines of the received syslog from the log host
+  (`TARGET REMOTE_FILE OUT`), for the `log_sender.py check` below.
+  Other tags never reach OUT.
 - `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
 - `pw_driver.py` (#1295): the real browser driver. Playwright and
   headless chromium, a fresh incognito profile per session, no
