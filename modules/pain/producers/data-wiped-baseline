@@ -7,7 +7,10 @@ not followed, as the sensor does), but never lower than LAST_BASELINE_FILE
 (a high-water mark), so a wipe is never adopted as the new normal.
 No args: DATA_DIR = $PAIN_DATA_DIR (the sensor's own variable), else
 STATE_DIR (default ~/.local/state/claude-setup); LAST_BASELINE_FILE =
-STATE_DIR/data-wiped-baseline.json (absent = first run).
+$PAIN_INPUTS_DIR/data-wiped-baseline when PAIN_INPUTS_DIR is set (the file
+tools/fill-pain-inputs wrote last run, so the high-water carries over; a
+symlink there -> exit 1), else STATE_DIR/data-wiped-baseline.json (absent =
+first run). An explicit LAST_BASELINE_FILE arg is the only file read.
 Writes no file; the caller stores the output. DATA_DIR missing, or a
 LAST_BASELINE_FILE that exists but is bad -> exit 1. A LAST_BASELINE_FILE
 that does not exist yet is the first run (the baseline starts at 0)."""
@@ -17,7 +20,15 @@ try:
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
         "claude-setup")
     top = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PAIN_DATA_DIR") or sd
-    last = sys.argv[2] if len(sys.argv) > 2 else os.path.join(sd, "data-wiped-baseline.json")
+    inp = os.environ.get("PAIN_INPUTS_DIR")
+    if len(sys.argv) > 2:
+        last = sys.argv[2]
+    elif inp:
+        last = os.path.join(inp, "data-wiped-baseline")
+        if os.path.islink(last):
+            sys.exit(1)
+    else:
+        last = os.path.join(sd, "data-wiped-baseline.json")
     if not os.path.isdir(top):
         sys.exit(1)
     bf = bb = 0
