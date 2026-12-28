@@ -34,6 +34,7 @@ plan() {  # ARGS: 1-2 card numbers, split
 first=$(head -1 "$D/$S")
 ok "first line is a comment" '[ "${first#\# }" != "$first" ]'
 ok "Check part names the timer" 'printf %s "$first" | grep -q "Check:.*pain-scorer.timer enabled"'
+ok "Check runs one tick, Result=success" 'printf %s "$first" | grep -q "systemctl start pain-scorer.service" && printf %s "$first" | grep -q "systemctl show -p Result pain-scorer.service.*Result=success"'
 ok "Undo part names the disable" 'printf %s "$first" | grep -q "Undo:.*systemctl disable --now pain-scorer.timer"'
 ok "one gsu-file line" '[ "$(grep -c "^gsu-file " "$D/$S")" = 1 ]'
 sha=$(sha256sum "$D/$E" | cut -d" " -f1)
