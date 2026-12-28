@@ -31,7 +31,7 @@ export ROUTE_LABELLED_CMD=$T/bin/labelled
 row() { python3 -I -c 'import sqlite3,sys;r=sqlite3.connect(sys.argv[1]).execute("SELECT state FROM splits WHERE card=9 ORDER BY id DESC").fetchone();print(r[0] if r else "-")' "$T/routes.db"; }
 ITEMS='{"result":"```json\n{\"cards\": [{\"title\": \"Fix Aaa\", \"body\": \"Plan: x\"}, {\"title\": \"Fix Bbb\", \"body\": \"Plan: y\"}]}\n```"}'
 start_split() {  # a fresh tree state: P0 #9, its split run started, then ended
-  rm -f "$T/routes.db" "$T/board.log"; rm -rf "$T/proc"/* "$STATE_DIR"/* "$T/out"/*
+  rm -f "$T/routes.db" "$T/board.log"; rm -rf "$T/proc"/* "${STATE_DIR:?}"/* "$T/out"/*
   echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
   printf 'Card #9: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4] Plan: one\n' >"$T/card.txt"
   printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
