@@ -51,6 +51,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `check-card-repo-audit`: find tools that read cards without board_repo
+- `check-console-provider`: check a console provider profile JSON against every key the runner reads
 - `check-claims`: Haiku claim check for a reply before it is posted
 - `check-comms-app-browser`: run the comms-app browser check before you push
 - `check-container-exec`: check rootless podman can exec a script from a bind mount
@@ -106,6 +107,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-manager-reminders`: file a manager card when a reminder is due
 - `file-standing-card`: file the first due standing job as a card
 - `file-ux-walk-card`: open one "UX walk due" manager card
+- `follow-up`: check an announced fix after a delay (#3522)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
@@ -139,6 +141,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `lint-gh-needs-repo.allow`: tools allowed to call gh without a repo, with the reason
 - `lint-processes`: check the process pages in wiki/processes
 - `list-inbound-attachments`: print inbound attachments and opened files as JSON (source for the unread-attachment producer)
+- `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
+- `pin-worker`: pin one worker to one card on the user's word (#3384)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
 - `list-lessons`: print the index of wiki/lessons
 - `list-status-block-cards`: print the card numbers that have a fresh status block (source for the state-mismatch pain producer, #3139).
@@ -187,6 +191,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `read-card`: print a card like a person reads it, with reactions
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
 - `reap-worker-orphans`: stop worker processes that lost their parent
+- `record-consent-acceptance`: log a customer's consent acceptance (#3603)
+- `record-terms-acceptance`: log a customer's terms acceptance (#3608)
 - `reddit`: old path to the Reddit reader in modules/claude/research
 - `reddit_hold.py`: shared Reddit broker rules (PR body queries, summaries, merge wait; #3032)
 - `refresh_slot.py`: the one branch-refresh slot the merge sweep and hand-merge-pr share
@@ -272,3 +278,4 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
+- `write-receptionist-rules`: write wiki/howto/receptionist-rules.md from the comms app (#3434)

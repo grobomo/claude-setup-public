@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# #3650: tools/check-console-provider accepts the fake profile and
+# refuses each bad edit with one line naming the key; the guide
+# wiki/howto/console-provider-profile.md has an Index line, one
+# part per key, a private-wiki part, code lines <= 38 columns, no
+# IP. PAGE overrides the page, TOOL the tool (mutations).
+# Usage: bash tests/test_check_console_provider.sh
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+PAGE=${PAGE:-$D/wiki/howto/console-provider-profile.md}
+TOOL=${TOOL:-$D/tools/check-console-provider}
+P=$D/modules/console-runner/providers/fake-console.json
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+chk() { local n=$1; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
+
+out=$(python3 -I "$TOOL" "$P"); rc=$?
+chk "fake profile ok" bash -c '[ $1 = 0 ] && [[ $2 == "profile ok fake-console "* ]] && [ "$(wc -l <<<"$2")" = 1 ]' _ $rc "$out"
+before=$(find "$T" "$D/modules/console-runner/providers" | wc -l)
+
+# bad NAME WORD PYEXPR: edit the profile with PYEXPR (on p), expect
+# exit 2 and one line containing WORD
+bad_case() {
+  local n=$1 w=$2 e=$3
+  python3 -I -c '
+import json, sys
+p = json.load(open(sys.argv[1])); exec(sys.argv[3])
+json.dump(p, open(sys.argv[2], "w"))' "$P" "$T/p.json" "$e"
+  local o rc
+  o=$(python3 -I "$TOOL" "$T/p.json"); rc=$?
+  if [ $rc = 2 ] && [ "$(wc -l <<<"$o")" = 1 ] && [[ $o == *"$w"* ]]; then
+    ok "$n"; else bad "$n (rc=$rc: $o)"; fi
+}
+bad_case "missing key" "missing key: net_allow" 'del p["net_allow"]'
+bad_case "unknown key" "unknown key: extra" 'p["extra"] = 1'
+bad_case "server_url no id" "server_url has no {server_id}" 'p["server_url"] = "{base}/servers"'
+bad_case "allow_pages no id" "allow_pages entry has no {server_id}" 'p["allow_pages"] = ["{base}/servers$"]'
+bad_case "allow_pages no \$" "allow_pages entry does not end in" 'p["allow_pages"] = ["{base}/s/{server_id}"]'
+bad_case "bad regex" "invalid regex after fill" 'p["net_allow"] = ["{base}/(x"]'
+bad_case "empty deny_labels" "deny_labels" 'p["deny_labels"] = []'
+bad_case "target_keys other" "target_keys" 'p["target_keys"] = ["server_id", "ip", "mac"]'
+bad_case "target_keys short" "target_keys" 'p["target_keys"] = ["server_id"]'
+bad_case "add_ssh_key no label" "add_ssh_key has no label" 'del p["add_ssh_key"]["label"]'
+bad_case "add_ssh_key no field" "add_ssh_key has no field" 'del p["add_ssh_key"]["field"]'
+
+o=$(python3 -I "$TOOL" "$T/none.json"); rc=$?
+chk "unreadable file exits 2" test $rc = 2
+after=$(find "$T" "$D/modules/console-runner/providers" | wc -l)
+chk "no file written" test "$before" -le "$after"
+
+chk "index line" grep -q '^<!-- Index: ' "$PAGE"
+for k in provider server_url allow_pages net_allow deny_labels target_keys add_ssh_key; do
+  chk "part $k" grep -q "^## \`$k\`$" "$PAGE"
+done
+chk "private wiki part" bash -c 'grep -A3 "^## Keep the real profile private" "$1" | grep -q "private wiki"' _ "$PAGE"
+chk "code lines <= 38" bash -c '! awk "/^\`\`\`/{f=!f;next} f && length>38{bad=1} END{exit !bad}" "$1"' _ "$PAGE"
+chk "no IP" bash -c '! grep -Eq "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$1"' _ "$PAGE"
+chk "names the tool" grep -q 'tools/check-console-provider' "$PAGE"
+[ $fails = 0 ] && echo "all ok"
+exit $((fails > 0))
