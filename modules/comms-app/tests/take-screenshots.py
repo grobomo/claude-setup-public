@@ -14,6 +14,7 @@ from issue_route import route_issue, watch_issue_requests  # noqa: E402
 import safe_route  # noqa: E402
 from now_route import now_list_handler  # noqa: E402
 from tap_explain import tap as tap_explain  # noqa: E402
+from wait_held import wait_held  # noqa: E402
 from look import under_reduced_motion  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
@@ -2678,6 +2679,7 @@ def chat_pictures(browser, w=PHONE_W, tag=""):
     until(page, "document.getElementById('msg').textContent")
     busy = page.evaluate("[document.getElementById('msg').textContent,"
                          "document.getElementById('qsend').disabled]")
+    wait_held(page, held)  # #867: the route handler runs later
     if busy != ["sending 2 attachments...", True] or not held:
         fail("#509 busy state: %r held=%d" % (busy, len(held)))
     if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
@@ -2690,6 +2692,7 @@ def chat_pictures(browser, w=PHONE_W, tag=""):
         fail("#1151 sending Ask button [aria-disabled, dimmed, cursor]: %r" % look)
     snap_page(page, "6d-chat-sending" + tag)
     def answer(status, body):
+        wait_held(page, held)  # #867: not before the handler ran
         held.pop().fulfill(status=status, json=body)
         until(page, "!document.getElementById('qsend').disabled")
         return page.evaluate("[document.getElementById('msg').textContent,"
