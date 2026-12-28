@@ -3448,6 +3448,11 @@ class Router:
                 # review notes; red CI (fix set) may be open-ended: held
                 print(f"#{card} {worker}: fix run under P0: worker in"
                       " p0-standby, send-back fix (#1524)")
+            elif standby and p.get("fix") and self.borrow_ok(worker, self.p0):
+                # #3764: past the borrow wait the worker may start a non-P0
+                # card anyway: its own red PR goes first, no borrow this tick
+                print(f"#{card} {worker}: fix run under P0: p0-standby past"
+                      " borrow wait, own red PR first (#3764)")
             else:
                 print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
                 # assign() retries it if the worker has no P0 card; only a conflict or send-back passes then
@@ -5574,6 +5579,14 @@ class Router:
                 print(f"{w}: last exam failed ({last[0]}); no card until it passes")
                 v["state"] = "exam-failed"
                 continue
+            if p0 and pin is None and w in self.p0_rebase and self.borrow_ok(w, p0):
+                c_, p_, x_ = self.p0_rebase.pop(w)  # #3764: own held fix before a borrow
+                print(f"{w}: past borrow wait; standby-fix #{c_} before any borrow")
+                self.fix(c_, w, p_, now, x_, standby=True)
+                if self.has_running(w):
+                    v["state"] = "busy"
+                    v["why"] = f"standby-fix #{c_}"
+                    continue
             if not any(self.may(w, x, p0) for x in pool):
                 if pin is not None and self.pin_step(w, pin, now, cards):  # #3580
                     v["why"] = f"pin-step #{pin}"
