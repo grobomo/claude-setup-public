@@ -87,4 +87,17 @@ rm -f "$T/answer"
 echo '[{"head":"x","title":"Old","twin":1,"body":"b","labs":[],"t":1}]' >"$STATE_DIR/twin-refused.json"
 python3 -I "$S" >>"$T/run.log" 2>&1
 chk "T17 row older than 48 h dropped" '! grep -q Old "$STATE_DIR/twin-refused.json"'
+# #3719: two rows under one head (twins #11, #12); the answer names twins
+two() { rm -rf "$T/proc"/*; : >"$T/board.log"
+  echo '[{"head":"H","title":"A (part of #9)","twin":11,"body":"b","labs":[],"t":'"$(date +%s)"'},{"head":"H","title":"B (part of #9)","twin":12,"body":"b","labs":[],"t":'"$(date +%s)"'}]' >"$STATE_DIR/twin-refused.json"
+  echo "$1" >"$T/answer"; python3 -I "$S" >>"$T/run.log" 2>&1; }
+two "not-twin #11"
+chk "N1 named twin: one add --not-twin #11" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 1 ] && grep -q -- "--not-twin #11" "$T/board.log"'
+chk "N1b no add for #12" '! grep -q -- "--not-twin #12" "$T/board.log"'
+chk "N1c #12 row left the state file" '! grep -q "\"twin\": 12" "$STATE_DIR/twin-refused.json"'
+two "not-twin #11, #12"
+chk "N2 both named: two adds" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 2 ]'
+two "not-twin"
+chk "N3 bare not-twin: two adds" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 2 ]'
+rm -f "$T/answer"
 echo "passed $P failed $F"; [ "$F" = 0 ]
