@@ -2,7 +2,7 @@
 # #3611: wiki/howto/customer-setup-issue.md keeps its parts: an Index
 # line; an opening-text block whose first line names OWNER (as the
 # quickstart OWNER step does); the terms line 'I accept terms vN'
-# (quickstart wording); the consent line 'I accept terms PROFILE
+# (quickstart wording; N read from TERMS_PAGE); the consent line 'I accept terms PROFILE
 # vVERSION sha256:FIRST12' (new-customer-deploy wording); a
 # stuck-point form (step number, message in words); the private-place
 # line; code lines <= 38 columns; no IP outside the documentation
@@ -29,9 +29,17 @@ chk "opening block first line names OWNER" \
   bash -c '[[ $1 == *OWNER* ]]' _ "$first"
 chk "quickstart still has the OWNER step" \
   grep -q 'B=OWNER/claude-setup-public' "$QS"
-chk "terms line (quickstart wording)" \
-  bash -c 'block=$1; grep -q "I accept terms v1" "$2" && grep -qx "I accept terms v1" <<<"$block"' _ \
-  "$(block '## Opening text')" "$QS"
+# #3831: N comes from the terms page, never hard-coded
+TERMS_PAGE=${TERMS_PAGE:-$D/wiki/legal/terms-and-risks.md}
+N=$(sed -n 's/^Version: v\([0-9][0-9]*\).*/\1/p' "$TERMS_PAGE" | head -1)
+open=$(block '## Opening text')
+chk "terms page has a 'Version: vN' line" test -n "$N"
+chk "setup issue page: Version: N (terms page)" \
+  grep -qx "Version: ${N:-?}" <<<"$open"
+chk "setup issue page: I accept terms vN (terms page)" \
+  grep -qx "I accept terms v${N:-?}" <<<"$open"
+chk "quickstart: I accept terms vN (terms page)" \
+  grep -q "I accept terms v${N:-?}" "$QS"
 chk "consent line in plan" grep -q 'I accept terms PROFILE vVERSION sha256:FIRST12' "$PLAN"
 chk "consent line on page" \
   grep -q '`I accept terms PROFILE vVERSION sha256:FIRST12`' "$PAGE"
