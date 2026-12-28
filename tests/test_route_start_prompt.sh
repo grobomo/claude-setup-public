@@ -21,9 +21,11 @@ else no "prompt lacks the can't-do flag"; fi
 if grep -qF 'tools/grade-worker-pr --fix-stat BODYFILE' "$P"
 then ok "prompt runs --fix-stat before preflight (#926)"
 else no "prompt lacks --fix-stat"; fi
-if grep -qF 'git push` with Bash run_in_background: true' "$P"
-then ok "prompt: push in background (#1504)"
-else no "prompt lacks background push"; fi
+if grep -qF 'run tools/push-and-open-pr BRANCH TITLE BODYFILE' "$P" \
+  && grep -qF 'Push by running tools/push-and-open-pr' "$P" \
+  && ! grep -qF 'run_in_background: true' "$P"
+then ok "worker and fix prompts use push-and-open-pr (#3752)"
+else no "prompts lack push-and-open-pr or keep background push"; fi
 if grep -qF 'secrets, deploy, a decision) goes under ## Needs the manager' "$P"
 then ok "prompt names the manager heading (#1961)"
 else no "prompt lacks the manager heading"; fi
