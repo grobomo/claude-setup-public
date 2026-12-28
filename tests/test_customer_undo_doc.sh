@@ -38,6 +38,25 @@ echo "$s8" | grep '^Undo: ' | grep -q 'customer-undo-assisted-session.md' &&
   ok "step 8 Undo links the page" || bad "step 8 Undo does not link the page"
 awk '/^## Open/{f=1} f' "$RUN" | grep -qi 'added SSH key' &&
   bad "Open list still has the key removal" || ok "Open list dropped key removal"
+# #3738: the key-list block shows KEYHASH12 and both fingerprints
+blk() { awk '/^### [0-9]+\. /{f=0} /^### [0-9]+\. List the keys/{f=1} f && /^```/{c++; next} f && c==1' "$1"; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/.ssh"
+for i in 1 2; do ssh-keygen -q -t ed25519 -N '' -C "k$i" -f "$T/k$i"; cat "$T/k$i.pub" >> "$T/.ssh/authorized_keys"; done
+blk "$PAGE" > "$T/blk.sh"
+grep -q ssh-keygen "$T/blk.sh" && ok "key-list block has ssh-keygen" || bad "key-list block has no ssh-keygen"
+got=$(HOME=$T bash "$T/blk.sh" 2>&1)
+want=""
+while read -r l; do
+  want+="$(printf %s "$l" | sha256sum | cut -c1-12)
+$(echo "$l" | ssh-keygen -lf -)
+$(echo "$l" | ssh-keygen -E md5 -lf -)
+"
+done < "$T/.ssh/authorized_keys"
+[ "$got" = "${want%$'\n'}" ] && ok "block output: hash12, SHA256, MD5 per key" || { echo "$got"; bad "block output differs"; }
+# the provider step comes after the key-list step and names KEYHASH12 fingerprints
+awk '/^### [0-9]+\. /{n++} /List the keys/ && /^###/{a=n} /provider/ && /^### /&&/Remove the key/{b=n} END{exit !(a && b>a)}' "$PAGE" && ok "provider removal after key list" || bad "provider removal not after key list"
+awk '/^### [0-9]+\. Remove the key at/{f=1;next} /^### /{f=0} f' "$PAGE" | grep -q 'fingerprint shown next to KEYHASH12' && ok "provider step matches fingerprint" || bad "provider step lacks fingerprint match"
 bash "$D/tests/test_assisted_console_run_doc.sh" >/dev/null 2>&1 &&
   ok "assisted console run test passes" || bad "assisted console run test fails"
 echo "failures: $fails"
