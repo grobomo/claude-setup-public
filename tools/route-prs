@@ -39,6 +39,8 @@
 #   exists (#1541): 2 or 3 per PR. gh error -> false.
 #   #1610: reused while updatedAt and head are unchanged (5 min max,
 #   STATE_DIR/route-prs-ask.json; ROUTE_PRS_ASK_TTL): 0 calls.
+# #3862: a "Merge sweep: CI red at commit SHA7" send-back whose SHA7
+#   is not the start of the head is stale: not an ask (one stderr line).
 # #3040: a commit newer than the send-back answers it only if the
 #   fix run (routes.db fix_starts + fixes.last; ROUTE_DB) started after
 #   the send-back and the commit is newer than that run's start (it
@@ -193,6 +195,7 @@ def when(t):
 MARKER = "<!-- manager: changes -->"
 # #746: tools/secretary puts one speaker tag in front of the first line.
 MARKER_LINE = re.compile(r"^(\[[^\]]+\] )?" + re.escape(MARKER) + "$")
+SWEEP_SHA = re.compile(r"Merge sweep: CI red at commit ([0-9a-f]{7,40})\b")
 PREFIXES = ("[claude] review: changes", "[l4 claude] review: changes")
 def asks(body):
     b = (body or "").strip()
@@ -397,6 +400,18 @@ def ask_reads(x):
                     any(me and m.get("login") == me for m in oks)}
         hits = [(when(m.get("at")), m.get("body")) for m in ms
                 if me and m.get("login") == me]
+        # #3862: a merge-sweep send-back names the commit it judged;
+        # an older commit than the head is stale (a push since), so
+        # it asks nothing. No commit named: the date rules below.
+        def stale(b):
+            m = SWEEP_SHA.search(b or "")
+            if m and head and not head.startswith(m.group(1)):
+                print("route-prs: PR %s: send-back names %s, head is %s:"
+                      " stale, ignored" % (n, m.group(1), head[:7]),
+                      file=sys.stderr)
+                return True
+            return False
+        hits = [h for h in hits if not stale(h[1])]
         if not hits:
             return None
         # #1541: the reference time is the newest commit with < 2
