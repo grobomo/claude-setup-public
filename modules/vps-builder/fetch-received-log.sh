@@ -1,0 +1,50 @@
+#!/bin/bash
+# Copy the console-runner lines of the received syslog off the log
+# host, for the log check (#3709, part of #1199).
+# Usage: fetch-received-log.sh TARGET REMOTE_FILE OUT
+#   TARGET       ssh destination, e.g. USER@LOG-HOST (placeholder here)
+#   REMOTE_FILE  a file under /var/log/remote/ on the log host
+#   OUT          new local file (mode 0600); must not exist
+# Prints one line: "fetched N console-runner lines". Then:
+#   python3 -I modules/console-runner/log_sender.py check \
+#       --local actions.jsonl --received OUT
+# Only the console-runner lines are kept; other tags (other hosts'
+# data) never reach OUT. Exit: 0 ok, 2 bad input (nothing run,
+# nothing written), 1 ssh failed or no console-runner line (no OUT).
+set -eu
+
+die() { echo "fetch-received-log: $*" >&2; exit 2; }
+[ $# -eq 3 ] || die "usage: TARGET REMOTE_FILE OUT"
+target=$1 remote=$2 out=$3
+
+printf '%s' "$target" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_.@:-]*' ||
+    die "TARGET must be a plain ssh destination"
+case $remote in
+/var/log/remote/*) ;;
+*) die "REMOTE_FILE must be under /var/log/remote/" ;;
+esac
+case $remote in *..*) die "REMOTE_FILE must not hold '..'" ;; esac
+printf '%s' "$remote" | grep -Eqx '/[A-Za-z0-9_./-]+' ||
+    die "REMOTE_FILE has characters outside A-Za-z0-9_./-"
+if [ -e "$out" ] || [ -L "$out" ]; then
+    die "OUT exists (or is a symlink): $out"
+fi
+
+umask 077
+tmp=$(mktemp "$out.XXXXXX") || die "cannot create a file next to OUT"
+raw=$(mktemp "$out.raw.XXXXXX") || { rm -f "$tmp"; die "cannot create a file next to OUT"; }
+trap 'rm -f "$tmp" "$raw"' EXIT
+
+if ! ssh -o BatchMode=yes -- "$target" cat -- "$remote" > "$raw"; then
+    echo "fetch-received-log: ssh failed" >&2
+    exit 1
+fi
+grep -F 'console-runner: ' "$raw" > "$tmp" || true
+n=$(wc -l < "$tmp" | tr -d ' ')
+if [ "$n" -eq 0 ]; then
+    echo "fetch-received-log: no console-runner lines in $remote" >&2
+    exit 1
+fi
+# ln fails if OUT appeared meanwhile: never overwrite.
+ln "$tmp" "$out" 2>/dev/null || die "OUT appeared meanwhile: $out"
+echo "fetched $n console-runner lines"
