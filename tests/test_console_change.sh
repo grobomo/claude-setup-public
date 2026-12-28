@@ -127,10 +127,24 @@ try:
     t("key text typed once", c.typed == [KEY], c.typed)
     t("new chain verifies", bool(lines) and verify_chain(lines))
     acts = [json.loads(x)["action"] for x in lines or []]
-    t("log ends with change done",
-      bool(acts) and acts[-1] == "change done", acts)
+    t("log ends with change done then session closed",
+      acts[-2:] == ["change done", "session closed"], acts)
     t("sink copy equals log",
       open(os.path.join(T, "good.sink")).read().splitlines() == lines)
+
+    # a console that keeps the old session after logout (#3805)
+    c.keep_open_after_stop = True
+    r, lines = change("keep", sd)
+    acts = [json.loads(x)["action"] for x in lines or []]
+    t("session kept open: exit 2", r.returncode == 2,
+      (r.returncode, r.stderr))
+    t("session kept open: log ends change done, session still open",
+      acts[-2:] == ["change done", "session still open"], acts)
+    t("session kept open: STOP on stderr", "still open" in r.stderr,
+      r.stderr)
+    t("session kept open: chain verifies", bool(lines)
+      and verify_chain(lines))
+    c.keep_open_after_stop = False
 
     # target mismatch during the change (survey log says .99, page .10)
     c.clicks.clear(); c.typed.clear()
