@@ -153,6 +153,22 @@ class Runner:
         self.driver.type_into(field, value)
         self._note("type into " + field + " (value masked)", approval)
 
+    def close_session(self):
+        """After stop(): end the console session, then ask for the
+        page again with the old session (#3654). Logs "session closed"
+        or "session still open"; True when closed, False when the
+        console still answers. A driver that cannot do this logs
+        "session check skipped" and returns None."""
+        d = self.driver
+        if not (hasattr(d, "end_session") and hasattr(d, "session_open")):
+            self._note("session check skipped: driver cannot check", "-")
+            return None
+        d.end_session()
+        closed = not d.session_open()
+        self._note("session closed" if closed else "session still open",
+                   "-")
+        return closed
+
     def wait(self, seconds):
         """Sleep that a stop ends at once (the 5 s rule)."""
         if self.stopped.wait(seconds):

@@ -60,7 +60,7 @@ start-console-session.sh survey \
 ```
 
 Needs the user and manager: root (one runuser call, one podman run). The survey only reads: no click, no typing.
-Check: exit 0; the last line of `actions.jsonl` in the printed session dir is `survey done`. Exit 2 means a wrong consent line: nothing was written.
+Check: exit 0; the last line of `actions.jsonl` in the printed session dir is `session closed` (the line before it is `survey done`). Exit 2 with `session still open` on stderr means the console kept the old session: do not go on. Exit 2 means a wrong consent line: nothing was written.
 Undo: remove the session dir (`rm -r` as root); a survey changed nothing at the provider.
 
 ### 6. Get the customer's survey ok line
@@ -73,7 +73,7 @@ python3 -I survey_summary.py \
 ```
 
 Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
-Check: exit 0; it prints the target, the pages opened and, last, `survey ok ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `survey done`) prints no ok line.
+Check: exit 0; it prints the target, the pages opened and, last, `survey ok ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `survey done` and `session closed`) prints no ok line.
 Undo: it only reads; if the answer differs, ask again; step 8 refuses a wrong line.
 
 ### 7. Print the change line

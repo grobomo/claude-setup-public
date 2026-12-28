@@ -50,7 +50,13 @@ def check_survey(d, sid, ip, host):
     want = "target %s %s %s" % (sid, ip, host)
     if recs[1]["action"] != want:
         raise ValueError("survey target line is not: " + want)
-    if recs[-1]["action"] != "survey done":
+    acts = [r["action"] for r in recs]
+    # "survey done", then (#3654) the session check line; "session
+    # still open" is never accepted
+    if not (acts[-1] == "survey done" or (
+            len(acts) > 1 and acts[-2] == "survey done"
+            and (acts[-1] == "session closed"
+                 or acts[-1].startswith("session check skipped")))):
         raise ValueError("survey did not end in 'survey done'")
     return recs[-1]["hash"]
 
