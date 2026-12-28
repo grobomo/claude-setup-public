@@ -79,6 +79,7 @@ python3 -I "$S" delete --path $F --log-file "$L" --why stop
 D=$(python3 -I -c "import sys;sys.path.insert(0,sys.argv[1]);import credential_intake as c;print(c.DEFAULT_TTL)" "$(dirname "$S")")
 for j in $(dirname "$0")/../wiki/legal/consent-profiles/*.json; do
   m=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['time_box_minutes'])" $j)
-  [ $((m*60)) = "$D" ] && ok ttl-matches-$(basename "$j") || bad ttl-matches-$(basename "$j")
+  n=$(basename "$j")
+  [ $((m*60)) = "$D" ] && ok "ttl-matches-$n" || bad "ttl-matches-$n"
 done
 exit $fail
