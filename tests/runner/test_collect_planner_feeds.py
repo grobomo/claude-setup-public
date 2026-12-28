@@ -60,6 +60,7 @@ class T(unittest.TestCase):
         self.env["PLANNER_FEED_CASES_CMD"] = "cat " + self.write(
             "CASES", json.dumps({"cases": []}))
         self.titles([])
+        self.mainlog("")
         # Never the real master log (#3597).
         self.mlog = os.path.join(self.d, "mlog")
         self.env["MASTER_LOG_DIR"] = self.mlog
@@ -69,6 +70,10 @@ class T(unittest.TestCase):
         with open(p, "w") as f:
             f.write(text)
         return p
+
+    def mainlog(self, text):
+        self.env["PLANNER_FEED_MAINLOG_CMD"] = "cat " + self.write(
+            "MAINLOG", text)
 
     def titles(self, rows):
         self.env["PLANNER_FEED_TITLES_CMD"] = "cat " + self.write(
@@ -118,6 +123,36 @@ class T(unittest.TestCase):
         k = self.keys()
         self.assertNotIn("dl-bbbbbbbb", k)
         self.assertIn("dl-cccccccc", k)
+
+    def test_delegate_key_in_main_subject_dropped(self):
+        self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
+                     {"key": "dl-bbbb2222", "text": "b"})
+        self.mainlog("dl-aaaa1111: Router split: log left-out items"
+                     " (#9001)\n")
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+
+    def test_delegate_longer_key_in_main_subject_keeps_row(self):
+        self.dl_rows({"key": "dl-aaaa1111", "text": "a"})
+        self.mainlog("dl-aaaa11112: other (#9002)\n")
+        self.assertIn("dl-aaaa1111", self.keys())
+
+    def test_mainlog_failure_keeps_rows_one_error(self):
+        self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
+                     {"key": "dl-bbbb2222", "text": "b"})
+        self.env["PLANNER_FEED_MAINLOG_CMD"] = "false"
+        rows = self.feed()
+        k = [r["key"] for r in rows]
+        self.assertIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+        errs = [r for r in rows if r["kind"] == "feed-error"
+                and "main log" in r["fact"]]
+        self.assertEqual(len(errs), 1)
+
+    def test_mainlog_default_command(self):
+        src = open(FEEDS).read()
+        self.assertIn('"git log origin/main -n 300 --format=%s"', src)
 
     def test_delegate_longer_key_in_title_keeps_row(self):
         self.dl_rows({"key": "dl-bbbbbbbb", "text": "do b"})
