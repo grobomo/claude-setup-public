@@ -125,7 +125,27 @@ def sidebar(all_pages, titles, current, private=()):
     return "\n".join(out)
 
 
-def page(title, body, side, depth, footer, src=""):
+KINDS = {   # #2881: what the top banner says; PRIVATE = pages from --private
+    "public": ("PUBLIC", "Public wiki page: safe to share, published with the repo."),
+    "private": ("PRIVATE", "Private wiki page: this server only. Never copy it into the public wiki."),
+    "mixed": ("PUBLIC + PRIVATE", "Search covers public and private pages; private hits are marked PRIVATE."),
+}
+
+
+def kind_of(rel, private):
+    """The one rule: a page is private when it came from --private (#69)."""
+    return "private" if rel in private else "public"
+
+
+def topbar(kind, up):
+    word, note = KINDS[kind]
+    return (f'<div id="topbar"><div class="hdr"><a href="{up}../" title="Back to the todo list">'
+            f'Claude todo</a><button type="button" id="theme">Dark mode</button></div>'
+            f'<div class="kind {kind}" role="note" data-kind="{kind}"><b>{word}</b>'
+            f'<span>{note}</span></div></div>')
+
+
+def page(title, body, side, depth, footer, src="", kind="public"):
     up = "../" * depth
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -133,8 +153,9 @@ def page(title, body, side, depth, footer, src=""):
 <meta name="robots" content="noindex, nofollow">
 <meta http-equiv="Content-Security-Policy" content="{CSP}">
 <title>{html.escape(title)} - {html.escape(SITE)}</title>
-<link rel="stylesheet" href="{up}wiki.css"></head>
-<body><input type="checkbox" id="menu"><label for="menu" class="burger">Menu</label>
+<link rel="stylesheet" href="{up}wiki.css">
+<script src="{up}theme.js"></script></head>
+<body>{topbar(kind, up)}<input type="checkbox" id="menu"><label for="menu" class="burger">Menu</label>
 {side}
 <main data-page="{html.escape(src, quote=True)}"><h1 class="title">{html.escape(title)}</h1>
 <div class="from">From {html.escape(SITE)}</div>
@@ -178,7 +199,7 @@ def render(wiki, out, source_url="", private_dir=""):
     titles = {p: title_of(texts[p], p) for p in all_pages}
     broken, index = [], []
     os.makedirs(out, exist_ok=True)
-    for name in ("wiki.css", "wiki.js"):
+    for name in ("wiki.css", "wiki.js", "theme.js"):
         shutil.copyfile(os.path.join(HERE, name), os.path.join(out, name))
     for d, dirs, files in os.walk(wiki):   # images pages show (e.g. usage-chart.svg)
         dirs[:] = [x for x in dirs if not x.startswith(".")]
@@ -203,16 +224,17 @@ def render(wiki, out, source_url="", private_dir=""):
         dest = os.path.join(out, html_name(p))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
-            f.write(page(titles[p], body, sidebar(all_pages, titles, p, private), p.count("/"), footer, p))
+            f.write(page(titles[p], body, sidebar(all_pages, titles, p, private), p.count("/"), footer, p, kind_of(p, private)))
         plain = re.sub(r"<[^>]+>", " ", body)
-        index.append({"u": html_name(p), "t": titles[p], "x": html.unescape(" ".join(plain.split()))[:20000]})
+        index.append({"u": html_name(p), "t": titles[p], "x": html.unescape(" ".join(plain.split()))[:20000],
+                      "p": p in private})
     with open(os.path.join(out, "search.json"), "w", encoding="utf-8") as f:
         json.dump(index, f)
     search_body = ('<input id="q" type="search" placeholder="Search the wiki" autofocus>'
                    '<ol id="hits"></ol>')
     with open(os.path.join(out, "search.html"), "w", encoding="utf-8") as f:
         f.write(page("Search", search_body, sidebar(all_pages, titles, "search.md", private), 0,
-                     f"{len(all_pages)} pages"))
+                     f"{len(all_pages)} pages", "", "mixed" if private else "public"))
     return all_pages, broken
 
 

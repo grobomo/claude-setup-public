@@ -10,6 +10,7 @@ Parts:
 - `render-wiki-as-html.py`: the renderer. Run: `python3 -I render-wiki-as-html.py WIKI OUT`.
 - `wiki.css`: the Wikipedia-like look, copied next to the pages.
 - `wiki.js`: sidebar, Contents box, search and phone menu, copied next to the pages.
+- `theme.js`: light/dark toggle (saved in localStorage; default follows the system), loaded in the head.
 - `tests/`: `test_render_wiki_as_html.sh`.
 
 Needs: `python3-markdown` (AlmaLinux BaseOS). Nothing else.
@@ -23,6 +24,8 @@ python3 -I $P ../../wiki ~/wiki-html
 Exit 1 = some links point to missing pages (listed; pages still
 written). Links that leave the wiki folder become plain text, or real
 links with `--source-url https://github.com/OWNER/REPO/blob/main/wiki/`.
+
+Top bar (#2881): every page shows a fixed "Claude todo" link back to the app, a PUBLIC or PRIVATE banner (private = a page from `--private`) and a light/dark button.
 
 Hidden from search engines: every page has `noindex, nofollow` (#69).
 
