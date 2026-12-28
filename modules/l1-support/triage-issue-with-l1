@@ -951,12 +951,14 @@ def main(argv):
         lines.append(think)
     if related:
         lines.append("Related: " + " ".join(related))
+    ans_lines = []
     if answer:
         src = wiki_link(v.get("source"), shown)
         if src:
-            lines.append("From the wiki: " + src)
-        lines.append("Answer (Claude will check it):\n"
-                     + (opinion_text(answer, commits) or answer))
+            ans_lines.append("From the wiki: " + src)
+        ans_lines.append("Answer (Claude will check it):\n"
+                         + (opinion_text(answer, commits) or answer))
+        lines += ans_lines
     elif mode == "ask":
         lines.append("No confident answer; back to Claude.")
     if in_flags:
@@ -967,12 +969,19 @@ def main(argv):
             act("reply", ref, lambda: say_l2(
                 TAG_SUPPORT, ref, "\n".join(lines), kept), mode)
         except subprocess.CalledProcessError as e:
-            # #3565: the evidence gate may refuse the unprovable "I
-            # think:" guess; post once more without it (a second
-            # refusal is raised and logged as before)
-            if not think or "refused by the evidence gate" not in err_text(e):
+            # #3565, #3645: the evidence gate may refuse a line the
+            # model wrote (the "I think:" guess, the answer); post once
+            # more with none of them (a second refusal is raised and
+            # logged as before)
+            if (not (think or ans_lines)
+                    or "refused by the evidence gate" not in err_text(e)):
                 raise
-            lines.remove(think)
+            if think:
+                lines.remove(think)
+            if ans_lines:
+                at = lines.index(ans_lines[0])
+                lines[at:at + len(ans_lines)] = [
+                    "No proven answer; back to Claude."]
             act("reply", ref, lambda: say_l2(
                 TAG_SUPPORT, ref, "\n".join(lines), kept), mode)
         if v["urgent"]:
