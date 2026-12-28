@@ -175,7 +175,6 @@ case "\$1 \$2" in
 esac
 G
 chmod +x "$T/dg/gh"; mkdir "$T/c"
-N1='"ok grep -q a f" (evidence 1)\nEvidence:\n1. /x/kept-output/a.txt'
 python3 - "$T/c" <<'P'
 import json,sys
 raw=lambda i:"\"ok grep -q a f\" (evidence 1)\nEvidence:\n1. /x/kept-output/a.txt"
