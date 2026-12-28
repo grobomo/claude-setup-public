@@ -25,7 +25,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, bisect, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
+import signal, base64, bisect, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
@@ -217,6 +217,8 @@ def board_list_warn(r, err=None):
         why = f"rc {r.returncode}: {(r.stderr or '')[:200]}"
     print(f"<4>comms-app: WARNING board list failed: {why}", file=sys.stderr)
 CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
+CHAT_PROC = {"p": None, "cancel": False}  # #3728: the running turn, for the Stop x
+CHAT_PROC_LOCK = threading.Lock()
 WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
 ACTIVE_LOCK = threading.Lock()          # app-active.json (#139)
 SEC_DB = os.environ.get("SECRETARY_DB", os.path.join(STATE, "secretary.db"))
@@ -1440,11 +1442,55 @@ def web_turn(text, url):
                  "routed": "", "web": True, "fresh": False, "warn": warn}
 
 
+class ChatCancelled(Exception):
+    """The user tapped Stop x on the thinking line (#3728)."""
+
+
+def chat_run(c):
+    """Run one receptionist turn (#3728: a Popen, so Stop can kill it)."""
+    p = subprocess.Popen(c, cwd=RECEPTION, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, start_new_session=True)
+    with CHAT_PROC_LOCK:
+        CHAT_PROC["p"] = p
+    try:
+        out, err = p.communicate(timeout=150)
+    except subprocess.TimeoutExpired:
+        chat_kill(p)
+        p.communicate()
+        raise
+    finally:
+        with CHAT_PROC_LOCK:
+            CHAT_PROC["p"] = None
+    if CHAT_PROC["cancel"]:
+        raise ChatCancelled()
+    return subprocess.CompletedProcess(c, p.returncode, out, err)
+
+
+def chat_kill(p):
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:
+        p.kill()
+
+
+def chat_cancel():
+    """Kill the running turn. True if one was running (#3728)."""
+    with CHAT_PROC_LOCK:
+        p = CHAT_PROC["p"]
+        if p is None or p.poll() is not None:
+            return False
+        CHAT_PROC["cancel"] = True
+        chat_kill(p)
+        return True
+
+
 def chat(text, sid, pics=()):
     """Ask the receptionist. pics: [(raw, ext)], already validated
     (#243). Returns (http code, dict)."""
     if not CHAT_LOCK.acquire(blocking=False):
         return 429, {"error": "busy: one chat at a time, try again"}
+    with CHAT_PROC_LOCK:
+        CHAT_PROC["cancel"] = False
     try:
         m = WEB_URL.search(text)
         # #1276: on by default, a sent link is read in this turn.
@@ -1489,8 +1535,7 @@ def chat(text, sid, pics=()):
 
         def run_turn(c):
             try:
-                r = subprocess.run(c, cwd=RECEPTION, stdin=subprocess.DEVNULL,
-                                   capture_output=True, text=True, timeout=150)
+                r = chat_run(c)
                 return r, (json.loads(r.stdout) if r.returncode == 0 else None)
             except ValueError:
                 return r, None
@@ -1502,6 +1547,8 @@ def chat(text, sid, pics=()):
                 r, d = run_turn(base_cmd)
         except subprocess.TimeoutExpired:
             return 504, {"error": "no answer in 150 s"}
+        except ChatCancelled:  # #3728: nothing logged, nothing routed
+            return 200, {"cancelled": True, "text": text}
         if not isinstance(d, dict) or "result" not in d:
             # #83: say why (the error text was dropped before).
             why = chat_error(r)
@@ -5347,7 +5394,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
-#cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
+#cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
 
@@ -6386,7 +6433,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
 <div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea>
-<span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
+<span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
 if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
@@ -6430,13 +6477,15 @@ $("cpicf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.f
 $("q").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[],got=0;
  for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0&&it[i].getAsFile()){setpic(it[i].getAsFile());got=1}
  if(got)e.preventDefault();else if(!/text/.test([].map.call(it,function(x){return x.type}).join()))$("msg").textContent="no picture in that paste: use Picture"});// a paste is never silent (#203)
-function qbusy(b){var e=$("qsend");e.disabled=b;e.setAttribute("aria-disabled",b?"true":"false")}
+function qbusy(b){$("cstop").hidden=!b;var e=$("qsend");e.disabled=b;e.setAttribute("aria-disabled",b?"true":"false")}
 function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P.length&&!D.length||$("qsend").disabled)return;var ub=add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":"")+(D.length?" ["+D.length+" file"+(D.length>1?"s":"")+"]":""));$("q").value="";PICS=[];DOCS=[];showpics();
  qbusy(true);$("msg").textContent=P.length+D.length?"sending "+(P.length+D.length)+" attachment"+(P.length+D.length>1?"s":"")+"...":"thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,pngs:P,docs:D.length?D.map(function(e){return{name:e.name,data:e.data}}):undefined,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
- qbusy(false);if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
+ qbusy(false);if(d.cancelled){ub.remove();$("q").value=d.text||q;PICS=P;DOCS=D;showpics();$("msg").textContent="stopped: question kept";return}
+ if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
  else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();qbusy(false);$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+$("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
@@ -6828,7 +6877,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.login_post()
             if not self.gate(self.path):
                 return
-        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
+        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
@@ -6904,6 +6953,11 @@ class H(http.server.BaseHTTPRequestHandler):
             code, res = case_sum(d.get("issue"), str(d.get("range", "")))
             self.audit("case-summary" + ("" if code == 200 else f" {code}"))
             return self.out(code, json.dumps(res))
+        if self.path == "/api/chat/cancel":  # #3728: the Stop x
+            if not chat_cancel():
+                return self.out(409, '{"error":"nothing running"}')
+            self.audit("chat-cancel")
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/chat":  # #80 step 2
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')
