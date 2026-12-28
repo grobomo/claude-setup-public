@@ -1,0 +1,13 @@
+#!/bin/bash
+# master-log-probe (#3701): run-scenario must point the master log
+# at its own temp dir. Passes only when MASTER_LOG_DIR is set, is not
+# under HOME, and the probe line lands in MASTER_LOG_DIR/master.jsonl.
+# Env from run-scenario: REPO MASTER_LOG_DIR MASTER_LOG_JOURNAL.
+set -u
+d=${MASTER_LOG_DIR:-}
+[ -n "$d" ] || { echo "FAIL: MASTER_LOG_DIR not set"; exit 1; }
+case "$d" in "$HOME"*) echo "FAIL: MASTER_LOG_DIR under HOME: $d"; exit 1 ;; esac
+[ "${MASTER_LOG_JOURNAL:-}" = 0 ] || { echo "FAIL: MASTER_LOG_JOURNAL not 0"; exit 1; }
+python3 -I "$REPO/tools/master-log" add jobs probe.line 1 master-log-probe probe || exit 1
+grep -q 'master-log-probe' "$d/master.jsonl" 2>/dev/null || { echo "FAIL: no probe line in $d/master.jsonl"; exit 1; }
+echo "ok master-log-probe: line in temp dir"
