@@ -825,11 +825,12 @@ def own_pr(worker, n, url, flag="--fix"):
 OUTBOX_MAX_AGE_S = 1800  # an older unsent post is stuck, not in flight: do not block
 
 
-def outbox_wait(n):
+def outbox_wait(n, skip_router=False):
     """#705: True if the secretary outbox still holds an unsent post on
     card n (a Plan: comment goes out minutes after the label). Reads the
     DB read-only. Fail open: no DB, an unreadable DB or an old stuck row
-    never blocks a start. Rows with no repo go to the default repo."""
+    never blocks a start. Rows with no repo go to the default repo.
+    #3812: skip_router (the split) ignores the router's own notes."""
     p = os.environ.get("SECRETARY_DB") or os.path.expanduser(
         "~/.local/state/claude-setup/secretary.db")
     if not os.path.exists(p):
@@ -841,7 +842,9 @@ def outbox_wait(n):
         c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2)
         try:
             row = c.execute("SELECT 1 FROM outbox WHERE sent_at IS NULL AND issue=?"
-                            " AND (repo=? OR repo IS NULL) AND created>=? LIMIT 1",
+                            " AND (repo=? OR repo IS NULL) AND created>=?"
+                            + (" AND substr(COALESCE(body,''),1,11)!='[L4 router]'"
+                               if skip_router else "") + " LIMIT 1",
                             (int(n), card_repo(n), since)).fetchone()
         finally:
             c.close()
@@ -1292,7 +1295,7 @@ def main(a):
     if os.path.exists(one):  # #330: Stop on this worker's row
         die(f"{worker} is stopped ({one}); not starting", 3)
     if split:  # #556: own key split-N; no label, hint, plan or refusal checks
-        if outbox_wait(n):  # #2497: a Plan post in flight; read it next tick
+        if outbox_wait(n, skip_router=True):  # #2497: a Plan in flight; #3812
             die(f"waiting: outbox has a post for #{n}", 4)
         text = split_prompt(worker, n, a[2])
         # #3556: after the outbox check, so no claim is wasted; #3787: up to N keys
