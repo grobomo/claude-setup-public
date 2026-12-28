@@ -16,6 +16,8 @@ Not in scope: automatic promotion (section 3, a manager choice), a third host, r
 
 ## Phases
 
+See also the cross-host plan: [cross-host-recovery.md](cross-host-recovery.md).
+
 Build in this order (details and files in section 8). Each is one card.
 
 1. Hub fence table and epoch check in the write path (card 1; starts after X6).

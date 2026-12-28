@@ -1,0 +1,1164 @@
+# Agent org chart: each running part with its starter, restarter and watcher
+<!-- Index: Agent org chart || every unit, clock job and named part: what starts, restarts and watches it (#3878, part of #1728) -->
+
+One entry per running part: the unit files under modules/ (*.service, *.timer), the clock jobs (jobs.d, user-jobs.d, user-jobs-fast.d), and the named parts: hub, router, planner, secretary, merge sweep, watchdog, deadman, workers claude2 to claude6. Each entry has the same seven fields: Does, Starts, Restarts, Watched by, Reports to, Channel, Level does.
+
+How to read it:
+- Clock jobs share one chain: the clock lane starts them, the next due tick is the only restart, cleanups.service OnFailure= is the watcher, and the master log is the report. The chain is repeated in each entry on purpose, so one entry can be read alone.
+- "Level does" uses the master-log levels (wiki/plans/master-log.md, section 3).
+- The test tests/test_agent_org_chart.sh keeps the page complete: a new unit or job without an entry fails it. A code line over 38 columns fails it too (phone width).
+- When a part changes, edit its entry in the same PR. The text in each entry was read from the unit file, the job script and the module READMEs on the day of writing (#3878); a field that says "nobody named" means no watcher was found, not that none can exist.
+
+## Units
+
+### claude-merge-sweep.service (unit)
+- Does: Merge green worker PRs (merge sweep)
+- Starts: claude-merge-sweep.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### claude-merge-sweep.timer (unit)
+- Does: Merge green worker PRs (merge sweep)
+- Starts: systemd, on schedule: every 2min
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: claude-merge-sweep.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### claude-wake.service (unit)
+- Does: Wake an idle Claude on new board activity
+- Starts: claude-wake.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### claude-wake.timer (unit)
+- Does: Wake an idle Claude on new board activity
+- Starts: systemd, on schedule: every 2min
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: claude-wake.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### claude-work.service (unit)
+- Does: Start Claude continuous work session (if none is running)
+- Starts: claude-work.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### claude-work.timer (unit)
+- Does: Autostart and watchdog for the Claude work session
+- Starts: systemd, on schedule: every 5min
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: claude-work.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### deploy-main.service (unit)
+- Does: Deploy main to the live tree (rollback on failure)
+- Starts: deploy-main.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### deploy-main.timer (unit)
+- Does: Deploy main every 5 minutes
+- Starts: systemd, on schedule: every 5min
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: deploy-main.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### weekly-report-failed.service (unit)
+- Does: A report job failed
+- Starts: systemd, as OnFailure= of weekly-report.service
+- Restarts: never; it runs once per failure of its target
+- Watched by: nobody: it is the alarm, nothing checks that the alarm ran
+- Reports to: the journal, tag weekly-report-failed
+- Channel: journal line from logger or echo (a pain call where the unit says so)
+- Level does: journal only: no master-log level of its own
+
+### weekly-report.service (unit)
+- Does: Report jobs in turn (claude-setup #1864)
+- Starts: weekly-report.timer
+- Restarts: none; the timer starts the next run
+- Watched by: weekly-report-failed.service (OnFailure=: a failed run raises it)
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### weekly-report.timer (unit)
+- Does: Report jobs: reflection, digests, RCA review, process note
+- Starts: systemd, on schedule: *-*-* 05,08,18:00:00 America/Chicago
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: weekly-report.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### clock-failed.service (unit)
+- Does: Clock tick failed
+- Starts: systemd, as OnFailure= of clock.service
+- Restarts: never; it runs once per failure of its target
+- Watched by: nobody: it is the alarm, nothing checks that the alarm ran
+- Reports to: the journal, tag clock-failed
+- Channel: journal line from logger or echo (a pain call where the unit says so)
+- Level does: journal only: no master-log level of its own
+
+### clock.service (unit)
+- Does: Clock tick: reminders, journal entry, local mirror
+- Starts: clock.timer
+- Restarts: none; the timer starts the next run
+- Watched by: clock-failed.service (OnFailure=: a failed run raises it)
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### clock.timer (unit)
+- Does: Clock tick every 15 minutes
+- Starts: systemd, on schedule: *:0/15
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: clock.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### comms-app-dev.service (unit)
+- Does: Comms web app, DEV copy: own state, ports and banner (claude-setup #1436, plan wiki/plans/versioning-and-releases.md)
+- Starts: systemd user manager, at login or boot
+- Restarts: systemd, Restart=always
+- Watched by: the health checks (live-app snapshot, snap-live-app) for the live copy; nobody named for the dev copy
+- Reports to: its journal and the phone app
+- Channel: HTTP on the WireGuard address
+- Level does: none of its own
+
+### comms-app.service (unit)
+- Does: Comms web app on the WireGuard address (claude-setup #74)
+- Starts: systemd user manager, at login or boot
+- Restarts: systemd, Restart=always
+- Watched by: the health checks and the snap-live-app clock job
+- Reports to: its journal and the phone app
+- Channel: HTTP on the WireGuard address
+- Level does: none of its own
+
+### send-push-subs.service (unit)
+- Does: Copy push-subs.json to the VPS (decision 0171)
+- Starts: send-push-subs.path (a change to the file); also the send-push-subs clock job, hourly
+- Restarts: none; the clock job retries every 4th tick
+- Watched by: no named watcher of its own: a failed run is only in the journal
+- Reports to: the VPS copy of push-subs.json
+- Channel: ssh to the VPS
+- Level does: none of its own
+
+### claude-hub.service (unit)
+- Does: claude-setup hub (tasks, leases, journal) on a Unix socket
+- Starts: systemd user manager, at login or boot
+- Restarts: systemd, Restart=always
+- Watched by: the clock tick (clock-failed.service on a hub-down tick); the deadman ping
+- Reports to: the hub journal and its own database
+- Channel: Unix socket to clients; journal for itself
+- Level does: the hub imports master-log level 2+ lines as pain signals; its own failure is a pain call from the clock
+
+### cleanups-failed.service (unit)
+- Does: Cleanups: a job failed (pain call, claude-setup #1861)
+- Starts: systemd, as OnFailure= of cleanups.service
+- Restarts: never; it runs once per failure of its target
+- Watched by: nobody: it is the alarm, nothing checks that the alarm ran
+- Reports to: the journal, tag cleanups-failed
+- Channel: journal line from logger or echo (a pain call where the unit says so)
+- Level does: journal only: no master-log level of its own
+
+### cleanups.service (unit)
+- Does: Cleanups: disk, scratch, podman, cards, memory (claude-setup #1861)
+- Starts: cleanups.timer
+- Restarts: none; the timer starts the next run
+- Watched by: cleanups-failed.service (OnFailure=: a failed run raises it)
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### cleanups.timer (unit)
+- Does: Run the cleanup jobs that are due, every minute (claude-setup #1861)
+- Starts: systemd, on schedule: minutely
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: cleanups.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### send-heartbeat.service (unit)
+- Does: Send the server heartbeat to GitHub (claude-setup)
+- Starts: send-heartbeat.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### send-heartbeat.timer (unit)
+- Does: Server heartbeat every 15 minutes
+- Starts: systemd, on schedule: *:00/15
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: send-heartbeat.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### security-checks-failed.service (unit)
+- Does: Security checks failed
+- Starts: systemd, as OnFailure= of security-checks.service
+- Restarts: never; it runs once per failure of its target
+- Watched by: nobody: it is the alarm, nothing checks that the alarm ran
+- Reports to: the journal, tag security-checks-failed
+- Channel: journal line from logger or echo (a pain call where the unit says so)
+- Level does: journal only: no master-log level of its own
+
+### security-checks.service (unit)
+- Does: Daily security checks: cloud cert, repo fingerprints, tokens, leak scan (#1863)
+- Starts: security-checks.timer
+- Restarts: none; the timer starts the next run
+- Watched by: security-checks-failed.service (OnFailure=: a failed run raises it)
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### security-checks.timer (unit)
+- Does: Daily security checks (#1863)
+- Starts: systemd, on schedule: daily
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: security-checks.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### claude-guard-root-scan.service (unit)
+- Does: Security guard root scan (sudoers, sbin, sshd, wg)
+- Starts: claude-guard-root-scan.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### claude-guard-root-scan.timer (unit)
+- Does: Security guard root scan every 15 min (#258)
+- Starts: systemd, on schedule: *:0/15
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: claude-guard-root-scan.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### login-alerts-failed.service (unit)
+- Does: A login-alert job failed (claude-setup, #1862)
+- Starts: systemd, as OnFailure= of login-alerts.service
+- Restarts: never; it runs once per failure of its target
+- Watched by: nobody: it is the alarm, nothing checks that the alarm ran
+- Reports to: the journal, tag login-alerts-failed
+- Channel: journal line from logger or echo (a pain call where the unit says so)
+- Level does: journal only: no master-log level of its own
+
+### login-alerts.service (unit)
+- Does: Post new SSH and VPN logins to private GitHub issues (claude-setup, #1862)
+- Starts: login-alerts.timer
+- Restarts: none; the timer starts the next run
+- Watched by: login-alerts-failed.service (OnFailure=: a failed run raises it)
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### login-alerts.timer (unit)
+- Does: Post new SSH and VPN logins to GitHub every minute (claude-setup, #1862)
+- Starts: systemd, on schedule: every 1min
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: login-alerts.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### login-root-jobs-failed.service (unit)
+- Does: A root login-alert job failed (claude-setup, #1862)
+- Starts: systemd, as OnFailure= of login-root-jobs.service
+- Restarts: never; it runs once per failure of its target
+- Watched by: nobody: it is the alarm, nothing checks that the alarm ran
+- Reports to: the journal, tag login-root-jobs-failed
+- Channel: journal line from logger or echo (a pain call where the unit says so)
+- Level does: journal only: no master-log level of its own
+
+### login-root-jobs.service (unit)
+- Does: Root login-alert jobs: copy sshd Accepted lines, snapshot WireGuard handshakes (claude-setup, #1862)
+- Starts: login-root-jobs.timer
+- Restarts: none; the timer starts the next run
+- Watched by: login-root-jobs-failed.service (OnFailure=: a failed run raises it)
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### login-root-jobs.timer (unit)
+- Does: Root login-alert jobs every 30 s (claude-setup, #1862)
+- Starts: systemd, on schedule: every 30s
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: login-root-jobs.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### pain-heldout-replay.service (unit)
+- Does: claude-setup pain held-out replay (weekly)
+- Starts: pain-heldout-replay.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### pain-heldout-replay.timer (unit)
+- Does: weekly claude-setup pain held-out replay
+- Starts: systemd, on schedule: Sun 03:00
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: pain-heldout-replay.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### pain-report-reader.service (unit)
+- Does: claude-setup pain report reader
+- Starts: started on demand by systemd (see the unit file for the trigger)
+- Restarts: none named
+- Watched by: nobody named
+- Reports to: /run/pain-report
+- Channel: file
+- Level does: none of its own
+
+### pain-scorer.service (unit)
+- Does: claude-setup pain scorer tick
+- Starts: pain-scorer.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### pain-scorer.timer (unit)
+- Does: claude-setup pain scorer hourly tick
+- Starts: systemd, on schedule: hourly
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: pain-scorer.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### pain-spotcheck.service (unit)
+- Does: claude-setup pain weekly spot-check pick
+- Starts: pain-spotcheck.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### pain-spotcheck.timer (unit)
+- Does: claude-setup pain weekly spot-check pick
+- Starts: systemd, on schedule: Mon 03:00
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: pain-spotcheck.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### deadman-check.service (unit)
+- Does: Deadman check: alert when pings or backups go stale
+- Starts: deadman-check.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### deadman-check.timer (unit)
+- Does: Run the deadman check every minute
+- Starts: systemd, on schedule: every 1min
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: deadman-check.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### restore-preflight-failed.service (unit)
+- Does: Tell a person that the restore preflight failed
+- Starts: systemd, as OnFailure= of restore-preflight.service
+- Restarts: never; it runs once per failure of its target
+- Watched by: nobody: it is the alarm, nothing checks that the alarm ran
+- Reports to: the journal, tag restore-preflight-failed
+- Channel: journal line from logger or echo (a pain call where the unit says so)
+- Level does: journal only: no master-log level of its own
+
+### restore-preflight.service (unit)
+- Does: Restore preflight: check clone, disk, backup, secrets (starts nothing)
+- Starts: restore-preflight.timer
+- Restarts: none; the timer starts the next run
+- Watched by: restore-preflight-failed.service (OnFailure=: a failed run raises it)
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### restore-preflight.timer (unit)
+- Does: Run the restore preflight once a day
+- Starts: systemd, on schedule: daily
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: restore-preflight.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+### repair-run.service (unit)
+- Does: Repair run: one claude -p run over the failed checks
+- Starts: start-repair, after the watchdog sees 2 fails in a row (cap 4 a day)
+- Restarts: never; the watchdog starts a new run on the next 2 fails, under repair.lock
+- Watched by: the watchdog (it reads the result and hands off)
+- Reports to: the repair handoff file
+- Channel: file in the watchdog spool
+- Level does: a repair is the answer to a level 2 alarm; it opens no card by itself
+
+### watchdog.service (unit)
+- Does: Watchdog: run the checks, start a repair run after 2 fails
+- Starts: watchdog.timer
+- Restarts: none; the timer starts the next run
+- Watched by: nobody named: no OnFailure= and no *-failed unit
+- Reports to: its journal; the tool it runs writes its own files
+- Channel: journal (stdout and stderr of the run)
+- Level does: none of its own
+
+### watchdog.timer (unit)
+- Does: Watchdog every 5 minutes
+- Starts: systemd, on schedule: *:0/5
+- Restarts: systemd re-arms it after each fire; a stopped timer stays stopped until boot or the installer starts it
+- Watched by: watchdog.service (a failed run shows there); no check that the timer itself is still active is named here
+- Reports to: nothing of its own: the run it starts reports
+- Channel: none (the timer only starts the service)
+- Level does: none of its own
+
+## Clock jobs
+
+### console-runner-prune (clock job)
+- Does: prune old console-runner session dirs, once a day, as root. Runs start-console-session.sh prune for each consent profile the install copied under ...
+- Starts: clock.timer, every 15 min, then the root clock tick (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: clock.service OnFailure= (clock-failed.service logs a journal error)
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: journal (logger, user.err) and the master log
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### send-push-subs (clock job)
+- Does: hourly retry of the push-subs.json copy to the VPS (was send-push-subs.timer). A run with no change sends nothing (modules/deadman/send-push-subs). ...
+- Starts: clock.timer, every 15 min, then the root clock tick (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: clock.service OnFailure= (clock-failed.service logs a journal error)
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: journal (logger, user.err) and the master log
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### ship-backup (clock job)
+- Does: ship a hub backup each tick, in the foreground. No --detach: clock.service is Type=oneshot and systemd kills leftover children when the tick exits. ...
+- Starts: clock.timer, every 15 min, then the root clock tick (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: clock.service OnFailure= (clock-failed.service logs a journal error)
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: journal (logger, user.err) and the master log
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### alarm-agent (clock job)
+- Does: L2 triage of watchdog alarms (#1180); was alarm-agent.timer (every 10 min). The clock ticks every 15 min, so every=1 now means 15 min, not 10. Dry ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### audit-manager-day (clock job)
+- Does: daily read-only audit of the manager's work (#1156), 17:30 Chicago (tz in the json); was audit-manager-day.timer. Loads the private env file ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 17:30)
+- Restarts: not restarted: the next due tick runs it again (timeout 600 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### brief-manager-pr (clock job)
+- Does: the review agent briefs PRs that wait on the manager (#1183). Was brief-manager-pr.timer (5 min); now each cleanups run (15 min, a slower cadence). ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### check-manager-session (clock job)
+- Does: alarm when no manager Claude session runs (#304); was check-manager-session.timer (every 5 min, retired in #2619 with no runner). One tick is 15 min, ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### check-silent-parts (clock job)
+- Does: daily check for parts that wrote no master-log line in 7 days; one level 2 guard.part-silent line per silent part. flock -n keeps two runs from ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 04:45)
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### ci-health (clock job)
+- Does: the CI jobs (failure watcher, CI role agent, daily health report) under one lock. Was ci-health.timer (every 5 min); now every tick (15 min). ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### claude-sudo-audit-post (clock job)
+- Does: post new gsu run audits to GitHub (retry; the path unit still posts at once on a new audit). Was claude-sudo-audit-post.timer (hourly); now every 4 ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### claude-watch-gsu-runs (clock job)
+- Does: queue failed gsu runs for Claude (watch-gsu-runs.py). The run log is read once per tick (15 min), no longer every minute: see decision 0196.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### clean-own-tmp (clock job)
+- Does: delete this account's own old /tmp and /var/tmp entries, once a day.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 03:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### close-recovered-ci-cards (clock job)
+- Does: the CI role finishes its own infra and flake cards once the job passed 3 times on main since (close-recovered-ci-cards.py), every hour.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### dry-run-reminder (clock job)
+- Does: file "Dry run over" cards for ended dry runs (tools/dry-run-reminder due), once a day. Needs the claude account's gh login, so it lives here.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 09:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### finish-deploy-requests (clock job)
+- Does: after a good apply run, move request cards to Verify (tools/finish-deploy-requests --latest). flock -n: a run still going makes this tick exit 0 at ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### github-review (clock job)
+- Does: queue the deep GitHub review as ONE secretary item (secretary review-due); was github-review.timer.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 24 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### import-maintenance-failures (clock job)
+- Does: hourly, copies the root runner's journal lines "maintenance.failed job NAME exit N" (tag claude-maint, UID 0 only) into the master log as ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 30 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### label-issue-types (clock job)
+- Does: type labels for new issues, every 4th tick (about hourly; was label-issue-types.timer, 780). Add-only, never removes a label. ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### manager-reminders (clock job)
+- Does: file manager reminder cards that are due (tools/file-manager-reminders). A tick that is not due does nothing.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### master-log-baseline (clock job)
+- Does: daily shadow run of tools/master-log-baseline. Shadow only: the tool never writes the master log, raises pain or opens cards; would-flags go to ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 04:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### pain-diagnose (clock job)
+- Does: hand the oldest `diagnosing` pain case to diagnose.process (one claude -p run, sensor re-check, close or escalate), at most 4 runs a UTC day (hub ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### pain-rca-check (clock job)
+- Does: hand each pain case fingerprint seen in the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card. Live (a board card) only ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### post-daily-briefing (clock job)
+- Does: post the daily briefing, once a day at 10:00 Chicago time (tz in the json).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 10:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### predict-merged-prs (clock job)
+- Does: daily, builds the merged_prs series (merged cards per day, each card once) from the master log and runs modules/pain/predict.py: one ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 05:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### qa-notes (clock job)
+- Does: post the 24 h QA status notes (#1076). Was qa-notes.timer (every 10 min); now every 15 min (one clock tick). The tool skips unless its last run is >= ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### queue-ask (clock job)
+- Does: stage the gsu plan and keep ONE ask for the Pending approval cards. Was queue-ask.timer (10 min); now each cleanups run (15 min). Needs the claude ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 240 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### red-scenario-check (clock job)
+- Does: daily run of every harness scenario (tests/harness/run-all-scenarios); one pain signal (kind scenario_red) per red scenario. CI runs a scenario only ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 05:15)
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### render-private-wiki (clock job)
+- Does: re-render the private wiki copy for the web app every 30 min (#69); was render-private-wiki.timer.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 2 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 30 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### role-agent-planner (clock job)
+- Does: the planner role agent tops up the worker backlog from plans (refill-backlog-from-plans.py, #999), every 30 min. Was role-agent-planner.timer. Runs ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 2 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### root-copy-drift (clock job)
+- Does: daily root-copy drift check. Runs modules/monitoring/root-copy-drift/check-root-copy-drift (read-only) and, when files lag origin/main, writes one ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 05:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### save-personal-configs (clock job)
+- Does: snapshot personal Claude configs to the private repo, once a day at 00:00 (system zone), like the old save-personal-configs.timer (OnCalendar=daily). ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 00:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### snap-live-app (clock job)
+- Does: live-app UX snapshot, due check every 30 min (#647); was snap-live-app.timer. The tool decides if a snap is due. Exit 3 = skipped (no browser, low ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 2 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### social-secretary-today (clock job)
+- Does: build the social secretary Today list, once a day at 05:00 Chicago time (tz in the json). Env (NOTES_DIR, STATE_DIR) comes from the same file the old ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 05:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### sweep-needs-you (clock job)
+- Does: the needs-you sweep, every tick = every 15 min (#1442, was hourly). Replaces sweep-needs-you.timer. Loads the comms-app.env values (e.g. COMMS_REPO) ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 30 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### sync-worker-rules (clock job)
+- Does: copy my global rules to each local worker (claude2-9) when they differ, hourly. Env (tests): SYNC_WORKERS (words, default getent claude2-9), ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 90 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### ux-walk (clock job)
+- Does: file the weekly UX walk card, Mondays after 09:00 Chicago time. The clock fires daily at 09:00 (tz in the json); the weekday check below keeps it to ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 09:00)
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### ux-walk-trigger (clock job)
+- Does: start the UX walker when an entry waits and the cooldown allows (#1057); was ux-walk-trigger.timer (hourly). every=4 in the json = 4 ticks of 15 min ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### verify-master-log-chain (clock job)
+- Does: daily check of the master log hash chain. master-log verify clean -> write nothing. Broken -> one guard.chain_broken line (level 3) naming the first ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 04:30)
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### board-follow (clock job)
+- Does: the board follower, one pass board -> hub; was board-follow.timer (every 5 min, #2268).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### claude-flow (clock job)
+- Does: flow line, one row to flow.jsonl plus the alarm actions. Runs in the fast lane (1 minute ticks, decision 0198), every 5 ticks. Was claude-flow.timer. ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### claude-route-now (clock job)
+- Does: route the next card soon after a worker run ends (tools/route-if-run-ended, #1464). Loads the same switches as the old claude-route-now.service ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### deadline-tick (clock job)
+- Does: deadline and approval push alerts (deadline_push.py tick, #1730); was deadline-tick.timer. Reads the claude account's STATE_DIR, so it lives here. ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 3 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### emit-stuck-card-lines (clock job)
+- Does: hourly (fast lane, every 60 min), writes a master-log card.stuck line for each card in Now for over 12 h with no card or PR change ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 60 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### follow-hub-events-to-master-log (clock job)
+- Does: every 2 min (fast lane) copies new hub events into the master log (tools/follow-hub-events-to-master-log; cursor keeps each event once). flock -n ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 2 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 20 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### forward-browser-log (clock job)
+- Does: copy the browser action log to the host (forward-browser-log.sh, #892), one copy per minute. Exit 1 = tamper alarm: the health check ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 50 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### p0-card-events (clock job)
+- Does: one note on the P0 card when a p0-of-N card closes or needs the user. A 10 s launcher: the 15-min lane budget is full, so the pass (gh and secretary ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 15 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### pain-restarts (clock job)
+- Does: apply pain restart requests, fill the sensor inputs, run the detectors, write readings, every minute. Replaces the pain-restarts timer drafts ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-builds-tick (clock job)
+- Does: the builds shadow tick; was phase5-builds-tick.timer (every 5 min, #2164).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-export-events (clock job)
+- Does: the phase 5 events export; was phase5-export-events.timer (every 5 min, #2159).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-planner-tick (clock job)
+- Does: the planner shadow tick; was phase5-planner-tick.timer (every 10 min, #2166).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 10 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-planner-would-file (clock job)
+- Does: makes the planner would-file each minute in shadow, then checks the planner inputs.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-replies-new-tick (clock job)
+- Does: the replies tick under new; the wrapper checks the switch (PAIR - = no shadow gate).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-review-new-tick (clock job)
+- Does: the review tick under new; the wrapper checks the switch (PAIR - = no shadow gate).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-review-tick (clock job)
+- Does: the review shadow tick; was phase5-review-tick.timer (every 5 min, #2163).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### phase5-shadow-tick (clock job)
+- Does: the replies shadow tick; was phase5-shadow-tick.timer (every 5 min, #2150).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### planner-run (clock job)
+- Does: the planner run drafts P0 cards when workers starve (start-planner-run --p0 1728). Was planner-run.timer (every 5 min, a draft never installed); now ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### run-health-checks (clock job)
+- Does: the health checks (run-health-checks.py, #224); was run-health-checks.timer, every minute, so it lives in the 1-min fast lane. One run can last up to ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### run-master-log-rules (clock job)
+- Does: every 5 min (fast lane), run modules/pain/apply-master-log-rules on the master log, so level 2-4 lines become pain (tools/pain-raise). ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### secretary (clock job)
+- Does: collect new user issues/comments and relay queued replies, about every 2 min. Was secretary.timer. Needs the claude account's HOME, board.env and gh. ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 2 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### task-line-writer (clock job)
+- Does: set the task line from the manager's transcript (Haiku, only when it changed). Was task-line-writer.timer (5 min); now the fast lane (1-min tick, ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+## Parts
+
+### hub (part)
+- Does: the task, lease and journal store; the one place cards, leases and events meet
+- Starts: claude-hub.service (systemd user manager)
+- Restarts: systemd, Restart=always
+- Watched by: the clock tick (clock-failed.service when the hub is down); the deadman ping
+- Reports to: the hub journal and database
+- Channel: Unix socket (clients); journal
+- Level does: imports master-log level 2+ lines as pain signals
+
+### router (part)
+- Does: routes the next card to a free worker, starts the run, sends red CI and conflicts back as fix runs (tools/route-cards-to-workers, route-start, route-if-run-ended)
+- Starts: claude-wake.service every 2 min, and the claude-route-now clock job right after a run ends
+- Restarts: a pass cut at its cap is redone by the next wake run or the next minute; the lock routes.db.lock keeps passes from overlapping
+- Watched by: the health checks; the cut-pass note in the master log (a cut pass is not a failure, #3584)
+- Reports to: routes.db, the card (comment and label state), the worker process
+- Channel: gh (GitHub board), local process start
+- Level does: a stuck card (12 h in Now with no card or PR line) is a level 2 card.stuck line (emit-stuck-card-lines)
+
+### planner (part)
+- Does: drafts P0 cards when workers starve (start-planner-run --p0 1728) and tops up the backlog from plans
+- Starts: the planner-run clock job every minute (a detached transient unit under flock), role-agent-planner every 30 min
+- Restarts: not restarted: the next minute starts a new draft unless one still runs or nothing new came in
+- Watched by: the transient unit's RuntimeMaxSec and the failure log of the detached launcher; the planner shadow checks (phase5-planner-would-file)
+- Reports to: new cards on the board (P0 drafts)
+- Channel: gh (GitHub board)
+- Level does: a draft is a card, not a level: level 3 and 4 cards come only from master-log rules
+
+### secretary (part)
+- Does: collects new user issues and comments and relays queued replies; keeps the open-ask list capped
+- Starts: the secretary clock job about every 2 min (a transient unit with RuntimeMaxSec 110)
+- Restarts: not restarted: the next due tick starts a new pass; a pass still running is skipped
+- Watched by: cleanups-failed (pain call) for the launcher; check-silent-parts for a quiet part
+- Reports to: the card thread and the private board (tools/secretary)
+- Channel: gh; the phone app (comms-app) for the user
+- Level does: a failed pass is a pain call from cleanups-failed; the pain responder tells the user at most 3 times a day
+
+### merge sweep (part)
+- Does: retargets stacked PRs and merges green worker PRs (route-merge-green-prs under merge.lock)
+- Starts: claude-merge-sweep.timer every 2 min (off unless MERGE_SWEEP_ENABLED=1)
+- Restarts: none; the timer runs it again in 2 min; a lock held means a skip
+- Watched by: check-main-red after the sweep (MAIN_RED_CMD); nobody named for the sweep run itself
+- Reports to: the PR (merge) and the card
+- Channel: gh
+- Level does: a red main raises a card; the sweep itself has no level
+
+### watchdog (part)
+- Does: runs the checks every 5 min; two fails in a row start a repair run (cap 4 a day)
+- Starts: watchdog.timer every 5 min (watchdog.service)
+- Restarts: none; the timer runs it again; the repair run is started by start-repair under repair.lock
+- Watched by: the deadman (the outer check)
+- Reports to: the repair spool and the alarm agent (alarm-agent clock job: L2 triage)
+- Channel: journal; file spool; the alarm path
+- Level does: a repair run answers a level 2 alarm
+
+### deadman (part)
+- Does: alerts when pings or backups go stale: deadman-ping on the main host, deadman-record on the VPS, deadman-check every minute
+- Starts: deadman-check.timer every minute; deadman-ping from the main host
+- Restarts: none; the next minute runs it again; one alert per outage, a failed channel is retried next run
+- Watched by: the VPS side beats and the GitHub beat comments (group-beat, github-beat, scheduled check opens an alert issue)
+- Reports to: the person, by every channel
+- Channel: file, webpush, github issue, hc (modules/deadman/channels.py)
+- Level does: the last line of defence: it alerts a person directly, not through the master log
+
+### claude2 (part)
+- Does: a worker account: one claude -p run on one card, then a PR
+- Starts: the router (route-start WORKER CARD)
+- Restarts: not restarted by itself; the router starts a fix or wake run when CI is red, a conflict shows or the run ends early
+- Watched by: the router (route-if-run-ended, orphan reaper in the merge sweep); the manager reviews every PR
+- Reports to: the PR (title with the card number), the PR body, a comment on the PR
+- Channel: gh
+- Level does: a red CI check sends a fix run (at most 2); nothing goes to the master log level scale
+
+### claude3 (part)
+- Does: a worker account: one claude -p run on one card, then a PR
+- Starts: the router (route-start WORKER CARD)
+- Restarts: not restarted by itself; the router starts a fix or wake run when CI is red, a conflict shows or the run ends early
+- Watched by: the router (route-if-run-ended, orphan reaper in the merge sweep); the manager reviews every PR
+- Reports to: the PR (title with the card number), the PR body, a comment on the PR
+- Channel: gh
+- Level does: a red CI check sends a fix run (at most 2); nothing goes to the master log level scale
+
+### claude4 (part)
+- Does: a worker account: one claude -p run on one card, then a PR
+- Starts: the router (route-start WORKER CARD)
+- Restarts: not restarted by itself; the router starts a fix or wake run when CI is red, a conflict shows or the run ends early
+- Watched by: the router (route-if-run-ended, orphan reaper in the merge sweep); the manager reviews every PR
+- Reports to: the PR (title with the card number), the PR body, a comment on the PR
+- Channel: gh
+- Level does: a red CI check sends a fix run (at most 2); nothing goes to the master log level scale
+
+### claude5 (part)
+- Does: a worker account: one claude -p run on one card, then a PR
+- Starts: the router (route-start WORKER CARD)
+- Restarts: not restarted by itself; the router starts a fix or wake run when CI is red, a conflict shows or the run ends early
+- Watched by: the router (route-if-run-ended, orphan reaper in the merge sweep); the manager reviews every PR
+- Reports to: the PR (title with the card number), the PR body, a comment on the PR
+- Channel: gh
+- Level does: a red CI check sends a fix run (at most 2); nothing goes to the master log level scale
+
+### claude6 (part)
+- Does: a worker account: one claude -p run on one card, then a PR
+- Starts: the router (route-start WORKER CARD)
+- Restarts: not restarted by itself; the router starts a fix or wake run when CI is red, a conflict shows or the run ends early
+- Watched by: the router (route-if-run-ended, orphan reaper in the merge sweep); the manager reviews every PR
+- Reports to: the PR (title with the card number), the PR body, a comment on the PR
+- Channel: gh
+- Level does: a red CI check sends a fix run (at most 2); nothing goes to the master log level scale
+
+## Overlap list
+
+Parts that do the same work or watch the same thing twice:
+
+- claude-wake.service and the claude-route-now clock job both run the router; the lock routes.db.lock keeps them apart.
+- The merge sweep holds copies of seven wake steps (queue check, orphan reaper, env lint, board snapshot, board lint and more) that stay in wake-idle-claude.sh until each flag is live (#2813).
+- send-push-subs exists twice: send-push-subs.service (path unit) and the send-push-subs clock job (hourly retry).
+- clock-failed.service and the cleanups-failed.service pain call are two alarms for a failed clock lane; a root job failure shows only in the first.
+- The phase5 shadow ticks and the phase5 new ticks (replies, review) run the same area twice during the move.
+- check-silent-parts (7 days of silence), the master-log baseline (gone quiet in 2 h) and the health checks all watch for a part that stopped.
+- The deadman and the watchdog both alert a person; the deadman is the outer one.
+
+## Gap list
+
+Parts watched only by themselves or by nothing named. Each line is a candidate for a watcher card:
+
+- claude-merge-sweep.service: nothing watches a failed run.
+- claude-merge-sweep.timer: a timer that stops is noticed by no named watcher.
+- claude-wake.service: nothing watches a failed run.
+- claude-wake.timer: a timer that stops is noticed by no named watcher.
+- claude-work.service: nothing watches a failed run.
+- claude-work.timer: a timer that stops is noticed by no named watcher.
+- deploy-main.service: nothing watches a failed run.
+- deploy-main.timer: a timer that stops is noticed by no named watcher.
+- weekly-report-failed.service: the alarm unit itself has no watcher.
+- weekly-report.timer: a timer that stops is noticed by no named watcher.
+- clock-failed.service: the alarm unit itself has no watcher.
+- clock.timer: a timer that stops is noticed by no named watcher.
+- comms-app-dev.service: dev copy: no named watcher.
+- send-push-subs.service: overlaps the send-push-subs clock job; no watcher.
+- cleanups-failed.service: the alarm unit itself has no watcher.
+- cleanups.timer: a timer that stops is noticed by no named watcher.
+- send-heartbeat.service: nothing watches a failed run.
+- send-heartbeat.timer: a timer that stops is noticed by no named watcher.
+- security-checks-failed.service: the alarm unit itself has no watcher.
+- security-checks.timer: a timer that stops is noticed by no named watcher.
+- claude-guard-root-scan.service: nothing watches a failed run.
+- claude-guard-root-scan.timer: a timer that stops is noticed by no named watcher.
+- login-alerts-failed.service: the alarm unit itself has no watcher.
+- login-alerts.timer: a timer that stops is noticed by no named watcher.
+- login-root-jobs-failed.service: the alarm unit itself has no watcher.
+- login-root-jobs.timer: a timer that stops is noticed by no named watcher.
+- pain-heldout-replay.service: nothing watches a failed run.
+- pain-heldout-replay.timer: a timer that stops is noticed by no named watcher.
+- pain-report-reader.service: no named starter-watcher chain.
+- pain-scorer.service: nothing watches a failed run.
+- pain-scorer.timer: a timer that stops is noticed by no named watcher.
+- pain-spotcheck.service: nothing watches a failed run.
+- pain-spotcheck.timer: a timer that stops is noticed by no named watcher.
+- deadman-check.service: nothing watches a failed run.
+- deadman-check.timer: a timer that stops is noticed by no named watcher.
+- restore-preflight-failed.service: the alarm unit itself has no watcher.
+- restore-preflight.timer: a timer that stops is noticed by no named watcher.
+- watchdog.service: nothing watches a failed run.
+- watchdog.timer: a timer that stops is noticed by no named watcher.
+- check-silent-parts: the daily silent-part check is watched by nothing but itself (flock -n, no check that it ran).
+- run-health-checks: the health-check runner watches others; no named part checks that it ran.
+- claude-route-now: a pass cut at its cap exits 0 by design, so a router that never finishes is seen only by the health checks.
