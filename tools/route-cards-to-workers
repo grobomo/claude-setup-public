@@ -1235,6 +1235,26 @@ def open_flags():
     return {c for c, k in last.items() if k == "flag"}
 
 
+def open_reminders():
+    """#3894: card numbers with an open secretary reminder (kind reminder,
+    status waiting). The card waits for that date: route, borrow and
+    overflow never start it. A missing or unreadable DB: none."""
+    db = env("ROUTE_SECRETARY_DB", os.path.join(STATE, "secretary.db"))
+    if not os.path.exists(db):
+        return set()
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+        try:
+            return {n for (n,) in c.execute(
+                "SELECT issue FROM items WHERE kind='reminder' AND status='waiting'")
+                if isinstance(n, int)}
+        finally:
+            c.close()
+    except sqlite3.Error as e:
+        print(f"router: secretary reminders not read ({e})", file=sys.stderr)
+        return set()
+
+
 def borrow_file():
     return os.path.join(env("STATE_DIR", STATE), "p0-borrow.json")
 
@@ -5589,10 +5609,24 @@ class Router:
         return out
 
     def pool(self, cards, taken):
-        """Queued, open, worker-ok, not blocked, not routed or freed."""
+        """Queued, open, worker-ok, not blocked, not routed or freed,
+        no open secretary reminder (#3894)."""
+        rem = open_reminders()
         return [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
                 and for_workers(x) and BLOCKED not in x.get("labels", [])
-                and x["number"] not in taken | self.freed]
+                and x["number"] not in taken | self.freed | rem]
+
+    def log_parked(self, cards):
+        """#3894: one skip line per open worker-ok card that is parked:
+        in Waiting on user, or Queued with an open secretary reminder."""
+        rem = open_reminders()
+        for x in cards:
+            if x.get("state") != "OPEN" or not for_workers(x):
+                continue
+            if x.get("status") == "Waiting on user":
+                print(f"#{x['number']} skipped: parked in Waiting on user (#3894)")
+            elif x.get("status") == "Queued" and x["number"] in rem:
+                print(f"#{x['number']} skipped: open secretary reminder (#3894)")
 
     def routable(self, cards):
         """#1272: cards assign could still start: its pool after this
@@ -5622,6 +5656,7 @@ class Router:
         self.now_labels = [lb for x in cards if x.get("status") == "Now"
                            and x.get("state") == "OPEN" for lb in x.get("labels", [])]
         pool = self.pool(cards, taken)
+        self.log_parked(cards)
         # old sort; #542: sort key (prio, saved rank, not pin, number),
         # priority first, a drag only reorders inside one priority
         parents = open_parents(cards)
