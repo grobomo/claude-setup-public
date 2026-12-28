@@ -5,7 +5,7 @@ A quarantined Sonnet triages each new user issue: suggests a
 priority, links related issues, and answers easy questions. The
 main Claude checks every answer; the user reviews on GitHub.
 
-- `triage-issue-with-l1` `[OWNER/NAME]#N`: triage one issue. If the evidence gate refuses the reply, it is posted once more with no line the model wrote: the "I think:" line goes and the answer becomes "No proven answer; back to Claude." A second refusal is logged as not posted (#3565, #3645).
+- `triage-issue-with-l1` `[OWNER/NAME]#N`: triage one issue. A say refused because it would hide an open question is a skip (exit 0, text kept in l1-unsent.jsonl, #3713). If the evidence gate refuses the reply, it is posted once more with no line the model wrote: the "I think:" line goes and the answer becomes "No proven answer; back to Claude." A second refusal is logged as not posted (#3565, #3645).
 - A new user issue that is a question (`l1_question.py`: question word first, or the title or first body line ends with `?`) runs as `ask` by itself (#480; `L1_ASK=0` off). The log line has `"auto_ask": true`: count those for "L2 answers".
 - Triage input also holds the last 40 commit subjects of the code repo (`L1_COMMITS_REPO`, default `PUBLIC_REPO` in board.env; `L1_COMMITS=0` off), wrapped as data and firewall-scanned, so L2 can say a commit already fixed the issue (#174). An API failure is logged and triage goes on without them.
 - Delegated ticket, `triage-issue-with-l1 ask [OWNER/NAME]#N`:
@@ -36,7 +36,7 @@ Limits: 30 runs a day (`L1_DAILY_MAX`); skips while the weekly
 usage pause is on. `triage-issue-with-l1 capped` exits 0 (and prints why) while either limit holds; `run-secretary.sh` asks it once per tick, skips L2, and logs "L2 skipped today" at most once a day (marker `l2-capped-day` in the state dir). Exit 3 skips are not logged per issue (#461). The backlog of Claude-opened issues is fed at most 2 per tick (`L1_PENDING_PER_RUN`), so a burst of 30 new issues spreads over 15 ticks instead of 4 minutes (#704). A failed or refused post is tried twice, then dropped; the log's `error` keeps the secretary's exit code and the first 300 chars of its stderr (the refusal text), not the command line (#704). Log: `~/.local/state/claude-setup/l1.log`
 (JSON lines, mode 600).
 
-Exit: 0 posted, 1 failed or refused (logged), 2 bad usage,
+Exit: 0 posted (or skipped: say would hide an open question), 1 failed or refused (logged), 2 bad usage,
 3 skipped (daily cap or usage pause).
 
 Hook: `modules/claude/continuous-work/run-secretary.sh` runs it

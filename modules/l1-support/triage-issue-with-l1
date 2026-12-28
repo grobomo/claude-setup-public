@@ -33,7 +33,7 @@ Env: REPO, PENDING_HOURS (24), L1_PENDING_PER_RUN (2), GH_BIN, CLAUDE_BIN, SECRE
      L1_ASK (0 = a user question gets plain triage, not the ask path),
      L1_COMMITS (0 = no recent commits in the input, #174),
      L1_COMMITS_REPO (default PUBLIC_REPO in board.env; BOARD_CONFIG).
-Exit: 0 posted, 1 failed or refused (logged), 2 bad usage,
+Exit: 0 posted (or skipped: say would hide an open question), 1 failed or refused (logged), 2 bad usage,
       3 skipped (daily cap, usage pause, open ask; dispatch: off,
         STOP-ALL),
       dispatch only: 4 already labelled or briefed, 5 gh error
@@ -267,6 +267,10 @@ def keep_text(label, body, rc=0):
         return path
     except OSError:
         return None
+
+
+# #3713: the secretary refuses a say that would hide an open question
+HIDE_REFUSAL = "refused: would hide the open question"
 
 
 def say_l2(tag, ref, text, kept=()):
@@ -977,6 +981,14 @@ def main(argv):
             act("reply", ref, lambda: say_l2(
                 TAG_SUPPORT, ref, "\n".join(lines), kept), mode)
         except subprocess.CalledProcessError as e:
+            # #3713: say refused because the post would hide an open
+            # question: skip (no second say, no failed line); the text
+            # is already in l1-unsent.jsonl with the refusal as error
+            if HIDE_REFUSAL in err_text(e):
+                log({"issue": ref, "mode": mode, "skipped": True,
+                     "why": f"say: {err_text(e)}"[:200 + STDERR_MAX]})
+                print(f"skipped: {err_text(e)}", file=sys.stderr)
+                return 0
             # #3565, #3645: the evidence gate may refuse a line the
             # model wrote (the "I think:" guess, the answer); post once
             # more with none of them (a second refusal is raised and
