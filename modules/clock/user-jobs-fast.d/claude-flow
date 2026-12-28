@@ -15,8 +15,10 @@ if [ "${1:-}" = --pass ]; then
   exec /usr/bin/python3 -I "$root/tools/flow-line" tick
 fi
 unit=claude-flow-pass
-if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+# #3806: deactivating (a stopping unit) skips too, else systemd-run waits on it.
+case $("${SYSTEMCTL:-systemctl}" --user is-active "$unit.service" 2>/dev/null) in active|activating|deactivating|reloading)
   echo "claude-flow: skipped, still running"
   exit 0
-fi
-exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result claude-flow" --property=RuntimeMaxSec="${CLAUDE_FLOW_MAX_SEC:-280}" /bin/bash "$here/claude-flow" --pass
+  ;;
+esac
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --no-block --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result claude-flow" --property=RuntimeMaxSec="${CLAUDE_FLOW_MAX_SEC:-280}" /bin/bash "$here/claude-flow" --pass

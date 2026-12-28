@@ -10,8 +10,10 @@ if [ "${1:-}" = --pass ]; then
   exec nice -n 10 /usr/bin/python3 -I "$here/../../claude/continuous-work/write-task-line-from-transcript.py"
 fi
 unit=clock-task-line-writer-run
-if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+# #3806: deactivating (a stopping unit) skips too, else systemd-run waits on it.
+case $("${SYSTEMCTL:-systemctl}" --user is-active "$unit.service" 2>/dev/null) in active|activating|deactivating|reloading)
   echo "task-line-writer: skipped, still running"
   exit 0
-fi
-exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result task-line-writer" --property=RuntimeMaxSec=120 /bin/bash "$here/task-line-writer" --pass
+  ;;
+esac
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --no-block --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result task-line-writer" --property=RuntimeMaxSec=120 /bin/bash "$here/task-line-writer" --pass
