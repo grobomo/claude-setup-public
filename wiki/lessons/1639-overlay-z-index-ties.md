@@ -1,0 +1,6 @@
+# Lesson: equal z-index on two overlays means the later DOM node always wins, so give "last opened" a counter (#1639)
+Topics: ux
+
+The chat panel and the new issue form both had z-index 11, so the form opened behind the chat. A fixed pair order would only swap the bug. Fix: overlays start at 21, a small front(el) helper sets z-index to a rising counter on open and tap, and the always-on-top parts (?, picture views, toasts) sit at 9000+.
+
+**Lesson:** for stacked panels, never tie z-index; lift the one the user touched last. Gotcha: raise the fixed top layer first, or the counter overtakes it.
