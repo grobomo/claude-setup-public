@@ -48,7 +48,7 @@ class FakeConsole:
                 b = body.encode()
                 self.send_response(code)
                 if cookie:
-                    self.send_header("Set-Cookie", "sid=" + cookie)
+                    self.send_header("Set-Cookie", "sid=" + cookie + "; Path=/")
                 # without it Chrome sniffs "<span" as text/plain (#3403)
                 self.send_header("Content-Type",
                                  "text/html; charset=utf-8")
