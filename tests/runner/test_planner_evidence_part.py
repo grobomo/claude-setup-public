@@ -63,6 +63,28 @@ class EvidencePart(unittest.TestCase):
             with open(entries[0]) as f:
                 self.assertEqual(f.read().splitlines()[1], starved)
 
+    def test_how_to_read_line(self):
+        """#3602: line 2 says what the numbered items are."""
+        import re
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["STATE_DIR"] = d
+            mod = SourceFileLoader("spr3", START).load_module()
+            items = [{"step": "S%d" % n, "title": "t", "files": ["a"],
+                      "accept": "x"} for n in (1, 2)]
+            lines = mod.render(items, 1).splitlines()
+            self.assertTrue(lines[0].startswith(
+                "Plan: no p0-of-1 card is startable (evidence 1)."))
+            how = lines[1]
+            self.assertTrue(how.startswith("How to read this:"))
+            for w in ("draft card", "router files", "one worker",
+                      "one PR", "not need to reply"):
+                self.assertIn(w, how)
+            self.assertIsNone(claim_gate.TRIGGERS.search(how))
+            nums = [l for l in lines if re.match(r"\d+\.", l)]
+            want = [mod.item_lines(it, i)[0]
+                    for i, it in enumerate(items, 1)]
+            self.assertEqual(nums, want)
+
 
 if __name__ == "__main__":
     unittest.main()
