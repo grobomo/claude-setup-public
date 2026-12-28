@@ -29,7 +29,9 @@ body is read (REST `gh api`, no GraphQL) only when the card's
 (default ~/.local/state/claude-setup/unblock-after.json).
 #3523: a lookup past UNBLOCK_GH_TIMEOUT (default 60 s) holds only
 that card: "#N: held (blocker lookup timed out)"; the pass goes on.
-One line per action on stdout. Exit: 0 done, 1 board unreadable, 2 usage.
+One line per action on stdout. #3803: a board read past the timeout holds every Queued card for the
+pass: "after: held all ...", exit 0; an unreadable board prints it too, exit 1.
+Exit: 0 done, 1 board unreadable, 2 usage.
 One `gh issue list` reads the comments of all blocked cards (#837).
 Env: GH (gh), SECRETARY, CARDS_CMD (prints board cards-json),
 BOARD_BIN (board), BOARD_CONFIG (board.env with REPO= and PUBLIC_REPO=), REPO, PUBLIC_REPO.
@@ -204,7 +206,12 @@ def main(argv):
         return 2
     try:
         cards = json.loads(sh(CARDS))
+    except subprocess.TimeoutExpired:  # #3803: hold the pass, not a crash
+        print("after: held all Queued cards (board read timed out)")
+        print("unblock-cards: board read timed out", file=sys.stderr)
+        return 0
     except (RuntimeError, ValueError, OSError) as e:
+        print("after: held all Queued cards (board unreadable)")
         print(f"unblock-cards: board unreadable: {e}", file=sys.stderr)
         return 1
     status = {x.get("number"): x.get("status") for x in cards}
