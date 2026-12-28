@@ -1,5 +1,6 @@
 #!/bin/bash
 # #3854: board verify refuses an app-screen card whose steps hold a grep
+# shellcheck disable=SC2034,SC2016  # OUT RC are read in eval strings
 # and no run-app-flow result. Fake gh and secretary.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
