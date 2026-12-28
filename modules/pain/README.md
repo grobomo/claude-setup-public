@@ -198,6 +198,7 @@ Runbooks (`runbooks/NAME`, wrappers of `runbook.py`):
 - `runbooks/resync-from-hub`: writes a resync request.
 - `runbooks/retry-task`: adds a hub task to retry the work.
 - `runbooks/slow-down`: lowers the slots flag.
+- `runbooks/route-now`: asks tools/route-if-run-ended for one router pass (route-now.req), waits for route-now.done and a fresh idle input (#3833).
 
 Producers (`producers/NAME`, see the section above): `producers/_comments.py` is a helper; the rest print one input each.
 - `producers/_comments.py`: shared comment reader of bad-post and duplicate-post.
