@@ -203,7 +203,9 @@ for p in /proc/[0-9]*; do
   a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
   [ "$a1" = daemon ] && continue
   tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | grep -qx -e -p -e --print && continue
-  log "another Claude is running (pid ${p#/proc/}, without the lock); not starting a second one"
+  # The blocking command (argv words, first 200 chars) shows in the log.
+  cmd=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | paste -sd' ' - | cut -c1-200)
+  log "another Claude is running (pid ${p#/proc/}, without the lock; cmd: $cmd); not starting a second one"
   [ -n "$BYHAND" ] && echo "Stop it first (kill ${p#/proc/}), then run start-work again."
   exit 0
 done

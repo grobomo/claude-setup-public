@@ -150,6 +150,22 @@ waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
 out=$(sh "$S")
 check "14c Claude without -p/--print: not starting" '[[ "$out" == *"another Claude is running (pid $OC"* ]] && ! alive'
 killwait $OC
+# The log line names the blocking command (argv words, max 200 chars).
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+"$T/$CLAUDE_COMM" -c 'sleep 30; true' x --resume abc >/dev/null 2>&1 & OC=$!
+waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
+out=$(sh "$S")
+line=$(printf '%s\n' "$out" | grep '^.*another Claude is running' | head -1)
+check "14d log line holds cmd: and the argv words" '[[ "$line" == *"cmd: "*"x --resume abc"* ]]'
+killwait $OC
+LONG=$(printf 'a%.0s' $(seq 1 300))
+"$T/$CLAUDE_COMM" -c 'sleep 30; true' $LONG >/dev/null 2>&1 & OC=$!
+waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
+out=$(sh "$S")
+line=$(printf '%s\n' "$out" | grep 'another Claude is running' | head -1)
+cmdtxt=${line#*cmd: }; cmdtxt=${cmdtxt%%);*}
+check "14e argv text cut to 200 chars" '[ ${#cmdtxt} -eq 200 ]'
+killwait $OC
 # First start after a boot: tagged "boot", not counted for back-off.
 reset_tm
 rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
