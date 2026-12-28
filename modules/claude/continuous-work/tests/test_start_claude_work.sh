@@ -135,6 +135,21 @@ waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
 out=$(sh "$S")
 check "14 only a \"claude daemon\" running: starts" '[[ "$out" == *STARTED* ]]'
 killwait $OC
+# One-shot "claude -p" / "--print" runs of the same user do not count (#3638).
+for flag in -p --print; do
+  reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+  "$T/$CLAUDE_COMM" -c 'sleep 30; true' x --model opus $flag "do a task" >/dev/null 2>&1 & OC=$!
+  waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
+  out=$(sh "$S")
+  check "14b Claude $flag run only: starts" '[[ "$out" == *STARTED* ]]'
+  killwait $OC
+done
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+"$T/$CLAUDE_COMM" -c 'sleep 30; true' x --model opus "do a task" >/dev/null 2>&1 & OC=$!
+waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
+out=$(sh "$S")
+check "14c Claude without -p/--print: not starting" '[[ "$out" == *"another Claude is running (pid $OC"* ]] && ! alive'
+killwait $OC
 # First start after a boot: tagged "boot", not counted for back-off.
 reset_tm
 rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
