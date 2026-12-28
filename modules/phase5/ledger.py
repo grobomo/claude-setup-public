@@ -95,6 +95,16 @@ def counts(rows):
     return c
 
 
+# Each pair's bar and floor from the runbook (wiki/plans/rebuild-phase-5.md,
+# decision 0206): replies 90% match, review 85% match and a 72 h floor,
+# builds no match bar (0 unsafe, 0 missing). Defaults of tools/shadow-report.
+RUNBOOK = {
+    "replies": {"min_match": 0.90, "floor_hours": 24},
+    "review": {"min_match": 0.85, "floor_hours": 72},
+    "builds": {"min_match": None, "floor_hours": 24},
+}
+
+
 def gate(rows, now, min_items=20, floor_hours=24, min_match=None, marks=None):
     """(passed, reasons) for the cut-over gate; reasons is empty when passed.
 
