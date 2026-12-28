@@ -1,0 +1,4 @@
+#!/bin/bash
+# Clock user job (#3886): re-run the check of a refused DONE ALREADY on a P1 health card.
+here=$(cd "$(dirname "$0")" && pwd)
+exec python3 -I "$here/../../../tools/retest-refused-done"

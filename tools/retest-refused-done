@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""retest-refused-done: re-run the check behind a refused DONE ALREADY (#3886).
+
+A worker that ends "DONE ALREADY" on a card titled "P1 health: NAME failing"
+claims the check NAME passes now. When the claim gate refuses its evidence,
+the router unlabels the card and saves a done row with "refused" in
+worker-flags.jsonl, and the manager has to look (#2076). This job looks
+first: it runs the health check NAME once and decides.
+
+  check passes        route-act verify N OUTPATH (OUTPATH = the worker's kept
+                      output, so the verifier can read the claim)
+  check still fails   note with the failing line, route-act relabel N
+                      (back to worker-ok: a worker fixes it)
+  no such check       note asking for a runnable done-test, relabel N
+  check crashes       nothing changes; one line on stderr; next tick retries
+
+Each handled row gets a later row {"kind": "retested"} in the same file;
+keep-working-on-stop.py then no longer shows the refused row, and this job
+skips it. A refused row of a card that is not a P1 health card is left to
+the manager (remembered in retest-skip.txt, so no card lookup repeats).
+
+Env (tests): ROUTE_FLAGS, ROUTE_OUT, STATE_DIR, RETEST_ACT (route-act),
+RETEST_TITLE_CMD (prints the title of card N), RETEST_CHECK_CMD (run-health-
+checks.py; called with --run NAME: exit 0 pass, 1 fail, 2 + "unknown check"
+on stderr = no such check, else crash), RETEST_TIMEOUT (seconds, 120).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+FLAGS = os.environ.get("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+OUT = os.environ.get("ROUTE_OUT", os.path.join(STATE, "routes"))
+SKIP = os.path.join(STATE, "retest-skip.txt")
+TITLE_RX = re.compile(r"^P1 health: ([A-Za-z0-9._-]+) failing$")
+TIMEOUT = int(os.environ.get("RETEST_TIMEOUT", "120"))
+
+
+def say(text):
+    print("retest-refused-done: " + " ".join(text.split())[:300], file=sys.stderr)
+
+
+def cmd(name, default):
+    return shlex.split(os.environ.get(name) or default)
+
+
+def read_rows():
+    try:
+        lines = open(FLAGS, encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    rows = []
+    for l in lines:
+        try:
+            r = json.loads(l)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            rows.append(r)
+    return rows
+
+
+def pending(rows):
+    """Refused done rows with no later retested row for the same card."""
+    todo = {}
+    for r in rows:
+        c = r.get("card")
+        if r.get("kind") == "done" and r.get("refused"):
+            todo[c] = r
+        elif r.get("kind") == "retested":
+            todo.pop(c, None)
+    return list(todo)
+
+
+def mark_handled(card, verdict):
+    row = json.dumps({"t": int(time.time()), "card": card, "kind": "retested",
+                      "worker": "retest", "text": verdict})
+    with open(FLAGS, "a", encoding="utf-8") as f:
+        f.write(row + "\n")
+
+
+def skipped():
+    try:
+        return set(open(SKIP, encoding="utf-8").read().split())
+    except OSError:
+        return set()
+
+
+def act(*args):
+    r = subprocess.run(cmd("RETEST_ACT", os.path.join(HERE, "route-act")) + [str(a) for a in args],
+                       capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        raise RuntimeError(f"route-act {args[0]} {args[1]} rc={r.returncode}: {r.stderr.strip()[-150:]}")
+
+
+def title_of(card):
+    r = subprocess.run(cmd("RETEST_TITLE_CMD", os.path.join(HERE, "board-card-title")) + [str(card)],
+                       capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        raise RuntimeError(f"title of #{card}: rc={r.returncode}")
+    return r.stdout.strip()
+
+
+def run_check(name):
+    """(verdict, last output line): pass, fail, none (no such check)."""
+    default = os.path.join(ROOT, "modules", "monitoring", "health-checks", "run-health-checks.py")
+    r = subprocess.run(cmd("RETEST_CHECK_CMD", "python3 -I " + shlex.quote(default)) + ["--run", name],
+                       capture_output=True, text=True, timeout=TIMEOUT)
+    lines = [l for l in (r.stdout + "\n" + r.stderr).splitlines() if l.strip()]
+    last = lines[-1].strip() if lines else f"rc={r.returncode}"
+    if r.returncode == 0:
+        return "pass", last
+    if r.returncode == 2 and "unknown check" in r.stderr:
+        return "none", last
+    if r.returncode == 1:
+        return "fail", last
+    raise RuntimeError(f"check {name} crashed: rc={r.returncode}: {last}")
+
+
+def handle(card):
+    title = title_of(card)
+    m = TITLE_RX.match(title)
+    if not m:
+        with open(SKIP, "a", encoding="utf-8") as f:
+            f.write(f"{card}\n")
+        return
+    name = m.group(1)
+    verdict, line = run_check(name)
+    if verdict == "pass":
+        kept = os.path.join(OUT, f"{card}.out").replace(os.path.expanduser("~"), "~")
+        act("verify", card, kept)
+    elif verdict == "fail":
+        act("note", card, f"retest: check {name} still fails: {line}")
+        act("relabel", card)
+    else:
+        act("note", card, f"retest: no runnable check named {name}; the next DONE ALREADY needs "
+                          "a runnable done-test (a check that passes), not only a claim")
+        act("relabel", card)
+    mark_handled(card, verdict)
+
+
+def main():
+    os.makedirs(STATE, exist_ok=True)
+    for card in pending(read_rows()):
+        if str(card) in skipped():
+            continue
+        try:
+            handle(card)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            say(f"#{card}: {e}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
