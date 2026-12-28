@@ -27,11 +27,11 @@ cards = [{"number": 1728, "state": "OPEN", "status": "Now",
           "labels": ["P0"], "title": "P0"}]
 items = [
     {"step": "C1", "title": "first fix (part of #1728)",
-     "files": ["tools/a"], "accept": "alpha test passes"},
+     "files": ["tools/a"], "problem": "p", "found": "f", "approach": "a", "accept": "alpha test passes"},
     {"step": "C2", "title": "second fix",
-     "files": ["tools/b"], "accept": "bravo claim was verified"},
+     "files": ["tools/b"], "problem": "p", "found": "f", "approach": "a", "accept": "bravo claim was verified"},
     {"step": "C3", "title": "third fix",
-     "files": ["tools/c"], "accept": "charlie test passes"},
+     "files": ["tools/c"], "problem": "p", "found": "f", "approach": "a", "accept": "charlie test passes"},
 ]
 for name, v in (("cards.json", cards), ("items.json", items)):
     with open(os.path.join(T, name), "w") as f:
@@ -50,7 +50,7 @@ with open(say, "w") as f:
 os.chmod(say, 0o755)
 rev = os.path.join(T, "rev")
 with open(rev, "w") as f:
-    f.write("#!/bin/sh\ncat >/dev/null\necho 'Plan: no p0-of-1728 card is startable (evidence 1). Draft cards:'\n")
+    f.write("#!/bin/sh\ncat >/dev/null\necho 'Problem: p'\n")
 os.chmod(rev, 0o755)
 env = dict(os.environ, CLAIM_GATE_HOOK="/nonexistent",
            PLANNER_CHAIN="0",  # #3507: single pass here
@@ -173,7 +173,7 @@ for tag, why in (("p0", "#1728 is the p0"), ("shared", "tools/s gone")):
 # #3571: file token and word rules, 5 items
 def five(**kw):
     its = [{"step": f"D{i}", "title": f"fix number{i}",
-            "files": [f"tools/f{i}.sh"], "accept": f"zz{i} runs"}
+            "files": [f"tools/f{i}.sh"], "problem": "p", "found": "f", "approach": "a", "accept": f"zz{i} runs"}
            for i in range(1, 6)]
     for i, v in kw.items():
         its[int(i[1:]) - 1].update(v)
@@ -189,20 +189,20 @@ def dropped(its, why, tag, hit="number3"):
             if k not in r["keys"]] if r["result"] == "posted" else None
 
 
-t5 = five(i3={"accept": "survey_summary.py prints totals"})
+t5 = five(i3={"problem": "p", "found": "f", "approach": "a", "accept": "survey_summary.py prints totals"})
 check(dropped(t5, "survey_summary.py has no source", "tok")
       == ["D3"], "file token held by item 3 only: item 3 marked")
 check(dropped(five(), "tools/f2.sh is gone, f2.sh", "base", "number2")
       == ["D2"], "basename: item 2 marked")
-two = five(i2={"accept": "survey_summary.py a"},
-           i4={"accept": "survey_summary.py b"})
+two = five(i2={"problem": "p", "found": "f", "approach": "a", "accept": "survey_summary.py a"},
+           i4={"problem": "p", "found": "f", "approach": "a", "accept": "survey_summary.py b"})
 check(dropped(two, "survey_summary.py has no source", "two", "number2") == [],
       "token in two items: none marked")
-wd = five(i4={"accept": "totals rounding monthly report"})
+wd = five(i4={"problem": "p", "found": "f", "approach": "a", "accept": "totals rounding monthly report"})
 check(dropped(wd, "rounding monthly totals are unproven", "words", "number4")
       == ["D4"], "three words, double the next: item 4 marked")
-tie = five(i1={"accept": "totals rounding monthly"},
-           i5={"accept": "totals rounding monthly"})
+tie = five(i1={"problem": "p", "found": "f", "approach": "a", "accept": "totals rounding monthly"},
+           i5={"problem": "p", "found": "f", "approach": "a", "accept": "totals rounding monthly"})
 check(dropped(tie, "rounding monthly totals are unproven", "tie",
               "number1") == [], "word tie: none marked")
 
@@ -268,8 +268,8 @@ pst, r = case(items, n_post + 'if [ $n = 1 ]; then\n'
               + refuse('\"C2: second fix\" has no source')
               + 'fi\ncp "$5" @D/posted.md\n', "how3")
 ps = posts("how3")
-check(ps and not any(how_free(t) for t in ps),
-      "no header quoted: every post keeps the How-to-read line")
+check(ps and all(how_free(t) for t in ps),
+      "no header quoted: no post holds the How-to-read line (#3828)")
 
 if not os.environ.get("PRB_MUT"):
     m = subprocess.run(
@@ -319,14 +319,4 @@ if not os.environ.get("PRB_MUT"):
         cwd=D, capture_output=True, text=True, timeout=300)
     check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
           "mutation: drop the file-token rule -> test fails")
-    m = subprocess.run(
-        [os.path.join(D, "tools", "run-mutation"),
-         "modules/runner/start-planner-run",
-         "    out += [how_line()] if how else []",
-         "    out += [how_line()]", "--",
-         "env", "PRB_MUT=1", sys.executable, "-I",
-         "tests/runner/test_planner_refused_batch.py"],
-        cwd=D, capture_output=True, text=True, timeout=300)
-    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
-          "mutation: keep How-to-read after a header refusal -> fails")
 sys.exit(1 if fails else 0)
