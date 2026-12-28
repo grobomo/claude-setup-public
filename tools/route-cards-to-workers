@@ -4398,20 +4398,25 @@ class Router:
 
     def split_map_note(self, n, plan_txt, filed):
         """#3598 (card SF-map of #1728): after a split filed cards from a
-        Plan with numbered "N. Card KEY: TITLE" lines, post one router note
-        on #n mapping each KEY to its card ("KEY -> #N") or "KEY: not filed
-        (twin of #W)". One note per Plan text (STATE/split-map-note.json)."""
+        Plan with numbered "N. KEY: TITLE" or "N. Card KEY: TITLE" lines,
+        post one router note on #n with one row per item: "#N TITLE" or
+        "TITLE: not filed (twin of #W)". #3711: no KEY in a row (the user
+        reads card numbers and titles, a step key means nothing to them).
+        One note per Plan text (STATE/split-map-note.json)."""
         norm = lambda t: " ".join(str(t).lower().split())
         got = {norm(t): v for t, v in filed.items()}
         rows = []
-        for key, title in re.findall(r"(?m)^[ \t]*\d+[.)][ \t]*Card[ \t]+(\S+?):[ \t]*(.+?)[ \t]*$",
-                                    plan_txt or ""):
+        filed_any = False
+        for _key, title in re.findall(
+                r"(?m)^[ \t]*\d+[.)][ \t]*(?:Card[ \t]+)?(\S+?):[ \t]*(.+?)[ \t]*$",
+                plan_txt or ""):
             v = got.get(norm(title))
             if isinstance(v, str):
-                rows.append(f"{key} -> {v}")
+                rows.append(f"{v} {title}")
+                filed_any = True
             elif v:
-                rows.append(f"{key}: not filed (twin of #{v[1]})")
-        if not any(" -> #" in r for r in rows):
+                rows.append(f"{title}: not filed (twin of #{v[1]})")
+        if not filed_any:
             return
         path = os.path.join(env("STATE_DIR", STATE), "split-map-note.json")
         h = hashlib.sha1((plan_txt or "").strip().encode("utf-8", "replace")).hexdigest()[:12]
