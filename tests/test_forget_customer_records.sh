@@ -1,0 +1,50 @@
+#!/bin/bash
+# #3746: tools/forget-customer-records removes one issue's lines from the logs.
+cd "$(dirname "$0")/.." || exit 1
+F=tools/forget-customer-records
+T=$(mktemp -d); trap 'rm -rf "$T" .fcr-test-log' EXIT
+pass=0 fail=0
+ok() { echo "PASS  $1"; pass=$((pass+1)); }
+bad() { echo "FAIL  $1"; fail=$((fail+1)); }
+A="$T/a"; B="$T/b"
+mk() {
+  rm -f "$A" "$B"
+  for i in '#7' '#8' '#77'; do
+    tools/record-terms-acceptance --issue "$i" --log "$A" --line "I accept terms $(sed -n 's/^Version: \(v[^ ]*\).*/\1/p' wiki/legal/terms-and-risks.md)" >/dev/null
+    tools/record-consent-acceptance --profile no-billing --issue "$i" --log "$B" --line "$(tools/render-consent no-billing | tail -1)" >/dev/null
+  done
+}
+mk
+$F --dry-run --issue '#7' --log "$A" --log "$B" >"$T/dry" 2>&1; rc=$?
+[ $rc = 0 ] && [ "$(grep -c '^removed 1 lines from' "$T/dry")" = 2 ] && ok "1 dry-run prints counts" || bad "1 dry-run counts"
+cp "$A" "$T/a0"; cp "$B" "$T/b0"
+$F --dry-run --issue '#7' --log "$A" --log "$B" >/dev/null
+cmp -s "$A" "$T/a0" && cmp -s "$B" "$T/b0" && ok "1 dry-run leaves files the same" || bad "1 dry-run changed files"
+$F --issue '#7' --log "$A" --log "$B" >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && [ "$(grep -c "^removed 1 lines from $T/[ab]\$" "$T/out")" = 2 ] && ok "2 one removed line per log" || bad "2 output: $(cat "$T/out")"
+! grep -q '"issue": "#7"' "$A" "$B" && grep -q '"issue": "#8"' "$A" && grep -q '"issue": "#8"' "$B" \
+  && grep -q '"issue": "#77"' "$A" && ok "3 only #7 gone, #8 and #77 kept" || bad "3 content"
+[ "$(stat -c %a "$A")" = 600 ] && [ "$(stat -c %a "$B")" = 600 ] && ok "3 mode 0600" || bad "3 mode"
+ls "$T" | grep -q forget && bad "3 temp left" || ok "3 no temp left"
+$F --issue '#7' --log "$A" >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -q 'removed 0 lines' "$T/out" && ok "4 no lines: exit 0, removed 0" || bad "4 no lines"
+mk; cp "$A" "$T/a0"; cp "$B" "$T/b0"; ln -s "$B" "$T/link"
+$F --issue '#7' --log "$A" --log "$T/link" >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && cmp -s "$A" "$T/a0" && cmp -s "$B" "$T/b0" && ok "5 symlink: exit 2, nothing changed" || bad "5 symlink"
+cp "$A" .fcr-test-log
+$F --issue '#7' --log "$A" --log .fcr-test-log >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && cmp -s "$A" "$T/a0" && cmp -s .fcr-test-log "$T/a0" && ok "5 in repo: exit 2, nothing changed" || bad "5 in repo"
+$F --issue 'bad issue!' --log "$A" >/dev/null 2>&1; [ $? = 2 ] && ok "6 bad issue exit 2" || bad "6 bad issue"
+$F --log "$A" >/dev/null 2>&1; [ $? = 2 ] && ok "6 no issue exit 2" || bad "6 usage"
+# how-to covers every bold item of "What we keep"
+items=$(awk '/^## What we keep/{f=1;next} /^## /{f=0} f' wiki/legal/terms-and-risks.md | sed -n 's/^- \*\*\([^*]*\)\*\*.*/\1/p')
+[ -n "$items" ] && ok "7 found items in terms page" || bad "7 no items"
+H=wiki/howto/customer-deletion-request.md
+head -3 "$H" | grep -q '^<!-- Index: ' && ok "7 how-to has Index line" || bad "7 index"
+while IFS= read -r it; do
+  blk=$(awk -v it="- **$it**" '$0==it{f=1;next} /^- \*\*|^## /{f=0} f' "$H")
+  echo "$blk" | grep -q 'Check:' && echo "$blk" | grep -q 'Undo:' && ok "7 how-to item: $it" || bad "7 how-to item: $it"
+done <<<"$items"
+grep -q 'tools/forget-customer-records' wiki/legal/README.md && ok "8 legal README lists tool" || bad "8 README"
+grep -q 'tools/forget-customer-records.*tests/test_forget_customer_records.sh' tools/local-tests.d/forget-customer-records-1199.conf && ok "8 conf maps" || bad "8 conf"
+echo "pass=$pass fail=$fail"; [ $fail = 0 ]
