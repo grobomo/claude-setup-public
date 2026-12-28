@@ -44,6 +44,8 @@ if [ "\$1" = remind ] && [ "\$(date -d "\$3" +%s)" -le "\$(date +%s)" ]; then ex
 # "I think:" line, sec.gate2 refuses every say
 if [ "\$1" = say ]; then
   case "\$5" in *"I think:"*) [ -e "$T/sec.gate1" ] && { echo "refused by the evidence gate: guess" >&2; exit 2; } ;; esac
+  # #3645: sec.gate3 refuses a say with the model's answer
+  case "\$5" in *"Answer (Claude"*) [ -e "$T/sec.gate3" ] && { echo "refused by the evidence gate: answer" >&2; exit 2; } ;; esac
   [ -e "$T/sec.gate2" ] && { echo "refused by the evidence gate: guess" >&2; exit 2; }
 fi
 [ -e "$T/sec.refuse" ] && { echo "refused: REFUSEMARK text check" >&2; exit 2; }
@@ -514,6 +516,16 @@ rm -f "$T/st/l1.log"
 iss "How to join the VPN" "where are the steps?"
 run '#9'
 check "W1 shown page: From the wiki + link before the answer" '[ $rc = 0 ] && grep -A1 "^From the wiki: \[wiki/howto/join-the-vpn.md\](https://github.com/o/code/blob/main/wiki/howto/join-the-vpn.md)$" "$T/sec.log" | grep -q "^Answer (Claude will check it):"'
+# #3645: gate refuses the answer: the retry drops it for a fixed line
+echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run the QuickStart.","source":"howto/join-the-vpn.md","priority_why":"users blocked"}' > "$T/answer"
+echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
+touch "$T/sec.gate3"; : > "$T/st/l1.log"
+run '#9'; rm "$T/sec.gate3" "$T/prio.out" "$T/prio.rc"
+awk '/^say\|/{n++} n==2' "$T/sec.log" > "$T/say2"
+check "gate refuses the answer: retry has no model text, fixed line (#3645)" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 2 ] && grep -q "QuickStart" "$T/sec.log" && ! grep -q "QuickStart\|I think:\|Answer (Claude\|From the wiki" "$T/say2" && grep -qx "No proven answer; back to Claude." "$T/say2" && grep -q "\"posted\": true" "$T/st/l1.log"'
+touch "$T/sec.gate2"; : > "$T/st/l1.log"
+run '#9'; rm "$T/sec.gate2"
+check "answer refused twice: exit 1, posted false (#3645)" '[ $rc = 1 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 2 ] && tail -1 "$T/st/l1.log" | grep -q "\"posted\": false"'
 check "W2 prompt asks for the source page" 'grep -q "\"source\"" "$T/args"'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run it.","source":"howto/made-up.md"}' > "$T/answer"
 run '#9'
