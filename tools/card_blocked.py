@@ -27,6 +27,29 @@ def card_of(title):
     return m.group(1) if m else ""
 
 
+def pinned_to(card):
+    """Worker name pinned to CARD (STATE_DIR/PIN/WORKER, written by
+    tools/pin-worker), or "". The user pinned it on purpose, so the
+    blocked label must not hold that worker's PRs. A missing dir, an
+    unreadable file or one that is not a card number counts as no
+    pin (the card stays held)."""
+    d = os.path.join(os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME")
+        or os.path.expanduser("~/.local/state"), "claude-setup"), "PIN")
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return ""
+    for w in names:
+        try:
+            with open(os.path.join(d, w)) as f:
+                if f.read().strip().lstrip("#") == str(card):
+                    return w
+        except (OSError, ValueError):
+            pass
+    return ""
+
+
 def _gh(gh, *a):
     try:
         r = subprocess.run([gh, *a], capture_output=True, text=True,
@@ -55,15 +78,17 @@ def refusal(title, gh="gh"):
         names = {str(x["name"]) for x in json.loads(out)}
     except (ValueError, TypeError, KeyError):
         return f"card #{card}: cannot read its labels (fail closed)"
-    if LABEL in names:
+    if LABEL in names and not pinned_to(card):
         return f"card #{card} is blocked, not merged"
     return ""
 
 
-def blocked_cards(gh="gh"):
+def blocked_cards(gh="gh", pinned=None):
     """Set of card numbers (str) labelled blocked, one gh call; None
     when it cannot be read (the sweep then skips nothing: the merge
-    tools still refuse on their own)."""
+    tools still refuse on their own). A blocked card a worker is
+    pinned to is left out; if PINNED is a dict it gets {card: worker}
+    for those, so the caller can log them."""
     repo = board_repo.board_repo()
     if not repo:
         return None
@@ -72,6 +97,13 @@ def blocked_cards(gh="gh"):
     try:
         if rc:
             raise ValueError(rc)
-        return {str(c["number"]) for c in json.loads(out)}
+        cards = {str(c["number"]) for c in json.loads(out)}
     except (ValueError, TypeError, KeyError):
         return None
+    for c in sorted(cards):
+        w = pinned_to(c)
+        if w:
+            cards.discard(c)
+            if pinned is not None:
+                pinned[c] = w
+    return cards
