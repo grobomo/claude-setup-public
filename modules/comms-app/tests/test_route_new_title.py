@@ -96,12 +96,12 @@ if not m:
 TOKEN = m.group(1)
 
 
-def turn(mode):
+def turn(mode, sid=""):
     for f in ("calls", "queued"):
         if os.path.exists(os.path.join(T, f)):
             os.remove(os.path.join(T, f))
     open(os.path.join(T, "mode"), "w").write(mode)
-    code, res = post("/api/chat", {"text": "please add dark mode", "sid": "", "token": TOKEN})
+    code, res = post("/api/chat", {"text": "please add dark mode", "sid": sid, "token": TOKEN})
     calls = [json.loads(x) for x in open(os.path.join(T, "calls"))]
     q = [json.loads(x) for x in open(os.path.join(T, "queued"))] if os.path.exists(os.path.join(T, "queued")) else []
     return code, res, calls, q
@@ -126,5 +126,32 @@ check("still no Title: queued anyway", len(calls) == 2 and len(q) == 1, (len(cal
 time.sleep(0.3)
 check("server log names route: new without Title", "route: new without Title" in open(LOG).read(),
       open(LOG).read()[-400:])
+
+# #3888: recent.md lists each request routed from this chat with its state.
+import sqlite3
+SID = "11111111-2222-3333-4444-555555555555"
+db = sqlite3.connect(os.path.join(T, "st", "secretary.db"))
+db.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, status TEXT, note TEXT, title TEXT)")
+db.commit()
+
+
+def recent_after(status, note):
+    db.execute("DELETE FROM items")
+    if status:
+        db.execute("INSERT INTO items VALUES (7, ?, ?, 'chat (new issue?): dark mode')", (status, note))
+    db.commit()
+    turn("title", SID)
+    t = open(os.path.join(T, "rec", "recent.md")).read()
+    return t.split("Requests routed from this chat", 1)[-1]
+
+
+for status, note, want in [("", "", "- item 7: waiting"),
+                           ("pending", "", "item 7 chat (new issue?): dark mode: waiting"),
+                           ("done", "#42 replied there", ": answered on #42"),
+                           ("done", "filed new card #99", ": card #99 filed"),
+                           ("done", "not needed, user said so", ": closed: not needed, user said so")]:
+    got = recent_after(status, note)
+    check("recent.md request state: " + want.strip(": "), want in got, got[:300])
+check("recent.md lists the request once", got.count("item 7") == 1, got[:300])
 print("failed", len(fails))
 sys.exit(1 if fails else 0)
