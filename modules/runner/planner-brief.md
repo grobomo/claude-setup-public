@@ -41,7 +41,9 @@ Claim gate (#1607, #3367; lesson 1728-claims-the-gate-can-check):
 the title and accept text are posted through the evidence gate, and
 a refused post is lost. In those fields:
 - A fact quotes a whole line with its path:line, e.g.
-  "tools/x:12 says: ...". Otherwise write it as "I think ...".
+  "tools/x:12 says: ...". Any other claim is dropped (#3641, decision
+  0252): never hedge it. An unknown is written as
+  "Not checked: X; test: Y".
 - No bare claims about board state ("no card is startable", "the
   router is idle"): the gate cannot check them.
 - No "it" or "this" for a thing named in an earlier sentence.

@@ -26,7 +26,7 @@ EOF2
 cat > "$T/rev" <<'EOF2'
 #!/bin/sh
 cat > /dev/null
-echo "Plan: I think B1 is next."
+echo "Plan: B1 is next."
 EOF2
 chmod +x "$T/say" "$T/rev"
 go() {  # $1 = how many posts the fake refuses
@@ -45,7 +45,7 @@ res() { tail -1 "$T/ps/planner-ticks.jsonl" | python3 -c \
 go 1
 [ "$(res)" = posted ] && ok "(a) refused once -> posted" \
   || no "(a) refused once -> posted: $(res)"
-grep -q 'I think B1' "$T/posted.md" 2>/dev/null \
+grep -q "B1 is next" "$T/posted.md" 2>/dev/null \
   && ok "(a) revised text posted" || no "(a) revised text posted"
 grep -q '^Evidence:' "$T/posted.md" 2>/dev/null \
   && ok "(a) revised post has Evidence" || no "(a) Evidence"
