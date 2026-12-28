@@ -521,9 +521,39 @@ def plan_of(comments, owner):
 PLANNER_PLAN = "[L4 planner] Plan:"  # #3021: the planner's draft cards
 
 
-def planner_draft(comments, owner):
+def plan_log_comments(n):
+    """#3674: comments of card n's plan-log issue (STATE_DIR/plan-log.json),
+    [] when there is none or the read fails."""
+    try:
+        with open(os.path.join(os.environ.get("STATE_DIR") or STATE, "plan-log.json"),
+                  encoding="utf-8") as f:
+            v = int(json.load(f).get(str(n)) or 0)
+        if not v:
+            return []
+        return json.loads(gh("issue", "view", str(v), "-R", card_repo(n),
+                             "--json", "comments")).get("comments") or []
+    except (OSError, ValueError, TypeError, AttributeError, SystemExit):
+        return []
+
+
+def planner_draft(comments, owner, log_comments=None):
     """#3021: text of the newest planner Plan comment when it is newer
-    than the newest manager Plan (or no manager Plan exists), else None."""
+    than the newest manager Plan (or no manager Plan exists), else None.
+    #3674: the newest planner Plan of the plan-log issue (log_comments)
+    comes first; a manager Plan on the card made after it (createdAt)
+    wins."""
+    for c in reversed(log_comments or []):
+        body = c.get("body") or ""
+        if (c.get("author") or {}).get("login") == owner and body.startswith(PLANNER_PLAN):
+            t = c.get("createdAt") or ""
+            for m in comments:
+                mb = m.get("body") or ""
+                if ((m.get("author") or {}).get("login") == owner
+                        and mb.startswith((PLAN, MARK4 + PLAN[len(MARK):]))
+                        and not mb.startswith(PLANNER_PLAN)
+                        and (m.get("createdAt") or "") > t):
+                    return None
+            return body[len("[L4 planner] "):]
     heads = (PLAN, MARK4 + PLAN[len(MARK):])
     last = {"p": -1, "m": -1}
     for i, c in enumerate(comments):
@@ -931,7 +961,7 @@ def split_prompt(worker, n, k):
     data = f"Card #{n} title: {issue.get('title', '')}\n\nCard body:\n{issue.get('body', '')}\n"
     if plan:
         data += f"\n{plan[0]}:\n{plan[1]}\n"
-    draft = planner_draft(issue.get("comments", []), owner)
+    draft = planner_draft(issue.get("comments", []), owner, plan_log_comments(n))
     if draft:
         data += f"\nPlanner draft cards (not reviewed by the manager):\n{draft}\n"
     data += "\nIn progress (p0-of-%s, Now or Queued; files of its open PR):\n" % n
