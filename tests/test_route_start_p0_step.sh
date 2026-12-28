@@ -24,7 +24,8 @@ export GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" ROUTE_BOARD=true \
   AS_WORKER=$T/bin/aw ROUTE_SCOPE="" ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st PLANNER_STATE_DIR=$T/pst \
   P0_STEP_FEED=$T/feed P0_STEP_CLAIMS=$T/claims P0_STEP_TICKS=$T/ticks \
   SECRETARY_DB=$T/none.db
-rs() { rm -f "$T/ro/split-9.prompt"; python3 -I "$ROOT/tools/route-start" "$1" --split 9 2 2>&1; cat "$T/ro/split-9.prompt" 2>/dev/null; }
+# Old cases use MAX 1: one key per run, as before #3787.
+rs() { rm -f "$T/ro/split-9.prompt"; python3 -I "$ROOT/tools/route-start" "$1" --split 9 "${2:-1}" 2>&1; cat "$T/ro/split-9.prompt" 2>/dev/null; }
 keyof() { echo "$1" | sed -n 's/^Your step key: \([^ ]*\) .*/\1/p'; }
 
 o1=$(rs claude2); o2=$(rs claude3)
@@ -106,5 +107,23 @@ rm -f "$T/nodraft"
 echo '{"key":"dl-z1","kind":"delegate","title":"","fact":""}' > "$T/zfeed"; : > "$T/claims"
 out=$(P0_STEP_FEED=$T/zfeed rs claude2); rc=$?
 check "18 empty title and fact: no key line, split runs" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && ! echo "$out" | grep -q "^Request:" && echo "$out" | grep -q "DATA-"'
+# #3787: up to N = min(MAX, P0_STEP_KEYS_MAX, 3) keys per split run
+for i in 1 2 3 4 5; do echo "{\"key\":\"dl-n$i\",\"kind\":\"delegate\",\"title\":\"T$i\",\"fact\":\"F$i\"}"; done > "$T/nfeed"
+keys() { echo "$1" | sed -n 's/^Your step key: \([^ ]*\) .*/\1/p' | sort -u | wc -l; }
+rows() { grep -c '"worker": "claude2"' "$T/claims"; }
+: > "$T/claims"; rm -f "$T/claims.counts"
+out=$(P0_STEP_FEED=$T/nfeed rs claude2 8)
+check "19 5 free keys, MAX 8: 3 keys, each with its Request, 3 claim rows" '[ "$(keys "$out")" = 3 ] && [ "$(rows)" = 3 ] && ok=1 && for k in $(echo "$out" | sed -n "s/^Your step key: \(dl-n[0-9]\) .*/\1/p"); do i=${k#dl-n}; echo "$out" | grep "^Your step key: $k " | grep -qF "Request: T$i F$i -- Build" || ok=0; done && [ $ok = 1 ] && echo "$out" | grep -q "Your step keys (#3787, decision 0249): 3. First file the Planner draft"'
+: > "$T/claims"; rm -f "$T/claims.counts"
+out=$(P0_STEP_FEED=$T/nfeed rs claude2 2)
+check "20 MAX 2: 2 keys, 2 claim rows" '[ "$(keys "$out")" = 2 ] && [ "$(rows)" = 2 ]'
+head -1 "$T/nfeed" > "$T/n1feed"; : > "$T/claims"; rm -f "$T/claims.counts"
+out=$(P0_STEP_FEED=$T/n1feed rs claude2 8)
+check "21 1 free key: 1 key, old one-key line" '[ "$(keys "$out")" = 1 ] && [ "$(rows)" = 1 ] && echo "$out" | grep -q "First file the Planner draft cards above.*for this key only"'
+: > "$T/claims"; rm -f "$T/claims.counts"
+out=$(P0_STEP_KEYS_MAX=1 P0_STEP_FEED=$T/nfeed rs claude2 8)
+check "22 P0_STEP_KEYS_MAX=1: 1 key" '[ "$(keys "$out")" = 1 ] && [ "$(rows)" = 1 ]'
+out=$(P0_STEP_FEED=$T/gone rs claude2 8); rc=$?
+check "23 no feed, MAX 8: old prompt, no key line" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && echo "$out" | grep -q "DATA-"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -1031,29 +1031,42 @@ def p0_step_request(key):
     return ""
 
 
-def p0_step_key(worker):
-    """#3556 (part of #1728, decision 0249 a): one free delegate step key
-    for this split run, from modules/runner/p0_step.py (claims under a
-    lock, so two runs never get the same key). Fail open: no feed, no
-    free key or any error gives "" and the split runs as before."""
+def p0_step_keys_max(mx):
+    """#3787: N = min(MAX of --split CARD MAX, env P0_STEP_KEYS_MAX
+    (default 3)), at least 1. A bad env value counts as 3."""
+    try:
+        env = int(os.environ.get("P0_STEP_KEYS_MAX") or "3")
+    except ValueError:
+        env = 3
+    return max(1, min(int(mx), env))
+
+
+def p0_step_keys(worker, n=1):
+    """#3556 (part of #1728, decision 0249 a): up to n (#3787) free
+    delegate step keys for this split run, from
+    modules/runner/p0_step.py (claims under a lock, so two runs never
+    get the same key; the worker is named n times, so one claim row
+    per key). Fail open: no feed, no free key or any error gives []
+    and the split runs as before."""
     d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
     feed = os.environ.get("P0_STEP_FEED") or feed_from_path_file() or os.path.join(d, "planner-feed.jsonl")
     if not os.path.exists(feed):
-        return ""
+        return []
     env = dict(os.environ)
     env.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
     env.setdefault("P0_STEP_TICKS", os.path.join(d, "planner-ticks.jsonl"))
     try:
         r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
-                            "pick", "--workers", worker, "--feed", feed] + main_log_args(),
+                            "pick", "--workers", ",".join([worker] * n), "--feed", feed] + main_log_args(),
                            capture_output=True, text=True, timeout=20, env=env)
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return []
+    keys = []
     for ln in r.stdout.splitlines():
         w, _, k = ln.partition(" ")
-        if r.returncode == 0 and w == worker and re.fullmatch(r"[A-Za-z0-9_.:-]+", k):
-            return k
-    return ""
+        if r.returncode == 0 and w == worker and re.fullmatch(r"[A-Za-z0-9_.:-]+", k) and k not in keys:
+            keys.append(k)
+    return keys[:n]
 
 
 P0_STEP_LINE = """
@@ -1062,6 +1075,13 @@ Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this 
 
 P0_STEP_DRAFT_LINE = """
 Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). Other keys belong to the other split runs; do not file cards for them.
+"""
+
+P0_STEP_MULTI_HEAD = """
+Your step keys (#3787, decision 0249): {count}. {first}File one card per key below: end each card's body with "Why: planner draft KEY" for its own key. Other keys belong to the other split runs; do not file cards for them.
+"""
+
+P0_STEP_MULTI_LINE = """Your step key: {key} (#3787). Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718).
 """
 
 
@@ -1275,11 +1295,16 @@ def main(a):
         if outbox_wait(n):  # #2497: a Plan post in flight; read it next tick
             die(f"waiting: outbox has a post for #{n}", 4)
         text = split_prompt(worker, n, a[2])
-        key = p0_step_key(worker)  # #3556: after the outbox check, so no claim is wasted
-        req = p0_step_request(key) if key else ""
-        if req:
-            has_draft = "Planner draft cards (not reviewed by the manager):" in text
-            text += (P0_STEP_DRAFT_LINE if has_draft else P0_STEP_LINE).format(key=key, req=req)
+        # #3556: after the outbox check, so no claim is wasted; #3787: up to N keys
+        reqs = [(k, p0_step_request(k)) for k in p0_step_keys(worker, p0_step_keys_max(a[2]))]
+        reqs = [(k, r) for k, r in reqs if r]
+        has_draft = "Planner draft cards (not reviewed by the manager):" in text
+        if len(reqs) == 1:
+            text += (P0_STEP_DRAFT_LINE if has_draft else P0_STEP_LINE).format(key=reqs[0][0], req=reqs[0][1])
+        elif reqs:
+            first = "First file the Planner draft cards above, as the rules say. Then: " if has_draft else ""
+            text += P0_STEP_MULTI_HEAD.format(count=len(reqs), first=first)
+            text += "".join(P0_STEP_MULTI_LINE.format(key=k, req=r) for k, r in reqs)
         for f in MAIN_LOGS:  # #3578: temp main-log files
             try:
                 os.unlink(f)
