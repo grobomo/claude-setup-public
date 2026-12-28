@@ -17,3 +17,13 @@ All pages here are drafts that need a lawyer before use with real customers.
 - Decision: [0112](../decisions/0112-consent-template-and-profiles.md).
 
 Other pages: [terms and risks](terms-and-risks.md).
+
+## Customer how-tos (#1199)
+Every page below is reached from here; `tests/test_customer_howtos_linked.sh` fails when one is left out.
+- [Quickstart](../howto/customer-quickstart.md): the customer's own guide.
+- [Setup issue](../howto/customer-setup-issue.md): the private issue and the acceptance records.
+- [Assisted console run](../howto/assisted-console-run.md): the survey and change sessions, step by step.
+- [Console provider profile](../howto/console-provider-profile.md): write and check a provider's profile.
+- [Undo an assisted session](../howto/customer-undo-assisted-session.md): what the customer removes afterwards.
+- [Deletion request](../howto/customer-deletion-request.md): delete one customer's records.
+
