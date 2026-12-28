@@ -99,5 +99,24 @@ two "not-twin #11, #12"
 chk "N2 both named: two adds" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 2 ]'
 two "not-twin"
 chk "N3 bare not-twin: two adds" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 2 ]'
+# #3766: kept twins as strings ('11', '12') and one int twin
+str2() { rm -rf "$T/proc"/*; : >"$T/board.log"
+  echo '[{"head":"H","title":"A (part of #9)","twin":"11","body":"b","labs":[],"t":'"$(date +%s)"'},{"head":"H","title":"B (part of #9)","twin":"12","body":"b","labs":[],"t":'"$(date +%s)"'}]' >"$STATE_DIR/twin-refused.json"
+  echo "$1" >"$T/answer"; python3 -I "$S" >>"$T/run.log" 2>&1; }
+str2 "not-twin #11"
+chk "S1 string twin named: one add #11" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 1 ] && grep -q -- "--not-twin #11" "$T/board.log"'
+chk "S1b string twin #12 dropped" '! grep -q -- "--not-twin #12" "$T/board.log" && ! grep -q "\"12\"" "$STATE_DIR/twin-refused.json"'
+str2 "not-twin #11, #12"
+chk "S2 both string twins named: two adds" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 2 ]'
+str2 "not-twin"
+chk "S3 bare not-twin: two string rows re-filed" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 2 ]'
+rm -rf "$T/proc"/*; : >"$T/board.log"
+echo '[{"head":"H","title":"A (part of #9)","twin":"x","body":"b","labs":[],"t":'"$(date +%s)"'}]' >"$STATE_DIR/twin-refused.json"
+echo "not-twin #11" >"$T/answer"; python3 -I "$S" >>"$T/run.log" 2>&1
+chk "S4 non-number twin: old drop path" '! grep -q -- "--not-twin" "$T/board.log" && grep -q "twin: drop A (part of #9) (not-twin names" "$T/run.log"'
+rm -rf "$T/proc"/*; : >"$T/board.log"
+echo '[{"head":"H","title":"A (part of #9)","twin":11,"body":"b","labs":[],"t":'"$(date +%s)"'}]' >"$STATE_DIR/twin-refused.json"
+echo "not-twin #11" >"$T/answer"; python3 -I "$S" >>"$T/run.log" 2>&1
+chk "S5 int twin named: one add" '[ "$(grep -c -- "--not-twin #11" "$T/board.log")" = 1 ]'
 rm -f "$T/answer"
 echo "passed $P failed $F"; [ "$F" = 0 ]
