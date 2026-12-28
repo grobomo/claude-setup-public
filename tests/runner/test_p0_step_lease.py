@@ -2,6 +2,7 @@
 """An expired P0 claim frees its key and is dropped (#3651, part of #1728)."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -18,6 +19,13 @@ def lines(path):
 
 def main():
     d = tempfile.mkdtemp()
+    try:
+        return run(d)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def run(d):
     feed = os.path.join(d, "feed.jsonl")
     claims = os.path.join(d, "claims.jsonl")
     now = time.time()
