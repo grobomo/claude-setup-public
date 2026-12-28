@@ -134,7 +134,7 @@ unset PAIN_CTL_DIR PAIN_ROUTE_DONE
 db "DELETE FROM routes;"; echo '{"ended":["0:1"],"at":'"$(date +%s)"'}' >"$S"
 echo "case c-7" >"$PAIN_ROUTE_DIR/route-now.req"
 cp "$PAIN_ROUTE_DIR/route-now.req" "$T/private/ctl/"
-DONE=$T/state/pain/route-now.done
+export DONE=$T/state/pain/route-now.done
 OUT=$(flock "$ROUTE_DB.lock" "$R" 2>&1); export RC=$?
 chk "T19 request, lock held: no pass, request kept, no done" '[ $RC = 0 ] && grep -q "lock held" <<<"$OUT" && [ "$(passes)" = 0 ] && [ -f "$PAIN_ROUTE_DIR/route-now.req" ] && [ ! -e "$DONE" ]'
 OUT=$("$R" 2>&1)
