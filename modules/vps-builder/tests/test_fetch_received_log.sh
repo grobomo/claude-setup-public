@@ -75,6 +75,24 @@ ck "symlink OUT exits 2" rc_is $rc 2
 ck "symlink OUT writes nothing" none "$T/victim*"
 ck "ssh not called for OUT errors" nocall
 
+# OUT inside the repo tree (#3883): plain path, then via a symlinked dir.
+: > "$FAKE_ARGV"
+msg=$("$S" USER@LOG-HOST "$R" "$PWD/inrepo-fetch.out" 2>&1); rc=$?
+ck "in-repo OUT exits 2" rc_is $rc 2
+ck "in-repo OUT says why" grep -q 'OUT is inside the repo tree' <<<"$msg"
+ck "in-repo OUT writes nothing" none "$PWD/inrepo-fetch.out*"
+ck "in-repo OUT never calls ssh" nocall
+ln -s "$PWD" "$T/repolink"
+msg=$("$S" USER@LOG-HOST "$R" "$T/repolink/inrepo-fetch.out" 2>&1); rc=$?
+ck "symlinked-dir OUT exits 2" rc_is $rc 2
+ck "symlinked-dir OUT says why" grep -q 'OUT is inside the repo tree' <<<"$msg"
+ck "symlinked-dir OUT writes nothing" none "$PWD/inrepo-fetch.out*"
+ck "symlinked-dir OUT never calls ssh" nocall
+out=$("$S" USER@LOG-HOST "$R" "$T/outside.out"); rc=$?
+ck "outside-repo OUT still works" rc_is $rc 0
+ck "outside-repo OUT written" n_lines "$T/outside.out" 3
+: > "$FAKE_ARGV"
+
 FAKE_RC=255 "$S" USER@LOG-HOST "$R" "$T/o3" 2>/dev/null; rc=$?
 ck "ssh 255 exits 1" rc_is $rc 1
 ck "ssh 255 leaves no OUT" none "$T/o3*"

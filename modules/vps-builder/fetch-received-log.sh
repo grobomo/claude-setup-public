@@ -4,13 +4,15 @@
 # Usage: fetch-received-log.sh TARGET REMOTE_FILE OUT
 #   TARGET       ssh destination, e.g. USER@LOG-HOST (placeholder here)
 #   REMOTE_FILE  a file under /var/log/remote/ on the log host
-#   OUT          new local file (mode 0600); must not exist
+#   OUT          new local file (mode 0600); must not exist and must
+#                not resolve inside the repo tree (symlinks followed)
 # Prints one line: "fetched N console-runner lines". Then:
 #   python3 -I modules/console-runner/log_sender.py check \
 #       --local actions.jsonl --received OUT
 # Only the console-runner lines are kept; other tags (other hosts'
 # data) never reach OUT. Exit: 0 ok, 2 bad input (nothing run,
-# nothing written), 1 ssh failed or no console-runner line (no OUT).
+# nothing written; an OUT inside the repo tree is refused with
+# "OUT is inside the repo tree", #3883), 1 ssh failed or no console-runner line (no OUT).
 set -eu
 
 die() { echo "fetch-received-log: $*" >&2; exit 2; }
@@ -26,6 +28,13 @@ esac
 case $remote in *..*) die "REMOTE_FILE must not hold '..'" ;; esac
 printf '%s' "$remote" | grep -Eqx '/[A-Za-z0-9_./-]+' ||
     die "REMOTE_FILE has characters outside A-Za-z0-9_./-"
+# Received syslog holds other hosts' data: never inside the repo tree,
+# even through a symlinked directory (same rule as export_session.py).
+repo=$(realpath -- "$(dirname -- "$0")/../..")
+real=$(realpath -m -- "$out") || die "cannot resolve OUT"
+case $real/ in
+"$repo"/*) die "OUT is inside the repo tree: $out" ;;
+esac
 if [ -e "$out" ] || [ -L "$out" ]; then
     die "OUT exists (or is a symlink): $out"
 fi
