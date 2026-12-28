@@ -143,5 +143,8 @@ check "38 #1631 ensure fails: falls back to clearing, rc 0" '[ $rc -eq 0 ]'
 printf '#!/bin/sh\n[ "$1" = admin-log ] && sleep 60\n[ "$1" = ensure ] && echo 77\nexit 0\n' > "$T/board3"; chmod +x "$T/board3"
 t0=$(date +%s); BOARD_CMD=$T/board3 run ""
 check "39 #1631 a hanging admin-log never blocks doing" '[ $rc -eq 0 ] && [ $(( $(date +%s) - t0 )) -lt 15 ]'
+run ""
+waitlog admin-close
+check "40 #1631 day rollover: doing runs admin-close for today's card" 'grep -qx "admin-close 77" "$CALLS"'
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]

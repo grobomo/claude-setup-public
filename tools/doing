@@ -72,7 +72,9 @@ if [ -n "$B" ] && { [ -z "$T" ] || [ "${T%% *}" = admin ]; }; then
     N=$(timeout 20 "$B" ensure "$TITLE" 2>/dev/null </dev/null)
     case $N in *[!0-9]*|"") ;; *)
       T="#$N $TITLE"
-      ( timeout -k 2 20 "$B" admin-log "$N" "${AT:-(no text)}" >/dev/null 2>&1 </dev/null & ) ;;
+      # old days' admin cards go to Done by the mover (board admin-close)
+      ( { timeout -k 2 20 "$B" admin-log "$N" "${AT:-(no text)}"
+          timeout -k 2 20 "$B" admin-close "$N"; } >/dev/null 2>&1 </dev/null & ) ;;
     esac ;;
   esac
 fi

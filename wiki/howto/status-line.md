@@ -23,8 +23,9 @@ the card by exact title or opens it once with label `manager`
 "- HH:MM TZ TEXT" in the card body (`board admin-log`: a body
 edit, no comment; newest 60 kept; background, 20 s cap).
 restart-claude-work.sh and start-claude-work.sh call it.
-Not done: closing yesterday's card (sync-now moves it back to
-Queued; the board lint shows it) - a follow-up.
+Each call then runs `board admin-close N`: every other open
+"Manager admin ..." card (yesterday's) goes to Done through the
+normal mover, so one admin card stays open.
 
 ## Two parts, two writers
 

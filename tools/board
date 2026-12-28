@@ -24,6 +24,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     a Queued card without them: 4
   board admin-log N "TEXT"          #1631: append "- HH:MM TZ TEXT" to the body of the daily
                                     admin card #N (body edit, no comment); keeps the last 60
+  board admin-close N               #1631: move every other open "Manager admin ..." card
+                                    to Done (the daily rollover; doing runs it)
   board ensure "TITLE"              #417: print the number of the open card
                                     titled exactly TITLE; none: add it to
                                     Queued first; #598: never a Verify, Parked, Waiting card (tools/doing: a task line
@@ -1704,6 +1706,24 @@ def admin_log(number, text, now=None):
     gh("issue", "edit", number, "-R", repo, "--body", out)
 
 
+ADMIN_PREFIX = "Manager admin "
+
+
+def admin_close(b, keep):
+    """#1631 step 4: the first call on a new date: every other open admin card
+    ("Manager admin YYYY-MM-DD", not #keep) goes to Done through the normal
+    mover (#831), not by hand. The card is a log nobody verifies, so the move
+    carries user_asked (no Verify wait). Returns the numbers closed."""
+    done = []
+    for i in b.items():
+        n = i.get("content", {}).get("number")
+        if n and n != int(keep) and (i.get("title") or "").startswith(ADMIN_PREFIX) \
+                and i.get("state") == "OPEN" and i.get("status") != "Done":
+            b.move(n, "Done", user_asked=True)
+            done.append(n)
+    return done
+
+
 def manager_labels():
     """#901, #990: opt-out routing (#838): an unlabelled Queued card is
     the workers'. A card the manager's own tools put on the board opts
@@ -2795,6 +2815,8 @@ def main(a):
         b.add(pos[0], pos[1], body, labels, manager=ADD_MANAGER)
     elif cmd == "admin-log" and len(a) == 3 and a[1].lstrip("#").isdigit() and a[2].strip():
         admin_log(a[1].lstrip("#"), a[2])
+    elif cmd == "admin-close" and len(a) == 2 and a[1].lstrip("#").isdigit():
+        admin_close(b, a[1].lstrip("#"))
     elif cmd == "ensure" and len(a) == 2 and a[1].strip():
         b.ensure(a[1])
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():
