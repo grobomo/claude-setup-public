@@ -12,6 +12,7 @@ One bullet per file or folder here.
 - `facts.py`: page facts at 390x844 (phase 1 below).
 - `file-ux-cards.py`: files findings as cards (Files above).
 - `flows.py`: walks the flows and saves findings (Flows below).
+- `tasks.py`: user-task test, random taps, audit notes (Tasks below).
 - `run-ux-walker-agent.py`: the LLM step on a folder of screenshots.
 - `tests/`: the Python tests named in each section.
 
@@ -216,3 +217,7 @@ four views is one card.
   under `CHECK_MIN_MB` (800), checked by the tool and again by flows.py.
 - Test: `tests/test_flows.py` (stub page; the real walk needs the
   browser container and was skipped here for RAM).
+
+## Tasks: tasks.py (#3331)
+
+`tasks.py BASE_URL OUT_DIR [SEED]` does what a user came to do, not only page checks. Each task in `TASKS` has a plan, an expected result and `max_clicks`; the run records the actual result, timed steps and taps in `OUT_DIR/notes.jsonl` (one line per task, the audit trail). Findings (`findings.json`, input of `file-ux-cards.py`): a task that cannot finish (`flow`), a step over `TASKS_SLOW_MS` (1500), more taps than `max_clicks`, and a console error during the random walk (25 seeded random taps, posts blocked; the same SEED repeats them). A new task is one new entry in `TASKS`. Tests: `python3 -I tests/test_tasks.py`. The browser run: `tools/check-comms-app-browser --run $F/tasks.py DIR`; not run on the worker host (no Playwright), so the first live run is unproven.
