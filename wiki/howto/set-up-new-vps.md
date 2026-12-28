@@ -20,7 +20,8 @@ public repo, `NAME` = the server name from step 1.
     P=claude-setup-public/main/keys
     A=~/.ssh/authorized_keys
     mkdir -p -m 700 ~/.ssh
-    curl -fsS https://$G/$P/$N.pub >>$A
+    U=https://$G/$P/$N.pub
+    curl -fsS $U >>$A
     chmod 600 $A
 
 Check: `tail -1 $A` shows a line starting `ssh-ed25519`. Then tell
@@ -37,6 +38,59 @@ Claude the server's IP.
 Dry run first (`--check --diff`: shows every change, makes none),
 then the real run, one component at a time if needed (`--tags`).
 Proof: the OpenSCAP CIS scan before and after.
+
+## 5. Claude on the VPS itself
+Use this part when the Claude that builds is the customer's own
+Claude, running on the VPS it sets up. Skip steps 1 and 2: there is
+no `keys/NAME.pub` and no root login, because Claude is already
+logged in as a normal user in `wheel`. Steps 3 and 4 are replaced by
+the steps below. Each step has a Check and an Undo.
+`V` = the pinned commit the quickstart names, never `main`.
+
+### 5a. Get the builder at the pinned version
+    V=COMMIT
+    A=https://codeload.github.com
+    B=OWNER/claude-setup-public
+    mkdir -p ~/vb
+    cd ~/vb
+    curl -fsSLO $A/$B/tar.gz/$V
+    tar -xzf $V
+
+Check: `ls ~/vb` shows the file `$V` and one directory.
+Undo: `rm -rf ~/vb`.
+
+### 5b. Install the tools and point the inventory at this host
+    sudo dnf -y install ansible-core
+    I=~/.config/claude-setup
+    F=$I/vps-inventory.yml
+    mkdir -p $I
+    cd ~/vb/*/modules/vps-builder
+    cp inventory.example.yml $F
+
+Then edit the copy: host `localhost`, `ansible_connection: local`,
+`ansible_user` your own login (not root), `vps_admin_user` yourself.
+Check: `ansible --version` prints a version.
+Undo: `sudo dnf -y remove ansible-core`, then `rm -rf $I`.
+
+### 5c. Dry run
+    cd ~/vb/*/modules/vps-builder
+    A=ansible-playbook
+    $A site.yml --check --diff
+
+Read every change it lists. It makes none.
+Check: the last line (`PLAY RECAP`) shows `failed=0`.
+Undo: nothing to undo, the dry run changes nothing.
+
+### 5d. Real run
+Only after the dry run is clean and you have read it. Keep this
+session open until it ends: the run changes how you log in.
+
+    $A site.yml
+
+Check: run 5c again; it shows `changed=0`.
+Undo: one component at a time, with its role's undo in the
+[vps-builder README](../../modules/vps-builder/README.md); a full
+rebuild from the provider's image is the last resort.
 
 ## If the host key changes later
 Stop. A reinstall makes new host keys; so does someone else

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# #3736: set-up-new-vps guide checks (part for Claude on the VPS).
+# Usage: bash tests/test_set_up_new_vps_doc.sh [GUIDE]
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+G=${1:-$D/wiki/howto/set-up-new-vps.md}
+f=0
+bad() { echo "FAIL $1"; f=1; }
+grep -q '^## 5\. Claude on the VPS itself' "$G" || bad "no on-VPS part"
+grep -qi 'skip steps 1 and 2' "$G" || bad "does not skip steps 1 and 2"
+grep -qF 'keys/NAME.pub' "$G" || bad "no keys/NAME.pub mention"
+grep -qi 'root login' "$G" || bad "no root login mention"
+# the part: each ### step has a Check: and an Undo: line
+part=$(awk '/^## 5\./{p=1;next} /^## /{p=0} p' "$G")
+echo "$part" | awk 'function chk(){if(s&&!(c&&u))print "FAIL step lacks Check/Undo: " s}
+  /^### /{chk(); s=$0;c=u=0} /^Check:/{c=1} /^Undo:/{u=1} END{chk()}' \
+  | grep . && f=1
+n=$(echo "$part" | grep -c '^### ')
+[ "$n" -ge 4 ] || bad "fewer than 4 steps in the part"
+# pinned fetch, never main
+echo "$part" | grep -q '/main\b' && bad "part fetches main"
+echo "$part" | grep -qE '^    V=' || bad "no pinned V="
+# dry run comes before the real run
+a=$(grep -n -F -- 'site.yml --check --diff' "$G" | tail -1 | cut -d: -f1)
+b=$(grep -n '^    \$A site.yml$' "$G" | tail -1 | cut -d: -f1)
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || bad "dry run not before real run"
+# every command line (4-space indent) fits 38 columns
+awk '/^    [^ ]/ && length>38 {print "line " NR ": " $0; e=1} END{exit e}' "$G" \
+  || bad "command line over 38 columns"
+[ $f = 0 ] && echo "ok"
+exit $f
