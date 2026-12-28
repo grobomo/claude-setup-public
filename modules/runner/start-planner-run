@@ -74,9 +74,12 @@ FLOOR_EXTRA = 2  # #3526, decision 0246: all workers + 2
 SLACK_S = 60
 MAX_ITEMS = 10  # #3348: the brief and render change together
 DRAFT_TIMEOUT_S = 1500  # #3365: clock job RuntimeMaxSec is 2100: 600 s headroom
-SHORT_TIMEOUT_S = 60   # every other subprocess
+# #3610: PLANNER_SHORT_TIMEOUT_S and PLANNER_REVISE_TIMEOUT_S let a test
+# make a step time out in seconds, not minutes
+SHORT_TIMEOUT_S = int(os.environ.get("PLANNER_SHORT_TIMEOUT_S") or 60)
 CARDS_TIMEOUT_S = SHORT_TIMEOUT_S  # #3399: per try; 2 tries at most
-REVISE_TIMEOUT_S = 300  # #3367: one reword call after a gate refusal
+# #3367: one reword call after a gate refusal
+REVISE_TIMEOUT_S = int(os.environ.get("PLANNER_REVISE_TIMEOUT_S") or 300)
 # #3367: draft + revise + two posts + two cards tries (#3406) must stay
 # under RuntimeMaxSec 2100
 assert (DRAFT_TIMEOUT_S + REVISE_TIMEOUT_S + 2 * SHORT_TIMEOUT_S
@@ -90,6 +93,14 @@ COMMENT_MAX_CHARS = 2000
 FEED_MAX_BYTES = 150000
 SPEAKER = "L4 planner"
 STATE_MAX_AGE_S = 900
+
+
+class StepTimeout(Exception):
+    """#3610: a revise or post call timed out; the drafts stay on disk."""
+
+    def __init__(self, result, why):
+        super().__init__(why)
+        self.result, self.why = result, why
 
 
 def env(k, d):
@@ -763,6 +774,11 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
            "tokens": None, "draft_s": None, "input": ""}
     try:
         return _tick(p0, state_dir, dry, now, res, chain, draft_s)
+    except StepTimeout as e:
+        # #3610: not a crash: keep the drafts, name the step, exit 0
+        res.update(result=e.result, why=res["why"] + e.why)
+        print(f"{e.why}; drafts kept in {state_dir}")
+        return 0
     except Exception as e:
         res["why"] = res["why"] or str(e)[:300]
         raise
@@ -948,9 +964,13 @@ def post_file(p0, path):
 
 def post_once(p0, path):
     post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
-    p = subprocess.run(shlex.split(post) + ["--as", SPEAKER, f"#{p0}",
-                       "-F", path], capture_output=True, text=True,
-                       timeout=SHORT_TIMEOUT_S)
+    try:
+        p = subprocess.run(shlex.split(post) + ["--as", SPEAKER, f"#{p0}",
+                           "-F", path], capture_output=True, text=True,
+                           timeout=SHORT_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        raise StepTimeout("post-timeout",
+                          f"post timed out after {SHORT_TIMEOUT_S} s")
     return p.returncode, p.stderr + p.stdout
 
 
@@ -1001,8 +1021,12 @@ def revise(body, refused):
               + " --model opus --strict-mcp-config --setting-sources ''"
               + " --tools '' --no-session-persistence"
               + " --output-format json")
-    out = run(cmd, stdin="Reasons:\n" + "\n".join(refused)
-              + "\n\nPost:\n" + body, timeout=REVISE_TIMEOUT_S)
+    try:
+        out = run(cmd, stdin="Reasons:\n" + "\n".join(refused)
+                  + "\n\nPost:\n" + body, timeout=REVISE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        raise StepTimeout("revise-timeout",
+                          f"revise timed out after {REVISE_TIMEOUT_S} s")
     try:
         e = json.loads(out)
         if isinstance(e, dict) and "result" in e:
