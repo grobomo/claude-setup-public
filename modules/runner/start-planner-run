@@ -200,9 +200,11 @@ def missing_pins(cards, routed):
 
 def tag_pins(items, missing, starved):
     """#3439, #3576: up to missing[N] items tagged pin_of N per missing
-    N. A tag the model set for another N is dropped, as are tags beyond
-    the count; untagged items take the tag when the model did not set
-    it. Not starved: only the tagged items stay. Returns the items."""
+    N. Only the model's own pin_of tags count (#3656): an untagged item
+    never takes the tag, so a short pin supply stays short and is left
+    to the pin-step run. A tag for another N is dropped, as are tags
+    beyond the count. Not starved: only the tagged items stay.
+    Returns the items."""
     for it in items:
         try:
             if int(it.get("pin_of") or 0) not in missing:
@@ -216,13 +218,6 @@ def tag_pins(items, missing, starved):
             if seen.get(n, 0) >= missing[n] or it.get("adopt"):
                 del it["pin_of"]
             else:
-                it["pin_of"] = n
-                seen[n] = seen.get(n, 0) + 1
-    for n, k in missing.items():
-        for it in items:
-            if seen.get(n, 0) >= k:
-                break
-            if "pin_of" not in it and not it.get("adopt"):
                 it["pin_of"] = n
                 seen[n] = seen.get(n, 0) + 1
     return items if starved else [it for it in items if "pin_of" in it]
