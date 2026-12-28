@@ -35,8 +35,8 @@ export PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st XDG_STATE_HOME=$T/x
 SW=$D/tools/route-merge-green-prs
 # PR 5 holds the slot, its new CI runs (head_after = H, pending)
 slot() { printf '{"refresh":{"pr":"5","head_before":"x","head_after":"%s","at":%s}}' "$H" "$(date +%s)" >"$T/st/merge-sweep.json"; }
-# per-PR calls only: list, blockers and flakes run once per sweep
-calls() { grep -cvE "^pr list|^issue list|^repo view|actions/runs" "$T/gh.log" || true; }
+# per-PR calls only: list, blockers (#2541: one labels=blocked api call) and flakes run once per sweep
+calls() { grep -cvE "^pr list|^issue list|^repo view|actions/runs|labels=blocked" "$T/gh.log" || true; }
 slot; : >"$T/gh.log"; out=$("$SW" 2>&1)
 t "slot held: 3 behind PRs, 0 per-PR gh calls" '[ "$(calls)" = 0 ]'
 t "slot held: no route-prs calls" '[ ! -s "$T/route.log" ]'
