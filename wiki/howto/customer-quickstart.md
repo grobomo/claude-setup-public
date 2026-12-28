@@ -1,7 +1,7 @@
 # Customer quickstart: set up Claude on your own server (#1203)
 <!-- Index: Customer quickstart (#1203) || set up Claude on your own server, step by step -->
 
-Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them: write the comment `I accept terms v1` on your setup issue page (the link we sent you), with the number from the "Version:" line at the top of that page instead of 1.
+Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them: write a comment on your setup issue page (the link we sent you). The comment is the words `I accept terms ` followed by the version written in the "Version:" line at the top of that page. Example: if that line says `Version: v1`, the comment is `I accept terms v1`. This is typed on the GitHub page, not in the terminal app.
 
 The Claude in this guide is your own: it runs on your server under your account. Your server never joins our fleet: no inventory entry, no admin key, no log forwarding to us. Only if you ask in writing.
 
@@ -30,7 +30,7 @@ Data flow: log forwarding (off by default, only if you ask)
 ## Words used below
 - Terminal app: an app where you type commands instead of tapping buttons. You type a line and tap Enter (the return key) to run it.
 - Command: one line of text you type or paste into the terminal app.
-- Prompt: the last line in the terminal app, ending in `$` or `#`. When you see it, the app is ready for the next command.
+- Prompt: the last line in the terminal app, ending in `$` or `#`. When you see it, the app is ready for the next command. The phone's prompt has no `@` in it (for example `~ $` or `localhost:~#`). The VPS's prompt has your user name, an `@` and the server name (for example `[root@myserver ~]#`). To tell where you are, look for the `@`.
 - IP address: the address of your VPS on the internet, four numbers with dots, like 203.0.113.5.
 - ssh: the tool that logs in to your VPS from the phone.
 - Key: a pair of files that proves to your VPS that it is you, instead of a password.
@@ -41,7 +41,7 @@ Data flow: log forwarding (off by default, only if you ask)
 Every command below is in its own grey box. Text in grey like `this` means: type exactly these letters, without the grey background. Rules:
 - Copy one box at a time, never two at once. Do the boxes in order, top to bottom.
 - After Enter, wait until the prompt comes back before the next box.
-- Always paste. The only things you type are step 5, and short answers such as `y`, `yes` and `q`. Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
+- Always paste. The only things you type are: step 5; the OWNER edit in step 10 (you paste the box, then change one word); and short answers such as `y`, `yes`, `n`, `q`, a passphrase, a password or a number. Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
 1. In this page, long-press the text in the grey box, then tap Select all (or drag the handles to cover the whole box), then tap Copy.
 2. Switch to the terminal app.
 3. iPhone (iSH): tap the Paste button in the bar above the keyboard (the clipboard icon). Android (Termux): long-press the black screen, then tap Paste.
@@ -76,7 +76,7 @@ pkg install openssh
 ```
 
 Does: downloads and installs ssh and ssh-keygen.
-You should see: several lines of text, then the prompt again. Termux may ask `Do you want to continue? [Y/n]` (more than once): each time, type `y` and tap Enter.
+You should see: several lines of text, then the prompt again. Termux may ask `Do you want to continue? [Y/n]` (more than once): each time, type `y` and tap Enter (a small `y` or a capital `Y` both work; tapping Enter alone also works).
 If you see "temporary error" or "unable to fetch" instead: your phone is offline. Turn on Wi-Fi or mobile data and paste the command again.
 Undo: iPhone `apk del openssh-client`; Android `pkg uninstall openssh`.
 
@@ -121,8 +121,18 @@ Undo: nothing to undo.
 ssh-copy-id -i ~/.ssh/vps $S
 ```
 Does: puts the public key on the VPS, so the next login uses the key. It asks once for the VPS password from your provider's email.
-You should see: first `Are you sure you want to continue connecting`: type `yes` and tap Enter. Then the password question: paste or type the VPS password and tap Enter (nothing shows while you type). Then `Number of key(s) added: 1`.
-If you see "Permission denied" instead: the password or user name is wrong. Check the provider's email and do step 5 again. No password in the email: use "reset root password" on the provider's control panel. Some providers allow only key login, or make you set a new password the first time you log in. Then log in once with the provider's web console (a "console" or "VNC" button in the control panel), set the new password there, and repeat this step. If the provider offers a field for your public key when you create the VPS, ask for help (below) and we will give you the text to paste there. If you see "Could not resolve hostname" or "usage:": the app was closed and `S` is lost; do step 5 again. If you see "Connection timed out": the IP address is wrong or the VPS is off; check the provider's control panel.
+You should see: three things in order.
+1. `Are you sure you want to continue connecting`: type `yes` and tap Enter.
+2. The password question: paste or type the VPS password and tap Enter (nothing shows while you type).
+3. `Number of key(s) added: 1`.
+
+If you see "Permission denied" instead: the password or user name is wrong. Check the provider's email and do step 5 again.
+- No password in the email: use "reset root password" on the provider's control panel.
+- The provider allows only key login, or makes you set a new password at the first login: log in once with the provider's web console (a "console" or "VNC" button in the control panel), set the new password there, and repeat this step.
+- The provider has a field for your public key when you create the VPS: ask for help (below) and we will give you the text to paste there.
+
+If you see "Could not resolve hostname" or "usage:" instead: the app was closed and `S` is lost; do step 5 again.
+If you see "Connection timed out" instead: the IP address is wrong or the VPS is off; check the provider's control panel.
 Undo: not needed: the key alone lets nobody in without the secret half on your phone. To remove it anyway, ask for help (below).
 
 ### Step 7: log in with the key
@@ -131,7 +141,7 @@ Undo: not needed: the key alone lets nobody in without the secret half on your p
 ssh -i ~/.ssh/vps $S
 ```
 Does: logs in to your VPS with the key. From now on, the commands you type run on the VPS, not on the phone.
-You should see: `Enter passphrase for key`: the passphrase from step 3 (type it, tap Enter), then a welcome text and a new prompt that looks different from the phone's, for example `[root@myserver ~]#`. If the passphrase question does not come, that is fine too: the phone remembered it.
+You should see: `Enter passphrase for key`: the passphrase from step 3 (type it, tap Enter), then a welcome text and a new prompt with an `@` in it, which the phone's prompt does not have, for example `[root@myserver ~]#`. If the passphrase question does not come, that is fine too: the phone remembered it.
 If you see "Permission denied (publickey)" instead: step 6 did not finish. Do step 6 again.
 Undo: type `exit` and tap Enter to go back to the phone.
 
@@ -209,10 +219,10 @@ If you see the score after is not better than before instead: stop, change nothi
 Undo: ask for help (below); we roll back with you, or restore your backup.
 
 ## Get help
-Write a comment on your setup issue page (the link we sent you in your welcome message; it is a GitHub page: tap the box at the bottom, type, tap Comment) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
+Write a comment on your setup issue page (the same link we sent you; it is a GitHub page: tap the box at the bottom, type, tap Comment) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
 
 ## Uninstall
-On the VPS (log in with step 7 first, and check the prompt looks like the VPS one, not the phone one), paste each box, then Enter:
+On the VPS (log in with step 7 first, and check the prompt has an `@` in it, like the VPS one, not the phone one), paste each box, then Enter:
 ```
 rm -rf ~/.local/bin/claude
 ```
@@ -235,7 +245,9 @@ Undo: none; reinstall from step 8.
 
 ## For maintainers: sources (#1313)
 - Termux Google Play is an experimental build (Android 11+), F-Droid/GitHub are the main sources, never mix sources: termux-app README, Installation.
-- `pkg install openssh`: Termux wiki, Remote Access. `apk add`: Alpine package manager (iSH is Alpine); package `openssh-client` exists on pkgs.alpinelinux.org. The iSH wiki page was not reachable to quote.
+- `pkg install openssh`: Termux wiki, Remote Access: https://wiki.termux.com/wiki/Remote_Access (shows `pkg install openssh`).
+- `apk add`: iSH is Alpine Linux; the Alpine package manager page https://wiki.alpinelinux.org/wiki/Alpine_Package_Keeper documents `apk add PACKAGE`. The package `openssh-client` exists: https://pkgs.alpinelinux.org/packages?name=openssh-client . iSH has no separate docs site (docs.ish.app does not answer); its wiki is https://github.com/ish-app/ish/wiki and does not quote the command, so the Alpine pages are the source. Checked 2026-12-28.
+- Termux Google Play build and F-Droid: Termux README, Installation: https://github.com/termux/termux-app#installation
 
 ## For maintainers: the CI check (#1206)
 `tools/run-quickstart-blocks` runs every command block above, in order, in one shell with a throwaway HOME. A block preceded by `<!-- ci-skip: REASON -->` is skipped (needs a real VPS or account). CI runs it on AlmaLinux 10 and Debian 12 containers.

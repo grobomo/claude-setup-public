@@ -24,7 +24,12 @@ for w in 'iSH' 'Termux' 'F-Droid' 'apk add openssh-client' 'pkg install openssh'
 done
 # one paste-or-type rule, OWNER explained (#1313)
 grep -qF 'Always paste.' "$Q" || bad "no always-paste rule"
+grep -qF 'the OWNER edit in step 10' "$Q" || bad "rule does not name the OWNER edit"
 grep -qF 'names the GitHub owner' "$Q" || bad "OWNER not explained"
+# #1735: sources are plain links
+for w in wiki.termux.com/wiki/Remote_Access wiki.alpinelinux.org/wiki/Alpine_Package_Keeper github.com/termux/termux-app#installation; do
+  grep -qF -- "https://$w" "$Q" || bad "source link missing: $w"
+done
 # no placeholder the reader must invent (#1313)
 grep -nE 'USER@SERVER|<[A-Z_]+>' "$Q" && bad "placeholder left"
 # #1318: the guide step fetches a pinned URL (never main), saves
