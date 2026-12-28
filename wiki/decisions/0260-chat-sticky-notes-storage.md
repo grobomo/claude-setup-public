@@ -1,5 +1,5 @@
-# 0259: Chat sticky notes live in a local state file, not a repo label (#3733)
-<!-- Index: 0259: Chat sticky notes storage || local chain file, not a label on the comms repo (#3733) -->
+# 0260: Chat sticky notes live in a local state file, not a repo label (#3733)
+<!-- Index: 0260: Chat sticky notes storage || local chain file, not a label on the comms repo (#3733) -->
 Topics: comms-app security
 
 Status: proposed 2026-12-28 (worker, plan [receptionist-front-desk.md](../plans/receptionist-front-desk.md) step 4, part of #1728). Builds on 0240 (linked, not edited).
