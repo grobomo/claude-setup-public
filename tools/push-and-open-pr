@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# push-and-open-pr BRANCH TITLE BODYFILE
+# Starts one detached job: git push (the pre-push hook may take
+# minutes), then open the PR with gh. Returns at once and prints
+# the status file path. The file ends as 'pr N', 'failed: push'
+# or 'failed: pr'. If the branch already has a PR (a fix run),
+# only the push runs. Never uses --no-verify (#1106).
+# Used by the route-start prompts (#3752, part of #1728).
+set -u
+[ $# -eq 3 ] || { echo "usage: push-and-open-pr BRANCH TITLE BODYFILE" >&2; exit 2; }
+BR=$1 TITLE=$2 BODY=$3
+[ -f "$BODY" ] || { echo "no body file: $BODY" >&2; exit 2; }
+BODY=$(realpath "$BODY")
+ST=$(mktemp "${TMPDIR:-/tmp}/push-and-open-pr.XXXXXX") || exit 1
+echo running > "$ST"
+export BR TITLE BODY ST
+# shellcheck disable=SC2016
+setsid nohup bash -c '
+  if ! git push --force-with-lease -u origin "$BR" >"$ST.log" 2>&1
+  then echo "failed: push" > "$ST"; exit 1; fi
+  n=$(gh pr list --head "$BR" --json number -q ".[0].number" 2>>"$ST.log")
+  if [ -z "$n" ]; then
+    url=$(gh pr create --head "$BR" --title "$TITLE" --body-file "$BODY" 2>>"$ST.log") \
+      || { echo "failed: pr" > "$ST"; exit 1; }
+    n=${url##*/}
+  fi
+  echo "pr $n" > "$ST"
+' >/dev/null 2>&1 </dev/null &
+echo "$ST"
