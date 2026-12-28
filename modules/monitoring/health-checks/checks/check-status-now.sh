@@ -25,6 +25,12 @@
 #  manager cards too (no routes.db row needed); the PRs are read with
 #  gh pr list (STATUS_NOW_PRS replaces that command in tests; failure
 #  -> no exception).
+#  Only a card in Queued is "not in Now" (#763): a card in Verify, Done,
+#  Parked, Waiting on user, Pending approval, or gone from the board
+#  (closed, archived: a finished run's last line) needs no move. So the
+#  check reads the whole board (board list), not three columns.
+#  A PR merged in the last hour also counts as the PR above (the card
+#  waits for the move to Verify).
 #  Split run (#763): a task line "#N Splitting the P0: ..." names a P0
 #  card that is not in Now by design (tools/route-start); not a failure.
 #  A Now card tagged {blocked} (board block adds the label but leaves
@@ -37,7 +43,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export ROOT="$here/../../../.."
 export GRACE="${1:-1800}"
 exec python3 -I -B -c '
-import importlib.util, json, os, re, sqlite3, subprocess, sys, time
+import calendar, importlib.util, json, os, re, sqlite3, subprocess, sys, time
 root, grace = os.environ["ROOT"], float(os.environ["GRACE"])
 now = float(os.environ.get("STATUS_NOW_TIME") or time.time())
 board = os.environ.get("STATUS_NOW_BOARD") or root + "/tools/board"
@@ -58,7 +64,7 @@ spec.loader.exec_module(rcs)
 fresh = dict((str(n), who) for n, who in rcs.now_numbers(now))
 recent = {str(n) for n, _ in rcs.now_numbers(now - grace)} | set(fresh)
 try:
-    p = subprocess.run([board, "list", "Now", "Verify", "Done"],
+    p = subprocess.run([board, "list"],
                        capture_output=True, text=True, timeout=15,
                        stdin=subprocess.DEVNULL,
                        env=dict(os.environ, BOARD_STALE_OK="1"))  # #792
@@ -94,14 +100,24 @@ def open_pr_cards():  # #763: card numbers named by an open PR title
                     or cfg_get("REPO"))
             if not repo:
                 return set()
-            argv = ["gh", "pr", "list", "-R", repo, "--state", "open",
-                    "--limit", "100", "--json", "title", "-q", ".[].title"]
+            argv = ["gh", "pr", "list", "-R", repo,
+                    "--state", "all", "--limit", "100", "--json",
+                    "title,state,mergedAt"]
         p = subprocess.run(argv, capture_output=True, text=True, timeout=15,
                            stdin=subprocess.DEVNULL)
         if p.returncode:
             return set()
         out = set()
-        for t in p.stdout.splitlines():
+        try:  # gh prints JSON; a test hook may print plain titles
+            titles = []
+            for j in json.loads(p.stdout):
+                m = re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", j.get("mergedAt") or "")
+                ts = (calendar.timegm(time.strptime(j["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))) if m else 0
+                if j.get("state") == "OPEN" or (m and now - ts <= 3600):  # merge lag
+                    titles.append(j.get("title", ""))
+        except (ValueError, TypeError, AttributeError):
+            titles = p.stdout.splitlines()
+        for t in titles:
             m = re.match(r"#(\d+)(?!\d)", t)
             if m: out.add(m.group(1))
             out.update(re.findall(r"\(part of #(\d+)\)", t))
@@ -169,10 +185,10 @@ def splitting():  # #763: cards named by a split run task line
     return out
 split = splitting()
 bad = []
-new = routed_recently() if any(col.get(n) not in ("Now", "Verify", "Done")
+new = routed_recently() if any(col.get(n) == "Queued"
                                for n in fresh) else set()
 for n, who in sorted(fresh.items(), key=lambda x: int(x[0])):
-    if col.get(n) not in ("Now", "Verify", "Done") and n not in new and n not in split:
+    if col.get(n) == "Queued" and n not in new and n not in split:
         bad.append("#%s (task line of %s) not in Now" % (n, who))
 now_cards = sorted((n for n, s in col.items() if s == "Now"), key=int)
 review = waiting_for_review() if any(n not in recent for n in now_cards) else set()
