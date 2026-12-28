@@ -171,6 +171,7 @@ r.open_parents = lambda cards: set()
 r.limits_or_local_busy = lambda now: ""
 now = int(time.time())
 o.split_mem(9, {"plan": o.plan_hash(9), "t": now, "item": None})
+o.card_texts = {}  # #3613: drop the setup read from the per-run cache
 open(r.os.environ["RT"] + "/reads", "w").close()
 o.split_start([{"number": 9, "state": "OPEN", "status": "Now", "labels": []}], {"card": 9, "when": 1000}, now)
 PYEND

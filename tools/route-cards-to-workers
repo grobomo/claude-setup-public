@@ -4491,13 +4491,15 @@ class Router:
         """#3613: read-card text of card n, read once per run (saved on
         this object); None when the read failed (not saved, so the next
         call reads again)."""
-        if n in self.card_texts:
-            return self.card_texts[n]
+        # setdefault: tests build Router via object.__new__ (no __init__)
+        cache = self.__dict__.setdefault("card_texts", {})
+        if n in cache:
+            return cache[n]
         try:
             txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), n)
         except (RuntimeError, subprocess.SubprocessError, OSError):
             return None
-        self.card_texts[n] = txt
+        cache[n] = txt
         return txt
 
     def plan_text(self, n):
