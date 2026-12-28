@@ -1,0 +1,86 @@
+#!/bin/bash
+# Run the step 3 to 7 boxes of wiki/howto/customer-quickstart.md
+# against a throwaway rootless podman AlmaLinux 10 container that
+# runs sshd (openssh-server from dnf), no terminal needed (#3826).
+# Prompts (host key, password, passphrase) are answered by an
+# SSH_ASKPASS helper. Exit 0 only if the output holds
+# "Number of key(s) added: 1" and a PRETTY_NAME line with
+# "AlmaLinux 10". Exit 1 names the failed step.
+# Usage:
+#   run-quickstart-ssh-steps [--wrong-password]
+#   run-quickstart-ssh-steps --check-output FILE   (check only)
+# Needs: podman (rootless), network for the image and dnf.
+set -u
+root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+doc=$root/wiki/howto/customer-quickstart.md
+img=${QS_SSH_IMAGE:-docker.io/library/almalinux:10}
+pass=qs-throwaway-root-pw
+phrase=qs-throwaway-phrase
+
+check_output() { # FILE -> exit 0 or 1, names the step
+  local f=$1 rc=0
+  grep -q 'Number of key(s) added: 1' "$f" ||
+    { echo "FAIL step 6: no 'Number of key(s) added: 1'"; rc=1; }
+  grep -E 'PRETTY_NAME=' "$f" | grep -q 'AlmaLinux 10' ||
+    { echo "FAIL step 7: no PRETTY_NAME line with AlmaLinux 10"; rc=1; }
+  return $rc
+}
+
+if [ "${1:-}" = --check-output ]; then
+  [ -f "${2:-}" ] || { echo "usage: $0 --check-output FILE" >&2; exit 2; }
+  check_output "$2"; exit $?
+fi
+wrong=0
+[ "${1:-}" = --wrong-password ] && wrong=1
+podman info >/dev/null 2>&1 || { echo "FAIL: podman info failed" >&2; exit 2; }
+
+work=$(mktemp -d); name=qs-sshd-$$
+cleanup() { podman rm -f -t 0 "$name-client" "$name" >/dev/null 2>&1; rm -rf "$work"; }
+[ -n "${QS_KEEP:-}" ] || trap cleanup EXIT
+
+# Container: sshd from the dnf package, throwaway root password.
+podman run -d --name "$name" -p 127.0.0.1::22 "$img" sleep 600 >/dev/null || exit 2
+podman exec "$name" sh -c "dnf -y -q install openssh-server &&
+  ssh-keygen -A && echo root:$pass | chpasswd &&
+  printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' \
+    > /etc/ssh/sshd_config.d/00-qs.conf &&
+  mkdir -p /run/sshd && (/usr/sbin/sshd &)" >"$work/setup.log" 2>&1 ||
+  { cat "$work/setup.log"; echo "FAIL: container setup"; exit 2; }
+# Client "phone": a 2nd container sharing the sshd network, so the
+# boxes run unchanged with their own ~/.ssh (no touch to our HOME).
+cl=$name-client
+podman run -d --name "$cl" --network "container:$name" "$img" sleep 600 >/dev/null || exit 2
+podman exec "$cl" dnf -y -q install openssh-clients util-linux >"$work/c.log" 2>&1 ||
+  { cat "$work/c.log"; echo "FAIL: client setup"; exit 2; }
+cat > "$work/askpass" <<AP
+#!/bin/bash
+case "\$1" in
+  *Are\ you\ sure*) echo yes ;;
+  *assword*) [ $wrong = 1 ] && echo wrong-pw || echo $pass ;;
+  *) echo $phrase ;;
+esac
+AP
+podman exec -i "$cl" sh -c "cat > /tmp/askpass; chmod 755 /tmp/askpass" < "$work/askpass"
+
+# Boxes of steps 3-7. Step 5 is replaced by our own S.
+awk '/^### Step /{n=$3+0} n>=3&&n<=7&&/^```$/{o=!o; if(o)b=""; else print n "\t" b; next} o{b=b (b?"\n":"") $0}' "$doc" > "$work/boxes"
+: > "$work/out"
+S=root@127.0.0.1
+run() { podman exec -i -e HOME=/root -e SSH_ASKPASS=/tmp/askpass -e SSH_ASKPASS_REQUIRE=force \
+  -e DISPLAY=none "$cl" setsid -w bash -c "S=$S; $1" >> "$work/out" 2>&1; }
+while IFS=$'\t' read -r n box; do
+  case $box in cat\ *) continue;; esac       # step 6 fallback only
+  [ "$n" = 5 ] && box="S=$S"
+  echo "== step $n: $box" >> "$work/out"
+  if [ "$n" = 7 ] && [ "${box#ssh }" != "$box" ]; then
+    # the login box opens a shell: the next box is typed into it
+    printf 'grep PRETTY_NAME /etc/os-release\nexit\n' | run "$box" || true
+  elif [ "$n" = 7 ]; then
+    continue                                  # grep box ran in the shell
+  else
+    run "$box" </dev/null ||
+      { echo "FAIL step $n: box exited non-zero: $box"; tail -5 "$work/out"; exit 1; }
+  fi
+done < "$work/boxes"
+cat "$work/out"; [ -n "${QS_DEBUG:-}" ] && cat "$work/c.log"
+check_output "$work/out"
