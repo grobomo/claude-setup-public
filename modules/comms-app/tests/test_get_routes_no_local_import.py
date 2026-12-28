@@ -11,7 +11,7 @@ fails with UnboundLocalError -> 500. Checks:
 Run: python3 -I modules/comms-app/tests/test_get_routes_no_local_import.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
-import ast, http.client, importlib.util, json, os, sys, tempfile, threading
+import ast, http.client, importlib.util, json, os, sys, tempfile, threading, shutil, atexit
 import http.server
 
 H = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +49,7 @@ check("no handler method re-imports a module-level import" +
       ("" if not dups else ": " + "; ".join(dups)), not dups)
 
 tmp = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tmp, True)
 os.environ.update({"COMMS_REPO": "o/r", "STATE_DIR": tmp, "GH": "true"})
 s = importlib.util.spec_from_file_location("m", SRC)
 m = importlib.util.module_from_spec(s)
