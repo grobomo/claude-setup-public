@@ -29,8 +29,17 @@ out=$(grep '^## #' "$T/p" | tr '\n' ' ')
 t "1 needs-input card is last" '[ "$(grep "^## #" "$T/p" | tail -1 | cut -d" " -f2)" = "#30" ]'
 t "2 the others keep their order" '[ "$(grep "^## #" "$T/p" | head -2 | cut -d" " -f2 | tr "\n" " ")" = "#31 #32 " ]'
 out=$($Q ask "$T/p" 2>&1)
-t "3 ask names card and link+code" 'grep -qx "#30: the run will ask for a" <<< "$out" && grep -qx "link and a pasted code." <<< "$out"'
-t "4 new ask lines fit 38 columns" 'grep -q "^link and a pasted" <<< "$out" && ! grep -A1 "^#30: the run" <<< "$out" | awk "length>38{f=1} END{exit !f}"'
+t "3 ask names card and quotes TEXT" 'grep -qx "#30: the run will ask:" <<< "$out" && grep -qx "paste a login code" <<< "$out"'
+t "4 ask lines fit 38 columns" '! grep -A3 "^#30: the run" <<< "$out" | awk "length>38{f=1} END{exit !f}"'
+L="paste the long one time login code from the email we sent you"
+printf '# Login\n# needs-input: %s\n%s a\n' "$L" "$T/bin/good" > "$R/wiki/queue/30.steps"
+g add -A && g commit -qm long && g push -q origin HEAD:main && g fetch -q
+$Q plan 30 > "$T/l" 2>/dev/null; out=$($Q ask "$T/l" 2>&1)
+t "6 long TEXT: ask lines fit 38" 'grep -q "^#30: the run will ask:" <<< "$out" && ! grep -A4 "^#30: the run" <<< "$out" | awk "length>38{f=1} END{exit !f}"'
+printf '# Login\n# needs-input:\n%s a\n' "$T/bin/good" > "$R/wiki/queue/30.steps"
+g add -A && g commit -qm empty && g push -q origin HEAD:main && g fetch -q
+$Q plan 30 > "$T/e" 2>/dev/null; out=$($Q ask "$T/e" 2>&1)
+t "7 empty TEXT keeps old two lines" 'grep -qx "#30: the run will ask for a" <<< "$out" && grep -qx "link and a pasted code." <<< "$out"'
 $Q plan 31 32 > "$T/q" 2>/dev/null; out=$($Q ask "$T/q" 2>&1)
 t "5 no needs-input: order kept, no line" '[ "$(grep "^## #" "$T/q" | cut -d" " -f2 | tr "\n" " ")" = "#31 #32 " ] && ! grep -q "pasted code" <<< "$out"'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

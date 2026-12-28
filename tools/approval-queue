@@ -133,6 +133,7 @@ import hashlib
 import json
 import os
 import re
+import textwrap
 import shutil
 import subprocess
 import sys
@@ -553,7 +554,8 @@ def needs_of(n):
 
 def needs_input_of(n):
     """#3485: the text of the steps file's '# needs-input: TEXT' line
-    (the run will ask the user for a link and a pasted code), or None."""
+    (cut to 60 chars; '' if empty), or None. #3770: the ask quotes
+    this TEXT (see input_lines)."""
     for x in (from_ref(f"wiki/queue/{n}.steps") or "").splitlines():
         m = re.match(r"# needs-input:\s*(.*)$", x.rstrip())
         if m:
@@ -1246,10 +1248,18 @@ def totp_lines(plan):
 
 def input_lines(plan):
     """#3485: one ask line group per card in the plan whose steps file
-    has '# needs-input:'. Each line fits 38 columns."""
+    has '# needs-input:'. #3770: the ask quotes the TEXT (wrapped);
+    an empty TEXT keeps the old generic two lines. Each line fits 38
+    columns."""
     out = []
     for n in plan_cards(plan):
-        if needs_input_of(n) is not None:
+        t = needs_input_of(n)
+        if t is None:
+            continue
+        if t.strip():
+            out += [f"#{n}: the run will ask:",
+                    *textwrap.wrap(t.strip(), 38)]
+        else:
             out += [f"#{n}: the run will ask for a",
                     "link and a pasted code."]
     return out
