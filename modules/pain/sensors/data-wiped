@@ -34,6 +34,9 @@ try:
     top = os.environ["PAIN_DATA_DIR"]
     if not os.path.isdir(top) or bfiles < 0 or bbytes < 0:
         sys.exit(1)
+    # One non-empty regular file answers the question, so the walk
+    # stops there: a full walk of a big log dir ran past the 10 s
+    # PAIN_DETECT_TIMEOUT (#3625). Counts are exact only when wiped.
     files = size = 0
     for d, _, names in os.walk(top):
         for n in names:
@@ -41,6 +44,8 @@ try:
             if os.path.isfile(p) and not os.path.islink(p):
                 files += 1
                 size += os.path.getsize(p)
+        if size > 0:
+            break
 except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if (bfiles > 0 or bbytes > 0) and (files == 0 or size == 0):
