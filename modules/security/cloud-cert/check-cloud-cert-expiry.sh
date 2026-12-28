@@ -10,6 +10,10 @@
 #   CLOUD_CERT_STATE     dir for the "already alarmed" stamp
 # Under the threshold, expired, or unreadable: adds ONE P1 card per
 # expiry date (a stamp stops a new card every day) and exits 1.
+# The cards carry --label P1 and --label this-host.
+# No file at CERT (cert never installed, #3705): prints
+# "no cert installed at CERT", one master-log line
+# cert.not-installed at level 1, no card, exits 0.
 # Otherwise exits 0. Never prints the key (it never reads it).
 set -euo pipefail
 cert=${1:-/etc/cloud-cert/leaf.crt}
@@ -19,10 +23,15 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 board=${BOARD_CMD:-$here/../../../tools/board}
 state=${CLOUD_CERT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cloud-cert}
 mlog=${MASTER_LOG_CMD:-$here/../../../tools/master-log}
-# ml KIND TEXT: one master-log line (level 2, subject = cert file
-# name); never breaks the check (#2983, part of #1728)
-ml() { "$mlog" add cloud-cert "$1" 2 "$(basename "$cert")" "$2" >/dev/null 2>&1 || true; }
+# ml KIND TEXT [LEVEL]: one master-log line (level 2, subject = cert file
+# name; LEVEL optional, default 2); never breaks the check (#2983, part of #1728)
+ml() { "$mlog" add cloud-cert "$1" "${3:-2}" "$(basename "$cert")" "$2" >/dev/null 2>&1 || true; }
 
+if [ ! -e "$cert" ]; then
+  echo "no cert installed at $cert"
+  ml cert.not-installed "no cert installed" 1
+  exit 0
+fi
 pem=$($rd "$cert" 2>/dev/null) || pem=
 if [ -z "$pem" ] || ! end=$(printf '%s\n' "$pem" | openssl x509 -noout -enddate 2>/dev/null); then
   end="unreadable"
@@ -39,6 +48,6 @@ if [ -e "$stamp" ]; then
   echo "alarm already raised for: $end"; exit 1
 fi
 body="The cloud leaf cert needs renewal: $why. Get a new cert and key, run install-cloud-leaf-cert.sh (modules/security/cloud-cert). Raised by check-cloud-cert-expiry.sh (#1387)."
-"$board" add Queued "Cloud leaf cert expires soon: renew it" "$body" --label P1
+"$board" add Queued "Cloud leaf cert expires soon: renew it" "$body" --label P1 --label this-host
 mkdir -p "$state"; : > "$stamp"
 echo "ALARM: $why"; exit 1
