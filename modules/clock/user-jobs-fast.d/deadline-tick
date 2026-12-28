@@ -13,7 +13,9 @@ if [ "${1:-}" = --pass ]; then
 fi
 unit=deadline-tick-pass
 # #3806: deactivating (a stopping unit) skips too, else systemd-run waits on it.
-case $("${SYSTEMCTL:-systemctl}" --user is-active "$unit.service" 2>/dev/null) in active|activating|deactivating|reloading)
+# exit 0 = active (stubs print nothing).
+st=$("${SYSTEMCTL:-systemctl}" --user is-active "$unit.service" 2>/dev/null) && st=active
+case $st in active|activating|deactivating|reloading)
   echo "deadline-tick: skipped, still running"
   exit 0
   ;;
