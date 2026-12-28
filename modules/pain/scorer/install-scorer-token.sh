@@ -22,9 +22,11 @@ for p in "$R/etc" "$DC" "$TK" "$TK.tmp"; do
 done
 if [ -t 0 ]; then
   printf 'Paste the token (hidden), then Enter: ' >&2
+  trap 'stty echo' EXIT INT TERM
   stty -echo
   IFS= read -r TOKEN || true
   stty echo
+  trap - EXIT INT TERM
   echo >&2
 else
   IFS= read -r TOKEN || true

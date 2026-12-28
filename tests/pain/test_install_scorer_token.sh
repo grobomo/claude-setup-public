@@ -38,6 +38,26 @@ if [ "$(id -u)" != 0 ]; then
   printf '%s\n' "$TOK" | sh "$S" >/dev/null 2>&1; rc=$?
   ok "non-root without ROOT refused" '[ $rc = 1 ]'
 fi
+# pty: ^C at the hidden prompt must leave echo on
+new; mkdir -p "$T/r"
+cat > "$T/pty.py" <<'PY'
+import os, pty, sys, time, termios
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["ROOT"] = sys.argv[2]
+    os.execvp("sh", ["sh", sys.argv[1]])
+time.sleep(1.0)
+os.write(fd, b"\x03")
+time.sleep(1.0)
+on = bool(termios.tcgetattr(fd)[3] & termios.ECHO)
+try:
+    os.waitpid(pid, 0)
+except ChildProcessError:
+    pass
+print("ECHO_ON" if on else "ECHO_OFF")
+PY
+pty_out=$(timeout 20 python3 -I "$T/pty.py" "$S" "$T/r" 2>&1 | tail -1)
+ok "^C at hidden prompt: echo back on" '[ "$pty_out" = ECHO_ON ]'
 ok "echo off only on tty" 'grep -q "if \[ -t 0 \]" "$S" && grep -q "stty -echo" "$S"'
 ok "refuses ROOT as root" 'grep -q "ROOT refused as root" "$S"'
 [ $fails = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
