@@ -50,6 +50,7 @@ grep -q '^## Uninstall' "$Q" || bad "no uninstall"
 # #3774: Uninstall has boxes for ~/vb and ~/.config/claude-setup above the "Then type" line
 un=$(awk '/^## /{u=($0=="## Uninstall");next} u' "$Q")
 pre=$(echo "$un" | awk '/^Then type `exit`/{exit} 1')
+# shellcheck disable=SC2088  # literal ~ is the text in the guide
 for p in '~/vb' '~/.config/claude-setup'; do
   echo "$pre" | grep -qx "rm -rf $p" || bad "uninstall: no box rm -rf $p above Then type"
   echo "$un" | grep '^Does: ' | grep -qF "\`$p\`" || bad "uninstall Does: line lacks $p"
