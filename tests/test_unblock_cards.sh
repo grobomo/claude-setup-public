@@ -134,5 +134,14 @@ sed -i 's|^kind=|[ "\$3" = 4 ] \&\& sleep 10\nkind=|' "$T/bin/gh"
 UNBLOCK_GH_TIMEOUT=2 go
 t "T1 slow lookup -> card held, no Traceback, other card unblocked, exit 0" '[ $RC = 0 ] && [[ $OUT == *"#9: held (blocker lookup timed out)"* ]] && [[ $OUT != *Traceback* ]] && [[ $OUT == *"#8: unblocked"* ]]'
 t "T2 UNBLOCK_GH_TIMEOUT unset -> 60 s" 'grep -q "timeout=gh_timeout()" "$D/tools/unblock-cards" && [ "$(env -u UNBLOCK_GH_TIMEOUT python3 -I -c "import importlib.machinery as m,importlib.util as u;l=m.SourceFileLoader(\"x\",\"$D/tools/unblock-cards\");sp=u.spec_from_loader(\"x\",l);o=u.module_from_spec(sp);l.exec_module(o);print(int(o.gh_timeout()))")" = 60 ]'
+# #3803: board read times out / fails -> hold all Queued cards
+SAVE=$CARDS_CMD
+printf '#!/bin/sh\nsleep 10\n' >"$T/bin/slowcards"; chmod +x "$T/bin/slowcards"
+printf '#!/bin/sh\nexit 1\n' >"$T/bin/badcards"; chmod +x "$T/bin/badcards"
+CARDS_CMD=$T/bin/slowcards UNBLOCK_GH_TIMEOUT=1 go
+t "B1 board read timeout -> held all, no Traceback, exit 0" '[ $RC = 0 ] && [[ $OUT == *"after: held all"* ]] && [[ $OUT != *Traceback* ]]'
+CARDS_CMD=$T/bin/badcards go
+t "B2 board read exits 1 -> held all, exit 1" '[ $RC = 1 ] && [[ $OUT == *"after: held all"* ]]'
+CARDS_CMD=$SAVE
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
