@@ -18,7 +18,7 @@ case "\$*" in
   "api "*) cat "$T/files.json" ;;
   *"pr review "*) exit \${REVIEW_RC:-0} ;;
   *"-R x/pub "*|*"-R x/env "*|*"-R o/p "*)
-    echo '{"state":"OPEN","headRefOid":"$H"}' ;;
+    echo '{"state":"OPEN","headRefOid":"$H","title":"'"\${TITLE-#1 x}"'"}' ;;
   *) echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1 ;;
 esac
 G
@@ -129,6 +129,16 @@ t "1001-char reason: refused with length, no .ok" '[ $rc = 2 ] && grep -q "reaso
 pre; echo "$P" >"$T/files.json"; STATE_DIR=$T/st CLAIM_GATE_HOOK=/nonexistent go2 479 "$(mk 1000)"
 t "1000-char reason with kept file: passes" '[ $rc = 0 ] && [ -f "$R.ok" ]'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
+
+
+# #3702: a title with no card number is refused
+pre; TITLE='Fix the sweep' go2 7
+t "no card in title: exit 2, message" '[ $rc = 2 ] && grep -q "^PR 7: title has no card number; add (part of #CARD) and run approve-pr again$" <<<"$out"'
+t "no card in title: no .ok, no comment" '[ -z "$(ls -A "$T/rv")" ] && [ ! -e "$T/sec.log" ]'
+pre; TITLE='#12 x' go2 7
+t "title #12 x: approved" '[ $rc = 0 ] && [ -f "$T/rv/pr-7-${H:0:12}.ok" ]'
+pre; TITLE='x (part of #12)' go2 7
+t "title part of #12: approved" '[ $rc = 0 ] && [ -f "$T/rv/pr-7-${H:0:12}.ok" ]'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
