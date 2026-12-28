@@ -71,7 +71,7 @@ def parse(src):
             fn = outer if isinstance(outer, ast.FunctionDef) else fn
         tos = set()
         for c in ast.walk(fn):
-            if (isinstance(c, ast.Call) and ast.unparse(c.func) == "subprocess.run"
+            if (isinstance(c, ast.Call) and ast.unparse(c.func) in ("subprocess.run", "chat_run")  # chat_run: Popen wrapper (#3728)
                     and c.args and isinstance(c.args[0], ast.Name)):
                 for kw in c.keywords:
                     if kw.arg == "timeout":

@@ -163,6 +163,10 @@ with sync_playwright() as p:
           r["txt"] == "thinking..." and r["right"] > r["vw"] - 40 and r["xt"] < r["mb"] and r["xb"] > r["mt"], r)
     check("Send disabled while thinking", page.evaluate("document.getElementById('qsend').disabled"))
     page.screenshot(path=os.path.join(sys.argv[2], "3728-chat-stop.png"))
+    for _ in range(100):  # the turn must be running, or Stop has nothing to kill (409)
+        if os.path.exists(os.path.join(T, "pid")) and alive():
+            break
+        page.wait_for_timeout(100)
     page.get_by_label("Stop", exact=True).click()
     check("fake claude gone within 5 s of the tap", gone_within(5))
     for _ in range(40):

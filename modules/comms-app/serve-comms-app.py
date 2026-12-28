@@ -1446,14 +1446,14 @@ class ChatCancelled(Exception):
     """The user tapped Stop x on the thinking line (#3728)."""
 
 
-def chat_run(c):
+def chat_run(c, timeout):
     """Run one receptionist turn (#3728: a Popen, so Stop can kill it)."""
     p = subprocess.Popen(c, cwd=RECEPTION, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, start_new_session=True)
     with CHAT_PROC_LOCK:
         CHAT_PROC["p"] = p
     try:
-        out, err = p.communicate(timeout=150)
+        out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         chat_kill(p)
         p.communicate()
@@ -1535,7 +1535,7 @@ def chat(text, sid, pics=()):
 
         def run_turn(c):
             try:
-                r = chat_run(c)
+                r = chat_run(c, timeout=150)
                 return r, (json.loads(r.stdout) if r.returncode == 0 else None)
             except ValueError:
                 return r, None
@@ -1973,7 +1973,7 @@ ACTION_WORDS = {
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
     "feedread": "Read an update", "pin": "Pinned", "unpin": "Unpinned",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
-    "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case",
+    "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
     "resume": "Resumed all Claudes", "gsu-plan-ok": "Approved the admin plan",
     "browser tap": "Tapped in the browser view", "browser keys": "Typed in the browser view"}
