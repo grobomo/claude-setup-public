@@ -24,6 +24,25 @@ The first line is the one the customer needs in step 10 of the quickstart: they 
 ## Accepting the terms
 The customer writes the comment `I accept terms vN` (N is the number after "Version:"), as in the quickstart. For an assisted run with a consent profile, the acceptance line is `I accept terms PROFILE vVERSION sha256:FIRST12` (inline, because it is longer than a phone box). PROFILE is the profile name, VERSION the version number and FIRST12 the first 12 characters of the file hash, all as the consent page shows them. The private log keeps the profile, the version and the full hash.
 
+### Record the acceptance
+After the customer writes the line, you record it in the private log. LOG is a file outside the repo (never inside it, never a symlink); it is made with mode 0600. ISSUE is the setup issue, as #N. A repeat adds nothing; a wrong line or a bad LOG exits 2.
+
+For the terms line `I accept terms vN`:
+```
+tools/record-terms-acceptance \
+  --issue ISSUE \
+  --log /PRIVATE/LOG \
+  --line "I accept terms vN"
+```
+For the consent line, add the profile. LINE is the customer's acceptance line, copied unchanged (it is longer than a phone box, so it is not written in the block):
+```
+tools/record-consent-acceptance \
+  --profile PROFILE \
+  --issue ISSUE \
+  --log /PRIVATE/LOG \
+  --line "$LINE"
+```
+
 ## When the customer is stuck
 The customer writes one comment per stuck point, in this form:
 ```
