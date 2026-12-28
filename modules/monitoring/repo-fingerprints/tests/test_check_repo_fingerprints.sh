@@ -7,7 +7,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cd "$T"
 export MASTER_LOG_DIR="$T/ml" MASTER_LOG_JOURNAL=0  # #2976
 python3 -I - "$HERE/check-repo-fingerprints.py" <<'PY'
-import importlib.util as u,sys
+import importlib.util as u,sys,os
 s=u.spec_from_file_location("c",sys.argv[1])
 c=u.module_from_spec(s);s.loader.exec_module(c)
 R={"a":["refs/heads/main 1"],"b":[],"mine":["x 2"]}
@@ -41,6 +41,14 @@ R["n"]=["w 7"]
 t("new report->card",c.main(a,L,F,C)==1 and len(calls)==2)
 c.main(["O","b.md","--init"],L,F)
 t("clean->0",c.main(a,L,F,C)==0)
+# #3706: this-host rides in the same gh call as P1
+open("fb","w").write('#!/bin/sh\necho "card #5"\n');os.chmod("fb",0o755)
+open("fgh","w").write('#!/bin/sh\nprintf "%s " "$@" >> gh.out\n');os.chmod("fgh",0o755)
+c.GH=os.path.abspath("fgh");os.environ["COMMS_REPO"]="o/r"
+t("card ok",c.open_card(os.path.abspath("fb"),["x"]))
+g=open("gh.out").read().split()
+t("P1 and this-host in one call",
+  "--add-label" in g and g[g.index("--add-label")+1]=="P1,this-host")
 print(f"passed {ok}, failed {bad}")
 sys.exit(1 if bad else 0)
 PY

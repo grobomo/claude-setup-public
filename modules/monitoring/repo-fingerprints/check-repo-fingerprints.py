@@ -216,7 +216,7 @@ def open_card(board, report):
     repo = os.environ.get("COMMS_REPO")
     if repo:
         gh("issue", "edit", m.group(1), "-R", repo,
-           "--add-label", "P1")
+           "--add-label", "P1,this-host")  # #3706
     return True
 
 
