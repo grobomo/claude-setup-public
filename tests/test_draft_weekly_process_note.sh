@@ -13,7 +13,7 @@ check() {
 }
 has() { grep -qF -- "$2" <<<"$1" && echo ok || echo no; }
 run() { env -i PATH="$PATH" HOME="$T" STATE_DIR="$T/st" NOW=$NOW \
-  REPO=o/r NOTE_PRS_CMD="$T/gh" "$@" python3 -I "$S"; }
+  NOTE_REPO=o/r NOTE_PRS_CMD="$T/gh" "$@" python3 -I "$S"; }
 
 mkdir -p "$T/st"
 python3 -I - "$T" "$NOW" <<'PY'
