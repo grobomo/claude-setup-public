@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # eval strings use the vars
 # wiki/queue/1970.steps (#1970, part of #1728): the plan builds, pins
-# the three deadman installers at their hashes, runs them in order,
+# the four deadman scripts at their hashes, runs them in order,
 # holds no secret and fails with a wrong pinned sha.
 set -u
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
@@ -28,18 +28,19 @@ plan() {
     GH=$T/gh REPO=OWNER/NAME "$D/tools/approval-queue" plan 1970 2>&1
 }
 M=modules/deadman
-I=$M/install-deadman-ping-key; W=$M/write-deadman-github-token; C=$M/copy-push-signing-key
+G=$M/write-deadman-config; I=$M/install-deadman-ping-key; W=$M/write-deadman-github-token; C=$M/copy-push-signing-key
 out=$(plan good); rc=$?
 ok "plan builds (rc $rc)" '[ $rc = 0 ]' || printf '%s\n' "$out" | tail -5
-for f in $I $W $C; do
+for f in $G $I $W $C; do
   h=$(sha256sum "$D/$f" | cut -d' ' -f1)
   ok "$f pinned at its own hash" 'grep -q "^gsu-file $f .* $h$" "$D/$S"'
   ok "$f in the plan" 'printf "%s\n" "$out" | grep -q "/opt/claude-setup/$f"'
 done
 run=$(grep -n '^/opt' "$D/$S" | sed 's/^\([0-9]*\):\/opt\/claude-setup\/modules\/deadman\/\([a-z-]*\).*/\2/' | tr '\n' ' ')
-ok "run order: key, token, signing key" '[ "$run" = "install-deadman-ping-key write-deadman-github-token copy-push-signing-key " ]'
+ok "run order: config, key, token, signing key" '[ "$run" = "write-deadman-config install-deadman-ping-key write-deadman-github-token copy-push-signing-key " ]'
 ok "needs-input line for the token" 'grep -q "^# needs-input: .*token" "$D/$S"'
 ok "no token or key text in the file" '! grep -qE "gh[pous]_[A-Za-z0-9]|github_pat_|BEGIN .*PRIVATE|ssh-ed25519 [A-Za-z0-9+/]{20}" "$D/$S"'
+ok "run lines pass no argument (key path comes from the app user)" '! grep -E "^/opt.* /" "$D/$S"'
 ok "no host or IP in the file" '! grep -qE "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|DEADMAN_HOST=|DEADMAN_VPS_REPO=" "$D/$S"'
 o=$(EDIT='sed -i "s/ [0-9a-f]\{64\}$/ 0000000000000000000000000000000000000000000000000000000000000000/" $S' plan badsha); rc=$?
 ok "plan fails with a wrong pinned sha (rc $rc)" '[ $rc != 0 ]'
