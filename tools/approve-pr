@@ -39,7 +39,8 @@ check-protected-paths), REVIEW_GATE and --manager-pr, all decided
 in self-merge-pr; refusing here would mean repeating those checks.
 
 Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
-written, 3 approved but the trail comment failed, 4 usage, 5 the
+written or the PR title has no card number (nothing written, no
+comment), 3 approved but the trail comment failed, 4 usage, 5 the
 head's auto-review says changes (no --over-changes), 6 approved but
 the protected-path check or the review post failed (run again).
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
@@ -180,7 +181,7 @@ def main(a):
         print("not approved: no repo (PR_REPO or PUBLIC_REPO)")
         return 1
     r = subprocess.run(["gh", "pr", "view", n, "-R", repo, "--json",
-                        "state,headRefOid"], capture_output=True, text=True)
+                        "state,headRefOid,title"], capture_output=True, text=True)
     try:
         pr = json.loads(r.stdout) if r.returncode == 0 else {}
     except ValueError:
@@ -194,6 +195,12 @@ def main(a):
     if pr.get("state") != "OPEN":
         print(f"not approved: PR {n} is not open")
         return 1
+    sys.path.insert(0, HERE)
+    from card_blocked import card_of
+    if not card_of(pr.get("title")):
+        print(f"PR {n}: title has no card number; add (part of #CARD)"
+              " and run approve-pr again")
+        return 2
     d = review_dir()
     bad = changes_review(d, n, head)
     if bad and over is None:

@@ -52,7 +52,7 @@ case "\$1 \$2" in
   "api repos/"*/check-runs*) cat "$T/runs.json" ;;
   "api repos/"*/status) cat "$T/status.json" ;;
   "api repos/"*/pulls/[0-9]*) sed 's/^{/{"title":"#286 x",/' "$T/pr.json"; if [ -f "$T/view.err" ]; then cat "$T/view.err" >&2; exit 1; fi ;;
-  "pr view") python3 -I -c 'import json,sys;t=open(sys.argv[1]).read();d=json.loads(t) if t.startswith("{") else 0;print(json.dumps({"state":d["state"].upper(),"headRefOid":d["head"]["sha"]}) if d else t)' "$T/pr.json" ;;
+  "pr view") python3 -I -c 'import json,sys;t=open(sys.argv[1]).read();d=json.loads(t) if t.startswith("{") else 0;print(json.dumps({"state":d["state"].upper(),"headRefOid":d["head"]["sha"],"title":"#286 x"}) if d else t)' "$T/pr.json" ;;
   "api repos/"*/commits/*) cat "$T/commit.json" 2>/dev/null || echo '{"commit":{"committer":{"date":"2020-01-01T00:00:00Z"}}}' ;;
   "api user") cat "$T/login" ;;
   "api --paginate") case "\$4" in */comments*) cat "$T/issuecomments.json" 2>/dev/null || echo "[[]]" ;; *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
@@ -357,7 +357,7 @@ t "#633 .ok but no review and not refused: exit 2" '[ $rc = 2 ] && ! merged'
 rm -f "$RD"/*
 
 # #606: tools/approve-pr writes that file (0600), then a trail comment
-cp "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$T/tools/"
+cp "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$D/tools/card_blocked.py" "$T/tools/"
 printf '#!/bin/bash\necho "$*" >>"%s/say.log"\nexit $(cat "%s/say.rc")\n' "$T" "$T" >"$T/bin/fake-secretary"
 chmod +x "$T/bin/fake-secretary" "$T/tools/approve-pr"
 AP() { out=$(SECRETARY=$T/bin/fake-secretary "$T/tools/approve-pr" "$@" 2>&1); rc=$?; }
