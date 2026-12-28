@@ -7,6 +7,10 @@ the merge router, the sync role and the runner read once Phase 5 wires them),
 and restart-unit, which only writes a request file (restart/UNIT.req, validated
 unit name; #2156). The responder runs as a dynamic user with no user manager,
 so a job of the main user (apply_restarts.py) does the systemctl --user call.
+route-now (#3833) writes route-now.req (the case id) in PAIN_ROUTE_DIR
+(the unit sets %t/pain-responder/route, 0755, like restart/; default PAIN_CTL_DIR)
+for tools/route-if-run-ended, a main-user job, and returns at once: the responder
+runs one case at a time, so it never waits; the sensor re-check decides (lesson 1785).
 Exit: 0 done, 2 nothing valid to act on, 4 no handoff in the journal.
 Hub socket: PAIN_HUB_SOCKET (the responder sets it).
 """
@@ -87,6 +91,16 @@ def slow(case):
     return 0
 
 
+def route_dir():
+    return os.environ.get("PAIN_ROUTE_DIR") or ctl_dir()
+
+
+def route_now(case):
+    """Ask for one forced router pass (#3833); no wait (one case at a time, RUNBOOK_TIMEOUT)."""
+    put(os.path.join(route_dir(), "route-now.req"), "case %s\n" % case["id"])
+    return 0
+
+
 def handoff_text(body):
     """File text for a handoff entry: the runner's status and summary (outcome.finish),
     plus `text` from older entries. Empty when it has neither summary nor text (#3004)."""
@@ -118,7 +132,8 @@ def restore_handoff(case):
 
 RUNBOOKS = {"retry-task": enqueue("retry"), "requeue-review": enqueue("review"), "restart-unit": restart_unit,
             "resync-from-hub": resync, "freeze-merges": freeze, "slow-down": slow,
-            "restore-handoff": restore_handoff, "diagnose-only": lambda case: 0}
+            "restore-handoff": restore_handoff, "diagnose-only": lambda case: 0,
+            "route-now": route_now}
 
 
 def main():

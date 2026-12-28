@@ -25,6 +25,8 @@ ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/responder.py --name
 # #2156: restart-unit only writes requests here; a user timer of the
 # main user reads them (pain-restarts.*.draft), so the dir is 0755.
 Environment=PAIN_RESTART_DIR=%t/pain-responder/restart
+# #3833: route-now requests, read by tools/route-if-run-ended.
+Environment=PAIN_ROUTE_DIR=%t/pain-responder/route
 RuntimeDirectory=pain-responder
 RuntimeDirectoryMode=0755
 ConfigurationDirectory=pain-responder
