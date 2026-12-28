@@ -428,15 +428,35 @@ def changed_files(gh, repo, base, head):
     return set(names)
 
 
-def files_overlap(gh, repo, head):
+def mapped_tests(paths):
+    """#3800: the tokens of run-local-tests --list for paths (the
+    tests it runs for them), None if --list fails."""
+    rc, out = call(env("RUN_LOCAL_TESTS_CMD", os.path.join(HERE, "run-local-tests")),
+                   "--list", *sorted(paths), timeout=60)
+    return None if rc != 0 else set(out.split())
+
+
+def files_overlap(gh, repo, head, shared=None):
     """#1523: True if the commits main has that the PR lacks touch a
-    file the PR touches, None if unreadable (treated as overlap)."""
+    file the PR touches, None if unreadable (treated as overlap).
+    #3800: a test file main added or changed that run-local-tests
+    maps to the PR's files counts too (the PR's CI never ran it).
+    shared (a list) gets the overlapping names."""
     base = env("MAIN_BRANCH", "main")
     mine = changed_files(gh, repo, base, head)
     theirs = changed_files(gh, repo, head, base)
     if mine is None or theirs is None:
         return None
-    return bool(mine & theirs)
+    hit = mine & theirs
+    tests = {f for f in theirs - mine if f.startswith("tests/")}
+    if tests:
+        listed = mapped_tests(mine)
+        if listed is None:
+            return None
+        hit |= tests & listed
+    if shared is not None:
+        shared.extend(sorted(hit))
+    return bool(hit)
 
 
 pending = refresh_slot.pending
@@ -1730,7 +1750,8 @@ class Sweep:
         count = (int(prev.get("count") or 1) if isinstance(prev, dict)
                  and prev.get("pr") == n else 0)
         cap = int(env("REFRESH_CAP", "0"))
-        if count >= cap and files_overlap(self.gh, self.repo, head) is False:
+        shared = []
+        if count >= cap and files_overlap(self.gh, self.repo, head, shared) is False:
             log(f"{who}: main moved ({behind} commits) again after {count} refreshes,"
                 " but no shared file: merging on green (#1523)")
             return False
@@ -1744,6 +1765,7 @@ class Sweep:
             return True
         rc, _ = call(self.gh, "pr", "update-branch", n, "-R", self.repo)
         log(f"{who}: main moved ({behind} commits) since its CI ran; "
+            + (f"shared {', '.join(shared[:3])}; " if shared else "")
             + ("branch updated, merging after the new CI (#1281)" if rc == 0
                else f"update-branch failed (rc {rc}), next tick"))
         if rc == 0:
