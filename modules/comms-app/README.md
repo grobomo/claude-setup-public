@@ -287,6 +287,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `README.md`: this page.
 - `serve-comms-app.py`: the web server.
 - `status_page.py`: the hub status page (#1842).
+- `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
 - `scores_view.py`: the scores page (four cards from report.json).
