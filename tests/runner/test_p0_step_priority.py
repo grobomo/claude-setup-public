@@ -13,7 +13,11 @@ KEYS = ["dl-00000001", "dl-00000002", "dl-00000003"]
 
 
 def pick(pri):
-    d = tempfile.mkdtemp()
+    with tempfile.TemporaryDirectory() as d:
+        return _pick(d, pri)
+
+
+def _pick(d, pri):
     with open(d + "/feed", "w") as f:
         for k in KEYS:
             r = {"kind": "delegate", "key": k}
