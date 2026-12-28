@@ -39,6 +39,16 @@ class Churn(Exception):
     pass
 
 
+class RateLimited(HubError):
+    """gh hit a GitHub rate limit: a skip for the follower, not a failure (#3835)."""
+
+
+def rate_limited(r):
+    """True when a finished gh run was refused by the GitHub rate limit: exit 75 (EX_TEMPFAIL)
+    or 'rate limit exceeded' in stderr."""
+    return r.returncode == 75 or "rate limit exceeded" in r.stderr.lower()
+
+
 def read_timeout(what):
     """Timeout for one read: READ_TIMEOUT_S, cut to the time left in the pass budget (#3500).
     Returns (seconds, budget_is_limit). An used-up budget raises HubError naming it."""
@@ -102,6 +112,8 @@ def read_board(repo, since=None, board_cmd="board"):
                 raise HubError("follow pass budget FOLLOW_PASS_MAX_S=%g s used up in gh api page %d" % (PASS_MAX_S, page))
             raise HubError("gh api page %d: timed out after %gs" % (page, READ_TIMEOUT_S))
         if r.returncode != 0:
+            if rate_limited(r):
+                raise RateLimited("gh api page %d: %s" % (page, r.stderr.strip()[-200:]))
             raise HubError("gh api page %d: %s" % (page, r.stderr.strip()[:200]))
         items = json.loads(r.stdout or "[]")
         out += [card_of(i) for i in items if "pull_request" not in i]
@@ -257,6 +269,12 @@ def main(argv=None):
             catchup(a.socket, a.repo, a.since, reader=lambda r, s: read_board(r, s, a.board_cmd))
         else:
             follow(a.socket, a.repo, a.state_file, board_cmd=a.board_cmd)
+    except RateLimited as e:
+        if a.mode != "follow":
+            print("FAIL follow.py: %s" % e, file=sys.stderr)
+            return 1
+        print("SKIP follow.py: rate limited, state file kept, next tick retries (%s)" % str(e).splitlines()[-1][:100])
+        return 0
     except Churn as e:
         print("FAIL follow.py: %s" % e, file=sys.stderr)
         return 2
