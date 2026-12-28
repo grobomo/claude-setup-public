@@ -275,3 +275,10 @@ Test: [test_sticky_notes.py](../modules/comms-app/tests/test_sticky_notes.py): 2
 <!-- Index: UX principle: comment on selected text with native select -->
 
 Use the browser's native selection (`selectionchange`) and show one floating "Comment" button (44 px) while text is selected; add a double tap that selects the block. Do not build custom handles: they fight the OS menu. Keep `touch-action: manipulation` on the text so a double tap does not zoom. Store the anchor as the selected text (W3C TextQuoteSelector, [spec](https://www.w3.org/TR/annotation-model/#text-quote-selector)), not a line number: it survives edits elsewhere on the page, and a quote that no longer matches is listed, never dropped. Test: select text, tap Comment, send, reload: the quote is highlighted; edit the quote: it moves to "Comments on changed text". Real-phone check (iOS Safari, Android Chrome) still open: see the PR for #1616.
+
+## Say public or private on every wiki page, in words, in a bar that stays (#2881)
+<!-- Index: UX principle: wiki pages always show PUBLIC or PRIVATE -->
+
+Every wiki page carries one fixed top bar: the "Claude todo" header (a link back to the app, so navigation never scrolls away), a banner with the word PUBLIC or PRIVATE plus a sentence, and a light/dark button. The banner differs in word, border style and colour, so colour is never the only signal. The rule is the renderer's own: a page from the `--private` folder is PRIVATE, every other page PUBLIC; the search page says PUBLIC + PRIVATE and marks private hits. Header and banner sit in one fixed box and the page is padded by its height, so they cannot overlap. Light/dark follows `prefers-color-scheme` until the user taps the button; the choice is kept in localStorage.
+
+Test: [test_render_wiki_as_html.sh](../modules/wiki-viewer/tests/test_render_wiki_as_html.sh) cases 20-23. Mutation: `run-mutation` making every page public FAILS case 20; dropping the localStorage write FAILS case 23.

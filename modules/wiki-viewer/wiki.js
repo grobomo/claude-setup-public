@@ -23,6 +23,7 @@
       .forEach(function (h) {
         var li = document.createElement("li"), a = document.createElement("a");
         a.href = h.d.u; a.textContent = h.d.t; li.appendChild(a);
+        if (h.d.p) { var pv = document.createElement("small"); pv.className = "priv"; pv.textContent = "PRIVATE page"; li.appendChild(pv); }
         var sm = document.createElement("small"), at = Math.max(0, h.at - 60);
         sm.textContent = (at ? "..." : "") + h.d.x.substr(at, 160) + "...";
         li.appendChild(sm); hits.appendChild(li);
