@@ -42,6 +42,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -195,6 +196,44 @@ def blocked_comments(repo):
     return {int(x["number"]): x.get("comments") or [] for x in json.loads(out)}
 
 
+def env_s(name, default):
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+def read_cards():
+    """#3810: (cards, age, error). A router copy (STATE_DIR/cards-json-cache.json)
+    under UNBLOCK_CACHE_MAX_S (90) s old is read without calling the board;
+    if the board read fails, a copy under UNBLOCK_STALE_MAX_S (600) s is used.
+    #3803: a failed read with no usable copy holds the pass (caller exits 1)."""
+    sd = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+    cp = os.path.join(sd, "cards-json-cache.json")
+    copy, age = None, None
+    try:
+        age = time.time() - os.path.getmtime(cp)
+        with open(cp, encoding="utf-8") as f:
+            copy = json.load(f)
+        if not isinstance(copy, list) or age < 0:
+            copy = None
+    except (OSError, ValueError):
+        copy = None
+    if copy is not None and age < env_s("UNBLOCK_CACHE_MAX_S", 90):
+        return copy, age, None
+    try:
+        return json.loads(sh(CARDS)), None, None
+    except subprocess.TimeoutExpired:
+        err = "board read timed out"
+    except (RuntimeError, ValueError, OSError) as e:
+        err = str(e)
+    if copy is not None and age < env_s("UNBLOCK_STALE_MAX_S", 600):
+        return copy, age, err
+    return None, None, err
+
+
 def main(argv):
     if argv not in ([], ["--dry-run"]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -204,16 +243,14 @@ def main(argv):
     if not repo or not public:
         print("unblock-cards: no REPO / PUBLIC_REPO", file=sys.stderr)
         return 2
-    try:
-        cards = json.loads(sh(CARDS))
-    except subprocess.TimeoutExpired:  # #3803: hold the pass, not a crash
-        print("after: held all Queued cards (board read timed out)")
-        print("unblock-cards: board read timed out", file=sys.stderr)
-        return 0
-    except (RuntimeError, ValueError, OSError) as e:
+    cards, age, err = read_cards()
+    if cards is None:
         print("after: held all Queued cards (board unreadable)")
-        print(f"unblock-cards: board unreadable: {e}", file=sys.stderr)
+        print(f"unblock-cards: board unreadable: {err}", file=sys.stderr)
         return 1
+    if age is not None and err:
+        print(f"unblock-cards: board read failed ({err}); "
+              f"using the router's copy, {int(age)} s old", file=sys.stderr)
     status = {x.get("number"): x.get("status") for x in cards}
     todo = [x for x in cards if x.get("state") == "OPEN" and LABEL in x.get("labels", [])]
     rc = unblock(todo, status, repo, public, dry) if todo else 0
