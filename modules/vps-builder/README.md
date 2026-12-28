@@ -156,7 +156,7 @@ Run all from `modules/vps-builder`. Playbooks: `ansible-playbook NAME`.
 - `files/`: `fleet-log-ca.crt`, the public fleet log CA cert.
 - `tests/`: one script per role or script, run as `bash tests/NAME.sh` from this directory (CI runs them).
 - `check-playbook-idempotent.sh`: run a playbook twice, fail if the second run changes anything.
-- `check-customer-inventory` `INVENTORY`: refuse a customer inventory that has fleet-only settings (remote workers, ro/ctl pubkeys, heartbeat repo, log sender/receiver groups); step 13 of the assisted console run runs it first (#3788).
+- `check-customer-inventory` `INVENTORY`: refuse a customer inventory that has fleet-only settings (remote workers, ro/ctl pubkeys, heartbeat repo, log sender/receiver groups) or a host that leaves the deploy key to the role default (each host must set `vps_deploy_pubkey`); step 13 of the assisted console run runs it first (#3788).
 - `run-fleet-deploy.sh`: CI entry for the fleet deploy.
 - `make-log-request.sh`: run on a host to make a log cert request.
 - `sign-log-cert.sh`: sign a log cert request with the fleet CA.

@@ -7,17 +7,26 @@ pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out"; fail=$((fail+1)); fi; }
 run() { printf '%s' "$1" > "$T/inv.json"; out=$(ANSIBLE_INVENTORY_CMD="cat $T/inv.json" python3 -I "$S" 2>&1); rc=$?; }
 for var in vps_remote_workers vps_worker_ctl_pubkey_file vps_claude_ro_pubkey_file vps_heartbeat_repo; do
-  run '{"_meta":{"hostvars":{"web1":{"'$var'":"x"},"web2":{}}},"all":{"hosts":["web1","web2"]}}'
+  run '{"_meta":{"hostvars":{"web1":{"'$var'":"x","vps_deploy_pubkey":"k"},"web2":{"vps_deploy_pubkey":"k"}}},"all":{"hosts":["web1","web2"]}}'
   check "$var set: exit 2, names host and setting" '[ $rc -eq 2 ] && [ "$out" = "web1: $var is set (fleet-only)" ]'
 done
 for g in log_senders log_receivers; do
-  run '{"_meta":{"hostvars":{"web1":{},"web2":{}}},"all":{"children":["'$g'"],"hosts":["web2"]},"'$g'":{"hosts":["web1"]}}'
+  run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"k"},"web2":{"vps_deploy_pubkey":"k"}}},"all":{"children":["'$g'"],"hosts":["web2"]},"'$g'":{"hosts":["web1"]}}'
   check "group $g: exit 2, names host and group" '[ $rc -eq 2 ] && [ "$out" = "web1: in group $g (fleet-only)" ]'
 done
-run '{"_meta":{"hostvars":{"web1":{},"web2":{}}},"all":{"children":["parent"]},"parent":{"children":["log_senders"]},"log_senders":{"hosts":["web2"]}}'
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"k"},"web2":{"vps_deploy_pubkey":"k"}}},"all":{"children":["parent"]},"parent":{"children":["log_senders"]},"log_senders":{"hosts":["web2"]}}'
 check "nested group member is caught" '[ $rc -eq 2 ] && echo "$out" | grep -q "^web2: in group log_senders"'
-run '{"_meta":{"hostvars":{"web1":{"ansible_host":"h"},"web2":{}}},"all":{"hosts":["web1","web2"]}}'
+run '{"_meta":{"hostvars":{"web1":{"ansible_host":"h","vps_deploy_pubkey":"k"},"web2":{"vps_deploy_pubkey":"k"}}},"all":{"hosts":["web1","web2"]}}'
 check "clean inventory: ok 2 hosts" '[ $rc -eq 0 ] && [ "$out" = "customer inventory ok 2 hosts" ]'
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"k"},"web2":{}}},"all":{"hosts":["web1","web2"]}}'
+check "no deploy key set: exit 2, one line naming host and vps_deploy_pubkey" '[ $rc -eq 2 ] && [ "$(echo "$out" | wc -l)" -eq 1 ] && echo "$out" | grep -q "^web2: vps_deploy_pubkey "'
+DEF=$(sed -n 's/^vps_deploy_pubkey_file: *"\(.*\)".*/\1/p' "$HERE/roles/vps_deploy_user/defaults/main.yml")
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey_file":"'"$DEF"'"}}},"all":{"hosts":["web1"]}}'
+check "default key file: exit 2, names host and vps_deploy_pubkey_file" '[ -n "$DEF" ] && [ $rc -eq 2 ] && echo "$out" | grep -q "^web1: vps_deploy_pubkey_file "'
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey_file":"~/.ssh/own.pub"}}},"all":{"hosts":["web1"]}}'
+check "own key file: ok" '[ $rc -eq 0 ]'
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"ssh-ed25519 AAA","vps_deploy_pubkey_file":"'"$DEF"'"}}},"all":{"hosts":["web1"]}}'
+check "pubkey set wins over default file: ok" '[ $rc -eq 0 ]'
 out=$(ANSIBLE_INVENTORY_CMD="false" python3 -I "$S" 2>&1); rc=$?
 check "unreadable inventory exits 3" '[ $rc -eq 3 ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
