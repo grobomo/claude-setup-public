@@ -35,7 +35,10 @@ failed) "$sc" --user reset-failed "$u" ;;
 esac
 # #3684: Plans go on one plan-log issue per P0 card.
 # SYSTEMD_RUN: tests only
-exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+# #3877: the name can still be loaded for a moment after the last
+# run ended: retry once, only for that error; any other failure ends.
+start() {
+  "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
   --no-block --unit=planner-run-run \
   --property=RuntimeMaxSec=2100 \
   -p "ExecStopPost=$here/../log-detached-result planner-run" \
@@ -44,3 +47,15 @@ exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
   --setenv=PLANNER_POST_CMD="$r/runner/post-plan-to-log-issue" \
   /usr/bin/flock -n "$HOME/.cache/planner-run.lock" \
   /usr/bin/python3 -I "$r/runner/start-planner-run" --p0 1728
+}
+err=$(start 2>&1 >/dev/null) && exit 0
+rc=$?
+case $err in
+*"already loaded"*)
+  sleep "${PLANNER_RETRY_PAUSE:-1}"
+  err=$(start 2>&1 >/dev/null) && exit 0
+  echo "planner-run: $u still loaded after retry"
+  exit 1 ;;
+esac
+echo "$err" >&2
+exit "$rc"
