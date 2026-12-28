@@ -10,15 +10,29 @@ gets the same request, so one long-open case (idle_with_work) need not wait for
 three. A kind with no deadline_min keeps only the 3-cases rule. The request is a hub message to "pain.rca" (type
 `rca.request`), written before anything else, so a crash or a second responder
 cannot make two.
-Dry run is the default: only the hub message (dry_run true), no gh call. The
-flag PAIN_RCA_CARD=1 (or enabled=True) also calls gh(title, body); the default
-gh is `board add` (env BOARD). A dry-run record does not block the live one.
+Live kinds (#3675, decision 0253): env PAIN_RCA_LIVE_KINDS, comma-separated kind
+names, default idle_with_work (set but empty: none). A request for a live kind also
+calls gh(title, body); any other kind stays a dry run (hub message with dry_run
+true, no gh call). The flag PAIN_RCA_CARD=1 (or enabled=True) makes every kind
+live; enabled=False makes none. The default gh is `board add` (env BOARD). A
+dry-run record does not block the live one.
 Called live every tick by the clock user job pain-rca-check (#3516, decision 0245).
 """
 import json, os, subprocess
 
 TO = "pain.rca"
 WINDOW, NEEDED = 7 * 86400, 3
+DEFAULT_LIVE_KINDS = "idle_with_work"
+
+
+def is_live(kind, enabled=None):
+    """enabled True/False wins; None: PAIN_RCA_CARD=1 (all kinds) or kind in PAIN_RCA_LIVE_KINDS."""
+    if enabled is not None:
+        return enabled
+    if os.environ.get("PAIN_RCA_CARD") == "1":
+        return True
+    kinds = os.environ.get("PAIN_RCA_LIVE_KINDS", DEFAULT_LIVE_KINDS)
+    return kind in [k.strip() for k in kinds.split(",") if k.strip()]
 
 
 def default_gh(title, body):
@@ -44,8 +58,6 @@ def long_open(cases, now):
 
 
 def check(call, fingerprint, now=None, enabled=None, gh=default_gh):
-    if enabled is None:
-        enabled = os.environ.get("PAIN_RCA_CARD") == "1"
     if now is None:
         now = call("GET", "/time", None)[1]["now"]
     st, out = call("GET", "/cases", None)
@@ -57,6 +69,7 @@ def check(call, fingerprint, now=None, enabled=None, gh=default_gh):
         return "none"
     if len(mine) < NEEDED:
         mine = old
+    enabled = is_live(mine[0]["kind"], enabled)
     st, led = call("GET", "/messages?to=" + TO, None)
     for m in led["messages"]:
         b = json.loads(m["body"])
