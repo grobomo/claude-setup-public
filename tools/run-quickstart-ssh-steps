@@ -76,13 +76,15 @@ OUT=$W/out; : > "$OUT"
 export HOME=$H SSH_ASKPASS=$W/askpass SSH_ASKPASS_REQUIRE=force
 unset DISPLAY
 fail=0; feed=
-for b in "$@"; do
+boxes=("$@"); i=-1
+for b in "${boxes[@]}"; do
+  i=$((i+1))
   step=${b##*.}
   [ -n "$feed" ] && { feed=; continue; }   # consumed as the ssh input
   echo "== step $step: $(head -1 "$b")" >> "$OUT"
   if head -1 "$b" | grep -q '^ssh '; then
-    next=$(ls "$W"/box.* | grep -A1 -F "$b" | tail -1)
-    [ "$next" != "$b" ] && [ -f "$next" ] && feed=$next || next=/dev/null
+    next=${boxes[$((i+1))]:-/dev/null}
+    [ "$next" = /dev/null ] || feed=$next
     ( cd "$H" && setsid -w bash -c "S=root@127.0.0.1; $(cat "$b")" < "$next" ) >> "$OUT" 2>&1 || { echo "FAIL step $step: $(head -1 "$b")"; fail=1; break; }
   else
     ( cd "$H" && setsid -w bash -c "S=root@127.0.0.1; $(cat "$b")" < /dev/null ) >> "$OUT" 2>&1 || { echo "FAIL step $step: $(head -1 "$b")"; fail=1; break; }
