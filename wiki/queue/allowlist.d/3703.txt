@@ -1,0 +1,3 @@
+# Pain scorer token (#3703): file pinned by wiki/queue/3703.steps.
+file-prefix /opt/claude-setup/modules/pain/scorer/ 0755
+/opt/claude-setup/modules/pain/scorer/install-scorer-token.sh
