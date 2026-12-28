@@ -69,6 +69,13 @@ python3 -I tools/retest-refused-done 2> "$T/err"; : > "$ACT_LOG"
 python3 -I tools/retest-refused-done 2> "$T/err"
 check "6 handled row is not retested again" '[ ! -s $ACT_LOG ]'
 
+: > "$ACT_LOG"; row 4 > "$ROUTE_FLAGS"; rm -f "$T/retest-fails.txt"
+for _ in 1 2 3; do python3 -I tools/retest-refused-done 2> "$T/err"; done
+check "6b 3 failed ticks -> error row, stderr line, no act" \
+  '[ ! -s $ACT_LOG ] && grep -q "\"retested\".*\"error\"" $ROUTE_FLAGS && grep -q "left to the manager" $T/err'
+python3 -I tools/retest-refused-done 2> "$T/err"
+check "6c after the error row the card is not run again" '[ ! -s $T/err ]'
+
 # shellcheck disable=SC2034
 n=$(python3 -I - "$R" <<'PY'
 import importlib.util, sys

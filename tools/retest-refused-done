@@ -13,6 +13,8 @@ first: it runs the health check NAME once and decides.
                       (back to worker-ok: a worker fixes it)
   no such check       note asking for a runnable done-test, relabel N
   check crashes       nothing changes; one line on stderr; next tick retries
+                      (after 3 failed ticks of one card: a retested row with
+                      verdict "error", a line on stderr, left to the manager)
 
 Each handled row gets a later row {"kind": "retested"} in the same file;
 keep-working-on-stop.py then no longer shows the refused row, and this job
@@ -38,6 +40,8 @@ STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-se
 FLAGS = os.environ.get("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
 OUT = os.environ.get("ROUTE_OUT", os.path.join(STATE, "routes"))
 SKIP = os.path.join(STATE, "retest-skip.txt")
+FAILS = os.path.join(STATE, "retest-fails.txt")
+MAX_FAILS = 3
 TITLE_RX = re.compile(r"^P1 health: ([A-Za-z0-9._-]+) failing$")
 TIMEOUT = int(os.environ.get("RETEST_TIMEOUT", "120"))
 
@@ -90,6 +94,13 @@ def skipped():
         return set(open(SKIP, encoding="utf-8").read().split())
     except OSError:
         return set()
+
+
+def count_failure(card):
+    """Remember one failed tick of a card; return how many it has now."""
+    with open(FAILS, "a", encoding="utf-8") as f:
+        f.write(f"{card}\n")
+    return open(FAILS, encoding="utf-8").read().split().count(str(card))
 
 
 def act(*args):
@@ -154,6 +165,12 @@ def main():
             handle(card)
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             say(f"#{card}: {e}")
+            try:
+                if count_failure(card) >= MAX_FAILS:
+                    mark_handled(card, "error")
+                    say(f"#{card}: failed {MAX_FAILS} ticks, left to the manager")
+            except OSError as e2:
+                say(f"#{card}: cannot record failure: {e2}")
     return 0
 
 
