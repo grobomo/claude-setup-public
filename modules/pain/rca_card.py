@@ -4,7 +4,10 @@ usage (library): check(call, fingerprint, now=None, enabled=None, gh=None) -> "n
 
 A fingerprint with 3 or more cases in 7 days (distinct cases from GET /cases;
 signals merged inside one case do not count) gets one RCA card request, once
-per fingerprint per 7 days. The request is a hub message to "pain.rca" (type
+per fingerprint per 7 days. A case of the fingerprint that is not closed and has been open longer than twice
+the deadline_min of its kind in catalog.json (env PAIN_CATALOG overrides the path)
+gets the same request, so one long-open case (idle_with_work) need not wait for
+three. A kind with no deadline_min keeps only the 3-cases rule. The request is a hub message to "pain.rca" (type
 `rca.request`), written before anything else, so a crash or a second responder
 cannot make two.
 Dry run is the default: only the hub message (dry_run true), no gh call. The
@@ -24,6 +27,22 @@ def default_gh(title, body):
     subprocess.run([board, "add", "Queued", title, body], check=True, timeout=120)
 
 
+def long_open(cases, now):
+    """Not-closed cases open for more than 2 x the catalog deadline_min of their kind."""
+    path = os.environ.get("PAIN_CATALOG") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalog.json")
+    try:
+        with open(path) as f:
+            kinds = json.load(f)["kinds"]
+    except (OSError, ValueError, KeyError):
+        return []
+    out = []
+    for c in cases:
+        dl = (kinds.get(c["kind"]) or {}).get("deadline_min")
+        if dl and c.get("state") != "closed" and now - c["opened_at"] > 2 * 60 * dl:
+            out.append(c)
+    return out
+
+
 def check(call, fingerprint, now=None, enabled=None, gh=default_gh):
     if enabled is None:
         enabled = os.environ.get("PAIN_RCA_CARD") == "1"
@@ -32,8 +51,11 @@ def check(call, fingerprint, now=None, enabled=None, gh=default_gh):
     st, out = call("GET", "/cases", None)
     mine = sorted((c for c in out["cases"] if c.get("fingerprint") == fingerprint and c["opened_at"] >= now - WINDOW),
                   key=lambda c: (c["opened_at"], c["id"]))
-    if len(mine) < NEEDED:
+    old = long_open(mine, now)
+    if len(mine) < NEEDED and not old:
         return "none"
+    if len(mine) < NEEDED:
+        mine = old
     st, led = call("GET", "/messages?to=" + TO, None)
     for m in led["messages"]:
         b = json.loads(m["body"])
@@ -45,6 +67,7 @@ def check(call, fingerprint, now=None, enabled=None, gh=default_gh):
     if st != 201:
         raise OSError("rca request write failed: %s" % st)
     if enabled:
-        gh("RCA: %s repeated %d times in 7 days" % (mine[0]["kind"], len(mine)),
+        gh("RCA: %s repeated %d times in 7 days" % (mine[0]["kind"], len(mine)) if len(mine) >= NEEDED
+           else "RCA: %s case open over twice its deadline" % mine[0]["kind"],
            "Cases: %s. Fingerprint: %s. Opened by pain responder (#1794)." % (", ".join(body["cases"]), fingerprint))
     return "requested"
