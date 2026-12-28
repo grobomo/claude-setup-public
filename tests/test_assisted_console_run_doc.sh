@@ -96,7 +96,7 @@ order=$(awk '
   /^```$/ {inb=!inb; if (!inb) print n": "blk; next}
   inb {blk=blk" "$0}' "$PAGE_USED" | sed 's/ *[\\]//g' | tr -s ' ')
 i=0
-exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "start-console-session.sh prune" "export_session.py")
+exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "export_session.py" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "start-console-session.sh prune")
 for e in "${exp[@]}"; do
   i=$((i + 1))
   echo "$order" | grep -E "^$i: " | grep -qF -- "$e" ||
@@ -113,11 +113,11 @@ if [ -z "${PAGE:-}" ]; then
   }
   neg "one step without Undo:" '0,/^Undo: /s/^Undo: /Redo: /'
   neg "39-column command line" '0,/^CR_ROOT=/s/$/                                   /'
-  neg "no step 13" '/^### 13\./,/^### 14\./{/^### 14\./!d}'
   neg "no step 14" '/^### 14\./,/^## Open/{/^## Open/!d}'
-  neg "export step without Needs line" '/^### 14\./,/^## Open/s/^Needs the user and manager/Needs a person/'
-  neg "no vps-builder step" '/^### 12\./,/^### 13\./{/^### 13\./!d}'
-  neg "vps-builder step without Needs line" '/^### 12\./,/^### 13\./s/^Needs the user and manager/Needs a person/'
+  neg "no step 13" '/^### 13\./,/^### 14\./{/^### 14\./!d}'
+  neg "export step without Needs line" '/^### 11\./,/^### 12\./s/^Needs the user and manager/Needs a person/'
+  neg "no vps-builder step" '/^### 13\./,/^### 14\./{/^### 14\./!d}'
+  neg "vps-builder step without Needs line" '/^### 13\./,/^### 14\./s/^Needs the user and manager/Needs a person/'
   neg "no change summary step" '/^### 9\./,/^### 10\./{/^### 10\./!d}'
   neg "no Needs line on survey summary" '/^### 6\./,/^### 7\./s/^Needs the user and manager/Needs a person/'
   neg "prune flag the script lacks" 's/--dry-run --profile/--dry-run --bogus-flag/'

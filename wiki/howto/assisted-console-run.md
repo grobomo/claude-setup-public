@@ -35,7 +35,7 @@ python3 -I credential_intake.py \
 
 Needs the user and manager: the user types the real credential, hidden, at the terminal; it is never in argv or env.
 Check: the file exists, mode 0600; the log says it deletes in 7200 s.
-Undo: step 11 (`credential_intake.py delete`) removes it.
+Undo: step 12 (`credential_intake.py delete`) removes it.
 
 ### 4. Print the consent line
 
@@ -130,7 +130,19 @@ Needs the user and manager: root reads the session dir (the runner makes it mode
 Check: exit 0 and one line with the count and the last hash; exit 1 names the first differing seq.
 Undo: read only; nothing to undo.
 
-### 11. Delete the credential
+### 11. Export the sessions for the customer
+
+```
+python3 -I export_session.py \
+  --session <session> \
+  --out <dir>/<session-name>.tar.gz
+```
+
+Needs the user and manager: root reads the session dir (the runner makes it mode 0700). Run it once for the survey session and once for the change session, then give the customer both files.
+Check: exit 0 and the last stdout line is `export ok SHA256` (SHA256 = the sha256 of the archive); the customer checks the file against it. Exit 2 (a broken chain, a symlink, a missing shot or an `--out` that exists) writes no file.
+Undo: remove the `--out` file; the session dir is never changed.
+
+### 12. Delete the credential
 
 ```
 python3 -I credential_intake.py \
@@ -141,7 +153,7 @@ Needs the user and manager: the file belongs to the runner user, so root removes
 Check: the file is gone and the log says it was deleted.
 Undo: none; the user types a new credential (step 3) if it is needed again.
 
-### 12. Run vps-builder on the server
+### 13. Run vps-builder on the server
 
 Run from `modules/vps-builder`.
 
@@ -156,7 +168,7 @@ Needs the user and manager: the SSH key that step 8 added, and the private inven
 Check: the dry run changes nothing and lists what would change; the real run ends with `failed=0` in the recap.
 Undo: the customer rebuilds the server at the provider (a fresh image); then redo from step 8.
 
-### 13. Prune old session dirs
+### 14. Prune old session dirs
 
 ```
 start-console-session.sh prune \
@@ -168,18 +180,6 @@ start-console-session.sh prune \
 Needs the user and manager: root (it removes dirs under `/var/lib/console-runner`). Run the `--dry-run` line first and read the list; the profile's `retention_days` sets the age.
 Check: the dry run names the session dirs older than `retention_days`; after the second run they are gone, newer ones stay.
 Undo: none for a removed dir; the dry run is how you check first.
-
-### 14. Export one packed copy of each session
-
-```
-python3 -I export_session.py \
-  --session <session> \
-  --out <dir>/<session-name>.tar.gz
-```
-
-Needs the user and manager: root reads the session dir (the runner makes it mode 0700). Run it once for the survey session and once for the change session, then give the customer both files.
-Check: exit 0 and the last stdout line is `export ok SHA256` (SHA256 = the hash of the file); the customer checks the file against it. Exit 2 (a broken chain, a symlink, a missing shot or an `--out` that exists) writes no file.
-Undo: remove the `--out` file; the session dir is never changed.
 
 ## Open
 
