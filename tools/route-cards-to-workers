@@ -4113,6 +4113,7 @@ class Router:
         made = []
         refused = []  # #2447: (title, twin number) the board refused as a twin
         overlaps = []  # #2660: (title, PR numbers) skipped for an open-PR overlap
+        filed = {}  # #3598: item title (no suffix) -> "#N" or ("twin", "W")
         for it in items:
             if len(made) >= room:
                 break
@@ -4169,11 +4170,14 @@ class Router:
                           title, body, *labs)
                 m = re.search(r"#(\d+)", out)
                 made.append("#" + m.group(1) if m else "?")
+                if m:
+                    filed[title[:-len(suffix)]] = "#" + m.group(1)
             except RuntimeError as e:
                 print(f"  WARNING: card not created: {e}")
                 tw = re.search(r"#(\d+) looks like a twin", str(e))
                 if tw:
                     refused.append((title, tw.group(1)))
+                    filed[title[:-len(suffix)]] = ("twin", tw.group(1))
                     self.twin_kept[title] = (body, labs)  # #3550
                 orph = re.search(r"#(\d+) made but not on the board", str(e))
                 if orph:  # #3000: the issue exists; put it on the board
@@ -4181,6 +4185,7 @@ class Router:
                         run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")),
                             "adopt", orph.group(1))
                         made.append("#" + orph.group(1))
+                        filed[title[:-len(suffix)]] = "#" + orph.group(1)
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
@@ -4189,6 +4194,7 @@ class Router:
         if made and refused and not self.dry:
             self.split_refused(n, worker, made, refused)  # #3461
         if made and not self.dry:
+            self.split_map_note(n, plan_txt, filed)  # #3598
             # #3335 (card NH of #1728): see split_filed. #3461: not after a
             # twin refusal, so the next pass may try the refused card again
             if len(made) < room and not refused:
@@ -4320,6 +4326,41 @@ class Router:
                 f"{worker} answered no card for them. Ask the planner to re-plan them or file them.")
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: left-out p0 item not queued ({e})")
+
+    def split_map_note(self, n, plan_txt, filed):
+        """#3598 (card SF-map of #1728): after a split filed cards from a
+        Plan with numbered "N. Card KEY: TITLE" lines, post one router note
+        on #n mapping each KEY to its card ("KEY -> #N") or "KEY: not filed
+        (twin of #W)". One note per Plan text (STATE/split-map-note.json)."""
+        norm = lambda t: " ".join(str(t).lower().split())
+        got = {norm(t): v for t, v in filed.items()}
+        rows = []
+        for key, title in re.findall(r"(?m)^[ \t]*\d+[.)][ \t]*Card[ \t]+(\S+?):[ \t]*(.+?)[ \t]*$",
+                                    plan_txt or ""):
+            v = got.get(norm(title))
+            if isinstance(v, str):
+                rows.append(f"{key} -> {v}")
+            elif v:
+                rows.append(f"{key}: not filed (twin of #{v[1]})")
+        if not any(" -> #" in r for r in rows):
+            return
+        path = os.path.join(env("STATE_DIR", STATE), "split-map-note.json")
+        h = hashlib.sha1((plan_txt or "").strip().encode("utf-8", "replace")).hexdigest()[:12]
+        try:
+            with open(path, encoding="utf-8") as f:
+                mem = json.load(f)
+            mem = mem if isinstance(mem, dict) else {}
+        except (OSError, ValueError):
+            mem = {}
+        if mem.get(str(n)) == h:
+            print(f"split #{n}: map note already posted for this Plan")
+            return
+        self.act("note", n, "\n".join(["Split filed the Plan items:"] + rows
+                 + ["Each card is one task for one worker."]))
+        mem[str(n)] = h
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(mem, f)
+        os.replace(path + ".tmp", path)
 
     def split_refused(self, n, worker, made, refused):
         """#3461 (part of #1728): a split that filed some cards while the
