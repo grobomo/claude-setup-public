@@ -21,7 +21,7 @@ def check(name, ok):
 check("CSS dims a disabled Ask button and shows not-allowed",
       re.search(r'#qsend:disabled[^{]*\{opacity:\.\d+;cursor:not-allowed\}', src) is not None)
 check("qbusy sets disabled and aria-disabled together",
-      'function qbusy(b){var e=$("qsend");e.disabled=b;'
+      'function qbusy(b){$("cstop").hidden=!b;var e=$("qsend");e.disabled=b;'
       'e.setAttribute("aria-disabled",b?"true":"false")}' in src)
 check("ask() never sets qsend.disabled directly (all go through qbusy)",
       '$("qsend").disabled=' not in src)
