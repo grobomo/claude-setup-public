@@ -596,5 +596,25 @@ check "S2 say: line 1 h ago: no model call, model-false" '[ $rc = 1 ] && [ ! -e 
 : > "$T/st/l1.log"; sayline 25; rm -f "$T/claude.calls"; run dispatch "#9"
 check "S3 say: line 25 h ago: model is called" '[ $rc = 0 ] && [ -e "$T/claude.calls" ]'
 
+# --- #3689: the same open-ask skip in triage and ask modes ---
+cat > "$T/mlog" <<EOF
+#!/bin/sh
+echo "\$@" >> "$T/mlog.log"
+EOF
+chmod +x "$T/mlog"
+iss "How to join the VPN" "ISSUEMARK where are the steps?"
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
+for md in triage ask; do
+  touch "$T/sec.ask"; rm -f "$T/claude.calls" "$T/mlog.log"; : > "$T/st/l1.log"
+  if [ $md = ask ]; then a=(ask '#9'); else a=('#9'); fi
+  MASTER_LOG_CMD="$T/mlog" run "${a[@]}"
+  check "A1 $md open ask: exit 3, no model, no say (#3689)" '[ $rc = 3 ] && [ ! -e "$T/claude.calls" ] && ! grep -q "^say|" "$T/sec.log" 2>/dev/null'
+  check "A2 $md open ask: one log line, model false, no posted, why" '[ "$(wc -l < "$T/st/l1.log")" = 1 ] && python3 -c "import json,sys; e=json.loads(open(sys.argv[1]).read()); sys.exit(not (e[\"mode\"]==sys.argv[2] and e[\"model\"] is False and \"posted\" not in e and \"open ask\" in e[\"why\"]))" "$T/st/l1.log" $md'
+  check "A3 $md open ask: no l1-support.failed master-log line" '! grep -q "l1-support.failed" "$T/mlog.log" 2>/dev/null'
+done
+rm -f "$T/sec.ask" "$T/claude.calls"; : > "$T/st/l1.log"
+run '#9'
+check "A4 no open ask: model called, posted as before" '[ $rc = 0 ] && [ -e "$T/claude.calls" ] && grep -q "^say|--as|L2 support|o/r#9|" "$T/sec.log" && grep -q "\"posted\": true" "$T/st/l1.log"'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
