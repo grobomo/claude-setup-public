@@ -171,6 +171,17 @@ with contextlib.redirect_stderr(io.StringIO()):
 got = open(fake + ".out").read()
 t("comment via secretary say --no-ask, L4 service voice, no raw gh",
   good and got == "say|--no-ask|--as|L4 service|o/r#7|hello|")
+# #3706: this-host rides in the same gh call as P1
+fb = os.path.join(os.environ["CACHE"], "fb")
+open(fb, "w").write('#!/bin/sh\necho "card #5"\n'); os.chmod(fb, 0o755)
+fgh = os.path.join(os.environ["CACHE"], "fgh")
+open(fgh, "w").write('#!/bin/sh\nprintf "%s " "$@" >> "$0.out"\n')
+os.chmod(fgh, 0o755)
+m.GH = fgh
+t("open_card -> 5", m.open_card(fb, ["a"]) == 5)
+g = open(fgh + ".out").read().split()
+t("P1 and this-host in one call", "--add-label" in g
+  and g[g.index("--add-label") + 1] == "P1,this-host")
 t("bad args -> 2", run([], sf) == 2
   and run(["O", "--card"], sf) == 2)
 print(f"passed {ok}, failed {bad}")
