@@ -201,8 +201,7 @@ def main():
         except NoInputYet:
             print("unknown %s: no input yet" % name)
             continue
-        except (KeyError, OSError, ValueError, IndexError, TypeError,
-                AttributeError, subprocess.SubprocessError) as e:
+        except Exception as e:  # any sensor bug: name it, go on (#3866)
             print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
             rc = 1
             continue
@@ -219,7 +218,7 @@ def main():
         except NoInputYet:
             print("unknown %s: no input yet" % name)
             continue
-        except (OSError, ValueError, subprocess.SubprocessError) as e:
+        except Exception as e:  # #3866
             print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
             rc = 1
             continue
