@@ -69,6 +69,7 @@ python3 -I tools/retest-refused-done 2> "$T/err"; : > "$ACT_LOG"
 python3 -I tools/retest-refused-done 2> "$T/err"
 check "6 handled row is not retested again" '[ ! -s $ACT_LOG ]'
 
+# shellcheck disable=SC2034
 n=$(python3 -I - "$R" <<'PY'
 import importlib.util, sys
 s = importlib.util.spec_from_file_location("k", sys.argv[1] + "/modules/claude/continuous-work/keep-working-on-stop.py")
@@ -79,6 +80,7 @@ PY
 check "7 stop hook hides a refused row the tester marked" '[ "$n" = 0 ]'
 printf '{"t": %s, "card": 1, "kind": "done", "refused": "bad"}\n' "$(date +%s)" > "$T/only"
 export ROUTE_FLAGS=$T/only
+# shellcheck disable=SC2034
 n=$(python3 -I - "$R" <<'PY'
 import importlib.util, sys
 s = importlib.util.spec_from_file_location("k", sys.argv[1] + "/modules/claude/continuous-work/keep-working-on-stop.py")

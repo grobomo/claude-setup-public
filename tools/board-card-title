@@ -1,7 +1,6 @@
 #!/bin/bash
 # board-card-title N: print the title of card N (board or public repo).
 set -eu
-H=$(cd "$(dirname "$0")" && pwd)
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 R=$(sed -n 's/^REPO=//p' "$C" | tail -1)
 [ -n "$R" ] || { echo "board-card-title: no REPO in $C" >&2; exit 2; }
