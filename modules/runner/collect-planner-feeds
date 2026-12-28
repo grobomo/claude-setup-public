@@ -54,6 +54,10 @@ Sources, each one replaceable command (env, run without a shell):
             git log origin/main -n 300 --format=%s): main built it.
             That command fails: one feed-error-mainlog row, the
             delegate rows stay.
+            A key in the keys list of a row of STATE_DIR/
+            planner-ticks.jsonl with result "posted" is left out too
+            (same rule as modules/runner/p0_step.py); rows with
+            another result, bad lines or no file leave it in.
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
 Planner unit (#3364): every command runs with cwd = this repo (gh needs
@@ -409,6 +413,25 @@ def src_ci(_):
     return out
 
 
+def posted_keys(state):
+    """Keys in the keys list of a posted row of planner-ticks.jsonl."""
+    out = set()
+    try:
+        with open(os.path.join(state, "planner-ticks.jsonl"),
+                  encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("result") == "posted" \
+                        and isinstance(r.get("keys"), list):
+                    out.update(str(k) for k in r["keys"])
+    except OSError:
+        pass
+    return out
+
+
 def src_delegate(state):
     if os.environ.get("PLANNER_FEED_DELEGATE_CMD"):
         text = run("DELEGATE")
@@ -429,7 +452,8 @@ def src_delegate(state):
         elif d["key"] not in out:
             out[d["key"]] = row(d["key"], "delegate", d["text"],
                                 "delegate.jsonl")
-    return list(out.values())
+    posted = posted_keys(state)
+    return [r for k, r in out.items() if k not in posted]
 
 
 SOURCES = (("plan", src_plan), ("cards", src_cards), ("units", src_units),
