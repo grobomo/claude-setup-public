@@ -52,7 +52,10 @@ class T(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, True)
         self.state = os.path.join(self.d, "s")
-        self.env = dict(os.environ, STATE_DIR=self.state)
+        self.pstate = os.path.join(self.d, "p")
+        self.env = dict(os.environ, STATE_DIR=self.state,
+                        PLANNER_STATE_DIR=self.pstate,
+                        HOME=os.path.join(self.d, "home"))
         for name, text in (("PLAN", PLAN), ("CARDS", json.dumps(CARDS)),
                            ("UNITS", UNITS), ("PAIN", PAIN),
                            ("CI", json.dumps(CI))):
@@ -134,8 +137,11 @@ class T(unittest.TestCase):
         self.assertIn("dl-bbbb2222", k)
 
     def ticks(self, *rows):
-        os.makedirs(self.state, exist_ok=True)
-        with open(os.path.join(self.state, "planner-ticks.jsonl"), "w") as f:
+        self.ticks_in(self.pstate, *rows)
+
+    def ticks_in(self, folder, *rows):
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "planner-ticks.jsonl"), "w") as f:
             f.write("not json\n")
             for r in rows:
                 f.write(json.dumps(r) + "\n")
@@ -147,6 +153,32 @@ class T(unittest.TestCase):
     def test_delegate_posted_key_left_out(self):
         self.two_dl()
         self.ticks({"result": "posted", "keys": ["dl-aaaa1111"]})
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+
+    def test_ticks_only_in_state_dir_do_not_count(self):
+        self.two_dl()
+        self.ticks_in(self.state, {"result": "posted",
+                                   "keys": ["dl-aaaa1111"]})
+        self.assertIn("dl-aaaa1111", self.keys())
+
+    def test_planner_state_dir_separate_from_state_dir(self):
+        self.two_dl()
+        self.ticks_in(self.pstate, {"result": "posted",
+                                    "keys": ["dl-aaaa1111"]})
+        self.assertFalse(os.path.exists(
+            os.path.join(self.state, "planner-ticks.jsonl")))
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+
+    def test_planner_state_dir_unset_uses_home_default(self):
+        self.two_dl()
+        del self.env["PLANNER_STATE_DIR"]
+        self.ticks_in(os.path.join(self.d, "home", ".local", "state",
+                                   "planner-run"),
+                      {"result": "posted", "keys": ["dl-aaaa1111"]})
         k = self.keys()
         self.assertNotIn("dl-aaaa1111", k)
         self.assertIn("dl-bbbb2222", k)
@@ -168,6 +200,7 @@ class T(unittest.TestCase):
         with open(FEEDS) as f:
             doc = f.read().split('"""')[1]
         self.assertIn("planner-ticks.jsonl", doc)
+        self.assertIn("PLANNER_STATE_DIR", doc)
         self.assertIn('result "posted"', doc)
 
     def test_delegate_longer_key_in_main_subject_keeps_row(self):
