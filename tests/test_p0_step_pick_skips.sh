@@ -20,24 +20,24 @@ run() {
 }
 now=$(date +%s)
 # a: live claim on key 1
-echo "{\"key\":\"dl-aaa\",\"worker\":\"x\",\"t\":$((now-60))}" > "$C"
+echo "{\"key\":\"dl-aaa\",\"worker\":\"x\",\"t\":$((now-60))}" > "$C"; rm -f "$C.counts"
 out=$(run "$F")
 ! grep -qx dl-aaa <<<"$out" && [ "$(wc -l <<<"$out")" = 3 ] \
   && ok "a live claim: key 1 not returned" || no "a: $out"
 # b: same claim, older than the lease (3600 s)
-echo "{\"key\":\"dl-aaa\",\"worker\":\"x\",\"t\":$((now-4000))}" > "$C"
+echo "{\"key\":\"dl-aaa\",\"worker\":\"x\",\"t\":$((now-4000))}" > "$C"; rm -f "$C.counts"
 out=$(run "$F")
 grep -qx dl-aaa <<<"$out" && ok "b expired claim: key 1 returned" \
   || no "b: $out"
 # c: posted key in ticks
-: > "$C"
+: > "$C"; rm -f "$C.counts"
 echo '{"result":"posted","keys":["dl-bbb"]}' > "$K"
 out=$(run "$F")
 ! grep -qx dl-bbb <<<"$out" && grep -qx dl-aaa <<<"$out" \
   && ok "c posted key not returned" || no "c: $out"
 : > "$K"
 # d: key named in a non-delegate row's fact
-: > "$C"
+: > "$C"; rm -f "$C.counts"
 cp "$F" "$T/feed2"
 echo '{"key":"card-9","kind":"card","title":"t","fact":"see dl-ccc"}' \
   >> "$T/feed2"
@@ -45,7 +45,7 @@ out=$(run "$T/feed2")
 ! grep -qx dl-ccc <<<"$out" && grep -qx dl-ddd <<<"$out" \
   && ok "d key named in a fact not returned" || no "d: $out"
 # e: two calls in a row share no key
-: > "$C"
+: > "$C"; rm -f "$C.counts"
 W=w1,w2
 o1=$(run "$F"); o2=$(run "$F")
 both=$(printf '%s\n%s\n' "$o1" "$o2" | grep . | sort)

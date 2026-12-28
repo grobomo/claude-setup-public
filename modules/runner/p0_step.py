@@ -12,7 +12,12 @@ A key is free when it is a delegate row of the planner feed and:
   - no other feed row (title or fact) names it,
   - --main-log F (commit subjects of main, one per line) does not
     name it (#3578),
-  - no posted row of planner-ticks.jsonl holds it.
+  - no posted row of planner-ticks.jsonl holds it,
+  - it was claimed fewer than P0_STEP_MAX_CLAIMS times (default 2,
+    #3735): a key claimed that often and never posted is retired
+    ("p0_step: KEY retired after N claims" on stderr). The counts
+    live in CLAIMS.counts (JSON {key: n}), so the claims file keeps
+    its format.
 Expired claims are dropped when the file is rewritten, so a key is
 never in the claims file twice. The whole read-pick-write runs under
 an flock on CLAIMS.lock, so runs started together never share a key.
@@ -51,7 +56,8 @@ def posted_keys(ticks):
     return out
 
 
-def pick(workers, feed, claims, ticks, lease, now, main_log=""):
+def pick(workers, feed, claims, ticks, lease, now, main_log="",
+         max_claims=2):
     rows = read_jsonl(feed)
     keys = []
     for r in rows:
@@ -73,11 +79,27 @@ def pick(workers, feed, claims, ticks, lease, now, main_log=""):
                 if isinstance(c.get("t"), (int, float))
                 and now - c["t"] < lease]
         taken = {c.get("key") for c in live}
-        free = [k for k in keys
-                if k not in taken and k not in posted and k not in others
-                and k not in log]
+        counts = {}
+        try:
+            with open(claims + ".counts", encoding="utf-8") as f:
+                c = json.load(f)
+            if isinstance(c, dict):
+                counts = {k: n for k, n in c.items()
+                          if isinstance(n, int) and k in keys}
+        except (OSError, ValueError):
+            pass
+        free = []
+        for k in keys:
+            if (k in taken or k in posted or k in others or k in log):
+                continue
+            if counts.get(k, 0) >= max_claims:
+                print("p0_step: %s retired after %d claims"
+                      % (k, counts[k]), file=sys.stderr)
+                continue
+            free.append(k)
         out = []
         for w, k in zip(workers, free):
+            counts[k] = counts.get(k, 0) + 1
             live.append({"key": k, "worker": w, "t": int(now)})
             out.append((w, k))
         tmp = claims + ".tmp.%d" % os.getpid()
@@ -85,6 +107,10 @@ def pick(workers, feed, claims, ticks, lease, now, main_log=""):
             for c in live:
                 f.write(json.dumps(c) + "\n")
         os.replace(tmp, claims)
+        tmp = claims + ".counts.tmp.%d" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(counts, f)
+        os.replace(tmp, claims + ".counts")
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
         lock.close()
@@ -108,9 +134,13 @@ def main(argv):
         lease = float(os.environ.get("P0_STEP_LEASE_S", "3600"))
     except ValueError:
         lease = 3600.0
+    try:
+        mx = int(os.environ.get("P0_STEP_MAX_CLAIMS", "2"))
+    except ValueError:
+        mx = 2
     workers = [w for w in a.workers.split(",") if w]
     for w, k in pick(workers, a.feed, a.claims, a.ticks, lease, time.time(),
-                       a.main_log):
+                       a.main_log, mx):
         print(w, k)
     return 0
 
