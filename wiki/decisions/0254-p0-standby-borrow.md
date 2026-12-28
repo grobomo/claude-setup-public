@@ -1,5 +1,5 @@
-# 0253: A worker idle in p0-standby may borrow a normal card (#3655)
-<!-- Index: 0253 P0 standby borrow || accepted, part of #1728 -->
+# 0254: A worker idle in p0-standby may borrow a normal card (#3655)
+<!-- Index: 0254 P0 standby borrow || accepted, part of #1728 -->
 Topics: board-and-github
 
 Status: accepted 2026-12-27.
