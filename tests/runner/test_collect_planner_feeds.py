@@ -94,7 +94,8 @@ class T(unittest.TestCase):
         with open(path) as f:
             rows = [json.loads(l) for l in f]
         for r in rows:
-            self.assertEqual(set(r), {"key", "kind", "fact", "source", "card"})
+            self.assertEqual(set(r) - {"priority"},
+                             {"key", "kind", "fact", "source", "card"})
         return rows
 
     def keys(self):
@@ -105,6 +106,14 @@ class T(unittest.TestCase):
         with open(os.path.join(self.state, "delegate.jsonl"), "w") as f:
             for r in rows:
                 f.write(json.dumps(r) + "\n")
+
+    def test_delegate_priority_user_carried_3868(self):
+        self.dl_rows({"key": "dl-aaaaaaaa", "text": "do a thing",
+                      "priority": "user"},
+                     {"key": "dl-bbbbbbbb", "text": "do b thing"})
+        got = {r["key"]: r.get("priority") for r in self.feed()}
+        self.assertEqual(got.get("dl-aaaaaaaa"), "user")
+        self.assertIsNone(got.get("dl-bbbbbbbb"))
 
     def test_delegate_done_row_drops_key(self):
         self.dl_rows({"key": "dl-aaaaaaaa", "text": "do a thing"},

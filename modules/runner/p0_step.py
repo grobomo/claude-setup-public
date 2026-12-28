@@ -9,6 +9,8 @@ Prints one "WORKER KEY" line per worker that got a key, and records
 each claim in the claims file (JSON lines {key, worker, t}).
 A worker named N times gets up to N keys, one claim row each
 (#3787: route-start --split asks for several keys this way).
+Keys marked "priority": "user" (tools/delegate --priority user,
+#3868) are handed out first; else feed order.
 A key is free when it is a delegate row of the planner feed and:
   - no claim younger than P0_STEP_LEASE_S (default 3600) holds it,
   - no other feed row (title or fact) names it,
@@ -92,6 +94,10 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
         k = r.get("key")
         if r.get("kind") == "delegate" and k and k not in keys:
             keys.append(k)
+    # #3868: priority user keys first, else feed order (stable sort)
+    pri = {r.get("key") for r in rows if r.get("kind") == "delegate"
+           and r.get("priority") == "user"}
+    keys.sort(key=lambda k: k not in pri)
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
     posted = posted_keys(ticks, now)
