@@ -40,9 +40,9 @@ $F --log "$A" >/dev/null 2>&1; [ $? = 2 ] && ok "6 no issue exit 2" || bad "6 us
 S="$T/sess"; mkdir -p "$S"
 mks() {
   rm -rf "$S"; mkdir -p "$S/session.1" "$S/session.2" "$S/session.3" "$S/other"
-  for n in 1 2; do printf '{"action": "target ID1 1.2.3.4 h"}\n{"action": "open x"}\n' >"$S/session.$n/actions.jsonl"; done
-  printf '{"action": "target ID2 1.2.3.5 h"}\n' >"$S/session.3/actions.jsonl"
-  printf '{"action": "target ID1 1.2.3.4 h"}\n' >"$S/other/actions.jsonl"
+  for n in 1 2; do printf '{"action": "target ID1 203.0.113.4 h"}\n{"action": "open x"}\n' >"$S/session.$n/actions.jsonl"; done
+  printf '{"action": "target ID2 203.0.113.5 h"}\n' >"$S/session.3/actions.jsonl"
+  printf '{"action": "target ID1 203.0.113.4 h"}\n' >"$S/other/actions.jsonl"
 }
 mks
 $F --sessions "$S" --server-id ID1 >"$T/out" 2>&1; rc=$?
