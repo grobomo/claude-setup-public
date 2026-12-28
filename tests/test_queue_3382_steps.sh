@@ -3,6 +3,7 @@
 # wiki/queue/3382.steps (#3382, card MP of #1728): the plan builds,
 # pins all five files at their hashes, runs the cgroup check before
 # the root installer, and fails without the modules/runner/ prefix.
+# #3780: the plan puts gsu-limit right before the check.
 set -u
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
@@ -34,6 +35,12 @@ L=modules/claude/second-claude-user/login-claude-with-setup-token.sh
 W=modules/claude/second-claude-user/renew-claude-logins-root.sh
 out=$(plan good); rc=$?
 ok "plan builds (rc $rc)" '[ $rc = 0 ]' || printf '%s\n' "$out" | tail -5
+# #3780: '$ gsu-limit N' (from '# limit N') is the step-kind line right
+# before the gsu-check step (kinds as run_steps in claude-sudo-window.sh)
+lim=$(sed -n 's/^# limit \([0-9]*\)$/\1/p' "$D/$S" | tail -1)
+k='^\$ gsu-\(run\|run-private\|ask\|pause\|check\|if-ok\|if-fail\|limit\|totp\) '
+next=$(printf '%s\n' "$out" | grep "$k" | grep -A1 -x "\\\$ gsu-limit ${lim:-x}" | sed -n 2p)
+ok "'\$ gsu-limit ${lim:-none}' then the gsu-check step" '[[ $next == "\$ gsu-check "* ]]'
 for f in $L $W; do
   h=$(sha256sum "$D/$f" | cut -d' ' -f1)
   ok "$f pinned at its own hash" 'grep -q "^gsu-file $f .* $h$" "$D/$S"'
