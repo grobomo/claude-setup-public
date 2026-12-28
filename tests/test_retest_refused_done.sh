@@ -90,5 +90,5 @@ PY
 )
 check "7b unmarked refused row still shown" '[ "$n" = 1 ]'
 
-check "8 job file starts the tool" 'grep -q "tools/retest-refused-done" modules/clock/user-jobs.d/retest-refused-done && [ -x modules/clock/user-jobs.d/retest-refused-done ]'
+check "8 job file starts the tool" 'grep -q "tools/retest-refused-done" modules/clock/user-jobs-fast.d/retest-refused-done && [ -x modules/clock/user-jobs-fast.d/retest-refused-done ]'
 exit $fail
