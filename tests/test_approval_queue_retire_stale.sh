@@ -11,6 +11,7 @@ Q=${Q:-$D/tools/approval-queue}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fails=0
 ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)); fi; }
+C1=9001; C2=9002
 HEAD1=retire-steps-9001-9002-20261227000000
 cat > "$T/gh" <<'SH'
 #!/bin/sh
@@ -36,19 +37,19 @@ PY
 }
 setup() {  # $1 = 1: change 9002.steps on main after the PR branch was cut
   R=$T/repo; rm -rf "$R" "$T/o.git" "$T/calls"; mkdir -p "$R/wiki/queue"
-  echo a > "$R/wiki/queue/9001.steps"; echo b > "$R/wiki/queue/9002.steps"
+  echo a > "$R/wiki/queue/$C1.steps"; echo b > "$R/wiki/queue/$C2.steps"
   git init -q --bare "$T/o.git"
   git -C "$R" init -q -b main
   git -C "$R" remote add origin "$T/o.git"
   git -C "$R" add -A; git -C "$R" commit -qm base
   git -C "$R" push -q origin HEAD:main
   git -C "$R" checkout -q -b "$HEAD1"
-  git -C "$R" rm -q wiki/queue/9001.steps wiki/queue/9002.steps
+  git -C "$R" rm -q wiki/queue/$C1.steps wiki/queue/$C2.steps
   git -C "$R" commit -qm retire
   git -C "$R" push -q origin "$HEAD1"
   git -C "$R" checkout -q main
   if [ "$1" = 1 ]; then
-    echo changed > "$R/wiki/queue/9002.steps"
+    echo changed > "$R/wiki/queue/$C2.steps"
     git -C "$R" commit -qam change; git -C "$R" push -q origin HEAD:main
   fi
   git -C "$R" fetch -q
@@ -59,7 +60,7 @@ ok "stale: one close" '[ "$(grep -c "pr close" <<<"$calls")" = 1 ]'
 ok "stale: comment names #9002" 'grep "pr close 70" <<<"$calls" | grep -q "#9002"'
 ok "stale: one new PR" '[ "$(grep -c "pr create" <<<"$calls")" = 1 ]'
 new=$(grep -v "^$HEAD1\$" <<<"$brs" | head -1)
-ok "stale: new branch deletes only 9001" '[ "$(git -C "$R" fetch -q origin "$new" && git -C "$R" diff --name-status FETCH_HEAD~1 FETCH_HEAD)" = "D	wiki/queue/9001.steps" ]'
+ok "stale: new branch deletes only 9001" '[ "$(git -C "$R" fetch -q origin "$new" && git -C "$R" diff --name-status FETCH_HEAD~1 FETCH_HEAD)" = "D	wiki/queue/$C1.steps" ]'
 LISTFAIL=0 pass
 ok "second pass: no second close" '[ "$(grep -c "pr close" <<<"$calls")" = 1 ]'
 ok "second pass: no third PR" '[ "$(grep -c "pr create" <<<"$calls")" = 1 ]'
