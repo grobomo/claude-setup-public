@@ -79,6 +79,7 @@ fi
 chmod 600 "$STATE_DIR/PIN/claude9"; echo junk >"$STATE_DIR/PIN/claude9"
 t "junk PIN file: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
 echo 7 >"$STATE_DIR/PIN/claude9"
+# shellcheck disable=SC2034  # out is read inside the t eval strings
 out=$(cd "$T" && PATH="$T/bin:$PATH" python3 -c '
 import importlib.machinery, importlib.util, sys
 ld = importlib.machinery.SourceFileLoader("sweep", sys.argv[1])
