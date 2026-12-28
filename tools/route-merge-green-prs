@@ -1131,6 +1131,21 @@ class Sweep:
         else:
             self.seen[key] = head
 
+    def alert_no_card(self, who, n, head):
+        """#3707: the gates refused a PR whose title has no card number:
+        one secretary item per head tells the manager how to fix it."""
+        key = f"nocard:{n}"
+        if self.dry or self.seen.get(key) == head:
+            return
+        arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: no card number",
+                      f"PR {n} has no card number in its title, so it cannot be"
+                      f" merged (head {head[:7]}). Add '(part of #CARD)' to the"
+                      f" title; the sweep then checks it again.")
+        if arc:
+            log(f"{who}: could not queue the no-card alert (rc {arc})")
+        else:
+            self.seen[key] = head
+
     def ok_is_comment(self, n, head):
         """#690: True when a comment newer than the head commit starts
         'Manager: OK' and no review of the head does. Read-only."""
@@ -1633,6 +1648,8 @@ class Sweep:
             self.close_empty(who, pr, n, card)
         elif rc == 1:
             why = reason(out)
+            if "no card number" in why:
+                self.alert_no_card(who, n, head)
             if "needs-main-review" in why or why.startswith("protected path"):
                 self.to_inbox(who, pr, n, head, why)
                 self.alert_ok_comment(who, n, head)
@@ -2027,6 +2044,7 @@ class Sweep:
         self.seen = {k: v for k, v in self.seen.items()
                      if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert")
                      or (k.startswith("noroute:") and k[8:] in open_now)
+                     or (k.startswith("nocard:") and k[7:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
                      or (k.startswith("sameno:") and k[7:] in open_now)
