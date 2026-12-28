@@ -97,4 +97,4 @@ Sources:
 5. Monitoring: session facts line from the tick log, pain sensor `planner_starved` with its producer (design 6). After 3.
 6. Manager gate in `deny-pipeline-actions.py`, manager sessions only, with counts and the Stop hook reminder; a test runs the refusal's `tools/delegate` command (design 5). After 3 and 4 are live and verified.
 
-Note (decision 0247): the 15 min tick is not a pacing or window rule for the planner; a run is bounded by its item cap and dedup, not by a time window.
+Note (decision 0247): the slow clock lane is not a pacing or window rule for the planner; a run is bounded by its item cap and dedup, not by a time window.

@@ -128,7 +128,7 @@ tools/cutover get replies
 tools/secretary next
 ```
 
-Check: `get` prints `old`; `secretary next` gives the item that arrived while the switch was `new` (the queue keeps every item until `secretary done`). The old timers act within 1 to 2 minutes on their own timers (decision 0247: no wait for a 15 min tick). The flip makes that day dirty: the clean count restarts. Write a changelog row and the reason on #1728.
+Check: `get` prints `old`; `secretary next` gives the item that arrived while the switch was `new` (the queue keeps every item until `secretary done`). The old timers act within 1 to 2 minutes on their own timers (decision 0247: no wait for the slow clock lane). The flip makes that day dirty: the clean count restarts. Write a changelog row and the reason on #1728.
 Undo of the rollback: fix the new part, shadow again, pass the gate, then `tools/cutover replies new`.
 
 If the word is `retired` the old code is gone: fix forward, or restore the files from git history in a PR.

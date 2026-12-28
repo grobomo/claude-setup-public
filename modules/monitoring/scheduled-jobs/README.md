@@ -125,4 +125,4 @@ Persistent catch-up not a gap, the 20000-record cap and the
 time cap, journalctl missing. Mutants caught: cap dropped,
 Persistent skip dropped, "Finished" record ignored.
 
-Pacing (decision 0247): a job's own period above is its cadence only; others wait on a 1-min lane or act on an event, never on a 15 min tick.
+Pacing (decision 0247): a job's own period above is its cadence only; others wait on a 1-min lane or act on an event, never on the slow clock lane.
