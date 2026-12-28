@@ -62,13 +62,14 @@ def card(n, title, state="OPEN", status="Queued"):
 
 day = [card(5, "Manager admin 2026-12-27", status="Now"), card(6, "Manager admin 2026-12-28"),
        card(7, "Manager admin 2026-12-26", "CLOSED", "Done"), card(8, "Fix the thing"),
-       card(9, "Manager admin 2026-12-25", status="Queued")]
+       card(9, "Manager admin 2026-12-25", status="Queued"),
+       card(10, "Manager admin 2026-12-24", "CLOSED", "Queued")]
 fb = FakeBoard(day)
 got = board.admin_close(fb, "6")
 check("5 day 2: old open admin cards (5, 9) move to Done by the mover",
       got == [5, 9] and fb.moved == [(5, "Done", True), (9, "Done", True)])
 check("6 today's card, a closed one and other cards are left alone",
-      all(m[0] not in (6, 7, 8) for m in fb.moved))
+      all(m[0] not in (6, 7, 8, 10) for m in fb.moved))
 fb = FakeBoard([card(6, "Manager admin 2026-12-28")])
 check("7 day 1 (no older card): nothing moves", board.admin_close(fb, "6") == [] and fb.moved == [])
 sys.exit(1 if fail else 0)
