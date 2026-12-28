@@ -139,9 +139,22 @@ SAVE=$CARDS_CMD
 printf '#!/bin/sh\nsleep 10\n' >"$T/bin/slowcards"; chmod +x "$T/bin/slowcards"
 printf '#!/bin/sh\nexit 1\n' >"$T/bin/badcards"; chmod +x "$T/bin/badcards"
 CARDS_CMD=$T/bin/slowcards UNBLOCK_GH_TIMEOUT=1 go
-t "B1 board read timeout -> held all, no Traceback, exit 0" '[ $RC = 0 ] && [[ $OUT == *"after: held all"* ]] && [[ $OUT != *Traceback* ]]'
+t "B1 board read timeout -> held all, no Traceback, exit 1 (#3810)" '[ $RC = 1 ] && [[ $OUT == *"after: held all"* ]] && [[ $OUT != *Traceback* ]]'
 CARDS_CMD=$T/bin/badcards go
 t "B2 board read exits 1 -> held all, exit 1" '[ $RC = 1 ] && [[ $OUT == *"after: held all"* ]]'
 CARDS_CMD=$SAVE
+# #3810: the router's fresh copy
+export STATE_DIR=$T/state; mkdir -p "$STATE_DIR"; CP=$STATE_DIR/cards-json-cache.json
+printf '#!/bin/sh\nexit 9\n' >"$T/bin/nocall"; chmod +x "$T/bin/nocall"
+reset; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 CLOSED; cp "$T/cards.json" "$CP"
+CARDS_CMD=$T/bin/nocall go
+t "C1 fresh copy -> read, board never called, unblocked" '[ $RC = 0 ] && [ "$(edits)" = 1 ]'
+touch -d '-200 seconds' "$CP"; : >"$T/gh.log"
+CARDS_CMD=$T/bin/slowcards UNBLOCK_GH_TIMEOUT=1 go
+t "C2 older copy + slow board -> copy used, one age line" '[ $RC = 0 ] && [ "$(edits)" = 1 ] && [ "$(grep -c "s old" <<<"$OUT")" = 1 ] && [[ $OUT == *"200 s old"* ]]'
+touch -d '-700 seconds' "$CP"
+CARDS_CMD=$T/bin/slowcards UNBLOCK_GH_TIMEOUT=1 go
+t "C3 no usable copy + slow board -> board unreadable, timed out, exit 1" '[ $RC = 1 ] && [[ $OUT == *"board unreadable"* ]] && [[ $OUT == *"timed out"* ]] && [[ $OUT != *Traceback* ]]'
+unset STATE_DIR; CARDS_CMD=$SAVE
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
