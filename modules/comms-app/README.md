@@ -288,6 +288,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `serve-comms-app.py`: the web server.
 - `status_page.py`: the hub status page (#1842).
 - `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
+- `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
 - `scores_view.py`: the scores page (four cards from report.json).
