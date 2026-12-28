@@ -271,6 +271,28 @@ def verify_args(rest):
     return note, steps, no_test, done
 
 
+def app_flow_gate(number, steps):
+    """#3854: an app-screen card (label app-screen, or "app screen" in its
+    title or body) must not pass Verify on a grep step alone: a grep reads
+    source, it cannot see a clipped button. Steps with a grep line need
+    tools/run-app-flow output (the name run-app-flow) in them. Exit 2."""
+    if not re.search(r"\bgrep\b", steps) or "run-app-flow" in steps:
+        return
+    try:
+        raw = gh("issue", "view", str(number), "-R", card_repo(number, conf()["REPO"]),
+                 "--json", "title,body,labels")
+        d = json.loads(raw)
+    except (SystemExit, ValueError, TypeError, OSError):
+        return  # card unreadable: do not block the ship
+    text = f"{d.get('title', '')}\n{d.get('body', '')}"
+    names = [str(x.get("name", "")) for x in d.get("labels") or [] if isinstance(x, dict)]
+    if "app-screen" in names or re.search(r"app[- ]screen", text, re.I):
+        die(f"#{number} is an app-screen card: a grep step is not a UX test. "
+            "Run the user steps with tools/run-app-flow (390x844, a "
+            "screenshot per step) and put its result in the steps "
+            "(wiki/howto/test-an-app-flow.md)", 2)
+
+
 def conf():
     c = {"PROJECT_OWNER": "@me", "PROJECT": "1", "DOING": "1"}
     try:
@@ -1297,6 +1319,7 @@ class Board:
         """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS.
         #396: the user gets "How to test" steps first; none = refused."""
         if steps.strip():
+            app_flow_gate(number, steps)  # #3854
             self.post_test_steps(number, steps, done)
         elif not no_test.strip():
             die(f"#{number}: no test steps. Give the user phone steps: "
