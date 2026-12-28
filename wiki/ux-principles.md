@@ -265,3 +265,8 @@ Test: [test_chat_jump_button.py](../modules/comms-app/tests/test_chat_jump_butto
 When a run will stop and wait for something only the user has (a code from their phone, a key, a tap), the ask that starts the run says so first, with the step number, so the user has it ready instead of finding out mid-run. The gsu ask for a plan with a `$ gsu-totp` line carries a "USER ACTION REQUIRED" line naming that gsu step and the claude-approve entry of the Authenticator app; a plan without one carries no such line.
 
 Test: [test_approval_queue_totp.sh](../tests/test_approval_queue_totp.sh) cases 6-9 (line present with the step number gsu shows, 38 columns, absent with no gsu-totp, step counted after another card). Mutation: `run-mutation` dropping the "USER ACTION REQUIRED:" line FAILS case 6.
+
+## One small box per open question, never a tall banner (#3733)
+Open receptionist questions and tasks show as a row of small boxes along the top of the chat. The row is at most 20% of the screen height (390x844), scrolls sideways inside itself, and takes no space when there are none, so reading room is never lost. A box goes away when L4 answers. Tapping a box shows the ask, the last activity time and what or who it waits on; it closes by an x (44 px target) at top right, a tap outside, or a swipe down.
+
+Test: [test_sticky_notes.py](../modules/comms-app/tests/test_sticky_notes.py): 2 notes give 2 boxes in order, an answer removes its box, the CSS keeps `max-height:20dvh` and a hidden empty row, the three ways to close are wired. Mutation: `run-mutation` dropping the done filter FAILS the box-gone case.

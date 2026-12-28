@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""test_sticky_notes.py (#3733, part of #1728): the chat sticky-note row.
+
+Chain checks run on notes_chain directly; HTTP checks start the real app
+on a free port with a fake claude (no browser, no network). The row's size
+limit is checked in the CSS text. PASS/FAIL lines and "failed N"; exit 1
+on any failure.
+"""
+import atexit, json, os, re, shutil, socket, subprocess, sys, tempfile, time
+import urllib.error, urllib.request
+
+H = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(H, ".."))
+import notes_chain as nc  # noqa: E402
+
+src = open(os.path.join(H, "..", "serve-comms-app.py")).read()
+fails = []
+
+
+def check(name, ok, got=None):
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  got %r" % (got,)))
+    if not ok:
+        fails.append(name)
+
+
+T = tempfile.mkdtemp(prefix="sticky-")
+atexit.register(shutil.rmtree, T, True)
+
+# --- chain: order, done filter, tamper, cut, secrets, mode
+S = os.path.join(T, "chain")
+os.makedirs(S)
+a = nc.add(S, "Which port for the dev app?", "the user", "")
+b = nc.add(S, "Approve the deploy", "manager", "11111111-1111-1111-1111-111111111111")
+check("2 open notes in order", [n["id"] for n in nc.open_notes(S)] == [a, b])
+check("chain file is 0600", oct(os.stat(os.path.join(S, nc.NAME)).st_mode & 0o777) == "0o600")
+nc.done_for_sid(S, "11111111-1111-1111-1111-111111111111")
+check("done note leaves the open list", [n["id"] for n in nc.open_notes(S)] == [a])
+p = os.path.join(S, nc.NAME)
+good = open(p).read()
+open(p, "w").write(good.replace("dev app", "dev App"))
+try:
+    nc.open_notes(S)
+    check("edited line fails the read", False)
+except nc.NotesError:
+    check("edited line fails the read", True)
+lines = good.splitlines(True)
+open(p, "w").write("".join(lines[1:]))
+try:
+    nc.open_notes(S)
+    check("cut first line fails the read", False)
+except nc.NotesError:
+    check("cut first line fails the read", True)
+open(p, "w").write("".join(lines[:-1]))
+try:
+    nc.open_notes(S)
+    check("cut last line fails the read", False)
+except nc.NotesError:
+    check("cut last line fails the read", True)
+open(p, "w").write(good)
+check("restored chain reads again", len(nc.open_notes(S)) == 1)
+for bad in ("key ghp_" + "a" * 30, "use sk-" + "b" * 24, "password=hunter22x",
+            "Bearer " + "c" * 30, "x" * 45):
+    try:
+        nc.add(S, bad)
+        check("secret refused: " + bad[:12], False)
+    except ValueError:
+        check("secret refused: " + bad[:12], True)
+nid = nc.add(S, "long " * 200)
+check("text capped at 400", len(nc.open_notes(S)[-1]["ask"]) <= 400)
+
+# --- CSS: row cap and no space when empty
+check("row capped at 20% height", re.search(r"#notes\{[^}]*max-height:20dvh", src) is not None)
+check("row scrolls sideways inside itself", re.search(r"#notes\{[^}]*overflow-x:auto", src) is not None)
+check("empty row takes no space", "#notes[hidden]{display:none}" in src and '<div id="notes" hidden>' in src)
+check("close x is a 44px target", re.search(r"#ndx\{[^}]*min-width:44px;min-height:44px", src) is not None)
+check("details close by x, outside tap, swipe down",
+      '$("ndx").onclick=cl' in src and "e.target===d" in src and "clientY-y0>60" in src)
+check("details show ask, last activity, waits on",
+      all(t in src for t in ('"Last activity: "', '"Waits on: "', '$("ndask").textContent')))
+check("receptionist tools still exactly Read,Grep,Glob",
+      src.count('"--tools", "Read,Grep,Glob"') == 1 and not re.search(r'"--tools", "[^"]*(Write|Edit|Bash)', src))
+
+# --- HTTP with a fake claude
+for d in ("st", "rec"):
+    os.makedirs(os.path.join(T, d))
+SID = "22222222-2222-2222-2222-222222222222"
+fake = os.path.join(T, "claude")
+open(fake, "w").write("#!/bin/sh\necho '{\"result\":\"hello\",\"session_id\":\"%s\",\"usage\":{}}'\n" % SID)
+sec = os.path.join(T, "secretary")
+open(sec, "w").write("#!/bin/sh\nexit 0\n")
+shutil.copy(os.path.join(H, "fake-gh.py"), os.path.join(T, "gh"))
+for f in (fake, sec, os.path.join(T, "gh")):
+    os.chmod(f, 0o700)
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+PORT = s.getsockname()[1]
+s.close()
+env = dict(os.environ, STATE_DIR=os.path.join(T, "st"), COMMS_REPO="o/r", CLAUDE_BIN=fake,
+           SCOPE_CMD="", RECEPTION_DIR=os.path.join(T, "rec"), SECRETARY=sec, GH=os.path.join(T, "gh"),
+           WIKI_MD=os.path.join(H, "..", "..", "..", "wiki"), BIND="127.0.0.1", PORT=str(PORT), WEB_TURN="0",
+           CLAUDE_STATUS_NAME="claude", COMMS_PEOPLE="127.0.0.1=user1", WG_PEOPLE_FILE=os.path.join(T, "no-wg"))
+srv = subprocess.Popen([sys.executable, "-I", os.path.join(H, "..", "serve-comms-app.py")], env=env,
+                       stdout=open(os.path.join(T, "log"), "w"), stderr=subprocess.STDOUT)
+atexit.register(srv.kill)
+base = "http://127.0.0.1:%d" % PORT
+
+
+def get(u):
+    try:
+        x = urllib.request.urlopen(base + u, timeout=10)
+        return x.status, x.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def post(u, body):
+    r = urllib.request.Request(base + u, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        x = urllib.request.urlopen(r, timeout=60)
+        return x.status, json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+page = ""
+for _ in range(60):
+    try:
+        page = get("/chat")[1]
+        break
+    except OSError:
+        time.sleep(0.3)
+m = re.search(r'data-token="([^"]+)"', page)
+check("app is up", bool(m), open(os.path.join(T, "log")).read()[-400:])
+if not m:
+    print("failed", len(fails))
+    sys.exit(1)
+TK = m.group(1)
+check("no notes: empty list", json.loads(get("/api/chat/notes")[1])["notes"] == [])
+check("add without token refused", post("/api/chat/notes", {"text": "x"})[0] == 403)
+check("add with a secret refused", post("/api/chat/notes", {"text": "ghp_" + "a" * 30, "token": TK})[0] == 400)
+post("/api/chat/notes", {"text": "first ask", "waits": "the user", "sid": SID, "token": TK})
+post("/api/chat/notes", {"text": "second ask", "sid": "", "token": TK})
+ns = json.loads(get("/api/chat/notes")[1])["notes"]
+check("2 open notes give 2 boxes in order", [n["ask"] for n in ns] == ["first ask", "second ask"], ns)
+check("details data: ask, last time, waits on", ns[0]["waits"] == "the user" and ns[0]["last"] > 0)
+code, r = post("/api/chat", {"text": "hi", "sid": SID, "token": TK})
+check("chat answered", code == 200, (code, r))
+ns = json.loads(get("/api/chat/notes")[1])["notes"]
+check("L4 answer: that box is gone on next read", [n["ask"] for n in ns] == ["second ask"], ns)
+cp = os.path.join(T, "st", nc.NAME)
+open(cp, "w").write(open(cp).read().replace("second", "SECOND"))
+code, body = get("/api/chat/notes")
+check("tampered chain: read fails loudly (500 with reason)", code == 500 and "chain" in body, (code, body))
+print("failed", len(fails))
+sys.exit(1 if fails else 0)
