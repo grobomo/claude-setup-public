@@ -221,7 +221,7 @@ start-console-session.sh stop \
 
 Needs the user and manager: root. Each survey or change container is named `console-session-` plus the six characters after `session.` in the session dir name. The first line stops the one running session (`podman stop -t 5`: 5 s grace, then kill). With two running it stops none, lists them and exits 2: use the second line with a name from the list. A name outside `console-session-XXXXXX` is refused (exit 2).
 Check: exit 0 and `stopped console-session-XXXXXX`; `no running session` (exit 1) means none was running.
-Undo: none for a stopped run; start the survey or change again (steps 6 and 10 give a new session dir).
+Undo: none for a stopped run; start the survey or change again (steps 5 and 8 give a new session dir).
 
 ## Open
 

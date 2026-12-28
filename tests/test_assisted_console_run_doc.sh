@@ -5,6 +5,7 @@
 # or a real credential says "Needs the user and manager"; every
 # --flag in a block exists in the script it names; an Open part; the
 # steps 4, 6, 7 have Send:, a quote block and Where: (#3708); the
+# the step 15 Undo names the survey and change step numbers (#3784); the
 # module README links the page. PAGE overrides the page (mutations).
 # Usage: bash tests/test_assisted_console_run_doc.sh
 set -u
@@ -115,6 +116,16 @@ check_page() {
     { echo "FAIL step 14: does not name the console-runner-prune clock job"; rc=1; }
   [ -f "$D/modules/clock/jobs.d/console-runner-prune" ] ||
     { echo "FAIL console-runner-prune clock job is missing"; rc=1; }
+  # #3784: the step 15 Undo line names the survey and change steps
+  # (computed from the blocks) and no other step number
+  local want got sf
+  want=$(for sf in "$dir"/s*; do
+    sed -n "$FENCE" "$sf" | grep -qE 'start-console-session\.sh (survey|change)' &&
+      echo $((10#$(basename "$sf" | tr -d 's')))
+  done | sort -n | tr '\n' ' ')
+  got=$(grep '^Undo: ' "$dir/s15" 2>/dev/null | grep -oE '[0-9]+' | sort -nu | tr '\n' ' ')
+  { [ -n "$want" ] && [ "$want" = "$got" ]; } ||
+    { echo "FAIL step 15: Undo names steps '$got', survey and change are '$want'"; rc=1; }
   [ "$n" -eq 15 ] || { echo "FAIL expected 15 steps, found $n"; rc=1; }
   return $rc
 }
@@ -167,6 +178,7 @@ if [ -z "${PAGE:-}" ]; then
   neg "step 14 without consent-profiles" 's#consent-profiles/NAME#profiles/NAME#'
   neg "prune flag the script lacks" 's/--dry-run --profile/--dry-run --bogus-flag/'
   neg "flag the script lacks" 's/--dry-run/--bogus-flag/'
+  neg "step 15 Undo names steps 6 and 10" '/^### 15\./,/^## Open/s/(steps 5 and 8 give/(steps 6 and 10 give/'
   neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
 fi
 echo "failures: $fails"
