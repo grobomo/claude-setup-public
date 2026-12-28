@@ -7,7 +7,8 @@ ANSIBLE_INVENTORY_CMD, run as given, INVENTORY not appended).
 Exit 0: "customer inventory ok N hosts". Exit 2: one line per problem,
 naming the host and the setting.
 Every host must also set vps_deploy_pubkey (or a vps_deploy_pubkey_file other
-than the role default), so it never trusts the operator's own key. Exit 3: the inventory could not be read.
+than the role default), so it never trusts the operator's own key. A host
+that sets vps_admin_user must set its own vps_admin_keys_file (not the default). Exit 3: the inventory could not be read.
 """
 import json
 import os
@@ -18,6 +19,8 @@ import sys
 
 FLEET_VARS = ("vps_remote_workers", "vps_worker_ctl_pubkey_file",
               "vps_claude_ro_pubkey_file", "vps_heartbeat_repo")
+ADMIN_DEFAULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "roles", "vps_admin_user", "defaults", "main.yml")
 DEFAULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "roles", "vps_deploy_user", "defaults", "main.yml")
 FLEET_GROUPS = ("log_senders", "log_receivers")
@@ -45,6 +48,16 @@ def default_pubkey_file():
     raise ValueError("no vps_deploy_pubkey_file in %s" % DEFAULTS)
 
 
+def default_admin_keys_file():
+    """The role's default vps_admin_keys_file, read from its defaults."""
+    with open(ADMIN_DEFAULTS) as f:
+        for line in f:
+            m = re.match(r"vps_admin_keys_file:\s*[\"']?([^\"'#]*?)[\"']?\s*(#.*)?$", line)
+            if m:
+                return m.group(1)
+    raise ValueError("no vps_admin_keys_file in %s" % ADMIN_DEFAULTS)
+
+
 def main(argv):
     env = os.environ.get("ANSIBLE_INVENTORY_CMD")
     if env:
@@ -67,6 +80,7 @@ def main(argv):
             hosts |= set(v.get("hosts") or [])
     try:
         default_key = default_pubkey_file()
+        default_admin = default_admin_keys_file()
     except (OSError, ValueError) as e:
         print("cannot read role defaults: %s" % e, file=sys.stderr)
         return 3
@@ -81,6 +95,14 @@ def main(argv):
             elif kf == default_key:
                 problems.append("%s: vps_deploy_pubkey_file is the role "
                                 "default (the operator's key)" % h)
+        if hv.get("vps_admin_user"):
+            af = hv.get("vps_admin_keys_file")
+            if not af:
+                problems.append("%s: vps_admin_keys_file is not set (the "
+                                "admin keys would be the operator's)" % h)
+            elif af == default_admin:
+                problems.append("%s: vps_admin_keys_file is the role "
+                                "default (the operator's keys)" % h)
         for var in FLEET_VARS:
             if var in (hostvars.get(h) or {}):
                 problems.append("%s: %s is set (fleet-only)" % (h, var))
