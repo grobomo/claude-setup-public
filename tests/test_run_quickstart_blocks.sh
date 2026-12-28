@@ -33,7 +33,12 @@ bash "$R" "$T/gone.md" >/dev/null 2>&1 || bad "a later block removed x but run f
 # the real page leaves nothing (needs the network: only when it is reachable).
 # The runner itself gives blocks no terminal and empty-line stdin (#3585): ssh-keygen never waits.
 if curl -fsS -m 5 -o /dev/null https://claude.ai/install.sh 2>/dev/null; then
-  out=$(bash "$R" </dev/null 2>&1) || bad "real page failed: $(echo "$out" | grep -v '^ok block' | tr "\n" " " | rev | cut -c1-600 | rev)"
+  out=$(bash "$R" </dev/null 2>&1) || {
+    # #3585: the cause first, one line each (the harness cuts a line at 200 chars)
+    cause=$(echo "$out" | grep -E '^(left behind:|FAIL)' | sed 's/^/FAIL real page: /')
+    if [ -n "$cause" ]; then echo "$cause"; f=1
+    else bad "real page failed: $(echo "$out" | grep -v '^ok block' | tr "\n" " " | rev | cut -c1-150 | rev)"; fi
+  }
 fi
 [ $f = 0 ] && echo "ok run-quickstart-blocks"
 exit $f
