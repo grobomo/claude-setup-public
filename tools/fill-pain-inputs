@@ -11,7 +11,10 @@
 # its stamp alone and does not stop the other producers; the FAIL line holds
 # the exit code and the last stderr line (200 chars). Exit 3 means "no source
 # for this input now": it prints SKIP NAME: LAST, removes the old file and stamp, and is
-# not a failure (exit stays 0). A missing producer is
+# not a failure (exit stays 0). GitHub's API rate limit (#3604) is a skip too:
+# exit 75 (RC_BLOCKED in tools/gh_limit.py) or a last stderr line that matches
+# its rate-limit pattern (primary or secondary) prints
+# SKIP NAME: rate limited: LAST and is handled as exit 3. A missing producer is
 # skipped (not built yet). A last-run stamp per input is kept in
 # $PAIN_INPUTS_DIR/.stamps/NAME (its mtime); after a run the heartbeat file
 # $PAIN_INPUTS_DIR/.heartbeat is touched, whatever the producers did.
@@ -128,6 +131,13 @@ while read -r name max pname key; do
   { [ -n "$only" ] || is_due "$name" "$max"; } && due[$p]=1
 done <<<"$TABLE"
 
+# Same pattern as SECONDARY_RX in tools/gh_limit.py (it also covers the
+# primary "API rate limit exceeded"); 75 is its RC_BLOCKED.
+RATE_RX='secondary rate limit|abuse detection|rate limit (already )?exceeded'
+is_rate_limited() { # RC LAST
+  [ "$1" = 75 ] || grep -Eqi -- "$RATE_RX" <<<"$2"
+}
+
 run_producer() { # PRODUCER
   local p=$1 tmp err
   tmp=$(mktemp "$inputs/.run.$p.XXXXXX") || return 1
@@ -149,6 +159,9 @@ while read -r name max pname key; do
     run_producer "$p" || { prc[$p]=-1; }
   fi
   last=${plast[$p]:-}
+  if [ "${prc[$p]}" != 0 ] && is_rate_limited "${prc[$p]}" "$last"; then
+    rm -f "$out" "$stamp"; echo "SKIP $name: rate limited: ${last:-exit 75}"; continue
+  fi
   if [ "${prc[$p]}" = 3 ]; then
     rm -f "$out" "$stamp"; echo "SKIP $name: ${last:-no stderr}"; continue
   fi

@@ -167,5 +167,56 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertFalse(os.path.exists(self.marker()))
 
+    # #3607: each would-raise line ends with the sensor's last output line.
+    def lines(self, **env):
+        r = self.run_it(**env)
+        return r.stdout.splitlines()
+
+    def test_reason_from_stdout(self):
+        sensor(self.s, "fake", "echo 'data wiped: /x files 3->0 bytes 9->0'; exit 1")
+        self.assertEqual(self.lines(), ["would raise fake (exit 1): data wiped: /x files 3->0 bytes 9->0"])
+
+    def test_reason_from_stderr_last_line(self):
+        sensor(self.s, "fake", "echo first >&2; echo no baseline >&2; echo >&2; exit 1")
+        out = self.lines()
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0].endswith(": no baseline"), out)
+
+    def test_no_output_no_reason(self):
+        sensor(self.s, "fake", "exit 1")
+        self.assertEqual(self.lines(), ["would raise fake (exit 1)"])
+
+    def test_long_line_cut_to_200(self):
+        sensor(self.s, "fake", "printf 'a%.0s' $(seq 300); echo; exit 1")
+        out = self.lines()
+        self.assertEqual(out, ["would raise fake (exit 1): " + "a" * 200])
+
+    def test_non_ascii_and_control_become_question_mark(self):
+        sensor(self.s, "fake", "printf 'a\\303\\251b\\033[31mc\\001\\n'; exit 1")
+        out = self.lines()
+        self.assertEqual(out, ["would raise fake (exit 1): a??b?[31mc?"])
+
+    def test_output_then_hang_is_killed(self):
+        mark = os.path.join(self.tmp.name, "alive")
+        sensor(self.s, "fake", "echo started; (sleep 2; touch %s) & sleep 30" % mark)
+        t0 = time.monotonic()
+        r = self.run_it(PAIN_DETECT_TIMEOUT="0.5")
+        self.assertLess(time.monotonic() - t0, 10)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("timed out", r.stderr)
+        self.assertEqual(r.stdout, "")
+        time.sleep(2.5)
+        self.assertFalse(os.path.exists(mark))  # grandchild died with the group
+
+    def test_every_line_starts_would_raise(self):
+        sensor(self.s, "a", "echo x; exit 1")
+        sensor(self.s, "b", "exit 3")
+        sensor(self.s, "c", "echo y >&2; exit 2")
+        out = self.lines()
+        self.assertEqual(len(out), 3)
+        for line, n in zip(out, ((1, "a"), (3, "b"), (2, "c"))):
+            self.assertTrue(line.startswith("would raise %s (exit %d)" % (n[1], n[0])), line)
+
+
 if __name__ == "__main__":
     unittest.main()
