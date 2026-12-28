@@ -208,6 +208,9 @@ Env (tests and config):
   ROUTE_WORKERS   space-separated worker users (default claude2)
   ROUTE_CARDS_CMD prints the board as JSON (default tools/board
                   cards-json): [{number,status,prio,pin,state,labels,agent}]
+  ROUTE_LABELLED_CMD prints open issues as JSON [{number,labels}] for
+                  the label-orphan sweep (#3727; default gh issue list
+                  on REPO; off when only ROUTE_BOARD_CMD is set)
   ROUTE_PRS_CMD   WORKER CARD -> prints JSON [{number,state,url,
                   head,fix,pending,changes}] of PRs whose branch is WORKER/CARD-* (default
                   tools/route-prs)
@@ -1665,10 +1668,15 @@ def other_open_prs(card):
 def public_repo():
     """PUBLIC_REPO from board.env (as tools/route-prs does), so gh
     never depends on the router's cwd or git remote; "" if unset."""
+    return board_env("PUBLIC_REPO")
+
+
+def board_env(key):
+    """KEY from board.env (the last line wins); "" if unset."""
     c = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
     try:
         with open(c) as f:
-            v = [l.split("=", 1)[1].strip() for l in f if l.startswith("PUBLIC_REPO=")]
+            v = [l.split("=", 1)[1].strip() for l in f if l.startswith(key + "=")]
     except OSError:
         return ""
     return v[-1] if v else ""
@@ -4135,10 +4143,17 @@ class Router:
             if alive(pid, st):
                 print(f"split #{card} {worker}: running (pid {pid})")
                 continue
-            if not self.dry:
-                self.c.execute("UPDATE splits SET state='done' WHERE id=?", (id_,))
             self.split_ended = True
-            self.split_make(cards, card, worker, k)
+            # #3727: done only after every add, so a pass killed mid-split
+            # (timeout, SIGTERM) leaves the row running with a dead pid and
+            # the next pass files the items left (titles on the board drop)
+            self.making = id_  # cap_left: this row's k is not "still to write"
+            try:
+                self.split_make(cards, card, worker, k)
+            finally:
+                self.making = None
+                if not self.dry:
+                    self.c.execute("UPDATE splits SET state='done' WHERE id=?", (id_,))
 
     def split_make(self, cards, n, worker, k):
         """Read the run's last message and create its cards (claude
@@ -4272,6 +4287,55 @@ class Router:
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
+
+    def label_orphans(self, cards):
+        """#3727: an open issue labelled p0-of-N or pin-of-N with no board
+        item (a split pass cut after the issue was made) gets one
+        tools/board adopt call and one line. STATE/label-orphans.json
+        holds the numbers adopted, so a later tick never adopts again;
+        a failed adopt is retried next tick."""
+        cmd = env("ROUTE_LABELLED_CMD")
+        if cmd:
+            out = run(cmd)
+        elif env("ROUTE_BOARD_CMD"):  # a stub board (tests): never the real gh
+            return []
+        else:
+            repo = board_env("REPO")
+            if not repo:
+                return []
+            out = run("gh", "issue", "list", "-R", repo, "--state", "open", "--limit", "300",
+                      "--json", "number,labels")
+        on = {x.get("number") for x in cards}
+        p = os.path.join(env("STATE_DIR", STATE), "label-orphans.json")
+        try:
+            with open(p, encoding="utf-8") as f:
+                done = set(json.load(f))
+        except (OSError, ValueError, TypeError):
+            done = set()
+        seen, hits = set(), []
+        for x in json.loads(out):
+            n = x.get("number")
+            labs = [l.get("name") if isinstance(l, dict) else l for l in x.get("labels") or []]
+            lab = next((l for l in labs if re.fullmatch(r"(p0|pin)-of-\d+", str(l))), None)
+            if not isinstance(n, int) or not lab:
+                continue
+            seen.add(n)
+            if n in on or n in done:
+                continue
+            print(f"label orphan #{n} ({lab}): no board item, " + ("would adopt" if self.dry else "adopt"))
+            hits.append(n)
+            if self.dry:
+                continue
+            try:
+                run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
+                done.add(n)
+            except RuntimeError as e:
+                print(f"  WARNING: adopt #{n} failed: {e}; retry next tick")
+        if not self.dry:
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(sorted(done & seen), f)
+            os.replace(p + ".tmp", p)
+        return hits
 
     def twin_path(self):
         return os.path.join(env("STATE_DIR", STATE), "twin-refused.json")
@@ -4858,7 +4922,8 @@ class Router:
         A running split counts its k (its cards are not written yet)."""
         used = self.c.execute(
             "SELECT coalesce(sum(CASE WHEN state='running' THEN k ELSE made END), 0)"
-            " FROM splits WHERE started>?", (now - CARD_WINDOW,)).fetchone()[0]
+            " FROM splits WHERE started>? AND id IS NOT ?",
+            (now - CARD_WINDOW, getattr(self, "making", None))).fetchone()[0]
         return self.card_cap() - used - self.adopted_recent(now)  # #3349
 
     def open_pr_files(self):
@@ -5577,6 +5642,8 @@ def builds_is_new():
 
 
 def main(a):
+    # #3727: line by line, so a run killed by timeout keeps what it printed
+    sys.stdout.reconfigure(line_buffering=True)
     dry = a == ["--dry-run"]
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
     stop_all = a == ["--stop-all"] or bool(one)
@@ -5679,6 +5746,7 @@ def main(a):
         step("twin_refile", r.twin_refile)
         step("split_check", r.split_check, cards, p0, int(time.time()))
         step("split_adopt", r.split_adopt, cards, p0, int(time.time()))  # #3349
+        step("label_orphans", r.label_orphans, cards)  # #3727
         step("pin_step_check", r.pin_step_check, int(time.time()))  # #3580
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row
