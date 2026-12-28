@@ -25,6 +25,10 @@
 #  manager cards too (no routes.db row needed); the PRs are read with
 #  gh pr list (STATUS_NOW_PRS replaces that command in tests; failure
 #  -> no exception).
+#  Split run (#763): a task line "#N Splitting the P0: ..." names a P0
+#  card that is not in Now by design (tools/route-start); not a failure.
+#  A Now card tagged {blocked} (board block adds the label but leaves
+#  the card in Now, #410) is waiting by design: not "no task line".
 # Board unreadable (error, timeout) -> ok, output says skipped.
 # Test hooks: ROUTE_DB, STATUS_NOW_PRS, STATUS_NOW_BOARD (board command), STATUS_NOW_TIME
 # (epoch s), STATE_DIR (status files), BOARD_CONFIG.
@@ -33,7 +37,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export ROOT="$here/../../../.."
 export GRACE="${1:-1800}"
 exec python3 -I -B -c '
-import importlib.util, os, re, sqlite3, subprocess, sys, time
+import importlib.util, json, os, re, sqlite3, subprocess, sys, time
 root, grace = os.environ["ROOT"], float(os.environ["GRACE"])
 now = float(os.environ.get("STATUS_NOW_TIME") or time.time())
 board = os.environ.get("STATUS_NOW_BOARD") or root + "/tools/board"
@@ -62,10 +66,11 @@ try:
         raise OSError((p.stderr or p.stdout).strip()[:80] or "exit %d" % p.returncode)
 except (OSError, subprocess.SubprocessError) as e:
     print("skipped: cannot read the board (%s)" % e); sys.exit(0)
-col = {}
+col, blocked = {}, set()
 for line in p.stdout.splitlines():
     m = re.match(r"#(\d+) \[([^]]*)\]", line)  # "(copy N min old)" never matches
     if m: col[m.group(1)] = m.group(2)
+    if m and "{blocked}" in line: blocked.add(m.group(1))
 def cfg_get(key):
     if os.environ.get(key):
         return os.environ[key]
@@ -144,19 +149,41 @@ def waiting_for_review():  # #1080: cards whose PR waits, per routes.db
                 or (r[2] and r[1] != "running")}
     except (sqlite3.Error, OSError, ValueError):
         return set()
+def splitting():  # #763: cards named by a split run task line
+    out = set()
+    dirs = [os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup"), "status")] + [d for d in os.environ.get(
+        "CLAUDE_STATUS_DIRS", "").split(":") if d]
+    for d in dirs:
+        try:
+            names = [n for n in os.listdir(d) if n.endswith(".task")]
+        except OSError:
+            continue
+        for n in names:
+            try:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    m = re.match(r"#(\d+) Splitting the P0\b", str(json.load(f)["task"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if m: out.add(m.group(1))
+    return out
+split = splitting()
 bad = []
 new = routed_recently() if any(col.get(n) not in ("Now", "Verify", "Done")
                                for n in fresh) else set()
 for n, who in sorted(fresh.items(), key=lambda x: int(x[0])):
-    if col.get(n) not in ("Now", "Verify", "Done") and n not in new:
+    if col.get(n) not in ("Now", "Verify", "Done") and n not in new and n not in split:
         bad.append("#%s (task line of %s) not in Now" % (n, who))
 now_cards = sorted((n for n, s in col.items() if s == "Now"), key=int)
 review = waiting_for_review() if any(n not in recent for n in now_cards) else set()
-if any(n not in recent and n not in review for n in now_cards):
+if any(n not in recent and n not in review and n not in blocked
+       for n in now_cards):
     review = review | open_pr_cards()
 waiting = 0
 for n in now_cards:
-    if n not in recent and n in review:
+    if n not in recent and n in blocked:
+        waiting += 1
+    elif n not in recent and n in review:
         waiting += 1
     elif n not in recent:
         bad.append("#%s in Now, no task line for %ds" % (n, grace))
