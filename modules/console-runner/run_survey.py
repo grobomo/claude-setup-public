@@ -25,6 +25,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +61,18 @@ def fill(obj, vals):
     return obj.format(**vals) if isinstance(obj, str) else obj
 
 
+def fill_provider(prov, vals):
+    """Fill a provider file. The URL patterns get re.escape'd values
+    (a base like 127.0.0.1 has dots; an id could hold regex text, #3671);
+    every other field gets the plain values."""
+    esc = {k: re.escape(v) for k, v in vals.items()}
+    out = fill(prov, vals)
+    for key in ("allow_pages", "net_allow"):
+        if key in prov:
+            out[key] = fill(prov[key], esc)
+    return out
+
+
 def make_sink(path):
     """Every audit line goes to syslog (tag console-runner, #1295);
     --sink-file swaps in a file so a test can read the copy."""
@@ -91,8 +104,9 @@ def main(argv):
     try:
         prof, want = expected_line(a.render_consent, a.profile)
         with open(a.provider, encoding="utf-8") as f:
-            prov = fill(json.load(f), {"base": a.base.rstrip("/"),
-                                       "server_id": a.server_id})
+            prov = fill_provider(json.load(f),
+                                 {"base": a.base.rstrip("/"),
+                                  "server_id": a.server_id})
     except Exception as e:  # unreadable profile or provider: usage
         print("cannot load profile or provider: %s" % e, file=sys.stderr)
         return 2
