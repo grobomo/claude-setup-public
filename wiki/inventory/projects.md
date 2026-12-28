@@ -61,3 +61,4 @@ unless the user names one.
 - **vps-builder** (`modules/vps-builder`, public): secures a new server to the claude-setup standard with Ansible (work in progress).
 - **watchdog** (`modules/watchdog`, public): checks and repair run (#1788, #1793, Phase 2). Drafts, not installed (Phase 5).
 - **wiki-viewer** (`modules/wiki-viewer`, public): turns the wiki into a static website.
+- **searxng** (`modules/searxng`, public): settings and rootless run script for a pinned SearXNG container, localhost only (#151, decision 0263). Result quality is not good enough for research yet.
