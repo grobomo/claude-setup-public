@@ -1,6 +1,7 @@
 """Tests for modules/runner/post-plan-to-log-issue (#3684)."""
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -33,6 +34,7 @@ exit "${SAY_RC:-0}"
 class PostPlanToLogIssue(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.log = os.path.join(self.d, "log")
         self.state = os.path.join(self.d, "state")
         for name, body in (("gh", GH), ("say", SAY)):
