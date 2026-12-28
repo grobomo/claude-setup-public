@@ -20,6 +20,8 @@ STUB
 cat > "$T/podman" <<'STUB'
 #!/bin/sh
 echo "podman $*" >> "$STUBLOG"
+[ "$1" = ps ] && [ -n "${PSOUT:-}" ] && printf '%s\n' "$PSOUT"
+exit 0
 STUB
 chmod +x "$T/runuser" "$T/podman"
 export STUBLOG=$T/log PODMAN=$T/podman RUNUSER=$T/runuser
@@ -38,10 +40,11 @@ for mode in survey change; do
   : > "$T/log"
   CR_ROOT=$T/root sh "$S" $mode --target t1 >"$T/out" 2>"$T/err"; rc=$?
   line=$(grep -c . "$T/log")
+  sfx=$(sed -n 's/^start-console-session: session dir .*session\.//p' "$T/out")
   s=$(sed -n "s/^start-console-session: session dir //p" "$T/out")
   if [ $rc = 0 ] && [ "$line" = 2 ] &&
-    grep -qxF "runuser -u console-runner -- $T/podman run --rm --volume $CODE:/code:ro --volume $s:/out --volume $DL:/dev/log --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log" &&
-    grep -qxF "podman run --rm --volume $CODE:/code:ro --volume $s:/out --volume $DL:/dev/log --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log"
+    grep -qxF "runuser -u console-runner -- $T/podman run --rm --name console-session-$sfx --volume $CODE:/code:ro --volume $s:/out --volume $DL:/dev/log --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log" &&
+    grep -qxF "podman run --rm --name console-session-$sfx --volume $CODE:/code:ro --volume $s:/out --volume $DL:/dev/log --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log"
   then ok "$mode: one runuser around one podman run, code :ro, /dev/log mounted"
   else bad "$mode: one runuser around one podman run, code :ro, /dev/log mounted"; cat "$T/log" "$T/err"; fi
   [ "$(stat -c %a "$s")" = 700 ] && ok "$mode: session dir is 0700" ||
@@ -119,6 +122,32 @@ if [ "$(id -u)" -ne 0 ]; then
   [ $rc = 1 ] && [ -d "$PS/session.AAAAAA" ] && ok "prune: non-root without CR_ROOT exits 1" ||
     bad "prune: non-root without CR_ROOT exits 1"
 fi
+
+# stop mode (#3750)
+stoprun() { : > "$T/log"; CR_ROOT=$T/root sh "$S" stop "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+nostop() { ! grep -q 'podman stop' "$T/log"; }
+PSOUT=console-session-Ab12Cd stoprun
+if [ $rc = 0 ] && grep -qxF "runuser -u console-runner -- $T/podman stop -t 5 console-session-Ab12Cd" "$T/log"
+then ok "stop: one running session, podman stop -t 5 through runuser, exit 0"
+else bad "stop: one running session, podman stop -t 5 through runuser, exit 0"; cat "$T/log" "$T/err"; fi
+PSOUT='' stoprun
+if [ $rc = 1 ] && grep -q 'no running session' "$T/err" && nostop
+then ok "stop: none running prints 'no running session', exit 1"
+else bad "stop: none running prints 'no running session', exit 1"; fi
+PSOUT='console-session-AAAAAA
+console-session-BBBBBB' stoprun
+if [ $rc = 2 ] && nostop && grep -q console-session-BBBBBB "$T/err"
+then ok "stop: two running, no name: stops none, exit 2"
+else bad "stop: two running, no name: stops none, exit 2"; fi
+PSOUT='' stoprun other-container
+if [ $rc = 2 ] && nostop && [ ! -s "$T/log" ]
+then ok "stop NAME outside console-session-*: exit 2, no podman call"
+else bad "stop NAME outside console-session-*: exit 2, no podman call"; fi
+PSOUT='' stoprun console-session-AAAAAA
+if [ $rc = 0 ] && grep -q 'podman stop -t 5 console-session-AAAAAA$' "$T/log" && ! grep -q ' ps ' "$T/log"
+then ok "stop NAME: stops that one without listing"
+else bad "stop NAME: stops that one without listing"; fi
+grep -q 'survey|change.*stop' "$S" && ok "usage lists stop" || bad "usage lists stop"
 
 CR_ROOT=$T/root sh "$S" bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad mode: exit 2" || bad "bad mode: exit 2"
