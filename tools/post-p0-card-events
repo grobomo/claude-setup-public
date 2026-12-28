@@ -1,0 +1,154 @@
+#!/usr/bin/python3 -I
+"""post-p0-card-events: one note on a P0 card per child event (#3685).
+
+  post-p0-card-events --p0 N [--dry-run]
+
+Cards labelled p0-of-N: when one closes, or moves to Waiting on
+user / Pending approval, post one note on card N:
+  "#31 TITLE: closed (PR 901)"  /  "#32 TITLE: needs you: STATUS"
+State: STATE_DIR/p0-card-events.json (temp file + rename). The first
+run only records the board. A card back in Now/Queued is forgotten,
+so its next needs-you move posts again. A failed post is retried.
+Board unreadable: no post, one stderr line, exit 1.
+Env (tests): STATE_DIR, BOARD_CMD, GH_CMD, POST_CMD (default
+tools/secretary, called as: say #N TEXT), PUBLIC_REPO.
+Decision: wiki/decisions/NNNN-p0-card-event-notes.md
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+NEEDS = ("Waiting on user", "Pending approval")
+
+
+def env(k, d=""):
+    return os.environ.get(k) or d
+
+
+def state_path():
+    d = env("STATE_DIR") or os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup")
+    return os.path.join(d, "p0-card-events.json")
+
+
+def run(cmd, timeout=120):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        raise OSError((r.stderr or r.stdout or "exit %d" % r.returncode)
+                      .strip().splitlines()[-1:] or ["failed"])
+    return r.stdout
+
+
+def kind(card):
+    """closed | needs | open"""
+    if card.get("state") == "CLOSED" or card.get("status") == "Done":
+        return "closed"
+    if card.get("status") in NEEDS:
+        return "needs"
+    return "open"
+
+
+def merged_pr(n):
+    repo = env("PUBLIC_REPO")
+    cmd = [env("GH_CMD", "gh"), "pr", "list", "--state", "merged",
+           "--limit", "100", "--json", "number,title"]
+    if repo:
+        cmd[3:3] = ["-R", repo]
+    try:
+        prs = json.loads(run(cmd))
+    except (OSError, ValueError):
+        return None
+    rx = re.compile(r"^#%d\b" % n)
+    for p in prs:
+        if rx.match(p.get("title") or ""):
+            return p.get("number")
+    return None
+
+
+def note(n, card, k):
+    t = "#%d %s: " % (n, card.get("title") or "")
+    if k == "closed":
+        pr = merged_pr(n)
+        return t + "closed" + (" (PR %s)" % pr if pr else "")
+    return t + "needs you: " + str(card.get("status"))
+
+
+def load(p):
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save(p, d):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp.%d" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, sort_keys=True)
+    os.replace(tmp, p)
+
+
+def main(argv):
+    p0, dry = None, False
+    a = list(argv)
+    while a:
+        x = a.pop(0)
+        if x == "--p0" and a and a[0].isdigit():
+            p0 = int(a.pop(0))
+        elif x == "--dry-run":
+            dry = True
+        else:
+            print("usage: post-p0-card-events --p0 N [--dry-run]",
+                  file=sys.stderr)
+            return 2
+    if p0 is None:
+        print("usage: post-p0-card-events --p0 N [--dry-run]",
+              file=sys.stderr)
+        return 2
+    try:
+        rows = json.loads(run([env("BOARD_CMD", os.path.join(HERE, "board")),
+                               "cards-json"], 180))
+    except (OSError, ValueError) as e:
+        print("post-p0-card-events: board read failed: %s" % (e,),
+              file=sys.stderr)
+        return 1
+    label = "p0-of-%d" % p0
+    cur = {r["number"]: r for r in rows
+           if r.get("number") and label in (r.get("labels") or [])}
+    path = state_path()
+    old = load(path)
+    seen = dict((old or {}).get("cards") or {})
+    new = {}
+    post = env("POST_CMD", os.path.join(HERE, "secretary"))
+    for n in sorted(cur):
+        k = kind(cur[n])
+        prev = seen.get(str(n))
+        if old is None or k == "open" or prev == k:
+            if k != "open":
+                new[str(n)] = k
+            continue
+        if dry:
+            print(note(n, cur[n], k))
+            new[str(n)] = k
+            continue
+        try:
+            run([post, "say", "#%d" % p0, note(n, cur[n], k)])
+            new[str(n)] = k
+        except OSError as e:
+            print("post-p0-card-events: post failed for #%d: %s" % (n, e),
+                  file=sys.stderr)
+            if prev:
+                new[str(n)] = prev
+    if not dry:
+        save(path, {"cards": new})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -35,3 +35,6 @@ Same launcher. Test: tests/test_clock_job_board-follow.sh.
 - `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every 5 min, 10 s launcher.
 
 Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on a 15 min tick.
+
+## P0 card notes (#3685)
+- `p0-card-events`: tools/post-p0-card-events --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every 15 min, 10 s launcher. The 15-min lane budget is full.
