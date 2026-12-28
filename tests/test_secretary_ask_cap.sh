@@ -28,5 +28,61 @@ out=$($S say --no-ask o/r#18 'plain note' 2>&1); rc=$?
 check "A7 a comment without an ask is not capped" '[ $rc -eq 0 ]'
 out=$(SECRETARY_MAX_OPEN_ASKS=50 ask 19); rc=$?
 check "A8 the cap is configurable" '[ $rc -eq 0 ]'
+
+# #3846: local data first, capped gh calls. Fake gh logs each call;
+# issues listed in $T/closed answer state=closed.
+cat > "$T/gh" <<'G'
+#!/bin/bash
+echo "$*" >> "$T_LOG"
+case "$2" in
+  repos/*/issues/*/comments*) echo "[]" ;;
+  repos/*/issues/*) n=${2##*/}
+    if grep -qx "$n" "$T_CLOSED" 2>/dev/null
+    then echo '{"state":"closed"}'
+    else echo '{"state":"open"}'; fi ;;
+  *) echo "[]" ;;
+esac
+G
+export T_LOG=$T/log T_CLOSED=$T/closed
+export SECRETARY_DB=$T/b.db SECRETARY_MAX_OPEN_ASKS=15
+rm -f "$T/P0"
+$S open-asks >/dev/null  # create the db
+python3 -I - "$T/b.db" <<'P'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+for i in range(3000):  # old asks, each answered by an item
+    n = 1000 + i
+    c.execute("INSERT INTO outbox(repo,issue,body,created) VALUES"
+              "('o/r',?,'Old? <!-- ask: x|y -->','2026-01-01T00:00:00Z')", (n,))
+    c.execute("INSERT INTO items(gh_key,repo,issue,created) VALUES"
+              "(?,'o/r',?,'2026-01-02T00:00:00Z')", (f"k{n}", n))
+for n in (21, 22):  # 2 open asks
+    c.execute("INSERT INTO outbox(repo,issue,body,created) VALUES"
+              "('o/r',?,'Open? <!-- ask: p|q -->','2026-12-01T00:00:00Z')", (n,))
+c.commit()
+P
+: > "$T/log"
+out=$(ask 30); rc=$?; calls=$(wc -l < "$T/log")
+check "B1 3000 old + 2 open: new ask posts, <=3 gh calls" '[ $rc -eq 0 ] && [ "$calls" -le 3 ]'
+python3 -I - "$T/b.db" <<'P'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+for n in range(40, 53):  # 13 more: 16 open with #30
+    c.execute("INSERT INTO outbox(repo,issue,body,created) VALUES"
+              "('o/r',?,'Open? <!-- ask: p|q -->','2026-12-02T00:00:00Z')", (n,))
+c.commit()
+P
+: > "$T/log"
+out=$(ask 60); rc=$?; calls=$(wc -l < "$T/log")
+check "B2 16 open: new ask refused, gh calls capped" '[ $rc -eq 2 ] && [[ "$out" == *"asks open (cap 15)"* ]] && [ "$calls" -le 41 ]'
+out=$(SECRETARY_MAX_OPEN_ASKS=16 ask 61); rc=$?
+check "B3 16 open, cap 16: refused" '[ $rc -eq 2 ]'
+echo 40 > "$T/closed"
+out=$(SECRETARY_MAX_OPEN_ASKS=16 ask 62); rc=$?
+check "B4 an ask on a closed issue is not counted" '[ $rc -eq 0 ]'
+: > "$T/log"
+out=$(SECRETARY_ASK_GH_CALLS=4 SECRETARY_MAX_OPEN_ASKS=17 ask 63); rc=$?; calls=$(wc -l < "$T/log")
+check "B5 budget used up: rest count as open, refused" '[ $rc -eq 2 ] && [ "$calls" -le 5 ]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
