@@ -161,7 +161,7 @@ Top level:
 - `responder.py`: hub client that claims a case and runs its runbook.
 - `runbook.py`: shared code of the runbook wrappers.
 - `verify.py`: runs the kind's sensor after a runbook.
-- `diagnose.py`: handles a case that needs diagnosis (muting, escalation).
+- `diagnose.py`: handles a case that needs diagnosis (muting, escalation); the clock user job `modules/clock/user-jobs.d/pain-diagnose` runs it for the oldest `diagnosing` case (at most 4 runs a day, a transient unit, `claude -p` with Read,Grep,Glob only; #3629).
 - `fingerprint.py`: builds the fingerprint that merges repeat signals.
 - `spool.py`: the signal spool (self-pain and outbox).
 - `rewards.py`: store of sensor readings with a signed margin (#3054).
