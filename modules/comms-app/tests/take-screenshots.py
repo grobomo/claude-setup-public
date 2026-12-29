@@ -3164,6 +3164,42 @@ def network_drop(browser):
     finally:
         ctx.close()
 
+def comment_queued_send(browser):
+    """#1656: the real send handler, GitHub down. api/reply answers 202
+    {"queued":true}: the request carries a key, the "sending" bubble is
+    removed, the message says queued and the text box stays cleared. The
+    same tap's key is not reused by the next send."""
+    keys = []
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+                              reduced_motion="reduce")
+    ctx.add_init_script("localStorage.setItem('seen2','1');")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"#1656: {e}"))
+    def reply(r):
+        keys.append(json.loads(r.request.post_data).get("key"))
+        r.fulfill(status=202, content_type="application/json",
+                  body='{"ok":true,"queued":true}')
+    try:
+        page.goto(base + "/"); page.wait_for_selector("#list li")
+        page.route("**/api/reply", reply)
+        page.click("#list li:not(.grp):has-text('needs you')")
+        page.wait_for_selector("#text")
+        page.fill("#text", "queued one"); page.click("#send")
+        page.wait_for_function(
+            "document.getElementById('msg').textContent.startsWith('queued')")
+        if page.locator("#comments .pend").count():
+            fail("#1656 a 202 left the 'sending' bubble")
+        if page.input_value("#text"):
+            fail("#1656 a 202 did not clear the text box")
+        page.wait_for_timeout(1000)
+        page.fill("#text", "queued two"); page.click("#send")
+        page.wait_for_timeout(500)
+        if len(keys) != 2 or not keys[0] or keys[0] == keys[1]:
+            fail("#1656 send keys %r: want two different non-empty keys" % keys)
+    finally:
+        ctx.close()
+
+
 def list_error_reply(browser):
     """#796: an error reply (401 JSON) is never cached or shown as the
     list. A poisoned cache ({"error":..}) is dropped on load. No JS
@@ -3889,6 +3925,10 @@ with sync_playwright() as p:
         list_error_reply(browser)
     except Exception as e:
         fail(f"#679: stopped: {str(e)[:400]}")
+    try:
+        comment_queued_send(browser)
+    except Exception as e:
+        fail(f"#1656: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:

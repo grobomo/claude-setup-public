@@ -13,6 +13,7 @@ import json, os, re, tempfile, threading, time
 FILE = "comment-queue.json"
 DONE_KEEP = 200  # posted keys remembered for the duplicate check
 LOCK = threading.Lock()
+FLUSH_LOCK = threading.Lock()  # one flusher at a time (#1656)
 # What a gh failure looks like when GitHub is the problem, not the comment.
 TRANSIENT = re.compile(r"rate limit|server slow|timed out|timeout|could not resolve|"
                        r"error connecting|connection|network|dial tcp|HTTP 5\d\d|\b50[0-4]\b",
@@ -86,19 +87,34 @@ def note_posted(state, key):
 def flush(state, post):
     """Post the queue oldest first with post(n, body). The first failure
     stops the run (later comments must not pass an earlier one). The file
-    is saved after each success. Returns the number posted."""
+    is saved after each success. Returns the number posted.
+
+    post() is a gh call that can take its whole timeout, so LOCK is NOT
+    held while it runs (pending(), seen() and add() stay fast); FLUSH_LOCK
+    keeps to one flusher at a time. Only the head entry is removed, by
+    key or position, so a comment added meanwhile is kept."""
     sent = 0
-    with LOCK:  # one flusher at a time; add() waits, which is short
-        v = _load(state)
-        while v["q"]:
-            e = v["q"][0]
+    if not FLUSH_LOCK.acquire(blocking=False):
+        return 0  # another flush is running
+    try:
+        while True:
+            with LOCK:
+                q = _load(state)["q"]
+                e = q[0] if q else None
+            if e is None:
+                break
             try:
-                post(e.get("n"), e.get("body", ""))
+                post(e.get("n"), e.get("body", ""))  # outside LOCK
             except RuntimeError:
                 break
-            v["q"].pop(0)
-            if e.get("key"):
-                v["done"] = (v["done"] + [e["key"]])[-DONE_KEEP:]
-            _save(state, v)
+            with LOCK:  # re-read: add() may have run meanwhile
+                v = _load(state)
+                if v["q"] and v["q"][0] == e:
+                    v["q"].pop(0)
+                if e.get("key"):
+                    v["done"] = (v["done"] + [e["key"]])[-DONE_KEEP:]
+                _save(state, v)
             sent += 1
+    finally:
+        FLUSH_LOCK.release()
     return sent

@@ -92,8 +92,31 @@ up[0] = False
 post("x1", "ka"); up[0] = True
 app.flush_comments()
 check("timer flush posts a queued comment", posted[-1][1].endswith("x1") and len(posted) == 4)
-src = open(os.path.join(H, "..", "serve-comms-app.py"), encoding="utf-8").read()
-check("client: sends a key, 202 shown as queued",
-      "key:KEY" in src and "r.status==202" in src and "d.queued" in src)
+# #1656: flush() must not hold the lock while post() waits on GitHub
+# (a gh call can time out): reads and new comments stay fast meanwhile.
+cq = app.comment_queue
+app.comment_queue.add(app.STATE, 7, "slow", "ks")
+entered, release, res = threading.Event(), threading.Event(), []
+def slow_post(n, body):
+    if body != "slow":
+        raise RuntimeError("GitHub down again")  # stops the flush
+    entered.set(); release.wait(10)
+t = threading.Thread(target=lambda: res.append(cq.flush(app.STATE, slow_post)))
+t.start()
+entered.wait(5)
+got = []
+def reader():
+    got.append(len(cq.pending(app.STATE))); got.append(cq.seen(app.STATE, "ks"))
+    cq.add(app.STATE, 7, "while flushing", "kw")
+rt = threading.Thread(target=reader); rt.start(); rt.join(3)
+check("pending/seen/add do not wait for a flush stuck in post()", not rt.is_alive() and got == [1, True])
+check("a second flush while one runs does nothing", cq.flush(app.STATE, slow_post) == 0)
+release.set(); t.join(5)
+left = [e["body"] for e in cq.pending(app.STATE)]
+check("flush kept the comment added while it posted", res == [1] and left == ["while flushing"])
+cq.flush(app.STATE, lambda n, b: None)
+# The client JS (key per tap, 202 shown as queued, bubble removed) is
+# run in a real browser: take-screenshots.py comment_queued_send (CI,
+# tools/check-comms-app-browser). No JS engine runs here.
 print(f"failed {fails}")
 raise SystemExit(1 if fails else 0)
