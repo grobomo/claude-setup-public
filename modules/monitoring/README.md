@@ -18,6 +18,7 @@ Watchers that run on the server by timer: disk, health checks, logins, leaks, to
 - `security-digest/`: daily security summary (SSH logins and more) posted to a private issue.
 - `security-guard/`: flags drift of security boundaries against a baseline (#258).
 - `ssh-login-alert/`: every SSH login becomes a comment on a private issue.
+- `sysadmin-scan/`: daily non-root host checks (failed units, home modes, journald size and more), run by `security-checks/`; one card per finding through `tools/board add` (#3972).
 - `token-inventory/`: list of every credential (never the value), checked every 6 hours: owner, mode, expiry.
 - `vpn-login-alert/`: a post on a private issue when a WireGuard peer connects.
 

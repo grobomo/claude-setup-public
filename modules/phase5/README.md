@@ -7,7 +7,7 @@ The shadow and measure parts of the rebuild's Phase 5 (#1728, plan: wiki/plans/r
 ## Files
 
 Ledger and measure:
-- `ledger.py`: the shadow ledger: row classes (match, differs, missing, extra, unsafe, invalid), the cut-over gate, and the no-write outbox. `tools/shadow-report PAIR` prints counts and the gate result.
+- `ledger.py`: the shadow ledger: row classes (match, differs, missing, extra, unsafe, invalid), the cut-over gate, and the no-write outbox. `tools/shadow-report PAIR` prints counts and the gate result; unset `--min-match` and `--floor-hours` take the pair's runbook values (`ledger.RUNBOOK`, #3856).
 - `metrics.py`: the four targets (reply p95, OK-to-merged p95, workers busy, oldest user item) and the clean-day verdicts. A window with zero samples for a pair metric (reply or merge n=0, busy with no ready time) is dirty with reason `no data: NAME` (#3308). `tools/phase5-measure` calls it.
 - `events_export.py`: builds the hub events file that `phase5-measure` reads (`tools/phase5-export-events`). It maps cutover journal flips to `switch_flip` and hub `/events` (paged) to `task_ready`, `task_started`, `lease_start`, `lease_end`, `pain_open`, `pain_close` (decision 0218). Gaps: `pain_open` has no owner, a lease slot is the claiming agent.
 - Measure types without a source: `verdict_ok` (the hub verdict event holds no verdict and no pr), `merged`, `watchdog_restart`.

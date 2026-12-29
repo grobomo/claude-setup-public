@@ -105,7 +105,7 @@ journalctl --user -u $U -o cat
 $T/shadow-report replies
 ```
 
-Expected: the journal shows `shadow tick: N new ledger rows`; the report prints counts per class. Gate: exit 0 only at 0 unsafe, 0 missing, 0 invalid and at least 20 items or 24 h (plan, "Gate to cut over"). Read the report on #1728 before any flip to `new`.
+Expected: the journal shows `shadow tick: N new ledger rows`; the report prints counts per class. Gate: exit 0 only at 0 unsafe, 0 missing, 0 invalid, at least 20 items and 24 h, and at least 90% match (plan, "Gate to cut over"; the bar and floor are the report's defaults per pair, #3856). Read the report on #1728 before any flip to `new`.
 
 ## Step 5: review shadow (plan day 2) [manager]
 
@@ -119,7 +119,7 @@ $T/cutover review shadow
 $T/shadow-report review
 ```
 
-Expected: ready lines all `ok`; the report prints counts for `review`. `unsafe` is a hard stop.
+Expected: ready lines all `ok`; the report prints counts for `review`. `unsafe` is a hard stop. The gate's defaults here are 85% match and 72 h (#3856).
 
 ## Step 6: builds shadow (plan day 5) [manager]
 

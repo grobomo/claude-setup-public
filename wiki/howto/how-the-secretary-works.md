@@ -35,6 +35,8 @@ done N "reply" -> outbox
 - Same issue, several comments in a row: since 2026-12-08 (#73)
   `next` merges all waiting comments on that issue into ONE item,
   so Claude reads them all and answers once.
+- A pure worker status note (ends with `<!-- worker-note -->`; no question, FLAG, ask marker or send-back) is closed at collect with note "status note: auto-closed (#3940)", so it costs no manager turn. `secretary status-digest` lists the last 24 h of them.
+- `say` refuses a new ask while `SECRETARY_MAX_OPEN_ASKS` (15) asks are open. It counts from the local queue first and checks GitHub only at the cap, with at most `SECRETARY_ASK_GH_CALLS` (40) gh calls; an unchecked ask counts as open (#3846).
 - An item stays "given" until Claude closes it: `done N "reply"`
   (posts the reply) or `defer N "why"`.
 - GitHub is the source of truth: if replies cannot be posted for
