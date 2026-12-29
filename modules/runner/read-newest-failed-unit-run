@@ -11,14 +11,17 @@ PLANNER_FEED_UNITFAIL_CMD in collect-planner-feeds.
 import json
 import subprocess
 import sys
+import time
 
 JC = ["journalctl", "--user", "--no-pager"]
+TOTAL_S = 4  # one deadline for both journalctl calls
 
 
 def main(unit):
+    end = time.monotonic() + TOTAL_S
     p = subprocess.run(JC + ["-u", unit, "--since", "-24h", "-o", "json",
                              "-g", "Failed with result"],
-                       capture_output=True, text=True, timeout=4,
+                       capture_output=True, text=True, timeout=max(0.1, end - time.monotonic()),
                        errors="replace")
     inv = None
     for ln in p.stdout.splitlines():
@@ -30,7 +33,7 @@ def main(unit):
         return 0
     q = subprocess.run(JC + ["-o", "cat", "_SYSTEMD_INVOCATION_ID=" + inv,
                              "+", "USER_INVOCATION_ID=" + inv],
-                       capture_output=True, text=True, timeout=4,
+                       capture_output=True, text=True, timeout=max(0.1, end - time.monotonic()),
                        errors="replace")
     sys.stdout.write(q.stdout)
     return 0
