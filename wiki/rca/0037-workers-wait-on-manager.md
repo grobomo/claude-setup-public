@@ -35,7 +35,7 @@ Worker PRs wait for a hand review. The review agent logs each PR that needed the
    - every console-runner PR, because each one re-pins wiki/queue/3512.steps
 
    A refresh slot held by such a PR also blocks approved PRs queued behind it (3555 and 3491 behind 3567). When main is red, unrelated PRs fail too and spend their fix runs, up to the hard cap of 5 (PR 3583 hit it). Main goes red because README name tests are mapped only to the README file, so a PR that adds a tool or folder never runs them (tools/local-tests.d/tools-readme-2394.conf:1, tools/local-tests.d/monitoring-readme-1728.conf:1).
-4. Why does it all fall back to the manager? The manager is the one writer for every case the machines cannot settle (decision 0124), and nothing bounds that path. Each gate was added one at a time, with "else the manager reviews by hand" as its safe default (decisions 0068, 0133, 0141). Nobody set a budget for how long anything may wait on the manager. The automation built to share the load, the review agent, never went live: 12 days in dry run, with no card to take it live. Even its briefs run only every 15 min (modules/clock/user-jobs.d/brief-manager-pr:4-5), though decision 0247 says anything others wait on gets the 1-minute lane or an event.
+4. Why does it all fall back to the manager? Decision 0136 meant tier S to be the only manager gate left, but every case the machines cannot settle still goes to the manager, and nothing bounds that path. Each gate was added one at a time, with "else the manager reviews by hand" as its safe default (decisions 0068, 0133, 0141). Nobody set a budget for how long anything may wait on the manager. The automation built to share the load, the review agent, never went live: 12 days in dry run, with no card to take it live. Even its briefs run only every 15 min (modules/clock/user-jobs.d/brief-manager-pr:4-5), though decision 0247 says "A job that decides how fast work flows (planner, routing, review, replies) uses the 1-min lane or an event".
 
    More wait paths of the same kind:
    - A card whose PR got needs-main-review counts as waiting on the user, so the card waits too (tools/route-cards-to-workers:2661).
@@ -61,7 +61,7 @@ The user noticed it, repeatedly ("ive seen this happen frequently"). The manager
   - the claim-gate refusal causes (dl-e4c4c9e1)
 - D. Manager-wait meter and alarm. Record when each PR, card, flag or item starts and stops waiting on the manager. When a worker is idle and the oldest manager wait is over 30 min (a setting), raise pain kind idle_with_work (runbook route-now). Also alarm on any single wait over 2 h. Show the oldest wait in SESSION FACTS.
 - E. Keep main green. Map README name tests by folder and extend the guard to every README conf (dl-24ee87cb, dl-825089fb).
-- F. A second manager session that also reviews PRs. Rejected: two writers for one decision, and decision 0124 keeps one writer.
+- F. A second manager session that also reviews PRs. Rejected: two manager task lines (decision 0124 keeps the manager's task line the one exempt source) and two reviewers for one tier S OK (decision 0136).
 
 Community opinion (Reddit r/EngineeringManagers, not official docs):
 - "You are the final gate, but should not be the only gate" ([2] points, thread 1).

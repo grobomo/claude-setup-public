@@ -4,7 +4,7 @@
 Status: decided (decision [0282](../decisions/0282-workers-never-wait-on-manager.md)). Source: [RCA 0037](../rca/0037-workers-wait-on-manager.md), from the user on 2026-12-28 23:19 CST: "can you address the root cause of workers waiting on you with automation?". Builds on [review-queue-agent](review-queue-agent.md) (#1175), which built the agent but left it in dry run. Card order and cards 2, 6 and 7 come from a fresh-subagent review (04:15 CST).
 
 ## Goal
-No worker is idle, and no PR, card, flag or secretary item waits, only because the manager has not acted yet. The manager stays the one writer for tier S (decision 0124). Everything else gets an automatic path, or at least a meter and an alarm.
+No worker is idle, and no PR, card, flag or secretary item waits, only because the manager has not acted yet. Tier S stays a manager OK (decisions 0133, 0136). Everything else gets an automatic path, or at least a meter and an alarm.
 
 Done when, over 24 h: total manager-wait time on the meter (card 1) is down by at least half from its first full day, and no single wait is over 2 h.
 
@@ -25,5 +25,5 @@ Each card names RCA 0037 in its PR. "Test" is the check that proves the card wor
 A gate whose default is "the manager reviews by hand" must name its automatic path, or its meter start, in the same PR. Card 1 is the enforcer: a wait path with no meter row still shows up, as idle workers with no open wait, and gets an RCA.
 
 ## Not doing
-- A second manager session (option F): two writers for one decision, against decision 0124.
+- A second manager session (option F): two manager task lines (decision 0124) and two reviewers for one tier S OK (decision 0136).
 - A hosted review product (CodeRabbit, cubic): the repo's own agent does the job, and rule 6 would apply.

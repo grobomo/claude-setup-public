@@ -23,4 +23,4 @@ D first, then A stage 1, verdict logging, E, C, spec cards to workers, bot PR ow
 - D measures every later card, and it is the class guard: any new wait path shows up on the meter.
 - Community opinion (Reddit r/EngineeringManagers, not official docs): "You are the final gate, but should not be the only gate". Risk-based review with a cycle-time meter, plus supply fixes, because "auto approval for low risk PRs" alone still left that team blocked. Sources are in the RCA.
 - Stage 2 waits for a sample gate (50 logged finals, no "ok" draft overruled). Today a send-back logs as "superseded", so the 62 agreements are a floor, not an error rate.
-- F breaks one writer per decision (decision 0124). B changes a tier S gate, so only the user can say yes, and nothing waits on it.
+- F would add a second manager task line (decision 0124 keeps it the one exempt source) and a second tier S reviewer (decision 0136). B changes a tier S gate, so only the user can say yes, and nothing waits on it.
