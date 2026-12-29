@@ -1,0 +1,8 @@
+{
+ "source": "rca.0055",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "planner",
+ "text": "15 of 73 planner ticks in 24 h were refused by the claim gate, 11 for no evidence entry: the drafts quote path:line but cite only the tick file",
+ "evidence": "wiki/rca 0055: 15 of 73 planner ticks in 24 h were refused by the claim gate, 11 for no evidence entry: the drafts quote path:line but cite only the tick file"
+}
