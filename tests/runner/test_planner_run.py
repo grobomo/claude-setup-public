@@ -414,6 +414,10 @@ class T(unittest.TestCase):
         for x in self.rows():  # #3546: draft_s only where a draft ran
             ran = x["result"] == "posted"
             extra = ({"draft_s", "input"} if ran or x["result"] == "empty" else set())
+            if ran:  # #4039: ask and s per item only where items posted
+                extra |= {"ask", "item_s"}
+            elif x["result"] == "empty":
+                extra |= {"ask"}
             self.assertEqual(set(x), base | extra)
         self.assertEqual(self.rows()[0]["keys"], ["B21", "B20", "B25", "B26"])
 
