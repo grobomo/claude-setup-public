@@ -153,7 +153,7 @@ else bad "install copies sign_in.py 0644, same sha256 (#4095)"; fi
 if inst "$T/dry" --dry-run && grep -q "sign_in.py" "$T/out"
 then ok "dry-run text names sign_in.py (#4095)"
 else bad "dry-run text names sign_in.py (#4095)"; fi
-if (cd / && PYTHONPATH= python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import sign_in; print(sign_in.__file__)' "$L") >"$T/si" 2>"$T/sierr" &&
+if (cd / && env -u PYTHONPATH python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import sign_in; print(sign_in.__file__)' "$L") >"$T/si" 2>"$T/sierr" &&
   grep -qx "$L/sign_in.py" "$T/si"
 then ok "installed sign_in.py imports with only the installed dir on sys.path (#4095)"
 else bad "installed sign_in.py imports from the installed dir (#4095): $(head -c 300 "$T/sierr")"; fi
