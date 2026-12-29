@@ -10,6 +10,7 @@
 /usr/local/sbin/claude-add-gsu-workers
 /usr/local/sbin/claude-measure-disk
 /usr/local/sbin/claude-setup-log-rotation
+/usr/local/sbin/claude-setup-disk-root-caps
 /usr/local/sbin/claude-prune-sudo-io-logs
 /usr/local/sbin/claude-setup-sudo-no-syslog
 /usr/local/sbin/claude-remove-admin-claude-copies
