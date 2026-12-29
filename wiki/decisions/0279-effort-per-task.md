@@ -1,5 +1,6 @@
 # 0279: pick worker effort per task by rule
 <!-- Index: 0279: effort per task || proposed (#4012) -->
+Topics: workers
 
 Status: proposed 2026-12-29 (claude4, card #4012; manager accepts on merge). Keeps 0101: default stays low.
 
