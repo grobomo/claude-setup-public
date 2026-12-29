@@ -33,7 +33,10 @@ CSS = ("#apphdr{min-width:0;flex-wrap:wrap}"
        "#apphdr .pname{margin-left:.5em;font-weight:normal;min-width:0;"
        "flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
        "#apphdr #theme{margin-left:auto;min-height:44px;font:inherit;"
-       "font-size:var(--fs-s,.8em);flex:none;white-space:nowrap}")
+       "font-size:var(--fs-s,.8em);flex:none;white-space:nowrap}"
+       # The list header has no theme button and must stay one row,
+       # icons beside "?" (#217, #956): no wrap there.
+       "body.list #apphdr{flex-wrap:nowrap}")
 
 
 def page_header(name="", home="./", back=None, icons="", wrap=None,
