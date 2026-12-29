@@ -277,6 +277,7 @@ ssh-keygen -R ${S#*@}
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
 Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
+Stays: step 10 (harden the server) is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
 Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
 

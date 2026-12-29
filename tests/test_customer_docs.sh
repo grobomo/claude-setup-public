@@ -67,6 +67,10 @@ echo "$un" | grep -q '^F=\.ssh/authorized_keys$' || bad "uninstall: no F=.ssh/au
 echo "$un" | grep -qx 'ssh-keygen -R \${S#\*@}' || bad "uninstall: no ssh-keygen -R box for the VPS address"
 echo "$un" | grep '^Does: ' | grep -q 'authorized_keys' || bad "uninstall Does: lacks authorized_keys"
 echo "$un" | grep '^Does: ' | grep -q 'known_hosts' || bad "uninstall Does: lacks known_hosts"
+# #1199: Uninstall says step 10 hardening stays and how to get back in
+echo "$un" | grep '^Stays: ' | grep -q 'step 10' || bad "uninstall: no Stays: line naming step 10"
+echo "$un" | grep '^Stays: ' | grep -q 'key-only' || bad "uninstall Stays: lacks key-only login"
+echo "$un" | grep '^Stays: ' | grep -q 'ask for help' || bad "uninstall Stays: lacks the way back in"
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
