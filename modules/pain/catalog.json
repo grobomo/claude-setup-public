@@ -101,6 +101,7 @@
   "0053": {"kind": "planner_starved", "fixes_cause": "n"},
   "0055": {"kind": "planner_starved", "fixes_cause": "n"},
   "0056": {"kind": "past_due", "fixes_cause": "n"},
-  "0057": {"kind": "bad_post", "fixes_cause": "n"}
+  "0057": {"kind": "bad_post", "fixes_cause": "n"},
+  "0058": {"kind": "tool_crash", "fixes_cause": "n"}
  }
 }

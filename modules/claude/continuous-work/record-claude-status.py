@@ -48,7 +48,17 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import status_log  # noqa: E402  #3896 history in status-log/NAME.log
+try:
+    import status_log  # noqa: E402  #3896 history in status-log/NAME.log
+except ImportError:  # #4135: a clone without status_log.py lost ALL status
+    class status_log:  # noqa: N801  history is optional, status is not
+        @staticmethod
+        def write(*_a, **_k):
+            return False
+
+        @staticmethod
+        def task_marker(text):
+            return "*** TASK: %s ***" % text if text else "*** TASK CLEARED ***"
 
 ISSUE_REF = re.compile(r"\(?#\d+\)?")
 VERBS = {"Edit": "Editing", "Write": "Writing", "Read": "Reading",
