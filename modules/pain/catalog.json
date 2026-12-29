@@ -93,6 +93,7 @@
   "0050": {"kind": "tool_crash", "fixes_cause": "n"},
   "0044": {"kind": "resource_oom", "fixes_cause": "n"},
   "0046": {"kind": "bad_post", "fixes_cause": "y"},
+  "0054": {"kind": "planner_raised", "fixes_cause": "n"},
   "0047": {"kind": "tool_crash", "fixes_cause": "n"},
   "0052": {"kind": "bad_post", "fixes_cause": "n"},
   "0053": {"kind": "planner_starved", "fixes_cause": "n"},
