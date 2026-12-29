@@ -433,9 +433,9 @@ t "#949 ok review: no card" '! grep -q "Review follow-up" "$T/board.log"'
 reset; fixes '1. In the PR body, replace the stat line.\n2. Add a line to the PR body naming the lesson.\n'; go
 t "#949 body-only fixes: no card, log says why" '! grep -q "Review follow-up" "$T/board.log" && grep -q "PR body fixes only; no follow-up card" <<<"$out"'
 reset; fixes "$FX"; BOARD_RC=1 go
-t "#949 board add fails: logged, alert, merge still counted" '[ $rc = 0 ] && grep -q "review follow-up card FAILED (rc 1)" <<<"$out" && grep -q "^add-local alert PR 12: follow-up card failed" "$T/say.log" && grep -q "all gates passed, merged" <<<"$out"'
+t "#949 board add fails: logged, no alert yet (#3915), merge still counted" '[ $rc = 0 ] && grep -q "review follow-up card FAILED (rc 1)" <<<"$out" && ! grep -q "follow-up card failed" "$T/say.log" && grep -q "all gates passed, merged" <<<"$out"'
 reset; fixes "$FX"; BOARD_RC=1 BOARD_ERR="board: no repo" go
-t "#2320 other rc: alert names the stderr line" 'grep -q "FAILED (rc 1): board: no repo" <<<"$out" && grep -q "^add-local alert PR 12: follow-up card failed.*board: no repo" "$T/say.log"'
+t "#2320 other rc: log names the stderr line" 'grep -q "FAILED (rc 1): board: no repo" <<<"$out"'
 reset; fixes "$FX"; BOARD_RC=3 BOARD_ERR="board: #77 looks like a twin: x (override: y)" go
 t "#2320 twin: one comment on the twin, no alert" '[ "$(grep -c "^say --no-ask --as L4 router #77 " "$T/say.log")" = 1 ] && ! grep -q "follow-up .* failed" "$T/say.log" && grep -q "twin of #77" <<<"$out"'
 export REVIEW_GATE=block
