@@ -106,6 +106,18 @@ def make_sink(path):
     return SyslogSink(write)
 
 
+def make_driver(kind, base, prov):
+    """The one place a driver is built (#3983). Playwright gets the
+    profile's logout_url, so a real run logs out and its log ends in
+    "session closed"; without one the run says "session check skipped"."""
+    if kind == "fake":
+        from fake_console import FakeDriver
+        return FakeDriver(base)
+    from pw_driver import PlaywrightDriver
+    return PlaywrightDriver(prov["net_allow"], prov["target_keys"],
+                            logout_url=prov.get("logout_url"))
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for a in ("driver", "provider", "profile", "accepted", "server-id",
@@ -140,12 +152,7 @@ def main(argv):
               file=sys.stderr)
         return 2
     target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
-    if a.driver == "fake":
-        from fake_console import FakeDriver
-        driver = FakeDriver(a.base)
-    else:
-        from pw_driver import PlaywrightDriver
-        driver = PlaywrightDriver(prov["net_allow"], prov["target_keys"])
+    driver = make_driver(a.driver, a.base, prov)
     log = AuditLog(a.out, make_sink(a.sink_file))
     run = Runner(driver, log, target, prov["allow_pages"],
                  prov["deny_labels"])
