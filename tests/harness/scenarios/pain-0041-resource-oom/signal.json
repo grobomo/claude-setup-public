@@ -1,0 +1,8 @@
+{
+ "source": "rca.0041",
+ "kind": "resource_oom",
+ "severity": 3,
+ "subject": "sudo.log",
+ "text": "sudo.log grew 1.27 GB/h, 97% grep records",
+ "evidence": "wiki/rca 0041: sudo.log grew 1.27 GB/h, 97% grep records"
+}
