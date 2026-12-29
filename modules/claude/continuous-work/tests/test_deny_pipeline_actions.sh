@@ -32,6 +32,9 @@ bash_ 2 'python3 tools/hand-merge-pr 12'
 bash_ 2 'tools/approve-pr 12'
 bash_ 2 'tools/approve-pr 12 --over-changes "x"'
 bash_ 2 'tools/approve-pr 12 ""'
+bash_ 2 'tools/approve-pr 12 --head abc1234'
+bash_ 2 'tools/approve-pr 12 --head abc1234 --over-changes "x"'
+bash_ 2 'tools/approve-pr 12 --head zz ok'
 bash_ 2 'tools/approve-pr 12 ok && tools/approve-pr 13'
 bash_ 2 'tools/approve-pr 12 ok && gh pr merge 12'
 echo "== wrapped and REST merges denied (#1751)"
@@ -67,6 +70,7 @@ echo "== allowed"
 bash_ 0 'tools/approve-pr 1540 ok'
 bash_ 0 'tools/approve-pr 1540 "reviewed, tier S wiki change"'
 bash_ 0 'cd r && tools/keep-output tools/approve-pr 1540 ok'
+bash_ 0 'tools/approve-pr 1540 --head abc1234 ok'
 bash_ 0 'gh api repos/o/r/pulls/1'
 bash_ 0 'gh api repos/o/r/pulls/1/files'
 bash_ 0 'gh -R o/r pr view 1'
@@ -88,9 +92,9 @@ if [ "$got" = 0 ]; then echo "ok   bad input"; else echo "FAIL bad input got $go
 [ ! -e "$LOG" ] && echo "ok   no log line without a flag" || { echo "FAIL log written"; fail=1; }
 
 AL=$STATE_DIR/approve-pr.log
-if [ "$(wc -l < "$AL")" = 3 ] && grep -q "approve-pr 1540 ok" "$AL" \
+if [ "$(wc -l < "$AL")" = 4 ] && grep -q "approve-pr 1540 ok" "$AL" \
    && grep -qE '^20[0-9-]+T[0-9:]+Z approve-pr allowed' "$AL"; then
-  echo "ok   allowed approve-pr calls logged (3)"; else echo "FAIL approve log: $(cat "$AL" 2>/dev/null)"; fail=1; fi
+  echo "ok   allowed approve-pr calls logged (4)"; else echo "FAIL approve log: $(cat "$AL" 2>/dev/null)"; fail=1; fi
 
 echo "== valid flag: runs, logged"
 flag "fixture reason" $((now + 600))

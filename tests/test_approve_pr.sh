@@ -154,5 +154,18 @@ t "title #12 x: approved" '[ $rc = 0 ] && [ -f "$T/rv/pr-7-${H:0:12}.ok" ]'
 pre; TITLE='x (part of #12)' go2 7
 t "title part of #12: approved" '[ $rc = 0 ] && [ -f "$T/rv/pr-7-${H:0:12}.ok" ]'
 
+echo "== --head (#3981)"
+pre; go2 7 --head "${H:0:12}"
+t "--head matches: approved" '[ $rc = 0 ] && [ -f "$T/rv/pr-7-${H:0:12}.ok" ]'
+pre; go2 7 --head deadbeef
+t "--head moved: exit 7" '[ $rc = 7 ]'
+t "--head moved: message" 'echo "$out" | grep -q "head moved: reviewed deadbeef, now ${H:0:12}"'
+t "--head moved: no .ok, no comment" '[ -z "$(ls -A "$T/rv")" ] && [ ! -e "$T/sec.log" ]'
+pre; go2 7 --head zz
+t "--head not hex: exit 4" '[ $rc = 4 ]'
+pre; go2 7
+t "no --head: approved" '[ $rc = 0 ] && [ -f "$T/rv/pr-7-${H:0:12}.ok" ]'
+t "no --head: first line names head" '[ "$(echo "$out" | head -1)" = "approving head ${H:0:12} (no --head given)" ]'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
