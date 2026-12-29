@@ -14,9 +14,11 @@ def z(sel):
     m = re.findall(re.escape(sel) + r"\{[^}]*?z-index:(\d+)", src)
     return int(m[-1]) if m else None  # the last rule wins
 band = [z("#chatpanel"), z("#setmodal"), z("#newmodal"), z("#modal")]
-check("overlays start at 21", band == [21, 21, 21, 21])
+check("chat and issue at 21, settings and new issue at 23 (over the issue title bar 22)", band == [21, 23, 23, 21])
 check("? and picture views above the band",
       all((z(s) or 0) >= 9000 for s in ("#help", "#helpmenu", "#bigpic", "#mdview")))
+check("full-screen deck and note views stay above ? (their x)",
+      all((z(s) or 0) > z("#help") for s in (".deckv", "#ndet")))
 check("? menu above ?", z("#helpmenu") > z("#help"))
 check("banner and toast above ?", z("#lbanner") > z("#helpmenu"))
 check("front() sets a rising z-index",
