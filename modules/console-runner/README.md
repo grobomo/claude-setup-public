@@ -109,6 +109,19 @@ are not installed. CI runs it for real (workflow console-runner-real,
 no Playwright download) and CONSOLE_RUNNER_REQUIRE_B=1 (a skip fails).
 Unset, the driver launches Playwright's own chromium as before.
 
+## Live view (off by default)
+
+`pw_driver.py` can write live browser frames through
+`modules/browsing/live_session.py` (live-view plan, phase 2, #3928):
+set `CONSOLE_RUNNER_LIVE=1` (and optionally `CONSOLE_RUNNER_CARD=N`) and
+each open, click and type writes `live.jpg` into one session folder; close()
+marks `meta.json` ended (test: `test_pw_driver_live_session.py`). Unset (or any other value) creates no folder.
+
+Why off by default: this is the customer-facing session. A frame is a
+picture of the customer's console page, and a picture cannot be masked
+(0109), so nothing is streamed unless an operator asks for it. A failing
+helper is swallowed and never breaks a run.
+
 ## First steps
 
 1. Check without root: `CR_ROOT=$(mktemp -d) sh install-console-runner.sh --dry-run`
