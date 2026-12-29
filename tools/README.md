@@ -42,6 +42,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
+- `board-card-title`: print the title of card N (board or public repo)
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
 - `build-wiki-index.py`: build or check wiki/INDEX.md from the pages
 - `build-wiki-topics.py`: build or check the wiki topic pages
@@ -64,6 +65,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-file-modes`: check that private files are private
 - `check-flip-live-diff`: a flip-live PR may change only one mode line
 - `check-main-red`: file one revert card when main's head is red
+- `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-manager-off-acceptance`: acceptance check for the manager-off run
 - `check-manager-repo-project`: check the manager repo's Project has the Status columns
 - `check-no-long-claude`: list claude processes older than 35 minutes
@@ -84,6 +86,8 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-workflow-images`: fail if a CI workflow pulls an image from Docker Hub
 - `check-workflow-push-triggers`: fail if a workflow runs twice for one PR push
 - `ci-only-tests.txt`: test files that run in CI only
+- `ci_state.py`: the one shared reader of gh's statusCheckRollup; gates use runs() or newest_runs() (#3942)
+- `lint-ci-state-helper`: refuse a raw loop over statusCheckRollup; use ci_state.py (#3942)
 - `ci-pick-jobs`: pick the test-modules jobs for a CI run
 - `ci_state.py`: one shared reader of gh's statusCheckRollup: the newest run of a check name wins (#3942)
 - `cl`: old path, forwards to modules/claude/lock/cl
@@ -189,6 +193,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `phase5-export-events`: write the hub events file that phase5-measure reads
 - `phase5-measure`: Phase 5 targets and clean days, read-only
 - `phase5-ready`: go/no-go checks before a Phase 5 shadow flip
+- `pick_effort.py`: pick a worker's --effort level per task (#4012, not wired in yet)
 - `phase5-preflight`: read-only, one BLOCK line per thing that blocks the Phase 5 shadow start (#2634)
 - `plan_files.py`: the repo file paths named in a card's plan
 - `plan-missing-files`: list plan step files that are absent at a git ref
@@ -205,6 +210,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `read-card`: print a card like a person reads it, with reactions
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
 - `reap-worker-orphans`: stop worker processes that lost their parent
+- `retest-refused-done`: re-run the check behind a refused DONE ALREADY (#3886)
 - `record-consent-acceptance`: log a customer's consent acceptance (#3603)
 - `record-terms-acceptance`: log a customer's terms acceptance (#3608)
 - `reddit`: old path to the Reddit reader in modules/claude/research
