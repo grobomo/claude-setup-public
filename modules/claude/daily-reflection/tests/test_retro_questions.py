@@ -40,7 +40,9 @@ units = []
 
 def fake_journal(unit, day):
     units.append((unit, day))
-    return {"claude-merge-sweep.service": "a\nb failed\nc\n"}.get(unit, "")
+    return {"claude-merge-sweep.service": "a\nb failed\nc\n",
+            "planner-run-run.service": "p1\n\nERROR p2\np3 refused\n"
+            }.get(unit, "")
 
 
 ri.journal_text = fake_journal
@@ -61,8 +63,10 @@ check("jobs: deploy counts 2 lines, 1 failure",
 check("jobs: merge sweep read from its journal unit, 1 failure",
       any("merge-sweep: 3 journal lines, 1 failure" in l
           for l in f["jobs.txt"]) and units[0][1] == DAY)
-check("jobs: planner unit with no journal lines is absent",
-      not any(l.startswith("planner") for l in f["jobs.txt"]))
+check("jobs: planner journal counts 3 lines (blank skipped), 2 failures",
+      any("planner: 3 journal lines, 2 failure lines" in l
+          for l in f["jobs.txt"])
+      and ("planner-run-run.service", DAY) in units)
 check("jobs: watchdog epoch time counts by local day (2, not 3)",
       any("watchdog: relay:unsent 2 alarms" in l for l in f["jobs.txt"])
       and not any("old:key" in l for l in f["jobs.txt"]))
@@ -91,6 +95,24 @@ check("the questions are the user's words",
       and "anything stuck or that you wish you did not have to do" in txt
       and "## 5. what are you grateful for today" in txt
       and "## 6. what are you proud of today" in txt)
+
+# journal_text itself: the exact journalctl arguments
+real = load("real", "retro_inputs.py")
+got = []
+
+
+def fake_run(cmd, **kw):
+    import types
+    got.append(cmd)
+    return types.SimpleNamespace(returncode=0, stdout="L1\n")
+
+
+real.subprocess.run = fake_run
+check("journal_text asks the user journal for the day, DAY to NEXTDAY",
+      real.journal_text("u.service", "2026-12-31") == "L1\n"
+      and got[0][:8] == ["journalctl", "--user", "-u", "u.service",
+                         "--since", "2026-12-31", "--until",
+                         "2027-01-01"])
 
 # input files removed: no data, no model call
 empty = os.path.join(T, "empty")

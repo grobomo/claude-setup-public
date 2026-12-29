@@ -256,6 +256,25 @@ check("#2089 bad evidence line: 2nd say without it, rc 0, alert lists it",
       p.main([d9, T], runner2) == 0 and len(seen) == 2
       and "/nonexistent" in seen[0] and "/nonexistent" not in seen[1]
       and len(al) == 1 and "/nonexistent/kept.txt" in al[0][4])
+# #3643: the gate says "drop the words after A (found 'B')": drop B only
+d11 = os.path.join(t, "2026-12-25"); os.makedirs(d11)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(d11, n), "w").write("No changes.")
+seen11 = []
+def found_runner(cmd, **kw):
+    if cmd[1] != "say":
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    if not seen11:
+        open(cmd[4], "a").write("\n7. /ok/a.txt\n8. /bad/b.txt\n")
+    seen11.append(open(cmd[4]).read())
+    if len(seen11) == 1:
+        return types.SimpleNamespace(returncode=2, stdout="", stderr=
+            "refused by the evidence gate (#1607):\n  - drop the words "
+            "after /ok/a.txt (found '/bad/b.txt')")
+    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+check("#3643 gate 'found B': only B dropped, A kept",
+      p.main([d11, T], found_runner) == 0 and len(seen11) == 2
+      and "/bad/b.txt" not in seen11[1] and "/ok/a.txt" in seen11[1])
 # #2120: gate doubts a claim ("evidence says no"): keep every Evidence
 # entry, post facts only, alert, rc 0
 d10 = os.path.join(t, "2026-12-24"); os.makedirs(d10)
