@@ -18,3 +18,11 @@ Found: 2026-12-29, planner draft dl-e44f63f2, card #4088 (part of #1728).
 - retire-units.sh runs reset-failed on OLD.timer and OLD.service of every listed unit, even when the files are long gone. A unit that still has a .path keeps its .service state (it is live).
 - Tests: tests/test_deploy_main_path_without_service.sh, tests/test_retire_units_reset_failed.sh; a mutation to each fix fails them.
 - Left open: the deleter. If it recurs, the new log line names the day.
+
+## Follow-up (2026-12-29): the .service came back, the .path stayed failed
+- Symptom: deploy-main.log says "restored missing claude-sudo-audit-post.service for claude-sudo-audit-post.path" at 13:25:05 CST, but 2 minutes later `systemctl --user --failed` still listed the .path (ActiveState=failed, Result=resources, StateChangeTimestamp 2026-12-24 20:54:19). New gsu audits kept waiting for the hourly clock job (modules/clock/user-jobs.d/claude-sudo-audit-post) instead of posting at once.
+- Why: restore_orphan_paths only copies the .service back and runs daemon-reload. A failed path unit "will not watch the paths anymore until restarted" (systemd.path(5), TriggerLimitIntervalSec=). Nothing resets or starts it.
+- Why nothing caught it: tests/test_deploy_main_path_without_service.sh checks that the file is back and that daemon-reload ran, not that the .path is active. The card's symptom (the --failed listing) was never the test, and PR 3665 merged without a How to test section, so no one checked the outcome.
+- Stopgap (manager, 13:27 CST): `systemctl --user reset-failed` and `start` on the .path; it now shows active/waiting.
+- Options: A. after the daemon-reload, for each .path the function restored: reset-failed and start it (chosen: narrow, touches only units it repaired). B. every tick, restart any failed .path that has its .service: rejected, it would hide a trigger-limit loop that systemd stopped on purpose. C. rely on the hourly clock job: rejected, posts wait up to an hour and the unit stays listed as failed.
+- Fix: delegated (A), with a test that the restored .path ends active; a mutation that drops the start must fail it.
