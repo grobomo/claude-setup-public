@@ -36,6 +36,7 @@ OWNERS = {
     "0044": "limiter",
     "0046": "ingest",
     "0053": "planner",
+    "0055": "planner",
 }
 
 
