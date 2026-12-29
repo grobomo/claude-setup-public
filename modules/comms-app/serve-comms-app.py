@@ -233,8 +233,29 @@ def local_stamp(v):
         return v
 
 
+def context_block(ctx, text):
+    """#3912: the case summary the Chat about this button shares comes
+    as a context block, not as the user's words. Returns the turn text."""
+    if not isinstance(ctx, dict):
+        return text
+    case = ctx.get("case")
+    if isinstance(case, str) and case.isascii() and case.isdigit():
+        case = int(case)  # #3923: the JS may pass "12" as text
+    if not isinstance(case, int) or isinstance(case, bool):
+        return text
+    body = str(ctx.get("text", ""))[:1800]
+    q = text or "(no question yet: ask what they want to know)"
+    return (f"[context block: summary of case #{case}, shared by the "
+            f"Chat about this button; the user did not type it]\n{body}\n"
+            f"[end context block]\nUser question: {q}")
+
+
 RECEPTION_PROMPT = (
-    "You are the receptionist for the user's claude-setup project. The user "
+    "You are the receptionist for the user's claude-setup project. If a turn "
+    "holds a context block (a case summary shared by a button) and no "
+    "question, reply only: What do you want to know about case #N? (N = "
+    "its case number). "
+    "The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
@@ -1669,6 +1690,7 @@ def chat(text, sid, pics=()):
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
 import agent_firewall  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from page_header import page_header, THEME_JS, CSS as HEADER_CSS  # noqa: E402 #3913
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
@@ -1851,6 +1873,7 @@ def updates(sid):
         if not e:
             return []
         last, new = e["last"], []
+        before = json.dumps(e, sort_keys=True)  # #3900: silent changes are saved too
         try:
             db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
             for i in e["items"]:
@@ -1860,19 +1883,13 @@ def updates(sid):
                     continue
                 last[f"item:{i}"] = r[0]
                 note = (r[1] or "").strip()
-                if r[0] == "given":
-                    # #80: say WHAT it works on, not "it"
-                    new.append((r[3], "The secretary is working on: "
-                                + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200]))
-                elif r[0] == "done":
-                    new.append((r[4], "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
-                elif r[0] == "deferred":
-                    # #3574: say where it went; a dl- key = the planner files it
-                    if re.search(r"\bdl-[0-9a-f]{8}\b", note):
-                        msg = "Handed to the planner, which files the card: " + note[:RELAY_MAX]
-                    else:
-                        msg = "The secretary noted it" + (": " + note[:RELAY_MAX] if note else ".")
-                    new.append((r[4], msg))
+                # #3900: only answers and major updates reach the chat; no
+                # "working on", "handled it" or "noted it" lines
+                if r[0] == "done" and note:
+                    new.append((r[4], "Claude: " + note[:RELAY_MAX]))
+                elif r[0] == "deferred" and re.search(r"\bdl-[0-9a-f]{8}\b", note):
+                    # #3574: a dl- key = the planner files it
+                    new.append((r[4], "Handed to the planner, which files the card: " + note[:RELAY_MAX]))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
@@ -1893,8 +1910,7 @@ def updates(sid):
         seen = None  # no real time: "seen HH:MM" at poll time
         for n in e["issues"]:
             if n in cols and last.get(f"board:{n}") != cols[n]:
-                last[f"board:{n}"] = cols[n]
-                new.append((seen, f"#{n} is in: {cols[n]}"))
+                last[f"board:{n}"] = cols[n]  # #3900: a column move is not relayed
             elif cols and n not in cols and last.get(f"board:{n}") not in (None, "-"):
                 # the snapshot keeps only active columns (#96); {} = no file: say nothing
                 last[f"board:{n}"] = "-"
@@ -1908,6 +1924,7 @@ def updates(sid):
             # updates between the chat turns where they happened
             e["events"] += [{"at": when(iso) if iso else "seen " + time.strftime("%H:%M %Z"),
                              "ts": iso_ts(iso) or now, "text": t} for iso, t in new]
+        if json.dumps(e, sort_keys=True) != before:
             watch_save(w)
         return e["events"]
 
@@ -2058,7 +2075,7 @@ AUDIT_PAGE = 50
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
-    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
+    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
@@ -4421,11 +4438,43 @@ def now_workers():
 GROUP_RANK = {NEEDS_APPROVAL: 0, NEEDS_DECISION: 1}  # approval first
 
 
-def p0_chip(i, card, status, worker):
+def worker_pins():
+    """#3949: {worker: "N" or "N@HH:MM"} from STATE/PIN/WORKER (the
+    card number, tools/pin-worker; read as tools/route-cards-to-workers
+    does) and STATE/PIN-UNTIL/WORKER (epoch seconds, #3950; shown in
+    America/Chicago). A file that is not a number is ignored."""
+    out, d = {}, os.path.join(STATE, "PIN")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return out
+    for w in names:
+        try:
+            with open(os.path.join(d, w), encoding="utf-8") as f:
+                n = int(f.read().strip().lstrip("#"))
+        except (OSError, ValueError):
+            continue
+        out[w] = str(n)
+        try:
+            with open(os.path.join(STATE, "PIN-UNTIL", w), encoding="utf-8") as f:
+                t = int(f.read().strip())
+            from zoneinfo import ZoneInfo
+            z = ZoneInfo("America/Chicago")
+            out[w] += "@" + datetime.datetime.fromtimestamp(t, z).strftime("%H:%M")
+        except Exception:  # noqa: BLE001 - no end time: chip without it
+            pass
+    return out
+
+
+def p0_chip(i, card, status, worker, pins=None):
     """#544: the P0 chip of a Now card while STATE/P0 names card:
     "N" = the card is N or labelled p0-of-N (red "P0 #N"); "off" = a
     worker sits on a card that is not part of the P0 (red "not on
-    P0"); "" = no chip. No P0, or not a Now card: ""."""
+    P0"); "" = no chip. No P0, or not a Now card: "".
+    #3949: a pinned worker (pins from worker_pins) gets "pin:N" or
+    "pin:N@HH:MM" ("assigned to #N"), with or without a P0."""
+    if status == "Now" and worker and worker in (pins or {}):
+        return "pin:" + pins[worker]
     if card is None or status != "Now":
         return ""
     names = [lb.get("name") for lb in i.get("labels", [])]
@@ -4469,6 +4518,7 @@ def issue_list(fresh=False, done=False):
     p0 = p0_read()
     p0c = p0["card"] if p0 else None
     who = now_workers()
+    pins = worker_pins()  # #3949
     routes = heartbeat_routes()  # #650
     blocks = status_blocks() if routes or who else []
     asks, issues = github_lists(fresh)
@@ -4488,7 +4538,7 @@ def issue_list(fresh=False, done=False):
                      "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", "")) if s == "Now" else "",  # #265, #650
-                     "z": p0_chip(i, p0c, s, who.get(i["number"], "")),  # #544
+                     "z": p0_chip(i, p0c, s, who.get(i["number"], ""), pins),  # #544, #3949
                      "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
@@ -5384,11 +5434,17 @@ PUSH_JS = """// #1730: app badge for deadline events; the permission is asked on
 })();
 """
 
+
+# #3913: the list and chat title-row buttons, put in page_header().
+LIST_ICONS = ('<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div>')
+CHAT_ICONS = ('<span id="hicons"><button id="csearch" type="button" title="Search chat" aria-label="Search chat" aria-expanded="false"><svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="10" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span>')
+CHAT_HDR_AFTER = ('<small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>\n<nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav>')
+
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@<h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
+<body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, theme=False) + """<nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="comments"></div><div id="ask"></div>
@@ -5437,7 +5493,7 @@ ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--
 /* #963: a long unbroken word in a title must wrap, not push the pin off the right edge */#nowl li>span:not([class]),#pins li>span:not([class]),#list li>span:not([class]){min-width:0;overflow-wrap:anywhere}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}.drg{flex:none;align-self:center;min-width:44px;min-height:44px;margin:-11px 0 -11px -.4em;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);touch-action:none;cursor:grab;letter-spacing:-.1em;font-weight:bold}#list li.drag{opacity:.5}#list li.dro{box-shadow:inset 0 3px 0 var(--ok)}#list li.dro.drb{box-shadow:inset 0 -3px 0 var(--ok)}
-.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
+.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.asg{flex:none;font-size:var(--fs-xs);padding:0 .3em;border-radius:var(--r-s);background:var(--chipon);color:var(--fg);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
 /* #228: a group header is a button that folds its cards */
 .gb{display:flex;align-items:center;gap:.5em;width:100%;min-height:44px;padding:0 .4em;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.gm{width:.4em;height:.4em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 .15em .2em}li.grp[data-f] .gm{transform:rotate(-45deg);margin:0 .2em 0 .05em}.gc{font-weight:normal}
@@ -5481,7 +5537,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:20;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
-#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
+#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
@@ -5659,7 +5715,7 @@ function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
  var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
-function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
+function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z.indexOf("pin:")==0){var a=z.slice(4).split("@");p.after(el("span","asg","assigned to #"+a[0]+(a[1]?" until "+a[1]:"")));return}if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
 // #542: drag handle on Queued rows; drop = POST api/queue-order
 // #615: a drag message in #cstat clears after 4 s (only if still that text)
 function dnote(m){var S=$("cstat");S.textContent=m;setTimeout(function(){if(S.textContent==m)S.textContent=""},4000)}
@@ -6222,8 +6278,8 @@ if(cbx){cbx.checked=!tab.hidden;cbx.onchange=function(){tab.hidden=!this.checked
 var bdg=mk("span","chatbadge"),usid="";bdg.hidden=true;tab.appendChild(bdg);
 function unread(){fetch("api/chat-unread").then(function(r){return r.json()}).then(function(d){usid=d.sid||"";bdg.textContent=d.n>9?"9+":d.n;bdg.hidden=!d.n;tab.title=d.n?"Chat ("+d.n+" unread)":"Chat"}).catch(function(){})}
 unread();setInterval(function(){if(!document.hidden)unread()},30000);document.addEventListener("visibilitychange",function(){if(!document.hidden)unread()});
-// #1728 dl-50198f06: "Chat about this" opens the panel with text in the question box
-window.chatAbout=function(t){chat();function put(){var d=fr.contentDocument,x=d&&d.getElementById("q");if(!x)return false;x.value=t;x.focus();return true}if(!put())fr.addEventListener("load",put,{once:true})};
+// #3912: "Chat about this" sends the summary as a context block; the question box stays empty
+window.chatAbout=function(n,t){chat();function put(){var w=fr.contentWindow;if(!w||!w.ctxsend)return false;w.ctxsend(n,t);return true}if(!put())fr.addEventListener("load",put,{once:true})};
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
@@ -6292,13 +6348,14 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
 // #1009: the Schedule grid views fold the repeats list; remembered like #usage (#956)
 var jf=document.getElementById("sjfold");if(jf){jf.open=localStorage.getItem("sjopen")=="1";jf.querySelector("summary").addEventListener("click",function(){localStorage.setItem("sjopen",jf.open?"0":"1")})}
 """
+HELP_JS += "\n// #3913: the shared header's theme button\n" + THEME_JS + "\n"
 
 
 SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Sketch</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Sketch <a id="wikilink" href="./">back</a></h1>
+<body data-token="{token}" class="dark">""" + page_header("Sketch", back=("./", "< todos")) + """
 <div id="tools"><button id="pen1">thin</button><button id="pen2">mid</button><button id="pen3">thick</button>
 <button class="sw2" data-c="#111111" title="black"></button><button class="sw2" data-c="#d22b2b" title="red"></button>
 <button class="sw2" data-c="#1f5fd1" title="blue"></button><button class="sw2" data-c="#2e8b3a" title="green"></button>
@@ -6374,7 +6431,7 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Your time</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Your time</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Your time", back=("./", "< todos")) + """
 <p id="stoday">Today: {today}</p>
 <p>Last 14 days, minutes. Solid: in the app. Faded: admin runs (gsu). Top = {top} min.</p>
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
@@ -6385,7 +6442,7 @@ LIVE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Browser live</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Browser live</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Browser live", back=("./", "< todos")) + """
 <p>What Claude's browser shows now (#187). Tap the picture to click there; type below to log in. Logged: where you tapped and how many characters, never the text.</p>
 <p id="lstat">loading</p><p id="lurl"></p><img id="limg" alt="browser screen, tap to click" hidden>
 <div id="lin"><input id="ltext" type="password" maxlength="500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type into the selected field" aria-label="Text to type">
@@ -6442,13 +6499,14 @@ $("lsec").onchange = e => { tx.type = e.target.checked ? "password" : "text"; };
 tick(); setInterval(tick, 1000);
 })();
 """
+CSS += HEADER_CSS  # #3913
 CSS += "#stab,#atab{width:100%;border-collapse:collapse}#stab th,#stab td,#atab th,#atab td{padding:.3em .25em;text-align:left;overflow-wrap:anywhere;vertical-align:top}@media(max-width:600px){#atab .ip{display:none}}"
 CSS += "#limg{display:block;max-width:100%;cursor:crosshair}#lin{margin-top:.6em}#ltext{width:100%;box-sizing:border-box;min-height:44px;font:inherit}#lbtns{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.4em}#lbtns button{min-height:44px;min-width:64px;font:inherit}#lin label{display:block;min-height:44px;line-height:44px}"
 ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Alerts</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Alerts</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Alerts", back=("./", "< todos")) + """
 <p>Latest login alerts, newest first. Tap one to open it on GitHub.</p>
 <ul id="alerts">{rows}</ul><p id="anote">{note}</p>
 <script src="help.js"></script></body></html>"""
@@ -6456,7 +6514,7 @@ AGENTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Agents</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Agents</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Agents", back=("./", "< todos")) + """
 <pre id="agents">{text}</pre>
 <script src="help.js"></script></body></html>"""
 SCORES_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -6464,21 +6522,21 @@ SCORES_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Scores</title><link rel="stylesheet" href="app.css">
 </head>
-<body data-token="{token}" class="dark stats"><h1>Scores</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Scores", back=("./", "< todos")) + """
 <div id="scores">{cards}</div>
 <script src="help.js"></script></body></html>"""
 HUB_STATUS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Hub status</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Hub status</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Hub status", back=("./", "< todos")) + """
 <pre id="hubstatus" data-stale="{stale}">{text}</pre>
 <script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Activity</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Activity</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Activity", back=("./", "< todos")) + """
 <p>Who did what in the app: newest first, kept {days} days. No message text.</p>
 <table id="atab"><tr><th>When</th><th>Who</th><th class="ip">Device address</th><th>What</th><th>Issue</th></tr>{rows}</table>
 <p id="aend" data-next="{nxt}">{end}</p>
@@ -6507,7 +6565,7 @@ SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Schedule</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats sched"><h1>Schedule</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats sched">""" + page_header("Schedule", back=("./", "< todos")) + """
 <p>{n} timers, server time.</p>{err}
 <nav class="sv">{tabs}</nav>
 {body}
@@ -6516,11 +6574,9 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@<header id="chathdr"><h1>Receptionist<span id="hicons"><button id="csearch" type="button" title="Search chat" aria-label="Search chat" aria-expanded="false"><svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="10" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1>
-<small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
-<nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
+<body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@""" + page_header("Receptionist", icons=CHAT_ICONS, wrap="chathdr", after=CHAT_HDR_AFTER) + """<a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
-<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p></div></div>
+<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p></div></div>
 <div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
@@ -6535,7 +6591,8 @@ function $(i){return document.getElementById(i)}
 function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");n.textContent="";
  if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
  n.hidden=!j.notes.length;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
-  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");$("ndet").hidden=false};n.appendChild(b)})}).catch(function(){})}
+  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
+   if(!na.hidden)fetch("api/chat/notes/ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id,token:T})}).catch(function(){})};n.appendChild(b)})}).catch(function(){})}
 (function(){var d=$("ndet"),y0=null;function cl(){d.hidden=true}$("ndx").onclick=cl;d.addEventListener("click",function(e){if(e.target===d)cl()});
  d.addEventListener("touchstart",function(e){y0=e.touches[0].clientY});d.addEventListener("touchend",function(e){if(y0!==null&&e.changedTouches[0].clientY-y0>60)cl();y0=null})})();
 notesLoad();setInterval(notesLoad,15000);
@@ -6582,6 +6639,11 @@ function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P
  qbusy(false);if(d.cancelled){ub.remove();$("q").value=d.text||q;PICS=P;DOCS=D;showpics();$("msg").textContent="stopped: question kept";return}
  if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
  else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();qbusy(false);$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+// #3912: "Chat about this": the summary is a context block, the box stays empty
+function ctxsend(n,t){if($("qsend").disabled)return;var b=add("context","Case #"+n+" summary (shared by the Chat about this button, not typed by you)\n"+t);b.id="ctxblock";qbusy(true);$("msg").textContent="thinking...";
+ fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:Number(n),text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
+  if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){qbusy(false);$("msg").textContent="not sent (app restarting?)"})}
+window.ctxsend=ctxsend;
 $("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
@@ -6698,8 +6760,8 @@ CSS += "#mdview{position:fixed;top:calc(.4em + env(safe-area-inset-top));left:.4
 # At the end, inside each IIFE: the page's own start stays first.
 # #1728 dl-50198f06 (card #3568): Summarize in the case header. Four
 # ranges; the server reads comments, commits and changed files
-# (case_summary.py). Below the summary, "Chat about this" opens the
-# chat panel with it in the question box. SUMMARIZE_LINKS=0: no button.
+# (case_summary.py). Below the summary, "Chat about this" sends it to the
+# chat as a context block (#3912). SUMMARIZE_LINKS=0: no button.
 SUM_JS = r"""var SUMR=[["all","All time"],["today","Today"],["week","Last week"],["last","Since last summary"]];
 function sumclear(){var o=$("sumout");if(o)o.textContent=""}
 (function(){var b=$("sumb");if(!b)return;b.hidden=document.body.dataset.sum!="1";
@@ -6713,8 +6775,7 @@ function casesum(n,rg,lbl){var o=$("sumout"),bx=el("div","lookup","Summarizing "
   if(!r.ok){bx.textContent="No summary: "+(d.error||r.status);return}
   bx.textContent="Summary ("+lbl.toLowerCase()+")"+(d.warn?"\n"+d.warn:"")+"\n"+d.answer;
   var c=el("button","lkagain","Chat about this");c.id="sumchat";
-  c.onclick=function(){var t="Summary of #"+n+" ("+lbl.toLowerCase()+"):\n"+String(d.answer).slice(0,1700)+"\n\nWhat do you want to know about this?";
-   if(window.chatAbout)window.chatAbout(t)};bx.appendChild(c)})})
+  c.onclick=function(){if(window.chatAbout)window.chatAbout(n,"("+lbl.toLowerCase()+")\n"+String(d.answer).slice(0,1700))};bx.appendChild(c)})})
  .catch(function(e){if(cur==n)bx.textContent="No summary: "+(typeof e=="string"?e:"offline")})}
 """
 CSS += "#sumout{max-height:40vh;overflow:auto}#sumb{min-height:44px;font:inherit}.smenu{display:flex;flex-wrap:wrap;gap:.3em}.smenu button{min-height:44px;font:inherit}"
@@ -6919,11 +6980,12 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
             if p == "/api/chat/notes":  # #3733: open notes; a broken chain is a loud 500
                 try:
-                    ns = notes_chain.open_notes(STATE)
+                    ns = notes_chain.notes(STATE)
                 except notes_chain.NotesError as e:
                     return self.out(500, json.dumps({"error": str(e)}))
-                return self.out(200, json.dumps({"notes": [
-                    {"id": n["id"], "ask": n["ask"], "waits": n["waits"], "last": n["last"]} for n in ns]}))
+                return self.out(200, json.dumps({"notes": [  # #3900: status, answer, case, follows
+                    {k: n[k] for k in ("id", "ask", "waits", "last", "status", "answer",
+                                       "answered_at", "case", "follows")} for n in ns]}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
@@ -7015,7 +7077,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.login_post()
             if not self.gate(self.path):
                 return
-        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes",
+        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes", "/api/chat/notes/ack",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
@@ -7100,6 +7162,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(500, json.dumps({"error": str(e)}))
             self.audit("chat-note")
             return self.out(200, json.dumps({"ok": True, "id": nid}))
+        if self.path == "/api/chat/notes/ack":  # #3930: the user opened an answered note
+            try:
+                nid = int(d.get("id", 0))
+                n = {x["id"]: x for x in notes_chain.notes(STATE)}.get(nid)
+                if not n or n["status"] != "answered":
+                    return self.out(404, '{"error":"no answered note with that id"}')
+                notes_chain.ack(STATE, nid)
+            except (TypeError, ValueError):
+                return self.out(400, '{"error":"bad id"}')
+            except notes_chain.NotesError as e:
+                return self.out(500, json.dumps({"error": str(e)}))
+            self.audit("chat-note-ack")
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/chat/cancel":  # #3728: the Stop x
             if not chat_cancel():
                 return self.out(409, '{"error":"nothing running"}')
@@ -7109,6 +7184,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')
             text = str(d.get("text", "")).strip()[:2000]
+            text = context_block(d.get("context"), text)  # #3912
             b64s = d.get("pngs") or []
             if not isinstance(b64s, list) or len(b64s) > PICS_MAX:
                 return self.out(400, '{"error":"max %d pictures"}' % PICS_MAX)

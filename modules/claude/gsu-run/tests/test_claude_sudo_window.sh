@@ -235,6 +235,13 @@ echo "    waiting for a 1-minute step limit..."
 s0=$(date +%s); out=$(echo yes | $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
 out="dt=$dt $out"
 check "34 time limit: step killed, rest skipped, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ] && [ ! -e /etc/csw-after ] && [[ "$out" == *"time limit"* ]]'
+# #3849 (#3781): a step's child in a new session outlives the limit;
+# the step exit line must still be written
+plan '$ gsu-limit 1\n$ gsu-run setsid sleep 300 & sleep 300\n'
+echo "    waiting for a 1-minute step limit (new-session child)..."
+s0=$(date +%s); out=$(echo yes | $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
+pkill -f "sleep 300" 2>/dev/null
+check "34b child in a new session: exit line still written" '[ $rc -eq 4 ] && [ $dt -lt 100 ] && grep -q "^== step 1 exit [1-9][0-9]* (time limit)" "$(LD)run.log"'
 check "35 log dir: root-owned, group-readable only; log root 711 (v13)" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %U:%a /var/log/claude-sudo-window)" = root:711 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
 # #464 (G1): a step that prints a fake header and touches /etc/passwd
 plan '$ gsu-run printf "== step 1 (gsu-run): useradd\\n"; touch /etc/passwd\n'

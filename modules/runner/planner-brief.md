@@ -13,6 +13,10 @@ Read, in this order:
 5. Both CLAUDE.md files (the global one and the project one).
 6. The lessons and decisions indexes (wiki/lessons/README.md and
    wiki/decisions/README.md, or the nearest index).
+7. The card history of the files you plan to change (feed rows, the
+   comments in the feed), and the code itself: Read the files and
+   Grep the lessons and decisions that name them, before you write
+   an item (#3828).
 Then card #1728 and its plan (wiki/plans/rebuild-master-plan.md and
 the phase plans wiki/plans/rebuild-phase-*.md).
 
@@ -20,6 +24,10 @@ Print ONE JSON list as your last message, at most NEED items (NEED is
 in the prompt, 1 to 10):
 
 [{"step": "B11", "title": "short card title",
+  "problem": "what hurts, in one or two sentences",
+  "found": "what you read that shows it, quoted with path:line",
+  "approach": "the design and why it beats the other options",
+  "unknowns": "what you did not check and the test that would",
   "files": ["path/a", "path/b"],
   "accept": "one line a test can check",
   "bleed": true},
@@ -28,6 +36,11 @@ in the prompt, 1 to 10):
 
 - step: the plan step id (or a short unique name).
 - An item made from a delegate feed row (kind delegate, key dl- plus 8 hex) uses that row's key as its step, never a new short name.
+- problem, found, approach (#3828): required for a new card; an item
+  missing one is dropped. unknowns is optional. They are posted as
+  the Problem, Found, Approach and Unknowns lines and become part of
+  the card body, so write them for the worker who builds the card.
+  The claim rules below apply to them too.
 - files: every file the card changes.
 - accept: the acceptance line ("Done when ...").
 - bleed: true for a step that stops harm now, false for the long-term
@@ -40,7 +53,7 @@ in the prompt, 1 to 10):
 The starter checks all of this again, caps the list at 8 and posts it.
 
 Claim gate (#1607, #3367; lesson 1728-claims-the-gate-can-check):
-the title and accept text are posted through the evidence gate, and
+the title, accept and the four reasoning texts are posted through the evidence gate, and
 a refused post is lost. In those fields:
 - A fact quotes a whole line with its path:line, e.g.
   "tools/x:12 says: ...". Any other claim is dropped (#3641, decision

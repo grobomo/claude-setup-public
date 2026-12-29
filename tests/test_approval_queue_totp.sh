@@ -50,4 +50,11 @@ out=$($Q ask "$T/p21" 2>&1)
 t "8 no gsu-totp: no USER ACTION REQUIRED line" '[ -n "$out" ] && ! grep -q "USER ACTION" <<< "$out"'
 $Q plan 19 20 > "$T/p3" 2>/dev/null; out=$($Q ask "$T/p3" 2>&1)
 t "9 two cards: the step number counts every gsu line" 'grep -q "^gsu step 4 asks for the$" <<< "$out"'
+# #3935: gsu-limit comes after gsu-totp, just before the check
+printf '# Sudoers change\n# limit 25\n%s a\n' "$T/bin/edit-sudoers" > "$R/wiki/queue/22.steps"
+printf '# Harmless\n# limit 25\n%s a\n' "$T/bin/good" > "$R/wiki/queue/23.steps"
+g add -A && g commit -qm lim && g push -q origin HEAD:main && g fetch -q
+$Q plan 22 > "$T/p22" 2>/dev/null; $Q plan 23 > "$T/p23" 2>/dev/null
+t "10 limit + trigger: gsu-limit is the line just before the check" 'grep -B1 "^\$ gsu-check " "$T/p22" | head -1 | grep -qx "\$ gsu-limit 25" && awk "/^\\\$ gsu-totp/{a=NR} /^\\\$ gsu-limit/{b=NR} END{exit !(a&&b&&a<b)}" "$T/p22"'
+t "11 limit, no trigger: limit still just before check" 'grep -B1 "^\$ gsu-check " "$T/p23" | head -1 | grep -qx "\$ gsu-limit 25" && ! grep -q gsu-totp "$T/p23"'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

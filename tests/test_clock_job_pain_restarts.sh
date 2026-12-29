@@ -112,6 +112,11 @@ last=$("$K" --pass 2>&1 | tail -n 1)
 printf '#!/bin/bash\necho "write-pain-readings: s: %0400d" >&2\nexit 1\n' 0 > "$T/tools/write-pain-readings"
 last=$("$K" --pass 2>&1 | tail -n 1)
 [ ${#last} -le 300 ] && ok "long sensor error: last line cut to 300" || no "wpr long ${#last}"
+# #3952: a crash with none of its own lines: last stderr line is named
+printf '#!/bin/bash\necho "Traceback (most recent call last):" >&2\necho "  File x" >&2\necho "ImportError: x" >&2\necho >&2\nexit 1\n' > "$T/tools/write-pain-readings"
+last=$("$K" --pass 2>&1 | tail -n 1)
+[ "$last" = "pain-restarts: failed steps: write-pain-readings (ImportError: x)" ] \
+  && ok "traceback end named when no own lines" || no "wpr traceback ($last)"
 cp "$T/wpr.keep" "$T/tools/write-pain-readings"
 grep -q "^py -I $T/tools/run-pain-detectors\$" "$T/argv" \
   && ok "run-pain-detectors started by python3 -I" || no "run-pain-detectors argv"

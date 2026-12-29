@@ -18,16 +18,16 @@ START = os.path.join(REPO, "modules", "runner", "start-planner-run")
 
 ITEMS = [
     {"step": "B20", "title": "long-term fix", "files": ["tools/a"],
-     "accept": "test a passes", "bleed": False},
+     "problem": "p", "found": "f", "approach": "a", "accept": "test a passes", "bleed": False},
     {"step": "B21", "title": "stop the leak", "files": ["tools/b"],
-     "accept": "test b passes", "bleed": True},
+     "problem": "p", "found": "f", "approach": "a", "accept": "test b passes", "bleed": True},
     {"step": "B22", "title": "has an open card", "files": ["tools/c"],
-     "accept": "c", "bleed": True},
+     "problem": "p", "found": "f", "approach": "a", "accept": "c", "bleed": True},
     {"step": "B23", "title": "already on main", "files": ["tools/d"],
-     "accept": "d", "bleed": True},
+     "problem": "p", "found": "f", "approach": "a", "accept": "d", "bleed": True},
     {"step": "B24", "title": "no acceptance", "files": ["tools/e"]},
-    {"step": "B25", "title": "fifth", "files": ["tools/f"], "accept": "f"},
-    {"step": "B26", "title": "sixth", "files": ["tools/g"], "accept": "g"},
+    {"step": "B25", "title": "fifth", "files": ["tools/f"], "problem": "p", "found": "f", "approach": "a", "accept": "f"},
+    {"step": "B26", "title": "sixth", "files": ["tools/g"], "problem": "p", "found": "f", "approach": "a", "accept": "g"},
 ]
 STARVED = [
     {"number": 1728, "state": "OPEN", "status": "Now", "labels": ["P0"],
@@ -86,9 +86,21 @@ class T(unittest.TestCase):
         self.assertIn("posted 4 item(s) on #1728", r.stdout)
         p = self.posted()
         self.assertIn("--as L4 planner #1728 -F", p)
-        self.assertTrue(p.startswith("Plan: no p0-of-1728 card is startable"))
+        self.assertNotIn("no p0-of-1728 card is startable", p)  # #3828
         r2 = self.tick()
         self.assertNotIn("skip: posted", r2.stdout)
+
+    def test_item_without_reasoning_dropped_one_log_line(self):
+        """#3828: no approach: not posted, one log line names it."""
+        bad = dict(ITEMS[0], step="B77", files=["tools/zz"])
+        del bad["approach"]
+        self.write("items.json", json.dumps([ITEMS[0], bad]))
+        r = self.tick()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("dropped B77"), 1, r.stdout)
+        self.assertIn("dropped B77: no approach", r.stdout)
+        self.assertNotIn("B77", self.posted())
+        self.assertIn("Problem: p", self.posted())
 
     def stamp(self, age):
         os.makedirs(os.path.join(self.d, "st"), exist_ok=True)
@@ -186,7 +198,7 @@ class T(unittest.TestCase):
 
     def test_items_filtered_ordered_capped(self):
         out = self.tick("--dry-run").stdout
-        self.assertIn("\n[L4 planner] Plan:", "\n" + out)
+        self.assertIn("\n1. ", "\n" + out)
         self.assertLess(out.index("B21"), out.index("B20"))  # bleed first
         for gone in ("B22", "B23", "B24"):  # open card, main, no accept
             self.assertNotIn(gone, out)
@@ -220,7 +232,7 @@ class T(unittest.TestCase):
         self.write("cards.json", json.dumps(cards))
         r = self.tick("--dry-run")
         self.assertNotIn("not starved", r.stdout)
-        self.assertIn("no p0-of-1728 card is startable", r.stdout)
+        self.assertIn("Problem: p", r.stdout)  # #3828: no fixed header
 
     def test_failed_board_shows_stderr_tail(self):
         # #2709: a 30-line traceback keeps its last line, not 200 chars
@@ -287,7 +299,7 @@ class T(unittest.TestCase):
         r = self.tick("--dry-run")
         self.assertIn("starved: 0 startable, 2 standby + 5 spare, 2 workers + 2 = 7 needed", r.stdout)
         self.assertNotIn("not starved", r.stdout)
-        self.assertIn("no p0-of-1728 card is startable", r.stdout)
+        self.assertIn("Problem: p", r.stdout)  # #3828: no fixed header
 
     def test_enough_unrouted_cards_is_not_starved(self):
         self.queued(*range(2302, 2309))
@@ -353,14 +365,14 @@ class T(unittest.TestCase):
         self.assertEqual(mod.need_items(9, 0), 10)
         self.assertEqual(mod.need_items(0, 3, 5), 4)  # #3526: 5 + 2 - 3
         self.assertEqual(mod.MAX_ITEMS, 10)
-        many = [{"step": f"Z{i}", "title": "t", "files": ["f"], "accept": "a"}
+        many = [{"step": f"Z{i}", "title": "t", "files": ["f"], "problem": "p", "found": "f", "approach": "a", "accept": "a"}
                 for i in range(12)]
         self.assertEqual(len(mod.pick(many, [], [])), 10)
         self.assertEqual(mod.WINDOW_S, 300)  # #3526
 
     def test_adopt_kept_only_for_feed_card(self):
         items = [{"step": "K1", "adopt": 2300}, {"step": "K2", "adopt": 99999,
-                 "title": "t", "files": ["f"], "accept": "a"}]
+                 "title": "t", "files": ["f"], "problem": "p", "found": "f", "approach": "a", "accept": "a"}]
         self.write("items.json", json.dumps(items))
         r = self.tick()
         self.assertIn("dropped adopt 99999", r.stdout)
@@ -371,7 +383,7 @@ class T(unittest.TestCase):
 
     def test_pain_goes_only_to_pains_file(self):
         items = [{"step": "P1", "pain": "worker idle 3h", "title": "t",
-                  "files": ["f"], "accept": "a"}]
+                  "files": ["f"], "problem": "p", "found": "f", "approach": "a", "accept": "a"}]
         self.write("items.json", json.dumps(items))
         r = self.tick()
         self.assertNotIn("worker idle", self.posted())

@@ -17,8 +17,9 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 - `limiter.py`: may a run start now? Checks slots, free RAM, GitHub calls left. Says admit, wait or refuse.
 - `run-task`: runs ONE claimed task once: run dir, brief, `claude`, outcome. Writes `job.started`, then `job.done` or `job.failed` (exit 143, timeout, bad handoff) to `tools/master-log` (part jobs, subject ROLE:TASK); best effort, never changes the exit code (#2938). Refuses to start (exit 2, no `claude -p`) when `claude --version` is below the pin `MIN_CLI` 2.1.295 or unreadable (#3015, decision 0144).
 - `brief.py`: builds the brief text for a run (pure function, fixed section order).
+- `read-newest-failed-unit-run`: prints the journal lines of one user unit's newest failed run (by invocation id); the planner feed reads it when its window holds only newer runs (#3958).
 - `heartbeat.py`: thread that renews the lease and writes the bell file for a run.
-- `post-plan-to-log-issue`: drop-in PLANNER_POST_CMD (same argv as `secretary say`): posts a planner Plan on one plan-log issue per P0 card, map in STATE_DIR/plan-log.json; the P0 gets one "Plan log: #M" comment (#3684, decision 0256).
+- `post-plan-to-log-issue`: drop-in PLANNER_POST_CMD (same argv as `secretary say`): posts a planner Plan on one plan-log issue per P0 card, map in STATE_DIR/plan-log.json; the P0 gets one "Plan log: #M" comment (#3684, decision 0256). Each bare @login outside code in the Plan is wrapped in backticks in a temp copy before the post (#3920).
 - `outcome.py`: turns the handoff into a journal entry, pain and messages, then completes or releases the lease.
 - `outbox.py`: GitHub writes that post at most once (one file per key).
 - `session-brief`: brief for a session started by hand (SessionStart hook; not wired yet).

@@ -20,6 +20,8 @@ exit 3 (say so in the PR; never count it as a pass).
 """
 import json, os, re, sys
 
+HERE = os.path.dirname(os.path.realpath(__file__))
+
 W, H = 390, 844
 TAP_JS = """(sel) => {
   const el = document.querySelector(sel);
@@ -41,7 +43,48 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "step"
 
 
+class Live:
+    """Live frames (#3924, phase 2 of #3854) via modules/browsing/
+    live_session.py. Every call is guarded: a helper failure must never
+    change the flow's result."""
+
+    def __init__(self):
+        self.s = None
+        try:
+            sys.path.insert(0, os.path.join(HERE, "..", "modules", "browsing"))
+            import live_session
+            self.s = live_session.start(
+                os.environ.get("RAF_AGENT", "run-app-flow"),
+                os.environ.get("RAF_CARD", ""))
+        except Exception:
+            self.s = None
+
+    def frame(self, page):
+        if self.s is None:
+            return
+        try:
+            self.s.write_frame(page.screenshot(type="jpeg"))
+        except Exception:
+            pass
+
+    def end(self):
+        if self.s is None:
+            return
+        try:
+            self.s.end()
+        except Exception:
+            pass
+
+
 def run(flow, url, out):
+    live = Live()
+    try:
+        return _run(flow, url, out, live)
+    finally:
+        live.end()
+
+
+def _run(flow, url, out, live):
     from playwright.sync_api import sync_playwright
     os.makedirs(out, exist_ok=True)
     with sync_playwright() as p:
@@ -75,6 +118,7 @@ def run(flow, url, out):
             except Exception as e:  # timeout, bad selector: a failed step
                 why = str(e).splitlines()[0][:120]
             page.screenshot(path=os.path.join(out, "%02d-%s.png" % (n, slug(name))))
+            live.frame(page)
             if why:
                 print("FAIL step %d %s: %s" % (n, name, why))
                 return 1

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Watchdog check (#3956): the lane account's cleanups.timer fired in the last
+# 10 min. The time comes only from systemctl (the account cannot forge it).
+# WATCHDOG_LANE_USER names the account; SYSTEMCTL overrides the binary.
+u=${WATCHDOG_LANE_USER:-}
+[ -n "$u" ] || { echo "user-lane check skipped: WATCHDOG_LANE_USER unset"; exit 0; }
+sc=${SYSTEMCTL:-systemctl}
+out=$("$sc" --user -M "$u@" show cleanups.timer --property=LastTriggerUSec --value 2>/dev/null) \
+  || { echo "user manager of $u did not answer"; exit 1; }
+case $out in ''|n/a|0) echo "cleanups.timer has never fired"; exit 1 ;; esac
+t=$(date -d "$out" +%s 2>/dev/null) || { echo "cleanups.timer time unreadable: $out"; exit 1; }
+age=$(( ($(date +%s) - t) / 60 ))
+[ "$age" -lt 10 ] || { echo "cleanups.timer last fired $age min ago"; exit 1; }
+echo "cleanups.timer last fired $age min ago"

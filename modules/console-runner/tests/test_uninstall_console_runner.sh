@@ -43,6 +43,35 @@ if ! unin "$T/c" && [ -f "$T/victim/f" ]
 then ok "symlinked parent: refused, victim kept"
 else bad "symlinked parent: refused, victim kept"; fi
 
+# Session check (#3962): fake runuser drops "-u USER --" and runs the rest.
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$T/runuser"; chmod +x "$T/runuser"
+fakepod() { printf '#!/bin/sh\n%s\n' "$1" > "$T/podman"; chmod +x "$T/podman"; }
+unp() { CR_ROOT=$1 RUNUSER=$T/runuser PODMAN=$T/podman sh "$S" "${@:2}" >"$T/out" 2>"$T/err"; }
+mkdir "$T/d"; inst "$T/d"; before=$(find "$T/d" | sort | sha256sum)
+fakepod 'echo console-session-abc123'
+if ! unp "$T/d" && [ "$(wc -l < "$T/err")" = 1 ] &&
+  grep -q "console-session-abc123" "$T/err" && grep -q "start-console-session.sh stop" "$T/err" &&
+  [ "$before" = "$(find "$T/d" | sort | sha256sum)" ]
+then ok "running session: refused, one line, names it and the stop command, nothing removed"
+else bad "running session: refused, one line, names it and the stop command, nothing removed"; fi
+fakepod 'exit 1'
+if ! unp "$T/d" && grep -q "session check failed" "$T/err" &&
+  [ "$before" = "$(find "$T/d" | sort | sha256sum)" ]
+then ok "podman ps fails: refused, nothing removed"
+else bad "podman ps fails: refused, nothing removed"; fi
+fakepod 'echo console-session-abc123'
+if unp "$T/d" --dry-run && grep -q "real run would refuse" "$T/out" &&
+  grep -q console-session-abc123 "$T/out" && [ "$before" = "$(find "$T/d" | sort | sha256sum)" ]
+then ok "dry run with a session: says the real run would refuse, removes nothing"
+else bad "dry run with a session: says the real run would refuse, removes nothing"; fi
+fakepod 'exit 0'
+if unp "$T/d" && [ ! -e "$T/d/var/lib/console-runner" ] && [ ! -e "$T/d/etc/console-runner" ] &&
+  [ ! -e "$T/d/usr/local/lib/console-runner" ]
+then ok "no session: the three dirs are removed"
+else bad "no session: the three dirs are removed"; fi
+if unp "$T/d"; then ok "second uninstall with a session check exits 0"
+else bad "second uninstall with a session check exits 0"; fi
+
 if [ "$(id -u)" != 0 ]; then
   if sh "$S" --dry-run >"$T/out" 2>&1 && grep -q "would remove user console-runner" "$T/out"
   then ok "dry run without CR_ROOT and root names the user"

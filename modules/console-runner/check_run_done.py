@@ -5,7 +5,9 @@ and exits 0 when every part is ok, else 1 (2 for bad usage). Parts:
   survey      the survey log chain verifies and ends in "survey done"
               (a session check line may follow, as run_change.py allows)
   change      the change log chain verifies and ends in "change done"
-              (a session check line may follow, as run_change.py logs it)
+              (a session check line may follow, as run_change.py logs it);
+              its start line names the last hash of this --survey log
+              (so the same survey and the same server)
   recap       an ansible recap file: at least one host, every host has
               failed=0 and unreachable=0
   credential  the credential file path no longer exists
@@ -49,6 +51,20 @@ def check_chain(d, final, tail_ok=()):
     if not ok:
         return False, "log does not end in %r" % final
     return True, "%d lines, ends in %r" % (len(lines), final)
+
+
+def check_pair(change_dir, survey_dir):
+    """The change log names this survey's last hash (the hash chain covers
+    the survey's server id, so a survey of another server differs too)."""
+    try:
+        cl = [json.loads(x) for x in read_log(change_dir)]
+        sl = [json.loads(x) for x in read_log(survey_dir)]
+        want = "survey " + sl[-1]["hash"][:12]
+        if not cl[0]["action"].endswith(", " + want):
+            return False, "change log was not made from this survey"
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+        return False, "cannot compare logs: %s" % e
+    return True, "made from this survey"
 
 
 def check_recap(path):
@@ -101,9 +117,13 @@ def main(argv):
     for n in ("survey", "change", "recap", "credential", "received"):
         ap.add_argument("--" + n, required=True)
     a = ap.parse_args(argv)
+    change = check_chain(a.change, "change done", True)
+    if change[0] and check_chain(a.survey, "survey done", True)[0]:
+        pair = check_pair(a.change, a.survey)
+        change = (pair[0], change[1] + "; " + pair[1]) if pair[0] else pair
     results = [
         ("survey", check_chain(a.survey, "survey done", True)),
-        ("change", check_chain(a.change, "change done", True)),
+        ("change", change),
         ("recap", check_recap(a.recap)),
         ("credential", check_credential(a.credential)),
         ("log copy", check_copy([("survey", a.survey), ("change", a.change)],

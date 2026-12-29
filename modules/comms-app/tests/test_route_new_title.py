@@ -64,6 +64,7 @@ env = dict(os.environ, STATE_DIR=os.path.join(T, "st"), COMMS_REPO="o/r", CLAUDE
            SCOPE_CMD="", RECEPTION_DIR=os.path.join(T, "rec"), SECRETARY=sec, GH=os.path.join(T, "gh"),
            WIKI_MD=os.path.join(H, "..", "..", "..", "wiki"), BIND="127.0.0.1", PORT=str(PORT),
            WEB_TURN="0", CLAUDE_STATUS_NAME="claude",
+           HUB_SOCKET=os.path.join(T, "hub.sock"), HUB_AGENT_TOKEN="0" * 64,
            COMMS_PEOPLE="127.0.0.1=user1", WG_PEOPLE_FILE=os.path.join(T, "no-wg"))
 LOG = os.path.join(T, "log")
 srv = subprocess.Popen([sys.executable, "-I", SRV], env=env,
@@ -153,5 +154,38 @@ for status, note, want in [("", "", "- item 7: waiting"),
     got = recent_after(status, note)
     check("recent.md request state: " + want.strip(": "), want in got, got[:300])
 check("recent.md lists the request once", got.count("item 7") == 1, got[:300])
+
+# #3917: a hub hand-off (replies switch new, hub answers with task id
+# TID) is listed in recent.md as waiting. Fake hub: any POST -> id.
+import http.server, socketserver, threading
+TID = "task-3917"
+
+
+class Hub(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        b = json.dumps({"id": TID}).encode()
+        self.send_response(201)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def address_string(self):
+        return "hub"
+
+    def log_message(self, *a):
+        pass
+
+
+hub = socketserver.ThreadingUnixStreamServer(os.path.join(T, "hub.sock"), Hub)
+threading.Thread(target=hub.serve_forever, daemon=True).start()
+os.makedirs(os.path.join(T, "st", "cutover"), exist_ok=True)
+open(os.path.join(T, "st", "cutover", "replies"), "w").write("new\n")
+recent_after("", "")  # routes via the hub (watch_add hub=TID)
+got = recent_after("", "")  # recent.md is written before routing
+want = "- hub %s: waiting (hub state not read here)" % TID
+check("recent.md lists a hub hand-off as waiting", want in got,
+      (got[:300], open(os.path.join(T, "st", "chat-handoff.log")).read()[-300:]))
+hub.shutdown()
 print("failed", len(fails))
 sys.exit(1 if fails else 0)

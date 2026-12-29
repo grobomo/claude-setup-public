@@ -10,7 +10,10 @@
 #   python3 -I modules/console-runner/log_sender.py check \
 #       --local actions.jsonl --received OUT
 # Only the console-runner lines are kept; other tags (other hosts'
-# data) never reach OUT. Exit: 0 ok, 2 bad input (nothing run,
+# data) never reach OUT. A line is kept only when its syslog tag field
+# (5th field "MMM DD HH:MM:SS HOST TAG", 3rd after an ISO timestamp) is
+# console-runner: or console-runner[PID]: ; a message that merely
+# contains "console-runner: " under another tag is dropped (#3921). Exit: 0 ok, 2 bad input (nothing run,
 # nothing written; an OUT inside the repo tree is refused with
 # "OUT is inside the repo tree", #3883), 1 ssh failed or no console-runner line (no OUT).
 set -eu
@@ -48,7 +51,8 @@ if ! ssh -o BatchMode=yes -- "$target" cat -- "$remote" > "$raw"; then
     echo "fetch-received-log: ssh failed" >&2
     exit 1
 fi
-grep -F 'console-runner: ' "$raw" > "$tmp" || true
+awk '{ i = ($1 ~ /^[0-9][0-9][0-9][0-9]-/) ? 3 : 5 }
+     $i == "console-runner:" || $i ~ /^console-runner\[[0-9]+\]:$/' "$raw" > "$tmp"
 n=$(wc -l < "$tmp" | tr -d ' ')
 if [ "$n" -eq 0 ]; then
     echo "fetch-received-log: no console-runner lines in $remote" >&2
