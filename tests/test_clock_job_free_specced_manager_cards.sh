@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034
 # Test for the clock user job free-specced-manager-cards (#4110): a fake
 # board of cards, a fake route-act; only the clean specced card is relabelled.
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,7 +20,6 @@ printf '#!/bin/bash\ncat %s/board.json\n' "$T" >"$T/gh"
 printf '#!/bin/bash\necho "$@" >>%s/acts\n' "$T" >"$T/act"
 chmod +x "$T/gh" "$T/act"
 run() { GH="$T/gh" ROUTE_ACT="$T/act" BOARD_CONFIG=/nonexistent HOME="$T" "$J" "$@"; }
-# shellcheck disable=SC2034
 rm -f "$T/acts"; out=$(run)
 chk "relabels only cards 1 and 4" "[ \"\$(cat '$T/acts')\" = \"\$(printf 'relabel 1\nrelabel 4')\" ]"
 chk "log line says where Plan: was" "echo \"\$out\" | grep -q '#4 relabelled.*Plan: in comment'"
