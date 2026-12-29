@@ -2,7 +2,6 @@
 # Only names of jobs in modules/clock/user-jobs.d and of cleanups jobs. A new job gets a page, not a line here.
 alarm-agent
 audit-manager-day
-brief-manager-pr
 check-manager-session
 check-silent-parts
 ci-health
