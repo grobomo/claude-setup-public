@@ -41,6 +41,7 @@ Optional. The page the run opens to end the session. It must hold `{base}`, and 
 
 ## `sign_in`
 Optional for now. The login step of the run (plan: wiki/plans/console-session-sign-in.md). An object with:
+- `page`: the sign-in page URL. It must hold `{base}`, and after the fill it must match one `net_allow` entry (the same rule as `logout_url`), or the driver would block the page.
 - `user_field` and `password_field`: the names of the two login inputs. They must differ.
 - `label`: the one button text the run clicks to sign in.
 - `deny_labels`: the sign-in page texts the run never clicks. It must not be empty and must not hold `label`.
