@@ -647,19 +647,19 @@ def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=No
               v, queued_ok, int(time.time()), startable_n)
 
 
-def startable_count(cards, nums, workers, p0, pins):
+def startable_count(cards, nums, workers, p0, assigns):
     """#3509: how many of the routable cards `nums` at least one worker
-    may start this tick: during a P0 only p0_card() cards, a pinned
-    worker only its pin card (pin_card), a pin card only its worker
-    (the P0 and pin rules of Router.may). queued_ok counts all Queued
+    may start this tick: during a P0 only p0_card() cards, an assigned
+    worker only its assign card (assign_card), an assign card only its worker
+    (the P0 and assign rules of Router.may). queued_ok counts all Queued
     cards, so in a P0 it was 79 while no worker could start one."""
     by = {x["number"]: x for x in cards}
-    pins = pins or {}
+    assigns = assigns or {}
 
     def ok(w, x):
-        if w in pins:
-            return pin_card(x, pins[w])
-        if any(pin_card(x, n) for v, n in pins.items() if v != w):
+        if w in assigns:
+            return assign_card(x, assigns[w])
+        if any(assign_card(x, n) for v, n in assigns.items() if v != w):
             return False
         return not p0 or p0_card(x, p0)
     return sum(1 for n in nums if n in by and any(ok(w, by[n]) for w in workers))
@@ -1051,30 +1051,39 @@ def login_missing(w):
     return True
 
 
-def read_pins():
-    """#3384: {worker: card} from STATE_DIR/PIN/WORKER (tools/pin-worker).
-    A file that is not a card number is ignored."""
-    d = os.path.join(env("STATE_DIR", STATE), "PIN")
+def read_assigns():
+    """#3384: {worker: card} from STATE_DIR/ASSIGN/WORKER (tools/assign-worker).
+    A file that is not a card number is ignored. #3950: the retired dir
+    PIN is read first, until tools/migrate-assign-names moved it; an
+    ASSIGN file of the same worker wins."""
     out = {}
-    try:
-        names = os.listdir(d)
-    except OSError:
-        return out
-    for w in names:
+    for sub in ("PIN", "ASSIGN"):  # retired-ok
+        d = os.path.join(env("STATE_DIR", STATE), sub)
         try:
-            with open(os.path.join(d, w)) as f:
-                out[w] = int(f.read().strip().lstrip("#"))
-        except (OSError, ValueError):
-            pass
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for w in names:
+            try:
+                with open(os.path.join(d, w)) as f:
+                    out[w] = int(f.read().strip().lstrip("#"))
+            except (OSError, ValueError):
+                pass
     return out
 
 
-def pin_card(x, n):
-    """#3384: x is card n or labelled pin-of-n."""
-    return x["number"] == n or f"pin-of-{n}" in x.get("labels", [])
+def assign_label(labels, n):
+    """#3950: labels hold assign-of-n (or the retired worker-pin label, until
+    open cards are relabelled by tools/migrate-assign-names)."""
+    return f"assign-of-{n}" in labels or f"pin-of-{n}" in labels  # retired-ok
 
 
-PIN_STEP_LINE = "PIN-STEP: all steps wait on the user or a review"
+def assign_card(x, n):
+    """#3384: x is card n or labelled assign-of-n."""
+    return x["number"] == n or assign_label(x.get("labels", []), n)
+
+
+ASSIGN_STEP_LINE = "ASSIGN-STEP: all steps wait on the user or a review"
 
 
 def ticks_path():
@@ -1083,8 +1092,8 @@ def ticks_path():
     return env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(hb), TICKS_NAME))
 
 
-def pinned_min(w, n, now):
-    """#3580: minutes worker w has been "pinned to #n" without a break:
+def assigned_min(w, n, now):
+    """#3580: minutes worker w has been "assigned to #n" without a break:
     from the oldest row of the newest unbroken run of such rows in the
     router tick log (log_ticks) to now. 0 when the newest row of w is
     something else or the log is unreadable."""
@@ -1102,7 +1111,8 @@ def pinned_min(w, n, now):
                     # #3618: a tick that lost the router lock (#1668,
                     # log_skip) says nothing about the worker: pass over.
                     continue
-                if r.get("state") == "pinned" and r.get("why") == f"pinned to #{n}":
+                if r.get("state") in ("assigned", "pinned") and r.get("why") in (  # retired-ok
+                        f"assigned to #{n}", f"pinned to #{n}"):  # retired-ok
                     first = r.get("t") if first is None else first
                 else:
                     first = None
@@ -1571,8 +1581,12 @@ def db():
         c.execute("ALTER TABLE splits ADD COLUMN made INTEGER DEFAULT 0")  # #1593
     if "plan" not in [r[1] for r in c.execute("PRAGMA table_info(splits)")]:
         c.execute("ALTER TABLE splits ADD COLUMN plan TEXT")  # #2497: Plan hash at start
-    # #3580: pin-step runs (own table like splits: card N stays free)
-    c.execute("CREATE TABLE IF NOT EXISTS pin_steps(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+    # #3580: assign-step runs (own table like splits: card N stays free)
+    old_t = "pin" + "_steps"  # the retired table name (#3950): renamed once
+    have = {r[0] for r in c.execute("SELECT name FROM sqlite_master")}
+    if old_t in have and "assign_steps" not in have:
+        c.execute(f"ALTER TABLE {old_t} RENAME TO assign_steps")
+    c.execute("CREATE TABLE IF NOT EXISTS assign_steps(id INTEGER PRIMARY KEY AUTOINCREMENT,"
               " card INTEGER, worker TEXT, started INTEGER, pid INTEGER, st INTEGER,"
               " state TEXT, ended INTEGER DEFAULT 0)")
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
@@ -2876,7 +2890,7 @@ class Router:
     def fetch_result(self, worker, card, name=None):
         """Copy a finished remote run's output to ROUTE_OUT/CARD.out (and
         .err), so flag() reads it as for a local run; remember the rc.
-        name (#3639): write NAME.out instead, rc not kept (a pin-step)."""
+        name (#3639): write NAME.out instead, rc not kept (an assign-step)."""
         try:
             r = self.ssh(self.where(worker), f"result {worker} {card}")
             j = json.loads(r.stdout) if r.returncode == 0 else {}
@@ -2907,15 +2921,15 @@ class Router:
         if alive(pid, st) and not self.dry:
             run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), worker, card, pid, st)
 
-    def launch(self, w, n, fix=None, mode="--fix", pin=False):
+    def launch(self, w, n, fix=None, mode="--fix", assign=False):
         """Start the worker on card n: (pid, start time). Remote: the
         prompt is built here (route-start, ROUTE_PROMPT_ONLY=1: checks and
         hint as ever, no process) and piped to worker-ctl start.
-        pin (#3639): a pin-step run (route-start --pin-step); remote it
+        assign (#3639): an assign-step run (route-start --assign-step); remote it
         runs under the plain card number (worker-ctl takes digits only)."""
-        if not pin:
+        if not assign:
             self.notice_clear(w)  # #554: a new run never sees an old notice
-        args = ["--pin-step", n] if pin else [n] + ([mode, fix] if fix else [])
+        args = ["--assign-step", n] if assign else [n] + ([mode, fix] if fix else [])
         cmd = env("ROUTE_START_CMD", os.path.join(HERE, "route-start"))
         h = self.where(w)
         if not h:
@@ -3393,12 +3407,12 @@ class Router:
 
     def p0_held(self, x, worker=None):
         """#555: P0 is active (not pending) and card x is not part of it:
-        no fix or wake run for x until the P0 ends. #3490: the pin card
+        no fix or wake run for x until the P0 ends. #3490: the assign card
         of the worker who holds it is not held (as in p0_pass)."""
         if not self.p0 or (x and p0_card(x, self.p0)):
             return False
-        n = read_pins().get(worker) if worker else None
-        return not (x and n is not None and pin_card(x, n))
+        n = read_assigns().get(worker) if worker else None
+        return not (x and n is not None and assign_card(x, n))
 
     def broker(self, card, p):
         """#567: Reddit for workers (decision 0071). The PR body has up
@@ -4215,7 +4229,7 @@ class Router:
             self.free(card, worker)
             if pick:  # free() does not move the card (#382)
                 self.act("move", card, "Queued")
-        ok = self.stop_pin_steps(only, pick) and ok  # #3580
+        ok = self.stop_assign_steps(only, pick) and ok  # #3580
         if not pick:
             ok = self.stop_splits(only) and ok
         if not pick:  # --stop-all, --stop-one: no notice outlives it (#554)
@@ -4245,17 +4259,17 @@ class Router:
             return True
         return False
 
-    def stop_pin_steps(self, only=None, pick=None):
-        """#3580: stop running pin-step runs (of worker `only`, or those
+    def stop_assign_steps(self, only=None, pick=None):
+        """#3580: stop running assign-step runs (of worker `only`, or those
         pick(card, worker) picks: the P0 pass keeps a worker's run on its
-        own pin card, as for routes). Rows end as 'stopped'; the work is
+        own assign card, as for routes). Rows end as 'stopped'; the work is
         saved first. False if a stop failed (row kept)."""
         ok = True
         for id_, card, worker, pid, st in self.c.execute(
-                "SELECT id, card, worker, pid, st FROM pin_steps WHERE state='running'").fetchall():
+                "SELECT id, card, worker, pid, st FROM assign_steps WHERE state='running'").fetchall():
             if (only and worker != only) or (pick and not pick(card, worker)):
                 continue
-            print(f"pin-step #{card} {worker}: stop")
+            print(f"assign-step #{card} {worker}: stop")
             h = self.where(worker)  # #3639: remote key is the card
             if h:
                 self.rstatus(h)
@@ -4263,111 +4277,111 @@ class Router:
             else:
                 self.save_wip(worker, card, pid, st)
             try:
-                self.stop(worker, card if h else f"pin-step-{card}", pid, st)
+                self.stop(worker, card if h else f"assign-step-{card}", pid, st)
             except HostDown as e:
                 print(f"  NOT stopped: {e}; row kept")
                 ok = False
                 continue
             if not self.dry:
-                self.c.execute("UPDATE pin_steps SET state='stopped', ended=? WHERE id=?",
+                self.c.execute("UPDATE assign_steps SET state='stopped', ended=? WHERE id=?",
                                (int(time.time()), id_))
         return ok
 
-    def pin_step_check(self, now):
-        """#3580: a pin-step run that ended: 'done' (a PR of the worker for
+    def assign_step_check(self, now):
+        """#3580: an assign-step run that ended: 'done' (a PR of the worker for
         the card, asked fresh, #2062), 'waiting' (its output has
-        PIN_STEP_LINE) or 'stuck' (neither: no new pin-step for
-        PIN_STEP_RETRY_MIN). Both 'waiting' and 'stuck' hold the next one."""
+        ASSIGN_STEP_LINE) or 'stuck' (neither: no new assign-step for
+        ASSIGN_STEP_RETRY_MIN). Both 'waiting' and 'stuck' hold the next one."""
         out = env("ROUTE_OUT") or os.path.join(STATE, "routes")
         for id_, card, worker, pid, st, started in self.c.execute(
-                "SELECT id, card, worker, pid, st, started FROM pin_steps"
+                "SELECT id, card, worker, pid, st, started FROM assign_steps"
                 " WHERE state='running'").fetchall():
             h = self.where(worker)
             if h:  # #3639: the remote's own status says if it runs
                 rs = self.rstatus(h)
                 if rs is None:
-                    print(f"pin-step #{card} {worker}: {h} unreachable; row kept")
+                    print(f"assign-step #{card} {worker}: {h} unreachable; row kept")
                     continue
                 r = (rs.get(worker) or {}).get(card)
                 if r and r.get("state") == "running":
                     if not pid and not self.dry:  # start unanswered: adopt it
-                        self.c.execute("UPDATE pin_steps SET pid=?, st=? WHERE id=?",
+                        self.c.execute("UPDATE assign_steps SET pid=?, st=? WHERE id=?",
                                        (r.get("pid") or 0, r.get("start") or 0, id_))
-                    print(f"pin-step #{card} {worker}: running on {h} (pid {r.get('pid')})")
+                    print(f"assign-step #{card} {worker}: running on {h} (pid {r.get('pid')})")
                     continue
-                self.fetch_result(worker, card, name=f"pin-step-{card}")
+                self.fetch_result(worker, card, name=f"assign-step-{card}")
             elif pid and alive(pid, st):
-                print(f"pin-step #{card} {worker}: running (pid {pid})")
+                print(f"assign-step #{card} {worker}: running (pid {pid})")
                 continue
             got = self.prs(worker, card, since=started, fresh=True) or []
             try:
-                with open(os.path.join(out, f"pin-step-{card}.out"), errors="replace") as f:
-                    said = PIN_STEP_LINE in f.read()
+                with open(os.path.join(out, f"assign-step-{card}.out"), errors="replace") as f:
+                    said = ASSIGN_STEP_LINE in f.read()
             except OSError:
                 said = False
             state = ("done" if any(p.get("state") in ("OPEN", "MERGED") for p in got)
                      else "waiting" if said else "stuck")
-            print(f"pin-step #{card} {worker}: ended, {state}")
+            print(f"assign-step #{card} {worker}: ended, {state}")
             if not self.dry:
-                self.c.execute("UPDATE pin_steps SET state=?, ended=? WHERE id=?",
+                self.c.execute("UPDATE assign_steps SET state=?, ended=? WHERE id=?",
                                (state, now, id_))
 
-    def pin_step(self, w, n, now, cards):
-        """#3580 (plan 3498 Part C): worker w is pinned to n, has no
-        startable pin card and its tick rows said "pinned" for at least
-        PIN_STEP_AFTER_MIN: start one pin-step run on n (route-start
-        --pin-step). Also during a P0: p0_held lets the pin card of its
+    def assign_step(self, w, n, now, cards):
+        """#3580 (plan 3498 Part C): worker w is assigned to n, has no
+        startable assign card and its tick rows said "assigned" for at least
+        ASSIGN_STEP_AFTER_MIN: start one assign-step run on n (route-start
+        --assign-step). Also during a P0: p0_held lets the assign card of its
         own worker through. Not after a 'stuck' or 'waiting' end for
-        PIN_STEP_RETRY_MIN. A remote worker starts through launch() as a
+        ASSIGN_STEP_RETRY_MIN. A remote worker starts through launch() as a
         route does (#3639), if its host is up and has room. True if it
         started."""
-        if env("ROUTE_PIN_STEP", "on") == "off":
+        if env("ROUTE_ASSIGN_STEP", "on") == "off":
             return False
         x = next((c for c in cards if c["number"] == n), None)
         if not x or x.get("state") != "OPEN":
-            print(f"pin-step #{n} {w}: card not open; no pin-step")
+            print(f"assign-step #{n} {w}: card not open; no assign-step")
             return False
         if self.p0_held(x, w):
-            print(f"pin-step #{n} {w}: held until the P0 ends")
+            print(f"assign-step #{n} {w}: held until the P0 ends")
             return False
-        m = pinned_min(w, n, now)
-        after = int(env("PIN_STEP_AFTER_MIN", "10"))
+        m = assigned_min(w, n, now)
+        after = int(env("ASSIGN_STEP_AFTER_MIN", "10"))
         if m < after:
-            print(f"pin-step #{n} {w}: pinned {m} min, pin-step after {after}")
+            print(f"assign-step #{n} {w}: assigned {m} min, assign-step after {after}")
             return False
-        last = self.c.execute("SELECT state, ended FROM pin_steps WHERE worker=? AND card=?"
+        last = self.c.execute("SELECT state, ended FROM assign_steps WHERE worker=? AND card=?"
                               " ORDER BY id DESC LIMIT 1", (w, n)).fetchone()
-        wait = int(env("PIN_STEP_RETRY_MIN", "60")) * 60
+        wait = int(env("ASSIGN_STEP_RETRY_MIN", "60")) * 60
         if last and last[0] in ("stuck", "waiting") and now - (last[1] or 0) < wait:
-            print(f"pin-step #{n} {w}: last one ended {last[0]};"
+            print(f"assign-step #{n} {w}: last one ended {last[0]};"
                   f" next in {(wait - now + last[1]) // 60} min")
             return False
         if worker_stopped(w) or os.path.exists(stop_file()):
-            print(f"pin-step #{n} {w}: stopped; no pin-step")
+            print(f"assign-step #{n} {w}: stopped; no assign-step")
             return False
         h = self.where(w)
         if h and not self.room(w):
-            print(f"pin-step #{n} {w}: {h} down or full; no pin-step")
+            print(f"assign-step #{n} {w}: {h} down or full; no assign-step")
             return False
-        print(f"pin-step #{n} {w}: pinned {m} min, no startable pin card -> pin-step run")
+        print(f"assign-step #{n} {w}: assigned {m} min, no startable assign card -> assign-step run")
         if self.dry:
             return False
         why = start_hold(now, self.dry)
         if why:
-            print(f"pin-step #{n} {w}: not started: {why}")
+            print(f"assign-step #{n} {w}: not started: {why}")
             return False
-        cur = self.c.execute("INSERT INTO pin_steps(card, worker, started, pid, st, state)"
+        cur = self.c.execute("INSERT INTO assign_steps(card, worker, started, pid, st, state)"
                              " VALUES(?,?,?,0,0,'running')", (n, w, now))
         try:
-            pid, st = self.launch(w, n, pin=True)
-            self.c.execute("UPDATE pin_steps SET pid=?, st=? WHERE id=?", (pid, st, cur.lastrowid))
+            pid, st = self.launch(w, n, assign=True)
+            self.c.execute("UPDATE assign_steps SET pid=?, st=? WHERE id=?", (pid, st, cur.lastrowid))
             return True
         except HostDown as e:  # may have started: keep the row (pid 0), as start()
-            print(f"pin-step #{n} {w}: start unanswered ({e}); row kept")
+            print(f"assign-step #{n} {w}: start unanswered ({e}); row kept")
             return True
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
-            print(f"pin-step #{n} {w}: start failed: {e}")
-            self.c.execute("UPDATE pin_steps SET state='failed', ended=? WHERE id=?",
+            print(f"assign-step #{n} {w}: start failed: {e}")
+            self.c.execute("UPDATE assign_steps SET state='failed', ended=? WHERE id=?",
                            (now, cur.lastrowid))
             return False
 
@@ -4485,15 +4499,15 @@ class Router:
                     or not isinstance(it.get("body"), str):
                 continue
             title = " ".join(clean(it["title"], 200).replace(f"(part of #{n})", "").split())
-            # #3445: a "(pin-of-N)" title tag marks a card for the worker pinned to N
-            tag = re.search(r"\(pin-of-(\d+)\)", title)
-            pin_n = int(tag.group(1)) if tag and int(tag.group(1)) > 0 else None
+            # #3445: a "(assign-of-N)" title tag marks a card for the worker assigned to N
+            tag = re.search(r"\((?:assign|pin)-of-(\d+)\)", title)
+            assign_n = int(tag.group(1)) if tag and int(tag.group(1)) > 0 else None
             if tag:
                 title = " ".join(title.replace(tag.group(0), "").split())
-            if pin_n is None and isinstance(it.get("pin_of"), int) \
-                    and not isinstance(it.get("pin_of"), bool) and it["pin_of"] > 0:
-                pin_n = it["pin_of"]  # #3439: the JSON field works too
-            suffix = f" (pin-of-{pin_n})" if pin_n else f" (part of #{n})"
+            if assign_n is None and isinstance(it.get("assign_of"), int) \
+                    and not isinstance(it.get("assign_of"), bool) and it["assign_of"] > 0:
+                assign_n = it["assign_of"]  # #3439: the JSON field works too
+            suffix = f" (assign-of-{assign_n})" if assign_n else f" (part of #{n})"
             if len(title) > 90:  # #2660: cut at a word, no trailing space
                 title = (title[:91].rsplit(" ", 1)[0] if " " in title[:91] else title[:90]).rstrip()
             if not title:
@@ -4526,9 +4540,9 @@ class Router:
                 made.append("?")
                 continue
             try:
-                # #3439, #3445: a pin-of-N card gets pin-of-N and worker-ok,
+                # #3439, #3445: an assign-of-N card gets assign-of-N and worker-ok,
                 # never p0-of-P0
-                labs = ["--label", f"pin-of-{pin_n}", "--label", "worker-ok"] if pin_n \
+                labs = ["--label", f"assign-of-{assign_n}", "--label", "worker-ok"] if assign_n \
                     else ["--label", label]
                 out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
                           title, body, *labs)
@@ -4570,7 +4584,7 @@ class Router:
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
 
     def label_orphans(self, cards):
-        """#3727: an open issue labelled p0-of-N or pin-of-N with no board
+        """#3727: an open issue labelled p0-of-N or assign-of-N with no board
         item (a split pass cut after the issue was made) gets one
         tools/board adopt call and one line. STATE/label-orphans.json
         holds the numbers adopted, so a later tick never adopts again;
@@ -4597,7 +4611,7 @@ class Router:
         for x in json.loads(out):
             n = x.get("number")
             labs = [l.get("name") if isinstance(l, dict) else l for l in x.get("labels") or []]
-            lab = next((l for l in labs if re.fullmatch(r"(p0|pin)-of-\d+", str(l))), None)
+            lab = next((l for l in labs if re.fullmatch(r"(p0|assign|pin)-of-\d+", str(l))), None)
             if not isinstance(n, int) or not lab:
                 continue
             seen.add(n)
@@ -5455,11 +5469,11 @@ class Router:
         by = {x["number"]: x for x in cards}
         releases_warn()
 
-        pins = read_pins()  # p0_pass runs before assign() sets self.pins
+        assigns = read_assigns()  # p0_pass runs before assign() sets self.assigns
 
         def pick(card, worker):
             x = by.get(card)
-            if x and worker in pins and pin_card(x, pins[worker]):
+            if x and worker in assigns and assign_card(x, assigns[worker]):
                 return False  # dl-91bcff01 (#1728): may() allows it, keep it
             if x and borrows.get(worker) == card:
                 return False  # #3655: a borrowed run ends on its own
@@ -5501,13 +5515,13 @@ class Router:
     def may(self, w, x, p0):
         """#382: may worker w start card x (during P0 only P0 cards; #555:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
-        pins = getattr(self, "pins", None) or {}
-        if w in pins:  # #3384: pinned: only its card, P0 or not
-            if not pin_card(x, pins[w]):
+        assigns = getattr(self, "assigns", None) or {}
+        if w in assigns:  # #3384: assigned: only its card, P0 or not
+            if not assign_card(x, assigns[w]):
                 return False
-        elif any(pin_card(x, n) for v, n in pins.items() if v != w):
+        elif any(assign_card(x, n) for v, n in assigns.items() if v != w):
             if not self.overflow_ok(w, x, p0):  # #3747 (decision 0261)
-                return False  # another worker's pinned card
+                return False  # another worker's assigned card
         elif p0 and not p0_card(x, p0) and not (self.borrow_ok(w, p0) and self.borrow_card(x)):
             return False
         return (not worker_card.not_for(x.get("labels", []), w)
@@ -5525,26 +5539,26 @@ class Router:
         return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
 
     def overflow_ok(self, w, x, p0):
-        """#3747 (decision 0261): unpinned w, under P0 and with no startable
-        P0 card, may start x, a spare pin-of-N card, when the worker pinned
-        to N is busy and more than PIN_OVERFLOW_KEEP (1) startable pin-of-N
-        cards wait: the rest stay for the pinned worker. Never a blocked,
+        """#3747 (decision 0261): unassigned w, under P0 and with no startable
+        P0 card, may start x, a spare assign-of-N card, when the worker assigned
+        to N is busy and more than ASSIGN_OVERFLOW_KEEP (1) startable assign-of-N
+        cards wait: the rest stay for the assigned worker. Never a blocked,
         manager, this-host or flagged card, nor card N itself."""
-        if not p0 or w in self.pins:
+        if not p0 or w in self.assigns:
             return False
         labs = x.get("labels", [])
         if not for_workers(x) or BLOCKED in labs or THIS_HOST in labs or x["number"] in open_flags():
             return False
-        n = next((n for v, n in self.pins.items() if v != w and f"pin-of-{n}" in labs), None)
-        owner = next((v for v, m in self.pins.items() if m == n), None)
+        n = next((n for v, n in self.assigns.items() if v != w and assign_label(labs, n)), None)
+        owner = next((v for v, m in self.assigns.items() if m == n), None)
         if n is None or x["number"] == n or owner not in getattr(self, "busy_now", set()):
             return False
         pool = getattr(self, "pool_now", [])
-        if any(p0_card(y, p0) and not any(pin_card(y, m) for m in self.pins.values())
+        if any(p0_card(y, p0) and not any(assign_card(y, m) for m in self.assigns.values())
                and self.may(w, y, p0) for y in pool):
             return False  # a P0 card comes first
-        spare = sum(1 for y in pool if f"pin-of-{n}" in y.get("labels", []))
-        return spare > int(env("PIN_OVERFLOW_KEEP", "1"))
+        spare = sum(1 for y in pool if assign_label(y.get("labels", []), n))
+        return spare > int(env("ASSIGN_OVERFLOW_KEEP", "1"))
 
     def borrow_card(self, x):
         """#3747: a borrowed card has worker-ok and no open flag (blocked
@@ -5691,11 +5705,11 @@ class Router:
                 and x.get("state") == "OPEN" and not for_workers(x)
                 and x["number"] not in taken]
         held = [x["number"] for x in pool if not self.may(w, x, p0)]
-        pins = getattr(self, "pins", None) or {}
+        assigns = getattr(self, "assigns", None) or {}
         mine = [(x["number"], v) for x in pool if x["number"] in held
-                for v, n in pins.items() if v != w and pin_card(x, n)]
-        if mine:  # #3747: a pin card held for another worker
-            bits.append(", ".join("#%d pinned to %s" % m for m in mine[:8]))
+                for v, n in assigns.items() if v != w and assign_card(x, n)]
+        if mine:  # #3747: an assign card held for another worker
+            bits.append(", ".join("#%d assigned to %s" % m for m in mine[:8]))
             held = [n for n in held if n not in {m[0] for m in mine}]
         blocked = [x["number"] for x in cards if x.get("status") == "Queued"
                    and x.get("state") == "OPEN" and BLOCKED in x.get("labels", [])
@@ -5815,8 +5829,8 @@ class Router:
             "SELECT worker FROM routes WHERE state='running'")}
         busy |= {w for (w,) in self.c.execute(  # #556: a split run keeps its worker
             "SELECT worker FROM splits WHERE state='running'")}
-        busy |= {w for (w,) in self.c.execute(  # #3580: so does a pin-step run
-            "SELECT worker FROM pin_steps WHERE state='running'")}
+        busy |= {w for (w,) in self.c.execute(  # #3580: so does an assign-step run
+            "SELECT worker FROM assign_steps WHERE state='running'")}
         cap = int(env("ROUTE_MAX_OPEN_PRS", "0") or 0)  # #1174: 0 = no cap
         by = {x["number"]: x for x in cards}
         waiting = {}
@@ -5847,15 +5861,15 @@ class Router:
         since = queued_since(pool, now, self.dry)  # #1243: First's 2 h cap
         pool = worker_card.first_order(pool, lambda c: c.get("labels", []),
                                        lambda c: now - since.get(c["number"], now))
-        self.pins = read_pins()  # #3384
-        self.busy_now = busy  # #3747: overflow needs the pinned worker busy
+        self.assigns = read_assigns()  # #3384
+        self.busy_now = busy  # #3747: overflow needs the assigned worker busy
         self.pool_now = pool  # #3655: borrow_ok looks for a startable P0 card
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
                 continue
-            pin = self.pins.get(w)
-            if w in self.deferred and (pin is None or self.deferred[w][0] == pin):  # a fix on its own PR beats a new card
+            assign = self.assigns.get(w)
+            if w in self.deferred and (assign is None or self.deferred[w][0] == assign):  # a fix on its own PR beats a new card
                 self.fix(self.deferred[w][0], w, self.deferred[w][1], now, self.deferred[w][2])
                 if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                   (w,)).fetchone():
@@ -5897,7 +5911,7 @@ class Router:
                 print(f"{w}: last exam failed ({last[0]}); no card until it passes")
                 v["state"] = "exam-failed"
                 continue
-            if p0 and pin is None and w in self.p0_rebase and self.borrow_ok(w, p0):
+            if p0 and assign is None and w in self.p0_rebase and self.borrow_ok(w, p0):
                 c_, p_, x_ = self.p0_rebase.pop(w)  # #3764: own held fix before a borrow
                 print(f"{w}: past borrow wait; standby-fix #{c_} before any borrow")
                 self.fix(c_, w, p_, now, x_, standby=True)
@@ -5906,14 +5920,14 @@ class Router:
                     v["why"] = f"standby-fix #{c_}"
                     continue
             if not any(self.may(w, x, p0) for x in pool):
-                if pin is not None and self.pin_step(w, pin, now, cards):  # #3580
-                    v["why"] = f"pin-step #{pin}"
+                if assign is not None and self.assign_step(w, assign, now, cards):  # #3580
+                    v["why"] = f"assign-step #{assign}"
                     continue
-                if pin is not None:  # #3384: no split, no fix of another PR
-                    print(f"{w}: pinned to #{pin}, nothing to start: pinned")
-                    v["state"] = "pinned"
-                    v["why"] = f"pinned to #{pin}"
-                    v["pin"] = pin  # #3439: the planner reads it
+                if assign is not None:  # #3384: no split, no fix of another PR
+                    print(f"{w}: assigned to #{assign}, nothing to start: assigned")
+                    v["state"] = "assigned"
+                    v["why"] = f"assigned to #{assign}"
+                    v["assign"] = assign  # #3439: the planner reads it
                     continue
                 if p0 and w in self.p0_rebase:  # #1498: p0-standby: rebase its own PR
                     c_, p_, x_ = self.p0_rebase.pop(w)
@@ -5947,21 +5961,21 @@ class Router:
                     v["state"] = "stop-all" if all_ else "stopped"
                     return
                 order = worker_card.deploy_first(pool, w, lambda c: c.get("labels", []))
-                if p0 and pin is None:  # #3747: P0 card, then overflow pin card, then borrow
+                if p0 and assign is None:  # #3747: P0 card, then overflow assign card, then borrow
                     order = sorted(order, key=lambda c: 0 if p0_card(c, p0) and not any(
-                        pin_card(c, m) for m in self.pins.values()) else 1 if any(
-                        pin_card(c, m) for m in self.pins.values()) else 2)
+                        assign_card(c, m) for m in self.assigns.values()) else 1 if any(
+                        assign_card(c, m) for m in self.assigns.values()) else 2)
                 x = next(x for x in order if self.may(w, x, p0))  # #1210: deploy cards first for DEPLOY_WORKER
                 pool.remove(x)
                 if self.start(w, x, now):
-                    ov = None if pin is not None else next(
-                        (m for v, m in self.pins.items() if v != w and pin_card(x, m)), None)
+                    ov = None if assign is not None else next(
+                        (m for v, m in self.assigns.items() if v != w and assign_card(x, m)), None)
                     if ov is not None:  # #3747: kept by p0_pass like a borrow
                         b = read_borrows()
                         b[w] = x["number"]
                         write_borrows(b, self.dry)
-                        print(f"{w}: overflow #{x['number']} (pin-of-{ov}; pinned worker busy)")
-                    elif p0 and not p0_card(x, p0) and pin is None:  # #3655: borrowed
+                        print(f"{w}: overflow #{x['number']} (assign-of-{ov}; assigned worker busy)")
+                    elif p0 and not p0_card(x, p0) and assign is None:  # #3655: borrowed
                         b = read_borrows()
                         b[w] = x["number"]
                         write_borrows(b, self.dry)
@@ -5974,9 +5988,9 @@ class Router:
                 if x["number"] not in self.adopted:  # an adopted PR is no failure
                     v["cards"].append(x["number"])
             else:
-                if not v["cards"] and pin is not None:  # #3384
-                    v["state"] = "pinned"
-                    v["pin"] = pin  # #3439
+                if not v["cards"] and assign is not None:  # #3384
+                    v["state"] = "assigned"
+                    v["assign"] = assign  # #3439
                 elif not v["cards"]:  # only adopted PRs: nothing failed
                     v["state"] = "p0-standby" if p0 else "no-cards"
                     v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
@@ -6237,7 +6251,7 @@ def main(a):
         if r.filed:  # #3729: reload, so assign sees the cards just filed
             cards = reload_cards(cards, r.filed)
         step("label_orphans", r.label_orphans, cards)  # #3727
-        step("pin_step_check", r.pin_step_check, int(time.time()))  # #3580
+        step("assign_step_check", r.assign_step_check, int(time.time()))  # #3580
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row
         step("exam_alert", exam_fail_card, w, dry)
@@ -6286,7 +6300,7 @@ def main(a):
     print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
     sok = r.routable(cards) if ok else []  # #1426
-    sn = startable_count(cards, sok, workers, p0, getattr(r, "pins", None)) if ok else None
+    sn = startable_count(cards, sok, workers, p0, getattr(r, "assigns", None)) if ok else None
     for e in errors:
         print(f"step failed: {e}")
     if why:

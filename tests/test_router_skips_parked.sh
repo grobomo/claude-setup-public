@@ -39,12 +39,12 @@ export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 export ROUTE_FLAGS=$T/flags.jsonl
 c() { printf '{"number":%s,"status":"Queued","prio":%s,"pin":false,"state":"OPEN","labels":[%s]}' "$1" "$2" "$3"; }
-PIN='"worker-ok","pin-of-100"'
+PIN='"worker-ok","assign-of-100"'
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
-# setup BORROW_MIN CARD_JSON...: P0 #1728 on; w6 pinned to #100 and busy on it
+# setup BORROW_MIN CARD_JSON...: P0 #1728 on; w6 assigned to #100 and busy on it
 setup() {
   rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR"/{P0,PIN,p0-borrow.json} "$ROUTE_FLAGS"; : >"$T/log"
-  unset PIN_OVERFLOW_KEEP
+  unset ASSIGN_OVERFLOW_KEEP
   printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
   mkdir -p "$STATE_DIR/PIN"; echo 100 >"$STATE_DIR/PIN/w6"
   local now m=$1; shift
@@ -67,7 +67,7 @@ c.commit()
 PY
 WOK='"worker-ok"'
 wou() { c "$@" | sed 's/"Queued"/"Waiting on user"/'; }
-# normal route: no P0, no pins
+# normal route: no P0, no assigns
 rm -rf "$T/routes.db" "$STATE_DIR"/{P0,PIN}; : >"$T/log"
 printf '[%s,%s,%s,%s]' "$(wou 51 0 "$WOK")" "$(c 52 0 "$WOK")" "$(c 53 3 "$WOK")" "$(c 54 3 "$WOK")" >"$T/cards.json"
 ROUTE_WORKERS=w5 r
@@ -89,7 +89,7 @@ chk "B2 control: unparked #9 is borrowed" '[[ $LOG == *"start w5 9"* ]]'
 setup 0 "$(c 101 3 "$PIN")" "$(c 102 3 "$PIN")" "$(wou 103 3 "$PIN")" "$(c 104 3 "$PIN")"
 r
 chk "V1 overflow never starts #102 or #103" '[[ $LOG != *" 102"* && $LOG != *" 103"* ]]'
-chk "V1 overflow takes an unparked pin card" '[[ $OUT == *"w5: overflow #101 "* ]]'
+chk "V1 overflow takes an unparked assign card" '[[ $OUT == *"w5: overflow #101 "* ]]'
 chk "V1 skip lines logged" '[[ $OUT == *"#102 skipped: open secretary"* && $OUT == *"#103 skipped: parked"* ]]'
 rm -rf "$STATE_DIR/PIN"
 echo "passed $P failed $F"; [ "$F" = 0 ]
