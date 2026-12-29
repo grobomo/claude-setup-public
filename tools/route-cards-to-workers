@@ -1314,7 +1314,7 @@ def open_flags():
 
 def open_reminders():
     """#3894: card numbers with an open secretary reminder (kind reminder,
-    status waiting). The card waits for that date: route, borrow and
+    status waiting) on the board repo. The card waits for that date: route, borrow and
     overflow never start it. A missing or unreadable DB: none."""
     db = env("ROUTE_SECRETARY_DB", os.path.join(STATE, "secretary.db"))
     if not os.path.exists(db):
@@ -1322,9 +1322,14 @@ def open_reminders():
     try:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
         try:
-            return {n for (n,) in c.execute(
-                "SELECT issue FROM items WHERE kind='reminder' AND status='waiting'")
-                if isinstance(n, int)}
+            q = "SELECT issue FROM items WHERE kind='reminder' AND status='waiting'"
+            args = ()
+            board = board_env("REPO")
+            cols = [r[1] for r in c.execute("PRAGMA table_info(items)")]
+            if board and "repo" in cols:  # #3938: same number in another repo is not this card
+                q += " AND (repo IS NULL OR repo='' OR repo=?)"
+                args = (board,)
+            return {n for (n,) in c.execute(q, args) if isinstance(n, int)}
         finally:
             c.close()
     except sqlite3.Error as e:
