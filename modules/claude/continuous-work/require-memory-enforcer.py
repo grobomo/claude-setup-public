@@ -10,7 +10,7 @@ says `type: feedback`, the body must keep a line
     Enforced by: REPO/PATH | dl-KEY | none: WHY (3+ words)
 
 For an Edit the file is checked as it would read after the edit.
-Card #4004 (part of #1728), decision 0276.
+Card #4004 (part of #1728), decision 0277.
 
 Input: hook JSON on stdin. Exit 2 = deny; stderr is shown to Claude.
 Exit 0 = allow. Any parse or read error allows (fail open, like every

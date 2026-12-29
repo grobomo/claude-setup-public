@@ -1,5 +1,5 @@
-# 0276: a feedback memory must name its enforcer, checked by a hook
-<!-- Index: 0276 memory names its enforcer || PreToolUse hook on memory writes (#4004) -->
+# 0277: a feedback memory must name its enforcer, checked by a hook
+<!-- Index: 0277 memory names its enforcer || PreToolUse hook on memory writes (#4004) -->
 Topics: workers testing
 
 Status: proposed (#4004, part of #1728)
