@@ -2,7 +2,7 @@
 <!-- Index: 0286: says quote checked in code || supersedes 0285 for this form (#4133) -->
 Topics: testing wiki-and-docs
 
-Status: proposed (worker, card #4133; the manager accepts on merge). Supersedes [0285](0285-check-claims-verdict-stability.md) for the PATH:LINE says form only.
+Status: accepted 2026-12-29 (manager, on merge of PR 3724); was proposed (worker, card #4133; the manager accepts on merge). Supersedes [0285](0285-check-claims-verdict-stability.md) for the PATH:LINE says form only.
 
 ## Context
 0285 left the verdict call as is ("No code change. Reopen if a flip is seen"). Planner posts hold many quotes of the form PATH:LINE says: "TEXT". Each took a verdict call, which may refuse a true quote and makes the post slow.
