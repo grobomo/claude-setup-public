@@ -3,6 +3,7 @@
 # caps line lists it. The fake ssh runs the real worker-ctl main()
 # (allowlist and sudo patched out); OLD=1 makes it an older copy: no
 # caps verb, start takes two tokens. Offline. D=dir tests a tree.
+# shellcheck disable=SC2016  # stub bodies expand when they run
 D=${D:-$(cd "$(dirname "$0")/.." && pwd)}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/st"
