@@ -2,7 +2,11 @@
 """Producer for sensor planner-starved (card 3350 of #1728).
 Prints {"standby": [{"worker", "since"}], "last_post": EPOCH or null}: only
 what the sensor judges, plus "ticks" (results of the newest 12
-planner-ticks rows, oldest first, for the yield check). standby = workers the router heartbeat
+planner-ticks rows, oldest first, for the yield check) and optional
+"top_refusal" ({"reason", "count"}: the commonest reason among the refused
+rows of those 12; reasons "no evidence entry", "evidence says no", "unclear",
+"claim limit", else "other"; absent when none refused). The reason is
+derived from the row's "why" text only (log_row writes no reason field). standby = workers the router heartbeat
 (router-heartbeat.json) shows in p0-standby with sub none-startable, since =
 their first-seen time in p0-standby-seen.json (a worker with no time there
 is left out). last_post = newest "t" of a planner-ticks.jsonl row whose
@@ -13,6 +17,13 @@ state dir ($PAIN_STATE_DIR, else $XDG_STATE_HOME/claude-setup, else
 Read only, writes no file. No heartbeat or no ticks file: exit 3 (no source,
 unknown, decision 0232). Bad content: exit 1."""
 import json, os, sys
+
+REASONS = ("no evidence entry", "evidence says no", "unclear", "claim limit")
+
+
+def reason_of(why):
+    w = str(why).lower()
+    return next((k for k in REASONS if k in w), "other")
 
 
 def state_dir():
@@ -47,16 +58,27 @@ try:
                and isinstance(seen.get(w), (int, float)) and not isinstance(seen.get(w), bool)]
     post = None
     ticks = []
+    whys = []
     with open(ticks_path, encoding="utf-8", errors="replace") as f:
         for ln in f:
             try:
                 r = json.loads(ln)
                 if isinstance(r["t"], (int, float)):
                     ticks.append(str(r.get("result")))
+                    whys.append(r.get("why"))
                 if r.get("result") == "posted" and isinstance(r["t"], (int, float)):
                     post = r["t"] if post is None else max(post, r["t"])
             except (ValueError, KeyError, TypeError, AttributeError):
                 pass
 except (OSError, ValueError, AttributeError):
     sys.exit(1)
-print(json.dumps({"standby": standby, "last_post": post, "ticks": ticks[-12:]}))
+out = {"standby": standby, "last_post": post, "ticks": ticks[-12:]}
+cnt = {}
+for res, why in zip(ticks[-12:], whys[-12:]):
+    if res == "refused":
+        k = reason_of(why)
+        cnt[k] = cnt.get(k, 0) + 1
+if cnt:
+    k = max(cnt, key=lambda x: (cnt[x], -(REASONS + ("other",)).index(x)))
+    out["top_refusal"] = {"reason": k, "count": cnt[k]}
+print(json.dumps(out))

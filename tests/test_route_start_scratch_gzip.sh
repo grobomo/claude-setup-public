@@ -12,6 +12,7 @@ mkdir -p "$R/tools" "$C" "$T/bin"
 for f in pain-raise silent-watch; do
   printf '#!/bin/sh\nexit 0\n' > "$R/tools/$f"
 done
+cp "$D/tools/run-worker-start-prep" "$R/tools/"
 printf 'import sys\nopen(sys.argv[0]+".log","a").write("run\\n")\n' > "$C/clean-claude-scratch.py"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/claude"
 chmod +x "$R"/tools/* "$T"/bin/*

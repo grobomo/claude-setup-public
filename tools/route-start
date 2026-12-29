@@ -344,7 +344,6 @@ def effort():
     return ""
 
 
-UNITS = "modules/claude/continuous-work/install-worker-user-units.sh"
 
 
 def write_effort(worker, eff):
@@ -388,23 +387,13 @@ def run_script(adj, eff=""):
             "git show origin/main:\"$p\" >\"$t\" 2>/dev/null || "
             "cp \"$p\" \"$t\" 2>/dev/null || { rm -f \"$t\"; return 0; }; "
             "\"$@\" \"$t\"; r=$?; rm -f \"$t\"; return $r; }; "
-            # #2287: heal my own user manager first (Reexecute over my
-            # bus, no root, lesson 41); the units install needs it
+            # #4125: the cleaning steps (heal-user-manager #2287, user
+            # units #1202, clean-own-tmp #1986, scratch-gzip #2449) are
+            # one shared script, also run by remote runs (its hook)
+            # exported: the exec'd claude -p must not run it again (hook)
+            "export WORKER_PREP_DONE=1; "
             "{ PAIN_CMD=${PAIN_CMD:-$PWD/tools/pain-raise} "
-            "om tools/heal-user-manager bash </dev/null >&2 || true; }; "
-            # #1202: the worker installs its own user units (never fails)
-            f"{{ REPO=$PWD om {UNITS} sh </dev/null >&2; }}; "
-            # #1986: clean my old /tmp entries (was a daily user timer)
-            "{ om modules/system/maintenance/clean-own-tmp.sh "
-            "nice -n 10 sh </dev/null >&2 & }; "
-            # #2449: gzip my old transcripts, at most once per 24 h
-            # (stamp file); the stamp is set first, so a failing
-            # cleaner is not retried every run
-            "{ S=$HOME/.local/state/claude-setup/scratch-gzip.stamp; "
-            "[ -n \"$(find \"$S\" -mmin -1440 2>/dev/null)\" ] || "
-            "{ mkdir -p \"${S%/*}\" && touch \"$S\" && "
-            "nice -n 10 python3 -I modules/monitoring/disk-monitor/"
-            "clean-claude-scratch.py </dev/null >&2 & }; }; "
+            "om tools/run-worker-start-prep bash </dev/null >&2 || true; }; "
             # #1412: one stderr line if the run goes quiet (the exec
             # below keeps this shell's pid, so the watcher tracks claude)
             f"{{ tools/silent-watch $$ {SILENT_MIN} </dev/null >&2 & }}; ")

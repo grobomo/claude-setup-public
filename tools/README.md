@@ -261,6 +261,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-release-audit`: the release audit list as one command
 - `run-runner-tests`: run each runner test file in its own process
 - `run-worker-exam`: run one worker exam item
+- `run-worker-start-prep`: the shared run-start housekeeping (heal, units, tmp, gzip) for local and remote worker runs
 - `save-worker-wip`: push a worker run's work before it is killed
 - `save-worker-wip-run`: the part of save-worker-wip that runs as the worker
 - `scan-allowlist.txt`: reviewed false positives for the private-data scan
