@@ -130,6 +130,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import ci_state  # noqa: E402  #3942: shared CI-state reader
+
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "claude-setup")
 MAX_FIXES = 2  # same as the router
@@ -429,7 +432,7 @@ def ci_green(p):
     """#1425: False when a check of the PR (gh statusCheckRollup) is still
     running or failed: that wait is the CI state, not a merge stall. A
     PR without the field counts as green."""
-    for c in p.get("statusCheckRollup") or []:
+    for c in ci_state.runs(p):
         if not isinstance(c, dict):
             continue
         if c.get("__typename") == "StatusContext" or "state" in c:
@@ -445,7 +448,7 @@ def ci_green(p):
 def ci_failed(p):
     """#1535: True when a check of the PR finished red (a running check
     is not red)."""
-    for c in p.get("statusCheckRollup") or []:
+    for c in ci_state.runs(p):
         if isinstance(c, dict) and (
                 c.get("state") in ("FAILURE", "ERROR") or c.get("conclusion") in
                 ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE")):

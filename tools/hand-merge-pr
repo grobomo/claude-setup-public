@@ -77,6 +77,7 @@ import merge_lock  # noqa: E402  #1363: shared with the merge sweep
 import refresh_slot  # noqa: E402  #1563: the sweep's one refresh slot
 import merge_priority  # noqa: E402  #1549: batch priority hold
 import card_blocked  # noqa: E402  #2541: a hold on the card
+import ci_state  # noqa: E402  #3942: shared CI-state reader
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -199,10 +200,10 @@ def ci_refusal(sweep, gh, n):
         pr = None
     if rc or not isinstance(pr, dict):
         return "CI state unreadable"
-    # #2074: judge the whole rollup with the sweep's own newest_runs (an
+    # #2074: judge the whole rollup with ci_state.runs (#3942) (an
     # old failed run of a name that later passed is not red); a row
     # wrapped alone always looked like the newest of its name.
-    rows = sweep.newest_runs(pr.get("statusCheckRollup") or [])
+    rows = ci_state.runs(pr)
     for want, msg in ((sweep.pending, "CI still running"),
                       (sweep.ci_state, "CI failed")):
         for c in rows:
@@ -395,7 +396,7 @@ def batch_refusal(sweep, gh, tok, n, head):
         return None, ("batch commit tree is not the token's tree: got"
                       f" {out.strip()[:12] or 'nothing'}, want"
                       f" {str(tok['tree'])[:12]}")
-    rows = sweep.newest_runs(bpr.get("statusCheckRollup") or [])
+    rows = ci_state.runs(bpr)
     if not rows:
         return None, "batch has no CI checks"
     for want, msg in ((sweep.pending, "batch CI still running"),

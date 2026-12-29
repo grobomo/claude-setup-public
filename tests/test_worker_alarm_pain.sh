@@ -78,7 +78,7 @@ reset; hb idle "5,6"; PAIN_CMD=$T/missing run
 chk "failing PAIN_CMD: alarm line still printed" 'grep -q "ALL IDLE" <<<"$OUT"'
 # #1994: no PAIN_CMD, test clock set: the default sibling pain-raise
 # is still called (no test-only early return in pain()).
-reset; hb idle "5,6"; mkdir -p "$T/tool"; cp "$S" "$T/tool/worker-alarm"
+reset; hb idle "5,6"; mkdir -p "$T/tool"; cp "$S" "$T/tool/worker-alarm"; cp "$(dirname "$S")/ci_state.py" "$T/tool/"
 cp "$T/pain" "$T/tool/pain-raise"; : >"$T/tool/pain-raise.log"
 OUT=$(env -u PAIN_CMD ALARM_NOW=$NOW python3 "$T/tool/worker-alarm" 2>&1)
 chk "no PAIN_CMD: default pain-raise called (#1994)" 'grep -q idle "$T/tool/pain-raise.log"'
