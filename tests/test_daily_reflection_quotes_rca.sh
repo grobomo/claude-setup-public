@@ -4,6 +4,7 @@
 # claim gate passes it (a fake check-claims hook stands in for the
 # model: it refuses unless the cite is an entry).
 set -u
+. "$(dirname "$0")/lib/hermetic-header.sh"
 R=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/root/wiki/rca" "$T/day" "$T/state"
