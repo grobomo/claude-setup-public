@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Tests #4084: an "(evidence N)" tag picks the entry in code; the model's
+# pick is ignored, the verbatim pass runs on entry N first, and a
+# "Plan:" spec is no result claim for claim-gate.
+# Usage: bash tests/test_check_claims_evidence_tag.sh
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+E1="$ROOT/tests/.cet-1.$$.tmp"; E2="$ROOT/tests/.cet-2.$$.tmp"
+trap 'rm -rf "$T" "$E1" "$E2"' EXIT INT TERM
+export CHECK_CLAIMS_STATE=$T/st CHECK_CLAIMS_TIMEOUT=4 PAIN_CMD=true
+export CHECK_CLAIMS_MODEL="python3 -I $T/fake.py"
+R1=${E1#"$ROOT/"}; R2=${E2#"$ROOT/"}; export R1 R2
+cat > "$T/fake.py" <<'PY'
+import json, os, re, sys
+s = sys.stdin.read()
+if "list the factual claims" in s:
+    # always picks entry 2 (wrong), quote = the text in marks, else the line
+    out = []
+    for l in s.splitlines():
+        m = re.search(r'"[^"]+"', l)
+        if "(evidence" in l:
+            out.append({"claim": "c", "quote": m.group(0) if m and os.environ.get("MARKQ") else l.strip(), "evidence": os.environ["R2"]})
+    print(json.dumps({"claims": out})); sys.exit(0)
+open(os.environ["LOG"], "a").write("verdict-call\n")
+print(json.dumps({"verdict": "yes" if "GOODMARK" in s else "no"}))
+PY
+export LOG=$T/calls
+echo "the suite output says passed 25, failed 0 of the suite GOODMARK" > "$E1"
+echo "unrelated other text" > "$E2"
+cc() { python3 -I "$ROOT/tools/check-claims" "$T/reply" 2>"$T/err"; }
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 (err: $(cat "$T/err"))"; fail=$((fail+1)); fi; }
+# wrong-entry case 1: verbatim quote in entry 1, model names entry 2
+printf '%s\n' 'Result: "passed 25, failed 0 of the suite" is shown (evidence 1)' "Evidence: $R1 $R2" > "$T/reply"
+MARKQ=1 cc; check "verbatim quote, tag 1, model picks 2: allow" '[ $? -eq 0 ]'
+check "no model verdict call" '[ ! -e "$LOG" ]'
+# wrong-entry case 2: not verbatim; the model must be shown entry 1
+printf '%s\n' 'The suite is green (evidence 1)' "Evidence: $R1 $R2" > "$T/reply"
+rm -f "$LOG"; unset MARKQ
+cc; check "paraphrase, tag 1, model picks 2: judged on entry 1: allow" '[ $? -eq 0 ]'
+check "one verdict call" '[ "$(wc -l < "$LOG")" = 1 ]'
+# the tag wins even when the model is right about another entry
+printf '%s\n' 'The suite is green (evidence 2)' "Evidence: $R1 $R2" > "$T/reply"
+cc; check "tag 2 points at unrelated entry: refused" '[ $? -eq 1 ]'
+printf '%s\n' 'The suite is green (evidence 7)' "Evidence: $R1 $R2" > "$T/reply"
+cc; check "tag beyond the entries: model pick used (entry 2, unrelated): refused" '[ $? -eq 1 ]'
+# claim-gate: Plan: spec is exempt, a result line is not
+export STATE_DIR=$T/gs; mkdir -p "$STATE_DIR"
+printf '#!/bin/bash\nexit 0\n' > "$T/hook"; chmod +x "$T/hook"; export CLAIM_GATE_HOOK=$T/hook
+G="$ROOT/tools/claim-gate"
+printf '%s\n' '[L4] Plan: the bug is fixed when X. Done when tests pass.' | "$G" t >"$T/out" 2>&1
+check "Plan: spec with fixed/Done when: allowed" '[ $? -eq 0 ]'
+printf '%s\n' '## Plan' 'it will be fixed' '## Result' 'the bug is fixed' | "$G" t >"$T/out" 2>&1
+check "result after a ## Plan section: still refused" '[ $? -eq 2 ]'
+printf '%s\n' 'The bug is fixed.' | "$G" t >"$T/out" 2>&1
+check "plain result without evidence: refused" '[ $? -eq 2 ]'
+echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

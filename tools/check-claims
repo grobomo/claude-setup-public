@@ -327,6 +327,22 @@ def prepass(text):
     return "\n".join(keep), n
 
 
+def tagged_entry(quote, text):
+    """#4084: the N of the "(evidence N)" tag on the reply line(s) holding
+    QUOTE -> N, or None if no such line has a tag. Two lines with
+    different tags -> raise Refuse (ambiguous)."""
+    q, tags = norm(quote), set()
+    for l in text.splitlines():
+        if q and q in norm(l):
+            t = PRE_TAG.search(l)
+            if t:
+                tags.add(int(t.group(1)))
+    if len(tags) > 1:
+        raise Refuse("quote tagged with different evidence entries: %s"
+                     % quote.strip())
+    return tags.pop() if tags else None
+
+
 def public_host(host):
     """True if every address HOST resolves to is public."""
     try:
@@ -550,8 +566,16 @@ def check(text):
         return ["%d claims, the limit is %d: split the reply"
                 % (len(pairs), MAX_CLAIMS)], len(pairs), False
     reasons, unchecked = [], False
+    entries = evidence_entries(text)
     for claim, entry, quote in pairs:
         qc = '"%s" %s' % (quote.strip(), claim)  # #3745: quote, then claim
+        try:  # #4084: a tag names the entry; the model's pick is not used
+            i = tagged_entry(quote, text)
+        except Refuse as e:
+            reasons.append("%s: %s" % (qc, e))
+            continue
+        if i is not None and 1 <= i <= len(entries):
+            entry = entries[i - 1]  # a tag with no such entry: model's pick
         if not entry:
             reasons.append("no evidence entry: %s" % qc)
             continue

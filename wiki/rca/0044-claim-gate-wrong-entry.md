@@ -1,0 +1,25 @@
+# 0044: check-claims judged a true verbatim quote against the wrong evidence entry
+<!-- Index: RCA 0044: check-claims refuses true quotes (model picks the entry, "(evidence N)" unused); claim-gate counts a Plan: spec as a result || fixed by mapping the tag in code, Plan: exempt -->
+
+Found: #4084 (part of #1728), from the #3765 reply draft. Evidence below is from the card text and the code in tools/check-claims and tools/claim_gate.py.
+
+## Symptom
+A reply line tagged `(evidence 4)` was refused: the claim was judged against entry 7. Verdicts for the same reply flipped between tries. Separately, a `Plan:` spec comment ("fixed", "Done when") was asked for Evidence: it states what will be built, not a result.
+
+## Cause chain
+1. Why was a true quote refused? The second model call got entry 7, which does not hold the quote, and answered "no".
+2. Why entry 7? The first model call (the extractor) chose the entry per claim. It copies one from the Evidence list and may pick a neighbour; the reply's own `(evidence N)` tag was read only by the pure-quote prepass (#2252), which skips any line that is not only a quote plus tag.
+3. Why did the verdict flip between tries? Whether the extractor picked the right entry varied from run to run, and a "no" is never cached (a "yes" is). So the same reply was sometimes allowed and sometimes refused.
+4. Why did the verbatim pass not save it? It ran on the entry the model named, so the right entry was never searched.
+5. Why was a Plan: spec asked for evidence? TRIGGERS is a word list (fixed, done, works ...); only a How to test block (#1646) was exempt.
+
+## Why no test caught it
+Every test faked an extractor that named the right entry. No test had the model name a different entry than the tag, and none fed a Plan: spec to claim-gate.
+
+## Fix
+- check-claims: for each claim, the `(evidence N)` tag on the reply line holding its quote picks entry N in code; the model's pick is ignored. The verbatim pass and the verdict call then see only that pair. Two different tags on a quote's lines refuse; a tag with no such entry keeps the model's pick (old behaviour, so replies with a tag but no list still work).
+- claim_gate: a `Plan:` or `## Plan` spec (to the next `## `) is dropped before TRIGGERS, like How to test. Listed Evidence entries are still checked.
+- tests/test_check_claims_evidence_tag.sh covers both wrong-entry cases, the tag winning, and the Plan: exemption; three mutations each fail it.
+
+## Not done: measuring instability
+Repeating one reply 5 times needs live model calls; the worker has none that are safe to spend. The wrong-entry pick explains the observed flips; with the tag mapped in code the model is given one fixed pair, so the remaining variance is the verdict call alone. Options left if it still flips: majority of 3 verdict calls (3x cost on the slow path), or a yes-cache keyed by claim and the entry's file hash (already: a yes is cached by claim and evidence text). Measure on the first flip seen after this merge before adding either.
