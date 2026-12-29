@@ -34,3 +34,9 @@ The verdict call was run 5 times on each of 3 saved replies (a verbatim quote, a
 
 ## Follow-up: two tags on one line (#4114)
 Found live on 2026-12-29: an approve-pr CI quote was checked against entry 1 and refused. Cause: `tagged_entry()` used `PRE_TAG.search(line)`, which returns the first tag on the line, not the tag after the quote. On `A is "x1" (evidence 1). B is "y2" (evidence 2).` the quote "y2" mapped to 1. Why no test caught it: every test reply had one tag per line. Fix: on a line with several tags, the tag right after the quote counts (the text between the previous tag and it holds the quote); no tag after it is refused as ambiguous. One-tag lines keep the old behaviour. Tests: four new checks in tests/test_check_claims_evidence_tag.sh; a mutation back to first-tag-only fails them.
+
+## Follow-up: result words inside a Plan block (#4124)
+Gap: the #4084 Plan: exemption dropped the whole block, so "Plan: x. The bug is fixed." or a bare "Plan:" followed by "Fixed it. All 40 tests pass." was never checked.
+Why it shipped: the exemption was written to stop false refusals of real Plan comments ("fixed", "Done when"), and the gap was only noted in a code comment ("Known gap"). Why no test caught it: every Plan test put the result in a separate paragraph or section, none put one inside the block.
+Fix: tools/claim_gate.py plan_residue() keeps the block bounds but returns the sentences with an unguarded result word. Done when/Test(s)/Acceptance lines, quoted text and digit counts stay hidden. Three new refusal cases plus a real start-planner-run render() and the real Done when line (allowed) are in tests/test_check_claims_evidence_tag.sh; the old whole-block sub fails them.
+Limits: the modal rule is a heuristic ("will be fixed" passes, "it is fixed, will retest" is refused). Not measured: the count of newest #1728 Plan comments under old and new rule (the worker token cannot read the board repo).

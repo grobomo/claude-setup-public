@@ -40,6 +40,12 @@ printf '# Login\n# needs-input: %s\n%s a\n' "$L" "$T/bin/good" > "$R/wiki/queue/
 g add -A && g commit -qm long && g push -q origin HEAD:main && g fetch -q
 $Q plan 30 > "$T/l" 2>/dev/null; out=$($Q ask "$T/l" 2>&1)
 t "6 long TEXT: ask lines fit 38" 'grep -q "^#30: the run will ask:" <<< "$out" && ! grep -A4 "^#30: the run" <<< "$out" | awk "length>38{f=1} END{exit !f}"'
+# #4104: 87-char TEXT, last word must survive, lines fit 38
+L="paste the VPS target USER@HOST, the repo path on the VPS, then the deadman GitHub token"
+printf '# Login\n# needs-input: %s\n%s a\n' "$L" "$T/bin/good" > "$R/wiki/queue/30.steps"
+g add -A && g commit -qm l87 && g push -q origin HEAD:main && g fetch -q
+$Q plan 30 > "$T/l" 2>/dev/null; out=$($Q ask "$T/l" 2>&1)
+t "13 87-char TEXT: whole text, ends with token" '[ ${#L} = 87 ] && grep -q "GitHub token$" <<< "$out" && ! grep -A5 "^#30: the run" <<< "$out" | awk "length>38{f=1} END{exit !f}"'
 printf '# Login\n# needs-input:\n%s a\n' "$T/bin/good" > "$R/wiki/queue/30.steps"
 g add -A && g commit -qm empty && g push -q origin HEAD:main && g fetch -q
 $Q plan 30 > "$T/e" 2>/dev/null; out=$($Q ask "$T/e" 2>&1)
