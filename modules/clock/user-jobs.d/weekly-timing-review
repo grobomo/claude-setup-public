@@ -54,11 +54,15 @@ for v, s, adv, txt in rows[:3]:
         continue
     print("%s\t%s\t%s" % (s, v, txt.replace("\n", " | ")[:300] + " ## " + adv))
 PY
+unit() { case "$1" in ci-per-merge) echo "CI min";; merge-wait|reply-wait) echo "wait min";; worker-busy) echo "idle min";; clock-jobs) echo "p95 min";; *) echo min;; esac; }
 while IFS=$'\t' read -r s v rest; do
-  num=${rest%% ## *}; adv=${rest##* ## }
-  printf 'Slow spot: %s = %s (weekly timing review, #1728).\n\nMeasured: %s\n\nProposed speed-up: %s\n' "$s" "$v" "$num" "$adv" >"$T/body"
-  title="Speed up $s ($v)"
-  if [ -n "$board" ]; then $board "$title" "$T/body" || exit 1
-  else "$root/tools/board" add Queued "$title" -F "$T/body" --label worker-ok || exit 1; fi
+  num=${rest%% ## *}; adv=${rest##* ## }; u=$(unit "$s")
+  printf 'Slow spot: %s = %s %s (weekly timing review, #1728).\n\nMeasured: %s\n\nProposed speed-up: %s\n\nUnits differ per spot (CI min, wait min, idle min, p95 min): do not compare the top 3 by number.\n' "$s" "$v" "$u" "$num" "$adv" >"$T/body"
+  title="Speed up $s ($v $u)"
+  if [ -n "$board" ]; then $board "$title" "$T/body"; rc=$?
+  else "$root/tools/board" add Queued "$title" -F "$T/body" --label worker-ok; rc=$?; fi
+  # exit 3 = twin already on the board: skip this card only; other codes end the job
+  if [ "$rc" = 3 ]; then echo "already on the board: $title"; continue; fi
+  [ "$rc" = 0 ] || exit 1
 done <"$T/ranked"
 exit 0
