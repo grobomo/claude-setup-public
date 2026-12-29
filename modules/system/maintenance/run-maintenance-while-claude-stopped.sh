@@ -5,7 +5,8 @@
 # a result for the next Claude session, ends the pause, and reboots if
 # a newer kernel was installed. Plan: wiki/plans/maintenance-while-claude-stopped.md
 #
-# Usage (root, normally via a gsu run + systemd-run, see README):
+# Usage (root, normally started detached by start-maintenance-detached.sh,
+# so the gsu batch ends before this waits, ends Claude or reboots):
 #   run-maintenance-while-claude-stopped.sh JOB...
 #   JOB: updates | dev-tools | openscap   (run in the order given)
 # Jobs run ROOT-OWNED copies from JOBDIR (/usr/local/lib/claude-maint),
@@ -67,18 +68,19 @@ pause_workers() {  # stop-one switch per worker; remember the ones we wrote
   [ -z "$paused" ] || say "Paused workers:$paused"
 }
 resume_workers() { for w in $paused; do as_user rm -f "$SW/$w"; done; paused=""; }
-worker_pids() {  # pids of claude processes owned by a worker user
+worker_pids() {  # pids of claude processes owned by a worker user or the manager user
   for p in /proc/[0-9]*; do
     [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
+    [ "$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)" = daemon ] && continue
     o=$(stat -c %U "$p" 2>/dev/null) || continue
-    for w in $WORKERS; do [ "$o" = "$w" ] && echo "${p#/proc/}"; done
+    for w in $WORKERS $U; do [ "$o" = "$w" ] && echo "${p#/proc/}"; done
   done
 }
 end_workers() {  # grace, then TERM, then KILL
   g=0
   while [ "$g" -lt "${WORKER_GRACE:-120}" ] && [ -n "$(worker_pids)" ]; do g=$((g + 1)); sleep 1; done
   pids=$(worker_pids)
-  [ -z "$pids" ] || { say "Ending worker claude after ${WORKER_GRACE:-120}s: $pids"
+  [ -z "$pids" ] || { say "Ending worker and manager claude after ${WORKER_GRACE:-120}s: $pids"
     # shellcheck disable=SC2086
     kill -TERM $pids 2>/dev/null
     g=0; while [ "$g" -lt "${WORKER_KILL_WAIT:-15}" ] && [ -n "$(worker_pids)" ]; do g=$((g + 1)); sleep 1; done
@@ -102,6 +104,10 @@ claude_running() {
   return 1
 }
 trap 'resume_workers' EXIT INT TERM
+# The manager's own claude is a claude process too (#4087 review): keep the
+# watchdog from restarting it (PAUSE, expires after 60 min), then end it with
+# the same grace, TERM and KILL as the workers.
+as_user touch "$ST/PAUSE"
 pause_workers; end_workers
 w=0
 until flock -n "$LOCK" true 2>/dev/null && ! claude_running; do

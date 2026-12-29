@@ -31,9 +31,10 @@ just starts a gsu run. Plan:
    (root-owned copies in /usr/local/lib/claude-maint)
 2. Schedule the run, e.g.:
    `sudo systemd-run --unit=claude-maint --on-active=90s /usr/local/lib/claude-maint/run-maintenance-while-claude-stopped.sh updates dev-tools openscap`
+   In a gsu batch (approval queue) use the pinned `start-maintenance-detached.sh JOB...`: it does the same and returns, so the batch ends before the runner waits, ends Claude or reboots (#4087).
 3. Claude writes a handoff, touches `~/.local/state/claude-setup/PAUSE`
    and exits.
-4. The runner first pauses the local workers (`STOP-ONE/claude2..4`, #4087): a running worker gets 120 s, then TERM, then KILL; the switches it wrote are removed at the end, also on abort. Then it waits (max 10 min) until no Claude holds the lock, runs
+4. The runner first touches PAUSE and pauses the local workers (`STOP-ONE/claude2..4`, #4087): a running worker claude or the manager's own claude gets 120 s, then TERM, then KILL; the switches it wrote are removed at the end, also on abort. Then it waits (max 10 min) until no Claude holds the lock, runs
    the jobs, writes `~/.local/state/claude-setup/maintenance-result.md`,
    removes PAUSE, and reboots if a newer kernel was installed.
 5. The watchdog starts Claude again; it reads the result.
