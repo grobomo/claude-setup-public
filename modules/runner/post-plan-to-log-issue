@@ -12,6 +12,10 @@ bad JSON or no key N: create issue M with gh, save the map (0600,
 temp file + rename), say 'Plan log: #M' on the P0 once. Then post FILE
 on #M; that post's exit code and stderr pass through unchanged.
 A failed issue create exits 1 and posts nothing.
+Bare mentions (#3920): each @login outside code spans and fences
+(the regexes of `secretary say`) is wrapped in backticks in a temp
+copy, so the post notifies nobody and is not refused; the caller's
+file is never changed; no mention: FILE itself is posted.
 Test hooks: PLAN_LOG_GH (gh), PLAN_LOG_SAY_CMD (secretary say).
 """
 import json
@@ -56,6 +60,22 @@ def save(path, data):
     except BaseException:
         os.unlink(tmp)
         raise
+
+
+# Same as tools/secretary MENTION_RX and CODE_RX (#274).
+MENTION_RX = re.compile(
+    r"(?<![\w/.@-])@([A-Za-z0-9][A-Za-z0-9-]*(?:/[\w.-]+)?)")
+CODE_RX = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+
+
+def escape_mentions(text):
+    out, pos = [], 0
+    for c in CODE_RX.finditer(text):
+        out.append(MENTION_RX.sub(r"`@\1`", text[pos:c.start()]))
+        out.append(c.group(0))
+        pos = c.end()
+    out.append(MENTION_RX.sub(r"`@\1`", text[pos:]))
+    return "".join(out)
 
 
 def say(args):
@@ -107,7 +127,21 @@ def main(argv):
             say(["--as", speaker, ref, "-F", note.name])
         finally:
             os.unlink(note.name)
-    return say(["--as", speaker, f"{prefix}#{m}", "-F", path]).returncode
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    safe = escape_mentions(text)
+    if safe == text:
+        return say(["--as", speaker, f"{prefix}#{m}", "-F",
+                    path]).returncode
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
+                                      encoding="utf-8")
+    try:
+        tmp.write(safe)
+        tmp.close()
+        return say(["--as", speaker, f"{prefix}#{m}", "-F",
+                    tmp.name]).returncode
+    finally:
+        os.unlink(tmp.name)
 
 
 if __name__ == "__main__":
