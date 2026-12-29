@@ -27,7 +27,10 @@ a reply line that is a whole copy of a line in its evidence, 10+ chars
 after a bullet and "(evidence N)" are stripped (#2101). Before the model runs, code drops each reply line that is only
 such a quote plus "(evidence N)", when the quote is word for word in
 entry N of the Evidence:/Sources: lines; the extractor never sees it, so
-it cannot reword it (#2252).
+it cannot reword it (#2252). A claim whose quote is only a
+"PATH:LINE says: "TEXT"" span, tagged to that PATH:LINE entry, with TEXT
+(20+ chars) on that line's row of the window, passes in code too
+(#4133); neighbour rows, other lines or extra words go to the model.
 
 Evidence entry kinds: OWNER/REPO#N (gh), an Actions run URL of a known
 repo (the failed-job log, through gh run view --log-failed, #3378; known =
@@ -299,6 +302,30 @@ def verbatim(quote, evidence, text=""):
     if m and quote_ok(m.group(1), evidence):
         return True
     return whole_line_copy(quote, evidence, text)
+
+
+# #4133: the planner form PATH:LINE says: "TEXT", checked in code
+# against the row of that line in the loaded window.
+SAYS = re.compile(
+    r'\s*(?:[-*+]\s*)?`?([^\s`]+:\d+)`?\s+says:\s*'
+    r'["\u201c]([^"\u201c\u201d]+)["\u201d]'
+    r'\s*(?:\(evidence\s*\d+\))?\s*\.?\s*')
+
+
+def says_ok(quote, entry, evidence):
+    """True if QUOTE is only a PATH:LINE says: "TEXT" span, PATH:LINE is
+    ENTRY, and TEXT (MIN_PART+ chars) is on the row of that line in
+    EVIDENCE (a path:line window: rows "N: text"). No neighbour row."""
+    m = SAYS.fullmatch(quote)
+    lm = re.fullmatch(r".+?:(\d+)", entry)
+    if not m or not lm or m.group(1) != entry:
+        return False
+    t = norm(m.group(2))
+    if len(t) < MIN_PART:
+        return False
+    pre = lm.group(1) + ": "
+    return any(l.startswith(pre) and t in norm(l[len(pre):])
+               for l in evidence.splitlines())
 
 
 PRE_TAG = re.compile(r'\(evidence\s*(\d+)\)')
@@ -600,7 +627,8 @@ def check(text):
         except Refuse as e:
             reasons.append("%s: %s (%s)" % (qc, e, entry))
             continue
-        if verbatim(quote, ev, text):  # copied from the evidence: no model call
+        if verbatim(quote, ev, text) or says_ok(quote, entry, ev):
+            # copied from the evidence: no model call (#4133: or a says span)
             VERBATIM += 1
             continue
         if unchecked:  # the model failed twice already: do not wait again

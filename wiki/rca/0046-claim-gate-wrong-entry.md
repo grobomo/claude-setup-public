@@ -40,3 +40,6 @@ Gap: the #4084 Plan: exemption dropped the whole block, so "Plan: x. The bug is 
 Why it shipped: the exemption was written to stop false refusals of real Plan comments ("fixed", "Done when"), and the gap was only noted in a code comment ("Known gap"). Why no test caught it: every Plan test put the result in a separate paragraph or section, none put one inside the block.
 Fix: tools/claim_gate.py plan_residue() keeps the block bounds but returns the sentences with an unguarded result word. Done when/Test(s)/Acceptance lines, quoted text and digit counts stay hidden. Three new refusal cases plus a real start-planner-run render() and the real Done when line (allowed) are in tests/test_check_claims_evidence_tag.sh; the old whole-block sub fails them.
 Limits: the modal rule is a heuristic ("will be fixed" passes, "it is fixed, will retest" is refused). Not measured: the count of newest #1728 Plan comments under old and new rule (the worker token cannot read the board repo).
+
+## Follow-up: says quotes decided in code (#4133)
+Gap: a true PATH:LINE says: "TEXT" quote still took a verdict call that could refuse it. Fix: says_ok() in tools/check-claims (decision 0286). Test case: the "two says spans" cases in tests/test_check_claims_verbatim.sh; run-mutation removing the check fails them.
