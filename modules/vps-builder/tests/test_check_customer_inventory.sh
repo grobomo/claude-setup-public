@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests check-customer-inventory (#3788) with stub inventory JSON.
-# shellcheck disable=SC2034,SC2016
+# shellcheck disable=SC2034,SC2016,SC2088
 HERE=$(cd "$(dirname "$0")/.." && pwd); S=$HERE/check-customer-inventory
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
