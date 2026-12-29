@@ -174,7 +174,7 @@ br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
 # the missing .service only. One log line per restored unit. Runs
 # every tick, before the "nothing new" exit.
 restore_orphan_paths() {
-  local idir=modules/claude/gsu-run p n i b rt='' hit=''
+  local idir=modules/claude/gsu-run p n i b rt='' hit='' fixed=''
   for p in "$UNIT_DIR"/*.path; do
     [ -e "$p" ] || continue
     n=${p##*/}; n=${n%.path}
@@ -194,10 +194,20 @@ restore_orphan_paths() {
     if [ -f "$b" ] && cp "$b" "$UNIT_DIR/$n.service.tmp" &&
        mv "$UNIT_DIR/$n.service.tmp" "$UNIT_DIR/$n.service"; then
       log "restored missing $n.service for $n.path"; hit=1
+      fixed="$fixed $n"
     else log "WARN $n.path has no $n.service and no installer renders it"; fi
   done
   [ -z "$rt" ] || { rm -rf "$rt"; trap - RETURN; }
   [ -z "$hit" ] || sc daemon-reload
+  # dl-9ffba18e, #1728 (RCA 0047 option A): a failed .path does not
+  # watch again until restarted (systemd.path(5)). Restart only the
+  # units repaired here: restarting every failed .path would hide a
+  # trigger-limit loop.
+  for n in $fixed; do
+    sc reset-failed "$n.path"; sc start "$n.path" \
+      && log "restarted $n.path after restoring $n.service" \
+      || log "WARN could not start $n.path"
+  done
   return 0
 }
 restore_orphan_paths
