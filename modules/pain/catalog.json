@@ -104,6 +104,7 @@
   "0057": {"kind": "bad_post", "fixes_cause": "n"},
   "0058": {"kind": "tool_crash", "fixes_cause": "n"},
   "0059": {"kind": "tool_crash", "fixes_cause": "n"},
+  "0060": {"kind": "bad_post", "fixes_cause": "n"},
   "0063": {"kind": "tool_crash", "fixes_cause": "n"}
  }
 }

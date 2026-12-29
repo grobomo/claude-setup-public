@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests for a lone "stat" fence in How to test (#4139).
 # Run: bash tests/test_grade_worker_pr_stat_fence.sh [GRADER]
+. "$(dirname "$0")/lib/hermetic-header.sh"
 cd "$(dirname "$0")/.." || exit 1
 X=$(readlink -f "${1:-tools/grade-worker-pr}")
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
