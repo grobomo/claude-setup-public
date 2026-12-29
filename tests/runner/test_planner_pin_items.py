@@ -36,9 +36,9 @@ def card(n, labels, status="Queued"):
 
 
 ITEMS = [{"step": "S1", "title": "first thing", "files": ["a"],
-          "accept": "x"},
+          "problem": "p", "found": "f", "approach": "a", "accept": "x"},
          {"step": "S2", "title": "second thing", "files": ["b"],
-          "accept": "y"}]
+          "problem": "p", "found": "f", "approach": "a", "accept": "y"}]
 
 
 def tagged(n, k=2):
@@ -209,7 +209,7 @@ class PinItems(unittest.TestCase):
 
     def test_three_tags_two_missing_two_keep(self):  # #3656
         items = tagged(20) + [{"step": "S3", "title": "third thing",
-                               "files": ["c"], "accept": "z",
+                               "files": ["c"], "problem": "p", "found": "f", "approach": "a", "accept": "z",
                                "pin_of": 20}]
         out = self.tick([card(20, ["worker-ok"], "Now")], items=items)
         self.assertEqual(len(self.pin_lines(out)), 2, out)

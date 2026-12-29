@@ -22,7 +22,7 @@ def load():
 
 def item(step, title, bleed):
     return {"step": step, "title": title, "files": ["a/" + step],
-            "accept": "Done when " + step, "bleed": bleed}
+            "problem": "p", "found": "f", "approach": "a", "accept": "Done when " + step, "bleed": bleed}
 
 
 class NoBleedText(unittest.TestCase):
