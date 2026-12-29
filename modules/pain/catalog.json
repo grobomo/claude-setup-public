@@ -90,6 +90,7 @@
   "0045": {"kind": "producer_stale", "fixes_cause": "n"},
   "0049": {"kind": "scenario_red", "fixes_cause": "n"},
   "0051": {"kind": "guard_refused", "fixes_cause": "n"},
-  "0046": {"kind": "bad_post", "fixes_cause": "y"}
+  "0046": {"kind": "bad_post", "fixes_cause": "y"},
+  "0053": {"kind": "planner_starved", "fixes_cause": "n"}
  }
 }
