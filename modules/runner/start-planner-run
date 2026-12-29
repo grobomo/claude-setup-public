@@ -54,6 +54,7 @@ import os
 import re
 import shlex
 import subprocess
+import signal
 import sys
 import tempfile
 import time
@@ -80,9 +81,11 @@ SHORT_TIMEOUT_S = int(os.environ.get("PLANNER_SHORT_TIMEOUT_S") or 60)
 CARDS_TIMEOUT_S = SHORT_TIMEOUT_S  # #3399: per try; 2 tries at most
 # #3367: one reword call after a gate refusal
 REVISE_TIMEOUT_S = int(os.environ.get("PLANNER_REVISE_TIMEOUT_S") or 300)
-# #3730: the post step has its own timeout, capped by the time left in
-# the run (post_budget_s)
+# #3730: the post step's slot in the budget sum below. #4119: the post
+# itself waits for the time left less the steps after it
+# (post_budget_s); PLANNER_POST_TIMEOUT_S (tests) also caps it.
 POST_TIMEOUT_S = int(os.environ.get("PLANNER_POST_TIMEOUT_S") or 60)
+POST_CAP_S = int(os.environ.get("PLANNER_POST_TIMEOUT_S") or 0) or None
 TICK_BUDGET_S = 2040  # #3507: RuntimeMaxSec 2100 less 60 s
 RUN_BUDGET_S = int(os.environ.get("PLANNER_RUN_BUDGET_S") or TICK_BUDGET_S)
 RUN_START = time.monotonic()
@@ -976,6 +979,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
         # #3610: not a crash: keep the drafts, name the step, exit 0
         res.update(result=e.result, why=res["why"] + e.why)
         if e.path and not dry:  # #4100: the next run reposts it
+            # (#4119: a repost timeout clears e.path, so no loop)
             write_atomic(os.path.join(state_dir, KEPT_MARK), e.path)
         print(f"{e.why}; drafts kept in {state_dir}")
         return 0
@@ -1007,7 +1011,13 @@ def repost_kept(p0, state_dir, res, now):
     if not os.path.isfile(path):
         return False
     print(f"reposting the kept draft {path}")
-    code, err = post_file(p0, path)
+    try:  # #4119: no draft this run, so the post gets all time left
+        code, err = post_file(p0, path)
+    except StepTimeout as e:
+        # #4119: the second timeout of this file: drop it, no new mark
+        e.result, e.path = "repost-timeout", None
+        e.why = f"kept draft dropped: {e.why}"
+        raise
     if code == 2 and GATE_REFUSED in err:
         res.update(result="refused", why="kept draft refused: "
                    + "; ".join(refused_lines(err))[:300])
@@ -1141,7 +1151,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     # #3367: keep every draft in STATE_DIR before posting; never unlink
     draft = os.path.join(state_dir, "planner-last-draft.md")
     write_atomic(draft, text)
-    code, err = post_file(p0, draft)
+    code, err = post_file(p0, draft, RESERVE_FIRST_POST_S)
     if code == 2 and GATE_REFUSED in err:
         refused = refused_lines(err)
         # #3627: a reason quoting the How-to-read line drops that
@@ -1174,7 +1184,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             return 0
         draft = os.path.join(state_dir, "planner-last-draft-2.md")
         write_atomic(draft, text2)
-        code, err = post_file(p0, draft)
+        code, err = post_file(p0, draft, RESERVE_SECOND_POST_S)
         if code == 2 and GATE_REFUSED in err:
             # #3453: the reworded text was refused naming a card: drop
             # it from the original items and post the rest
@@ -1223,11 +1233,11 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     return 0
 
 
-def post_file(p0, path):
+def post_file(p0, path, reserve=0):
     """#3367: one post through the secretary; (exit code, stderr).
     #3457: refused for an open ask on the issue: repeat its marker
     as the last line and post once more (as #786 in the reflection)."""
-    code, err = post_once(p0, path)
+    code, err = post_once(p0, path, reserve)
     if code == 0 or HIDE not in " ".join(err.split()):
         return code, err
     m = open_marker(p0)
@@ -1236,27 +1246,58 @@ def post_file(p0, path):
         return code, err
     with open(path, "a", encoding="utf-8") as f:
         f.write(f"\n{m}\n")
-    return post_once(p0, path)
+    return post_once(p0, path, reserve)
 
 
-def post_budget_s():
-    """#3730: POST_TIMEOUT_S, capped by the time left in the run."""
-    left = RUN_BUDGET_S - (time.monotonic() - RUN_START)
-    return max(1, min(POST_TIMEOUT_S, int(left)))
+# #4119: what a post must leave for the steps that may follow it
+RESERVE_FIRST_POST_S = REVISE_TIMEOUT_S + POST_TIMEOUT_S  # revise, post 2
+RESERVE_SECOND_POST_S = POST_TIMEOUT_S  # post 3 (#3453)
 
 
-def post_once(p0, path):
-    post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
-    cap = post_budget_s()
+def post_budget_s(reserve=0):
+    """#4119 (RCA 0053 chain A): one tick deadline shared by the steps.
+    A post waits for the time left less RESERVE s for the steps after
+    it, but at least POST_TIMEOUT_S (its slot in the budget assert) when
+    that much is left; PLANNER_POST_TIMEOUT_S (tests) caps it."""
+    left = int(RUN_BUDGET_S - (time.monotonic() - RUN_START))
+    cap = max(min(POST_TIMEOUT_S, left), left - reserve)
+    if POST_CAP_S:
+        cap = min(cap, POST_CAP_S)
+    return max(1, cap)
+
+
+def run_group(argv, timeout, extra_env=None):
+    """#4119: run argv in its own process group; on timeout kill the
+    whole group. subprocess.run kills only the direct child, and a
+    grandchild holding the pipes makes it wait past the timeout."""
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True,
+                         start_new_session=True,
+                         env={**os.environ, **(extra_env or {})})
     try:
-        p = subprocess.run(shlex.split(post) + ["--as", SPEAKER, f"#{p0}",
-                           "-F", path], capture_output=True, text=True,
-                           timeout=cap)
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.communicate()
+        raise
+    return p.returncode, out, err
+
+
+def post_once(p0, path, reserve=0):
+    post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
+    cap = post_budget_s(reserve)
+    try:  # #4119: CHECK_CLAIMS_POSTER names this poster in flow-claims
+        code, out, err = run_group(
+            shlex.split(post) + ["--as", SPEAKER, f"#{p0}", "-F", path],
+            cap, {"CHECK_CLAIMS_POSTER": SPEAKER})
     except subprocess.TimeoutExpired:
         st = StepTimeout("post-timeout", f"post timed out after {cap} s")
         st.path = path
         raise st
-    return p.returncode, p.stderr + p.stdout
+    return code, err + out
 
 
 def open_marker(p0):
