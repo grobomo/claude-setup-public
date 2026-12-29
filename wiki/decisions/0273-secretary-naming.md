@@ -1,5 +1,6 @@
 # Decision 0273: the manager's secretary, not "Claude", as a role
 <!-- Index: Decision 0273: secretary naming || say "the manager's secretary", not "Claude", for a role (#3988) -->
+Topics: comms-app
 
 Status: accepted (user chat, part of #1728)
 
