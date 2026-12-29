@@ -66,11 +66,39 @@ check("P0 set: card and part get 450", z[450] == "450" and z[7] == "450")
 check("P0 set: non-P0 worker card is off", z[8] == "off")
 check("P0 set: Queued part has no chip", z[9] == "")
 
+# #3949: a pinned worker's Now card says "assigned to #N"
+pins = {"claude3": "77"}
+check("pin, P0 set: pin chip", chip(iss(8), 450, "Now", "claude3", pins) == "pin:77")
+check("pin, no P0: pin chip", chip(iss(8), None, "Now", "claude3", pins) == "pin:77")
+check("other worker: old rule", chip(iss(7), 450, "Now", "claude2", pins) == "off")
+check("pin, not Now: no chip", chip(iss(8), 450, "Queued", "claude3", pins) == "")
+os.makedirs(os.path.join(st, "PIN"))
+check("no pin files: none", app.worker_pins() == {})
+with open(os.path.join(st, "PIN", "claude3"), "w") as f:
+    f.write("#77\n")
+with open(os.path.join(st, "PIN", "claude2"), "w") as f:
+    f.write("soon\n")
+check("pin file read, bad one ignored", app.worker_pins() == {"claude3": "77"})
+z = zs()
+check("issue_list: pinned card gets pin:77", z[8] == "pin:77")
+check("issue_list: bad pin keeps old rule", z[7] == "450")
+os.makedirs(os.path.join(st, "PIN-UNTIL"))
+with open(os.path.join(st, "PIN-UNTIL", "claude3"), "w") as f:
+    f.write("1798515600\n")  # 2026-12-29 03:40 UTC = 21:40 Central
+check("until file adds Central time", app.worker_pins() == {"claude3": "77@21:40"})
+with open(os.path.join(st, "PIN-UNTIL", "claude3"), "w") as f:
+    f.write("later\n")
+check("bad until file: chip without time", app.worker_pins() == {"claude3": "77"})
+os.remove(os.path.join(st, "PIN", "claude3"))
+check("pin cleared: old off chip back", zs()[8] == "off")
+
 # client text: chips, red style, banner count
 src = open(SRC, encoding="utf-8").read()
 check("row draws P0 chip instead of P", "p0chip(li,i)" in src and "\"P0 #\"+z" in src and "z==\"off\"" in src)
 check("'not on P0' chip text", '"not on P0"' in src)
 check("banner counts workers", '" workers on P0"' in src and "p0cnt()" in src)
 check("chip CSS uses tokens", re.search(r"\.p0c\{[^}]*var\(--stop\)[^}]*var\(--on-accent\)", src) is not None)
+check("assigned chip text", '"assigned to #"+a[0]' in src and '" until "' in src)
+check("assigned chip calm tokens", re.search(r"\.asg\{[^}]*var\(--chipon\)[^}]*var\(--fg\)", src) is not None)
 print("failed", fails)
 sys.exit(1 if fails else 0)
