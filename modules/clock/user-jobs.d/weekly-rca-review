@@ -1,0 +1,14 @@
+#!/bin/bash
+# Clock user job (#4025, part of #1728): on Tuesday, review the RCAs for missing checks (one Parked card per recommendation).
+# jobs.py has no weekday option, so the job runs daily and exits 0 unless it is Tuesday. The review is slow, so it starts as a transient user unit and this job returns at once. tools/run-rca-review files the cards and keeps a hash per RCA.
+# Env (tests): WRR_DOW (weekday 1-7), SYSTEMD_RUN.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+[ "${WRR_DOW:-$(date +%u)}" = 2 ] || { echo "weekly-rca-review: not Tuesday"; exit 0; }
+mkdir -p "$HOME/.cache"
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+  --no-block --unit=weekly-rca-review --setenv=PATH \
+  --working-directory="$r" \
+  /usr/bin/flock -n "$HOME/.cache/weekly-rca-review.lock" \
+  /bin/bash "$r/tools/run-rca-review"
