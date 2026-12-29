@@ -22,17 +22,18 @@ for h in HEADS:
         fails.append("no heading " + h)
 if "#1728" not in lines[0] or "NP" not in lines[0]:
     fails.append("first line must name card NP and #1728")
-# #3366: Steps keep the manager's Plan-turn order (delegate dl-7e31d54e).
+# #3366, #3828: Steps keep the manager's order: goal, cause, options, smallest step.
 # Each entry: (words the step must hold, feed rows and files it keeps).
 ORDER = [
-    ("newest user words", ["delegate.jsonl", "pain-NAME", "case-NAME",
-                           "unit-U", "ci-WORKFLOW"]),
-    ("Check main", ["Grep and Glob", "Quote the line"]),
-    ("plan step", ["plan-N", "rebuild-master-plan.md",
-                   "rebuild-phase-*.md", "MEMORY.md", "CLAUDE.md",
-                   "wiki/worker-notes.md"]),
-    ("open PRs", ["card-N", "cards on the same files"]),
-    ("Pick and order", ["Choosing work", "Card format"]),
+    ("goal", ["newest user words", "delegate"]),
+    ("cause", ["pain-NAME", "case-NAME", "unit-U", "ci-WORKFLOW",
+               "card history", "lessons", "decisions", "path:line"]),
+    ("options", ["plan-N", "rebuild-master-plan.md",
+                 "rebuild-phase-*.md", "MEMORY.md", "CLAUDE.md",
+                 "wiki/worker-notes.md", "Grep and Glob"]),
+    ("smallest step", ["mutation", "unknowns"]),
+    ("open work", ["card-N", "cards on the same files",
+                   "Choosing work", "Card format"]),
     ("checks before posting", []),
 ]
 i = lines.index("## Steps")

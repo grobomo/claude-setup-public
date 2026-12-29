@@ -311,6 +311,7 @@ def keep_timer_named(title):
 sys.path.insert(0, HERE)
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
+import ci_state  # noqa: E402  #3942: shared CI-state reader
 from tail_error import error_tail  # noqa: E402  (#2068)
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
@@ -1203,7 +1204,7 @@ def pr_meta(p):
     bad = ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE")
     red = bool(p.get("red")) or any(
         (c.get("conclusion") or c.get("state")) in bad
-        for c in p.get("statusCheckRollup") or [] if isinstance(c, dict))
+        for c in ci_state.runs(p))
     return card, red
 
 
@@ -1314,7 +1315,7 @@ def open_flags():
 
 def open_reminders():
     """#3894: card numbers with an open secretary reminder (kind reminder,
-    status waiting). The card waits for that date: route, borrow and
+    status waiting) on the board repo. The card waits for that date: route, borrow and
     overflow never start it. A missing or unreadable DB: none."""
     db = env("ROUTE_SECRETARY_DB", os.path.join(STATE, "secretary.db"))
     if not os.path.exists(db):
@@ -1322,9 +1323,14 @@ def open_reminders():
     try:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
         try:
-            return {n for (n,) in c.execute(
-                "SELECT issue FROM items WHERE kind='reminder' AND status='waiting'")
-                if isinstance(n, int)}
+            q = "SELECT issue FROM items WHERE kind='reminder' AND status='waiting'"
+            args = ()
+            board = board_env("REPO")
+            cols = [r[1] for r in c.execute("PRAGMA table_info(items)")]
+            if board and "repo" in cols:  # #3938: same number in another repo is not this card
+                q += " AND (repo IS NULL OR repo='' OR repo=?)"
+                args = (board,)
+            return {n for (n,) in c.execute(q, args) if isinstance(n, int)}
         finally:
             c.close()
     except sqlite3.Error as e:
@@ -3049,7 +3055,11 @@ class Router:
             run_ok = state == "running" and (self.remote_alive(worker, card, pid, st) if h
                                              else alive(pid, st))
             if run_ok:
-                self.act("status", card, worker)  # keep the Now line fresh
+                try:
+                    self.act("status", card, worker)  # keep the Now line fresh
+                except subprocess.TimeoutExpired:  # #3937: skip this route only
+                    say(card, worker, "status TimeoutExpired; route kept")
+                    continue
                 if x is not None and str(x.get("agent") or "").lower() != worker.lower():
                     self.fix_agent(card, worker)
             moved = False

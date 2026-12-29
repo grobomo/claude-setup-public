@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""lint-ci-state-helper: refuse a raw loop over statusCheckRollup (#3942).
+
+Every gate reads a PR's checks through tools/ci_state.py (runs(pr) or
+newest_runs(rows)), so the "newest run of a name wins" rule lives in
+one place (#1781, #3931). This lint flags any other line that loops
+over the rollup: `for X in ...statusCheckRollup...` (a for statement
+or a comprehension) without ci_state / newest_runs around it.
+Limit: it reads one line at a time, so a loop whose `for` and the
+field name sit on different lines is not seen.
+Usage: lint-ci-state-helper [FILE...]  (default: every file under
+tools/ and modules/ that names the field). Prints FILE:LINE: TEXT per
+hit and exits 1 if any; 0 and "ok" otherwise.
+"""
+import os
+import re
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKIP = {os.path.join("tools", "ci_state.py"),
+        os.path.join("tools", "lint-ci-state-helper")}
+LOOP = re.compile(r"\bfor\b.*?\bin\b(.*statusCheckRollup.*)")
+OK = re.compile(r"\bci_state\.|\bnewest_runs\(")
+
+
+def files():
+    for top in ("tools", "modules"):
+        for root, dirs, names in os.walk(os.path.join(REPO, top)):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+            for n in names:
+                p = os.path.join(root, n)
+                if os.path.relpath(p, REPO) in SKIP:
+                    continue
+                try:
+                    with open(p, encoding="utf-8", errors="replace") as f:
+                        if "statusCheckRollup" in f.read():
+                            yield p
+                except OSError:
+                    continue
+
+
+def hits(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError as e:
+        return [(0, f"unreadable: {e}")]
+    out = []
+    for i, ln in enumerate(lines, 1):
+        code = ln.split("#", 1)[0] if ln.lstrip().startswith("#") else ln
+        m = LOOP.search(code)
+        if m and not OK.search(m.group(1)):
+            out.append((i, ln.strip()))
+    return out
+
+
+def main(argv):
+    bad = 0
+    for p in argv or sorted(files()):
+        for i, text in hits(p):
+            bad += 1
+            print(f"{os.path.relpath(p, REPO)}:{i}: raw loop over"
+                  f" statusCheckRollup, use ci_state.runs(pr): {text}")
+    if bad:
+        return 1
+    print("ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

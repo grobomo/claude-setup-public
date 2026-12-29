@@ -18,7 +18,7 @@ reflection is optional work, the weekly limit goes to the board first.
 Exit 0 ok, 2 error.
 Plan: wiki/plans/daily-reflection.md
 """
-import collections, datetime, glob, json, os, re, shlex, shutil, subprocess, sys
+import collections, datetime, glob, importlib.util, json, os, re, shlex, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
@@ -78,6 +78,15 @@ PROPOSALS = (
     "(time, tokens, risk), benefit, and a test that shows within "
     "a week whether it worked. No change that weakens a security "
     "boundary. " + WIDTH)
+
+
+def _retro():
+    """retro_inputs.py (#3936), loaded by path: -I has no sys.path."""
+    spec = importlib.util.spec_from_file_location(
+        "retro_inputs", os.path.join(HERE, "retro_inputs.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 def run(cmd, **kw):
@@ -228,6 +237,25 @@ def stage(model, prompt, out, turns, budget, runner=run):
     return d["result"], float(d.get("total_cost_usd") or 0)
 
 
+def retro(out, now, runner=run):
+    """#3936: the user's six retro questions -> out/retro.md.
+    Returns the cost. A failed model call gives "no data" answers."""
+    ri = _retro()
+    day = (now - datetime.timedelta(days=1)).strftime("%F")
+    files = ri.gather_retro(out, day, HOOKLOG)
+    cost = [0.0]
+
+    def ask(p):
+        try:
+            text, c = stage("sonnet", p, out, 12, 0.4, runner)
+        except RuntimeError:
+            return ""
+        cost[0] += c
+        return text
+    write(out, "retro.md", ri.answer(files, ask))
+    return cost[0]
+
+
 def main(argv, runner=run, now=None):
     args = list(argv)
     opts = {"--days": "1", "--out": None}
@@ -256,8 +284,11 @@ def main(argv, runner=run, now=None):
     try:
         commit = gather(args[0], int(opts["--days"]), out, now,
                         runner)
-        pat, c2 = stage("sonnet", PATTERNS, out, 25, 1, runner)
+        # Caps 0.6 + 0.4 keep the Sonnet column inside its $1 cap
+        # (tools/report-reflection-cost).
+        pat, c2 = stage("sonnet", PATTERNS, out, 25, 0.6, runner)
         write(out, "patterns.md", pat)
+        c2 += retro(out, now, runner)
         pro, c3 = stage("opus", PROPOSALS, out, 25, 2, runner)
         write(out, "proposals.md", pro)
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:

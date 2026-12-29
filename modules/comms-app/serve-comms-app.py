@@ -2075,7 +2075,7 @@ AUDIT_PAGE = 50
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
-    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
+    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
@@ -4438,11 +4438,43 @@ def now_workers():
 GROUP_RANK = {NEEDS_APPROVAL: 0, NEEDS_DECISION: 1}  # approval first
 
 
-def p0_chip(i, card, status, worker):
+def worker_pins():
+    """#3949: {worker: "N" or "N@HH:MM"} from STATE/PIN/WORKER (the
+    card number, tools/pin-worker; read as tools/route-cards-to-workers
+    does) and STATE/PIN-UNTIL/WORKER (epoch seconds, #3950; shown in
+    America/Chicago). A file that is not a number is ignored."""
+    out, d = {}, os.path.join(STATE, "PIN")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return out
+    for w in names:
+        try:
+            with open(os.path.join(d, w), encoding="utf-8") as f:
+                n = int(f.read().strip().lstrip("#"))
+        except (OSError, ValueError):
+            continue
+        out[w] = str(n)
+        try:
+            with open(os.path.join(STATE, "PIN-UNTIL", w), encoding="utf-8") as f:
+                t = int(f.read().strip())
+            from zoneinfo import ZoneInfo
+            z = ZoneInfo("America/Chicago")
+            out[w] += "@" + datetime.datetime.fromtimestamp(t, z).strftime("%H:%M")
+        except Exception:  # noqa: BLE001 - no end time: chip without it
+            pass
+    return out
+
+
+def p0_chip(i, card, status, worker, pins=None):
     """#544: the P0 chip of a Now card while STATE/P0 names card:
     "N" = the card is N or labelled p0-of-N (red "P0 #N"); "off" = a
     worker sits on a card that is not part of the P0 (red "not on
-    P0"); "" = no chip. No P0, or not a Now card: ""."""
+    P0"); "" = no chip. No P0, or not a Now card: "".
+    #3949: a pinned worker (pins from worker_pins) gets "pin:N" or
+    "pin:N@HH:MM" ("assigned to #N"), with or without a P0."""
+    if status == "Now" and worker and worker in (pins or {}):
+        return "pin:" + pins[worker]
     if card is None or status != "Now":
         return ""
     names = [lb.get("name") for lb in i.get("labels", [])]
@@ -4486,6 +4518,7 @@ def issue_list(fresh=False, done=False):
     p0 = p0_read()
     p0c = p0["card"] if p0 else None
     who = now_workers()
+    pins = worker_pins()  # #3949
     routes = heartbeat_routes()  # #650
     blocks = status_blocks() if routes or who else []
     asks, issues = github_lists(fresh)
@@ -4505,7 +4538,7 @@ def issue_list(fresh=False, done=False):
                      "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", "")) if s == "Now" else "",  # #265, #650
-                     "z": p0_chip(i, p0c, s, who.get(i["number"], "")),  # #544
+                     "z": p0_chip(i, p0c, s, who.get(i["number"], ""), pins),  # #544, #3949
                      "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
@@ -5460,7 +5493,7 @@ ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--
 /* #963: a long unbroken word in a title must wrap, not push the pin off the right edge */#nowl li>span:not([class]),#pins li>span:not([class]),#list li>span:not([class]){min-width:0;overflow-wrap:anywhere}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}.drg{flex:none;align-self:center;min-width:44px;min-height:44px;margin:-11px 0 -11px -.4em;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);touch-action:none;cursor:grab;letter-spacing:-.1em;font-weight:bold}#list li.drag{opacity:.5}#list li.dro{box-shadow:inset 0 3px 0 var(--ok)}#list li.dro.drb{box-shadow:inset 0 -3px 0 var(--ok)}
-.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
+.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.asg{flex:none;font-size:var(--fs-xs);padding:0 .3em;border-radius:var(--r-s);background:var(--chipon);color:var(--fg);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
 /* #228: a group header is a button that folds its cards */
 .gb{display:flex;align-items:center;gap:.5em;width:100%;min-height:44px;padding:0 .4em;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.gm{width:.4em;height:.4em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 .15em .2em}li.grp[data-f] .gm{transform:rotate(-45deg);margin:0 .2em 0 .05em}.gc{font-weight:normal}
@@ -5682,7 +5715,7 @@ function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
  var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
-function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
+function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z.indexOf("pin:")==0){var a=z.slice(4).split("@");p.after(el("span","asg","assigned to #"+a[0]+(a[1]?" until "+a[1]:"")));return}if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
 // #542: drag handle on Queued rows; drop = POST api/queue-order
 // #615: a drag message in #cstat clears after 4 s (only if still that text)
 function dnote(m){var S=$("cstat");S.textContent=m;setTimeout(function(){if(S.textContent==m)S.textContent=""},4000)}
@@ -6543,7 +6576,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@""" + page_header("Receptionist", icons=CHAT_ICONS, wrap="chathdr", after=CHAT_HDR_AFTER) + """<a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
-<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p></div></div>
+<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p></div></div>
 <div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
@@ -6558,7 +6591,8 @@ function $(i){return document.getElementById(i)}
 function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");n.textContent="";
  if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
  n.hidden=!j.notes.length;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
-  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");$("ndet").hidden=false};n.appendChild(b)})}).catch(function(){})}
+  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
+   if(!na.hidden)fetch("api/chat/notes/ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id,token:T})}).catch(function(){})};n.appendChild(b)})}).catch(function(){})}
 (function(){var d=$("ndet"),y0=null;function cl(){d.hidden=true}$("ndx").onclick=cl;d.addEventListener("click",function(e){if(e.target===d)cl()});
  d.addEventListener("touchstart",function(e){y0=e.touches[0].clientY});d.addEventListener("touchend",function(e){if(y0!==null&&e.changedTouches[0].clientY-y0>60)cl();y0=null})})();
 notesLoad();setInterval(notesLoad,15000);
@@ -7043,7 +7077,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.login_post()
             if not self.gate(self.path):
                 return
-        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes",
+        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes", "/api/chat/notes/ack",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
@@ -7128,6 +7162,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(500, json.dumps({"error": str(e)}))
             self.audit("chat-note")
             return self.out(200, json.dumps({"ok": True, "id": nid}))
+        if self.path == "/api/chat/notes/ack":  # #3930: the user opened an answered note
+            try:
+                nid = int(d.get("id", 0))
+                n = {x["id"]: x for x in notes_chain.notes(STATE)}.get(nid)
+                if not n or n["status"] != "answered":
+                    return self.out(404, '{"error":"no answered note with that id"}')
+                notes_chain.ack(STATE, nid)
+            except (TypeError, ValueError):
+                return self.out(400, '{"error":"bad id"}')
+            except notes_chain.NotesError as e:
+                return self.out(500, json.dumps({"error": str(e)}))
+            self.audit("chat-note-ack")
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/chat/cancel":  # #3728: the Stop x
             if not chat_cancel():
                 return self.out(409, '{"error":"nothing running"}')

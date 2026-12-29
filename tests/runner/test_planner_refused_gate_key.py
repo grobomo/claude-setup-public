@@ -19,11 +19,11 @@ cards = [{"number": 1728, "state": "OPEN", "status": "Now",
           "labels": ["P0"], "title": "P0"}]
 items = [
     {"step": "C1", "title": "receptionist notes dl-888eea36",
-     "files": ["tools/a"], "accept": "alpha test passes"},
+     "files": ["tools/a"], "problem": "p", "found": "f", "approach": "a", "accept": "alpha test passes"},
     {"step": "C2", "title": "pin the router (pin of #1199)",
-     "files": ["tools/b"], "accept": "bravo test passes"},
+     "files": ["tools/b"], "problem": "p", "found": "f", "approach": "a", "accept": "bravo test passes"},
     {"step": "C3", "title": "third fix",
-     "files": ["tools/c"], "accept": "charlie test passes"},
+     "files": ["tools/c"], "problem": "p", "found": "f", "approach": "a", "accept": "charlie test passes"},
 ]
 
 

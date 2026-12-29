@@ -24,7 +24,7 @@ atexit.register(shutil.rmtree, T, True)
 cards = [{"number": 1728, "state": "OPEN", "status": "Now",
           "labels": ["P0"], "title": "P0"}]
 items = [{"step": "C1", "title": "first fix (part of #1728)",
-          "files": ["tools/a"], "accept": "alpha test passes"}]
+          "files": ["tools/a"], "problem": "p", "found": "f", "approach": "a", "accept": "alpha test passes"}]
 for name, v in (("cards.json", cards), ("items.json", items)):
     with open(os.path.join(T, name), "w") as f:
         json.dump(v, f)

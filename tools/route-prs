@@ -104,13 +104,14 @@ python3 -I -c '
 import hashlib, json, os, re, subprocess, sys, time
 sys.path.insert(0, os.environ["ROUTE_PRS_HERE"])
 import reddit_hold
+import ci_state  # #3942: shared CI-state reader
 from datetime import datetime
 RED_RUN = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}  # #1390: CANCELLED is not red, see rerun()
 def pending(x):
     if x.get("state") != "OPEN":
         return False
-    for c in x.get("statusCheckRollup") or []:
+    for c in ci_state.runs(x):
         if "status" in c or c.get("__typename") == "CheckRun":
             if c.get("status") not in (None, "COMPLETED"):
                 return True
@@ -123,16 +124,9 @@ def fix(x):
     if x.get("mergeable") == "CONFLICTING":
         return "conflict"
     red, pending = [], False
-    # #3931: judge each check name by its newest run only (ISO times
-    # sort as text; no time: the later list entry wins)
-    newest = {}
-    for i, c in enumerate(x.get("statusCheckRollup") or []):
-        k = c.get("name") or c.get("context") or "?"
-        t = (c.get("startedAt") or c.get("createdAt")
-             or c.get("completedAt") or "", i)
-        if k not in newest or t >= newest[k][0]:
-            newest[k] = (t, c)
-    for t, c in newest.values():
+    # #3931: judge each check name by its newest run only (#3942:
+    # tools/ci_state.py holds that rule for every gate)
+    for c in ci_state.runs(x):
         name = c.get("name") or c.get("context") or "?"
         kind = c.get("__typename") or (
             "CheckRun" if "conclusion" in c or "status" in c else "")
@@ -155,7 +149,7 @@ def cancelled_runs(x, names):
     if x.get("state") != "OPEN" or fix(x) or pending(x):
         return []
     ids = set()
-    for c in x.get("statusCheckRollup") or []:
+    for c in ci_state.runs(x):
         if c.get("conclusion") == "CANCELLED":
             names.append(c.get("name") or "?")
             m = re.search(r"/actions/runs/([0-9]+)", c.get("detailsUrl") or "")

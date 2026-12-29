@@ -4,7 +4,7 @@
 
 > **Draft. Not legal advice. Needs review by a lawyer before use with real customers.** Claude wrote this page; Claude is not a lawyer and this is not a final contract.
 
-Terms: `$profile` v$version (draft, 2026-12-17). Plan: [new-customer-deploy](../plans/new-customer-deploy.md), phase 2.1. Decision: [0109 provider console access](../decisions/0109-provider-console-access.md).
+Terms: `$profile` v$version (draft, $date). Plan: [new-customer-deploy](../plans/new-customer-deploy.md), phase 2.1. Decision: [0109 provider console access](../decisions/0109-provider-console-access.md).
 
 ## In one line
 $plain_summary **Console access means root access to that server**: anything root can do there, a mistake in the console can do too.
@@ -50,7 +50,7 @@ $allowed_pages
 
 ## How to stop it at any time
 - Change your provider password, or revoke the token or sub-user. This works at once and does not need us.
-- A stop button on the session ends it within 5 seconds (planned: phase 2.3, tested before the first run).
+- Our operator (a person with root on our server, not Claude) stops a running session with the stop button: the browser ends within 5 seconds and its profile goes with the container; the credential is deleted in step 12 of the howto, and at the latest when its 7200 s timer ends. [How the stop works](../howto/assisted-console-run.md).
 - Any lock above (wrong server, wrong page, blocked button) also stops it by itself.
 
 ## How the record is kept

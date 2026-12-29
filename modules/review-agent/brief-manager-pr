@@ -114,6 +114,7 @@ def load(path, name):
 FW = load(os.path.join(ROOT, "modules", "agent-firewall", "agent_firewall.py"), "agent_firewall")
 AW = load(os.path.join(ROOT, "tools", "atomic_write.py"), "atomic_write")
 RW = load(os.path.join(ROOT, "tools", "review-worker-pr"), "review_worker_pr")
+CI = load(os.path.join(ROOT, "tools", "ci_state.py"), "ci_state")  # #3942
 MH = load(os.path.join(ROOT, "modules", "phase5", "merge_hub.py"), "merge_hub")
 GH = os.environ.get("GH") or "gh"
 GIT = os.environ.get("GIT") or "git"
@@ -227,7 +228,7 @@ def build_input(n, item, tag):
         unread = [f.get("path", "") for f in pr.get("files") or [] if f.get("path") not in seen]
     commits = "\n".join(f"- {c.get('oid', '')[:7]} {c.get('messageHeadline', '')}"
                         for c in pr.get("commits") or [])
-    failing = [c for c in pr.get("statusCheckRollup") or []
+    failing = [c for c in CI.runs(pr)  # #3942: newest run per name
                if (c.get("conclusion") or "").upper() in ("FAILURE", "ERROR", "TIMED_OUT")]
     ci = "red: " + ", ".join(c.get("name", "?") for c in failing) if failing else "green"
     parts = [f"Why queued: {item.get('why', '')}", f"CI: {ci}",

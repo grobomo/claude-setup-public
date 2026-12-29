@@ -10,7 +10,7 @@ cat > "$T/cards.json" <<'J'
 [{"number":1728,"state":"OPEN","status":"Now","labels":["P0"],"title":"P0"}]
 J
 cat > "$T/items.json" <<'J'
-[{"step":"B1","title":"fix a","files":["tools/a"],"accept":"a passes. Extra claim."}]
+[{"step":"B1","title":"fix a","files":["tools/a"],"problem":"p","found":"f","approach":"a","accept":"a passes. Extra claim."}]
 J
 : > "$T/log"
 # fake post: refuses the first REFUSE posts with the gate's text
