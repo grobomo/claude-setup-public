@@ -2,7 +2,7 @@
 <!-- Index: 0282: workers never wait on the manager || #3957, RCA 0037 -->
 Topics: workers review
 
-Status: proposed 2026-12-29 (manager, card #3957; manager accepts on merge). Card #3957, from the user on 2026-12-28 23:19 CST: "can you address the root cause of workers waiting on you with automation?".
+Status: accepted 2026-12-29 (manager, on merge of PR 3634); was proposed 2026-12-29 (manager, card #3957; manager accepts on merge). Card #3957, from the user on 2026-12-28 23:19 CST: "can you address the root cause of workers waiting on you with automation?".
 
 ## Context
 Workers sit idle while PRs, cards, flags and secretary items wait on the manager ([RCA 0037](../rca/0037-workers-wait-on-manager.md)). Every case the machines cannot settle falls back to one reviewer, and no meter counts the wait. The review agent built to share the load (#1175) has been in dry run for 12 days.
