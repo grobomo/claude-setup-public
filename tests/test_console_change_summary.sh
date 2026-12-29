@@ -135,6 +135,33 @@ try:
       r.returncode == 2 and "change done" not in r.stdout,
       (r.returncode, r.stdout))
 
+    def chained(name, extra):
+        """C plus extra (action, approval) records before the end."""
+        d = os.path.join(T, name)
+        ls = open(os.path.join(C, "actions.jsonl")).read().splitlines()
+        os.makedirs(d)
+        lg = AuditLog(d, lambda l: None)
+        for x in ls[:-2]:
+            r_ = json.loads(x)
+            lg.add(r_["url"], r_["action"], r_["approval"])
+        for act, appr in extra:
+            lg.add("", act, appr)
+        for x in ls[-2:]:
+            r_ = json.loads(x)
+            lg.add(r_["url"], r_["action"], r_["approval"])
+        return d
+    r = summary(chained("same", []))
+    t("rebuilt copy of the good log: exit 0 (fixture check)",
+      r.returncode == 0, (r.returncode, r.stderr))
+    r = summary(chained("xclick", [("click Reboot", want)]))
+    t("extra click Reboot: exit 2, no done line",
+      r.returncode == 2 and "change done" not in r.stdout,
+      (r.returncode, r.stdout))
+    r = summary(chained("xtype", [("type into note (value masked)", want)]))
+    t("second type record: exit 2, no done line",
+      r.returncode == 2 and "change done" not in r.stdout,
+      (r.returncode, r.stdout))
+
     r = summary(C, ip="198.51.100.9")
     t("wrong IP: exit 2, no done line", r.returncode == 2
       and "change done" not in r.stdout, (r.returncode, r.stdout))

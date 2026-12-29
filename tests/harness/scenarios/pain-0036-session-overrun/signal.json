@@ -1,0 +1,8 @@
+{
+ "source": "rca.0036",
+ "kind": "session_overrun",
+ "severity": 2,
+ "subject": "receptionist chat",
+ "text": "receptionist turn hit the tool-turn cap and answered 502 exit 1",
+ "evidence": "wiki/rca 0036: receptionist turn hit the tool-turn cap and answered 502 exit 1"
+}

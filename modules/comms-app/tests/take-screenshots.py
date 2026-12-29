@@ -1897,7 +1897,7 @@ def shots(page, mode):
         st = page.evaluate("[SHOW,MORE,LOADING,"
                            "document.getElementById('title')"
                            ".textContent,document.getElementById"
-                           "('box').scrollTop]")
+                           "('scr').scrollTop]")
         fail("#124 no earlier button: n=%d SHOW,MORE,LOADING,"
              "title,top=%r" % (n0, st))
         raise
@@ -1905,11 +1905,11 @@ def shots(page, mode):
     # Place = distance from the bottom AT the top (what earlier()
     # saves). Same JS call: the scroll event fires a frame later.
     d0 = page.evaluate(f"(B=>{{B.scrollTop=0;return B.scrollHeight}})"
-                       f"({G}('box'))")
+                       f"({G}('scr'))")
     page.wait_for_selector("#comments >> text=c0")
     page.wait_for_timeout(300)
     n1 = page.locator("#comments .c").count()
-    d1 = page.evaluate(f"(B=>B.scrollHeight-B.scrollTop)({G}('box'))")
+    d1 = page.evaluate(f"(B=>B.scrollHeight-B.scrollTop)({G}('scr'))")
     left = page.locator("#comments .earlier").count()
     if n1 <= n0 or left or abs(d1 - d0) > 2 or "more)" not in lbl:
         fail("#124 load earlier: %r" % [lbl, n0, n1, d0, d1, left])
@@ -1921,13 +1921,13 @@ def shots(page, mode):
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     page.evaluate(f"{G}('comments').style.minHeight='3000px';"
-                  f"{G}('box').scrollTop=50")
+                  f"{G}('scr').scrollTop=50")
     # Debug log for a failure: every scroll position + fetch.
-    page.evaluate(f"window.LG=[];{G}('box').addEventListener('scroll',"
+    page.evaluate(f"window.LG=[];{G}('scr').addEventListener('scroll',"
                   f"function(){{LG.push(this.scrollTop)}});"
                   "var F=window.fetch;window.fetch=function(u,o)"
                   "{LG.push(String(u));if(/react/.test(u))"
-                  f"window.ST={G}('box').scrollTop;"
+                  f"window.ST={G}('scr').scrollTop;"
                   "return F(u,o)}")
     # Fake c0-c5 have no id (react -> 400); "mine" has id 778.
     with page.expect_response("**/api/react") as rr:
@@ -1938,8 +1938,8 @@ def shots(page, mode):
     page.wait_for_timeout(300)
     # The click scrolls the button into view first, so compare
     # with scrollTop at the moment of the react call (window.ST).
-    r = page.evaluate(f"[{G}('box').scrollTop,{G}('box').scrollHeight,"
-                      f"window.ST,{G}('box').clientHeight]")
+    r = page.evaluate(f"[{G}('scr').scrollTop,{G}('scr').scrollHeight,"
+                      f"window.ST,{G}('scr').clientHeight]")
     if r[2] is None or abs(r[0] - r[2]) > 2 or r[1] < 3000 \
             or r[0] >= r[1] - r[3] - 2:
         fail("#122 reaction moved the thread: %r %r"
@@ -3498,7 +3498,7 @@ def oldest_unread(browser):
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(f"#257: {e}"))
         page.goto(base + "/?open=8")
-        J = ("w=>{const B=document.getElementById('box'),"
+        J = ("w=>{const B=document.getElementById('scr'),"
              "h=document.getElementById('head').getBoundingClientRect().bottom,"
              "e=[...document.querySelectorAll('#comments .c')]"
              ".find(x=>x.textContent.includes(w));"

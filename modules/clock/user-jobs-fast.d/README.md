@@ -13,7 +13,9 @@ Hourly job `emit-stuck-card-lines` (#2936, part of #1728): `every: 60`, 120 s ca
 
 Format, pain lines and tests: the same as user-jobs.d. Each job names itself on its line 2 (`# Clock user job (#N): ...`); `tests/test_readmes_name_their_parts.sh` mode `jobs` checks it. To list them: `CLOCK_JOBS_DIR=modules/clock/user-jobs-fast.d python3 -I modules/clock/jobs.py --list-jobs`.
 
-Failure log (#3281, part of #1728): each detached launcher (claude-flow, claude-route-now, deadline-tick, pain-restarts, run-health-checks, run-master-log-rules, secretary, task-line-writer) passes `-p ExecStopPost=modules/clock/log-detached-result NAME` to systemd-run, so a failed or timed-out pass writes one `job.failed` line to the master log. Test: tests/clock/test_fast_launchers_log_failure.py.
+Failure log (#3281, part of #1728): each detached launcher (claude-flow, claude-route-now, deadline-tick, pain-restarts, planner-run, run-health-checks, run-master-log-rules, secretary, task-line-writer) passes `-p ExecStopPost=modules/clock/log-detached-result NAME` to systemd-run, so a failed or timed-out pass writes one `job.failed` line to the master log. Every run also writes `CLOCK_STATE_DIR/NAME.last` (planner-run since #3834). Test: tests/clock/test_fast_launchers_log_failure.py.
+
+Stopping unit (#3806): claude-flow, claude-route-now, deadline-tick, pain-restarts, run-master-log-rules, secretary and task-line-writer read the state printed by `systemctl --user is-active` and skip the tick on active, activating, deactivating (and reloading), and start the pass with `systemd-run --no-block`, so a launcher never waits on a unit that is still stopping. `is-active -q` alone is false for deactivating.
 
 Lock held (#3734, part of #1728): when the router lock (routes.db.lock) is held, tools/route-if-run-ended prints "route-now: lock held; retry next minute", keeps STATE/route-now.json as it was, starts no router and exits 0; the next minute runs the pass.
 
@@ -34,7 +36,7 @@ Same launcher. Test: tests/test_clock_job_board-follow.sh.
 - `board-follow`: modules/ingest/follow.py follow (board -> hub, one pass), every 5 min, no switch gate, 120 s cap, nice 10; REPO comes from board.env.
 
 ## Planner run (#3527)
-- `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every minute (#3555), 10 s launcher.
+- `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs, starts or stops: #3834), every minute (#3555), 10 s launcher. A start refused with "already loaded" (the old unit name not yet freed) is retried once after PLANNER_RETRY_PAUSE (1 s); any other start error ends the tick (#3877).
 
 Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on the slow clock lane.
 

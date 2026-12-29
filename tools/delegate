@@ -20,6 +20,26 @@ import sys
 import time
 
 
+# #4005, decision 0276: RCA gate of decision 0038 (was in tools/ship).
+BUGWORD = re.compile(r"\b(fix|fixes|fixed|bug|bugfix)\b", re.I)
+RCA = re.compile(r"\bRCA: *(wiki/rca/[0-9]{4}-[a-z0-9-]+\.md|none\b(.*))", re.I)
+ROOT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
+
+
+def rca_problem(text):
+    """'' if fine; else a one-line reason."""
+    if not BUGWORD.search(text):
+        return ""
+    m = RCA.search(text)
+    if not m:
+        return 'TEXT says fix/bug: add "RCA: wiki/rca/NNNN-name.md" or "RCA: none WHY"'
+    if m.group(1).lower().startswith("none"):
+        return "" if len((m.group(2) or "").split()) >= 3 else '"RCA: none" needs a reason (3+ words)'
+    if not os.path.isfile(os.path.join(ROOT, m.group(1))):
+        return "RCA file %s does not exist" % m.group(1)
+    return ""
+
+
 def append(d):
     state = (os.environ.get("STATE_DIR")
              or os.path.expanduser("~/.local/state/claude-setup"))
@@ -56,6 +76,10 @@ def main(argv=None):
     if len(a.text.split()) < 2:
         print("delegate: TEXT must be a sentence, not one word: say what"
               " to do and why", file=sys.stderr)
+        return 2
+    bad = rca_problem(a.text)
+    if bad:
+        print("delegate: " + bad, file=sys.stderr)
         return 2
     for p in a.evidence:
         if not os.path.isabs(p) or not os.path.exists(p):

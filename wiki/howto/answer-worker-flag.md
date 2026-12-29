@@ -13,6 +13,8 @@ It posts TEXT on card N (like `tools/secretary say`), then, if the flag log has 
 
 It keeps the manager label when N has no flag row (the manager's own card) or the newest row is "FLAG USER" or "DONE ALREADY": only the reply is posted.
 
+To answer a worker FLAG but keep the card with the manager, use `tools/answer-flag N --keep "TEXT"` (#3740): it posts the reply and the answer row, prints "keeps manager (--keep)" and does no relabel. Not with `--done` (exit 2).
+
 Do not answer a flag with plain `secretary say`: the card stays labelled manager and idle workers cannot take it (#1529, P0 #1420).
 
 Check: the tool prints "back to workers (relabel)"; the card shows worker-ok and no manager label.

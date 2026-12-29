@@ -37,7 +37,12 @@ out=$(plan good); rc=$?
 ok "plan builds (rc $rc)" '[ $rc = 0 ]' || printf '%s\n' "$out" | tail -5
 copied=$(awk '/^for f in console_runner.py/{g=1} g{print} g&&/; do$/{exit}' "$D/$I" | sed 's/^for f in //; s/; do$//' | sed 's|[\\]||g' | tr '\n' ' ')
 ok "installer copy list found (got: $copied)" '[ -n "$copied" ]'
-want_files="$I $M/start-console-session.sh tools/render-consent wiki/legal/assisted-setup-consent.template.md $(cd "$D" && ls wiki/legal/consent-profiles/*.json) $(for c in $copied; do echo "$M/$c"; done) modules/browsing/live_session.py"
+repo_copied=$(grep -o '\$REPO/[A-Za-z0-9_./-]*' "$D/$I" | sed 's|^\$REPO/||' | sort -u)
+ok "installer \$REPO copy list found (got: $repo_copied)" '[ -n "$repo_copied" ]'
+for f in $repo_copied; do
+  ok "installer copies $f: the steps file pins it" 'grep -q "^gsu-file $f /opt/claude-setup/$f " "$D/$S"'
+done
+want_files="$I $M/start-console-session.sh tools/render-consent tools/check-console-provider wiki/legal/assisted-setup-consent.template.md $(cd "$D" && ls wiki/legal/consent-profiles/*.json) $(for c in $copied; do echo "$M/$c"; done) modules/browsing/live_session.py"
 # the installer must still copy these three kinds from the repo (else this list is stale)
 ok "installer still copies start-console-session.sh" 'grep -q "install -m 0755 .\$HERE/start-console-session.sh" "$D/$I"'
 ok "installer still copies render-consent, template, profiles" 'grep -q "tools/render-consent" "$D/$I" && grep -q "assisted-setup-consent.template.md" "$D/$I" && grep -q "consent-profiles/\*.json" "$D/$I"'

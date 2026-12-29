@@ -43,7 +43,7 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
 
 ## Autostart and watchdog
 
-`claude-work.timer` (1 min after boot, then every 5 min) runs `start-claude-work.sh`:
+`claude-work.timer` (1 min after boot, then every minute since #3876) runs `start-claude-work.sh`:
 - `manager-running` (#3922): prints `lock`, `lockless PID` or `none` (same-user `claude`, not `daemon`, not `-p`/`--print`). The watchdog and the alarm `check-manager-session.py` both call it; the alarm issue no longer cc's the owner.
 - a Claude holds the lock (`modules/claude/lock/cl`): nothing happens; a running Claude is never touched;
 - lock free: starts `cl --continue` in tmux session `work` with a short "read the facts and
@@ -53,6 +53,8 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
 - planned handoff restarts (`restart-claude-work.sh` touches `RESTART-HANDOFF`) are tagged `handoff` in
   `claude-work.starts` and do not count as crashes; they have their own cap of 8 per hour
   (`MAX_HANDOFF_STARTS`, alert text says "handoff restarts"); a marker older than 10 minutes is ignored;
+- after a planned restart (#3876): the restart schedules two starts (20 s and 90 s, `DELAY`/`DELAY2`) and writes the ended pid into `RESTART-HANDOFF`; while the old session still holds the lock, the keeper waits up to `HANDOFF_WAIT` (120) s, and after `KILL_AFTER` (60) s sends SIGKILL to that one pid only, if it (or its `cl` parent) still holds the lock. A hand start does not wait;
+- Now stays filled while the session is down (#1631): the restart sets the task line to "admin restart session" and a fresh start to "admin fresh session started" (`tools/doing`, today's admin card, best effort, 40 s cap);
 - after 3 crash starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
   it). Log: `~/.local/state/claude-setup/claude-work.log`.
 
@@ -98,11 +100,11 @@ The clock fast-lane job `modules/clock/user-jobs-fast.d/task-line-writer` (every
 
 ## Needs-you sweep (#575)
 
-The clock job `modules/clock/jobs.d/sweep-needs-you` (every tick, 15 min since #1442; #2525) runs `sweep-needs-you.py`. It lists the cards in the app's "Needs approval" and "Needs decision" groups (it imports `modules/comms-app/serve-comms-app.py` and uses its `open_asks` and `card_group`, so the rule is never copied) and writes one row (kind `needs-you`) to `worker-flags.jsonl`, which the manager's stop hook shows, when: more than 3 cards wait, a card waits more than 24 h, or 2+ approval cards ask for gsu (fold them into one approval-queue run, #559). The row lists each card with its ask (question line and options), oldest first, so the manager decides what decision 0069 allows and merges the rest. A flag is written only if it holds a card not flagged in the last 24 h (state: `needs-you-sweep.json`). The wait clock starts when the sweep first sees a card. `sweep-needs-you.py --card N` moves one Waiting card with no open ask at once; `tools/secretary relay` calls it after it posts a reply without an ask marker (#1442). Try it without writing: `python3 -I sweep-needs-you.py --dry-run`. Test: `tests/test_sweep_needs_you.py` (fake GitHub and board, real app rule).
+The clock job `modules/clock/jobs.d/sweep-needs-you` (every tick, 15 min since #1442; #2525) runs `sweep-needs-you.py`. It lists the cards in the app's "Needs approval" and "Needs decision" groups (it imports `modules/comms-app/serve-comms-app.py` and uses its `open_asks` and `card_group`, so the rule is never copied) and writes one row (kind `needs-you`) to `worker-flags.jsonl`, which the manager's stop hook shows, when: more than 3 cards wait, a card waits more than 24 h, or 2+ approval cards ask for gsu (fold them into one approval-queue run, #559). The row lists each card with its ask (question line and options), oldest first, so the manager decides what decision 0069 allows and merges the rest. A flag is written only if it holds a card not flagged in the last 24 h (state: `needs-you-sweep.json`). The wait clock starts when the sweep first sees a card. `sweep-needs-you.py --card N` moves one Waiting card with no open ask at once; `tools/secretary relay` calls it after it posts a reply without an ask marker (#1442). A GitHub rate limit ("rate limit" in the error) is a skip: one `SKIP sweep-needs-you: rate limited: ...` line, no row, no move, exit 0; any other read error exits 1 (#3959). Try it without writing: `python3 -I sweep-needs-you.py --dry-run`. Test: `tests/test_sweep_needs_you.py` (fake GitHub and board, real app rule).
 
 Flag order (#2105): the stop hook shows a secretary item before new worker flags, except when a flag has waited more than `FLAG_MAX_WAIT_S` (env, default 900 s): then the flags come first, so a steady stream of secretary items cannot hide them for hours. Each flag is still shown once.
 
-Auto-queue (#1111): the same sweep moves a "Waiting on user" card with no open ask (the app's `ask_kind` over all its comments and body) to Queued with `tools/board answered N`, once it saw no ask on 2 runs at least 15 min apart, and logs `sweep-needs-you: #N Waiting -> Queued (no open ask)`. Pending approval cards are handled by the next rule.
+Auto-queue (#1111): the same sweep moves a "Waiting on user" card with no open ask (the app's `ask_kind` over all its comments and body) to Queued with `tools/board answered N`, once it saw no ask on 2 runs at least 15 min apart, and logs `sweep-needs-you: #N Waiting -> Queued (no open ask)`. A card with an open secretary reminder (secretary DB items row: kind reminder, status waiting, read only; `SECRETARY_DB`) stays in Waiting on user and logs `#N stays Waiting (open reminder)` (#3916). Pending approval cards are handled by the next rule.
 
 Pending approval check (#1115): a card in "Pending approval" must have a pending item a script can see: (a) `wiki/queue/N.steps` on main, (b) a workflow run waiting for approval that names #N (title or head commit), or whose card N is in `wiki/queue/deploy-requests.json`, (c) an open ask of kind approval (a user action). None of them on 2 runs at least 15 min apart (state key `nopend`): `tools/board answered N` plus one secretary say "No pending approval found (no steps, no waiting run, no open ask); back to Queued". If GitHub cannot be read, nothing is moved. `--dry-run` prints only. Repo: `PUBLIC_REPO` (env, then board.env).
 
@@ -175,7 +177,7 @@ Systemd units (each timer starts the service of the same name):
 - `claude-wake.service`: the wake tick.
 - `claude-wake.timer`: starts claude-wake.service.
 - `claude-work.service`: the manager autostart.
-- `claude-work.timer`: boot + every 5 min.
+- `claude-work.timer`: boot + every minute.
 - `deploy-main.service`: deploys main after a merge.
 - `deploy-main.timer`: starts deploy-main.service.
 - Clock user job `modules/clock/user-jobs.d/ux-walk-trigger` starts a UX walk (was `ux-walk-trigger.service` and `.timer`; retired in #2606).

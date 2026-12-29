@@ -8,8 +8,14 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 
 - `console_runner.py`: the safety core. Target lock, URL lock,
   deny list, approved-element check, hash-chained action log with
-  masked screenshots, stop, credential time box.
+  masked screenshots, stop, credential time box. The log refuses a
+  session dir that is a symlink or already holds a log (#3903).
+  SIGTERM or SIGINT in `run_survey.py` or `run_change.py` logs
+  "STOP: stopped by user", closes the session, exit 1 (#3749).
 - `fake_console.py`: fake provider with a target and two decoys.
+- `sign_in.py` (#4040, phase 1 of #1199): types the credential file into the
+  profile's sign-in form, clicks only its sign-in label, waits for the
+  customer's MFA approval (timeout stops). Not installed or called yet.
 - `run_survey.py` (#3454): one
   read-only survey session; refuses
   a wrong consent line (exit 2). Every audit line also goes to the
@@ -20,16 +26,21 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 - `survey_summary.py` (#3542): prints a survey session's target, page
   count and the line `survey ok ID HASH12` for the customer. Exit 2
   (no ok line) if the log chain is broken or does not end in
-  `survey done`. Test: `bash tests/test_console_survey_summary.sh`.
+  `survey done` then `session closed` (the logout check). A log with
+  no logout check is refused unless `--allow-unchecked-session` is
+  given; then a line says the check was not done (#3768).
+  Test: `bash tests/test_console_survey_summary.sh`.
 - `export_session.py` (#3653): packs one session as one tar.gz
   (`--session DIR --out FILE`): actions.jsonl, the shots its lines
   name and SHA256SUMS; last line `export ok SHA256`. Exit 2, no file,
-  on a broken chain, a symlink or an existing --out. Test:
+  on a broken chain, a symlink, an existing --out or an --out inside
+  the repo tree (#3850). Test:
   `bash tests/test_console_export.sh`.
 - `change_summary.py` (#3582): prints a change session's target, the
   approved change line and `change done ID HASH12` for the customer.
   Exit 2 (no done line) if the log chain is broken or does not end in
-  `change done`. Test: `bash tests/test_console_change_summary.sh`.
+  `change done` then `session closed` (#3805).
+  Test: `bash tests/test_console_change_summary.sh`.
 - `README.md`: this page.
 - `tests/`: the module's own tests.
 
@@ -50,14 +61,20 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   `install-console-runner.sh`. Removes `/var/lib/console-runner`,
   `/etc/console-runner`, `/usr/local/lib/console-runner` and the user
   `console-runner`. Idempotent. Refuses (exit 1, nothing removed) on a
-  symlink at any of those paths or a parent. `--dry-run` lists what it
-  would remove. Run only in a gsu window. Test:
+  symlink at any of those paths or a parent, or while a
+  `console-session-*` container runs or that cannot be checked (stop
+  it first: `start-console-session.sh stop`, #3962). `--dry-run` lists
+  what it would remove and says when the real run would refuse. Run
+  only in a gsu window. Test:
   `bash modules/console-runner/tests/test_uninstall_console_runner.sh`.
 - `run_change.py` (#3480): one change session, add an SSH key. Runs
   only after a confirmed survey (`--survey DIR`, `--survey-ok 'survey ok
   ID HASH12'`, HASH12 = first 12 chars of the survey log's last hash) and
   one approved line (`--approved`, equal to what `--print-line` prints).
   Wrong line or survey: exit 2, nothing clicked, typed or written.
+  After `change done` it stops, logs out and checks the old session,
+  as `run_survey.py` does: the log ends `session closed` (exit 0) or
+  `session still open` (exit 2, #3805).
   Test: `bash tests/test_console_change.sh`.
 - `start-console-session.sh`: `survey|change [flags]` (#3496) runs one
   session: one runuser call for `console-runner` around one podman
@@ -68,7 +85,11 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   (#3549) removes `session.XXXXXX` dirs whose newest file is older
   than the profile's `retention_days` (no `retention_days`: exit 2,
   nothing removed; symlinks are never followed; no image, socket or
-  podman needed). Test:
+  podman needed). Each session container is named
+  `console-session-SUFFIX` (the six characters after `session.` in its
+  dir, #3750). `stop [NAME]` ends it (`podman stop -t 5` via runuser);
+  with no name it needs exactly one running (none: exit 1; several:
+  lists them, exit 2). Test:
   `bash tests/test_console_session_start.sh`.
 - Outside this folder, the clock job `../clock/jobs.d/console-runner-prune` (#3714): clock job, once a day
   as root: runs `start-console-session.sh prune` for each consent
@@ -98,7 +119,8 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 - `check_run_done.py` (#3832): the exit check of an assisted run (phase 2.4 of
   #1199). `python3 -I check_run_done.py --survey DIR --change DIR --recap FILE
   --credential PATH --received FILE` prints one line per part (survey, change,
-  recap, credential, log copy), `ok PART: ...` or `FAIL PART: why`; exit 0 only
+  recap, credential, log copy), `ok PART: ...` or `FAIL PART: why` (change
+  also fails when its log names another survey's hash, #3933); exit 0 only
   when all are ok, else 1. Reads only. Test: `bash tests/test_console_run_done.sh`.
 
 Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`) and `test_uninstall_console_runner.sh`. Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a

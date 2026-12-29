@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One harness scenario per RCA, checked against the pain catalog (#1911).
 usage: python3 -I tests/pain/test_rca_cases.py
-PAIN_E2E=1 also runs all 35 scenarios (about a minute); PAIN_E2E_TARGET=hub runs
+PAIN_E2E=1 also runs every scenario (about a minute); PAIN_E2E_TARGET=hub runs
 them on the real hub; PAIN_E2E_CONTAINER=1 runs them in podman.
 Default: the generated directories are current, plus one scenario and a mutation.
 """
@@ -60,7 +60,7 @@ class RcaCases(unittest.TestCase):
         red = [n for n in names if run(n, env).returncode != 0]
         self.assertEqual(red, [scenario("0009")])
 
-    @unittest.skipUnless(E2E, "set PAIN_E2E=1 to run all 32")
+    @unittest.skipUnless(E2E, "set PAIN_E2E=1 to run all")
     def test_all_pass(self):
         opts = []
         if os.environ.get("PAIN_E2E_TARGET"):
@@ -69,7 +69,10 @@ class RcaCases(unittest.TestCase):
             opts += ["--container"]
         r = subprocess.run([ALL, "--only", "pain-*", *opts], env=ENV, capture_output=True, text=True, timeout=600)
         self.assertEqual(r.returncode, 0, r.stdout[-2000:])
-        self.assertIn("35 scenarios: 35 pass", r.stdout)
+        # count from the RCA list, not by hand (PR 3644 missed a copy)
+        with open(os.path.join(ROOT, "tests", "pain", "rca-signals.json")) as f:
+            n = len(json.load(f)["rcas"])
+        self.assertIn(f"{n} scenarios: {n} pass", r.stdout)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,13 @@ One bullet per file or folder here.
 - `file-ux-cards.py`: files the walker's findings as cards. Input is the
   findings JSON, not a browser, so it works without the other phases.
   `file-ux-cards.py [--input FILE] [--dry-run]`.
+- One card per page element, not per view (#3842): the filer drops a
+  view suffix (`-open`, `-scroll`, `-390`, `-375`, `-dark`, `-light`)
+  from the key's second part, so `ux:list-open:tap44:#help` and
+  `ux:list-scroll:tap44:#help` are one card, `ux:list:tap44:#help`. Its
+  body ends "Seen in views: ..." when more than one view had it. Old
+  cards, `known-ok.json` and recent proposals are compared on the same
+  folded key.
 
 ## Page facts: facts.py (phase 1)
 

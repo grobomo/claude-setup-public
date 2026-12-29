@@ -159,11 +159,11 @@ Run all from `modules/vps-builder`. Playbooks: `ansible-playbook NAME`.
 - `files/`: `fleet-log-ca.crt`, the public fleet log CA cert.
 - `tests/`: one script per role or script, run as `bash tests/NAME.sh` from this directory (CI runs them).
 - `check-playbook-idempotent.sh`: run a playbook twice, fail if the second run changes anything.
-- `check-customer-inventory` `INVENTORY`: refuse a customer inventory that has fleet-only settings (remote workers, ro/ctl pubkeys, heartbeat repo, log sender/receiver groups) or a host that leaves the deploy key to the role default (each host must set `vps_deploy_pubkey`); step 13 of the assisted console run runs it first (#3788).
+- `check-customer-inventory` `INVENTORY`: refuse a customer inventory that has fleet-only settings (remote workers, ro/ctl pubkeys, heartbeat repo, log sender/receiver groups) or a host that leaves the deploy key to the role default (each host must set `vps_deploy_pubkey`, or a `vps_deploy_pubkey_file` other than the default), or that sets `vps_admin_user` without its own `vps_admin_keys_file` (#3890); key file paths are compared after `~` expansion and normalising, so `a/./b` matches `a/b` (#3902); step 13 of the assisted console run runs it first (#3788).
 - `run-fleet-deploy.sh`: CI entry for the fleet deploy.
 - `make-log-request.sh`: run on a host to make a log cert request.
 - `sign-log-cert.sh`: sign a log cert request with the fleet CA.
-- `fetch-received-log.sh` `TARGET REMOTE_FILE OUT`: copy the console-runner lines of the received syslog (a file under /var/log/remote/ on the log host) to a new 0600 file (OUT must not resolve inside the repo tree, symlinks included: exit 2, #3883), for `log_sender.py check --received OUT` (#3709).
+- `fetch-received-log.sh` `TARGET REMOTE_FILE OUT`: copy the console-runner lines of the received syslog (a file under /var/log/remote/ on the log host) to a new 0600 file (a line is kept only when its syslog tag is `console-runner:` or `console-runner[PID]:`, not when the text merely contains it, #3921) (OUT must not resolve inside the repo tree, symlinks included: exit 2, #3883), for `log_sender.py check --received OUT` (#3709).
 - `install-log-sender-local.sh`: put a pre-signed cert in place on this host (root).
 - `validate-approval-requests.py`: check queued deploy requests before approval.
 - `apply-approval-requests.py`: apply the queued deploy requests in one gated job. Writes a master-log line per request (vps-builder.applied / vps-builder.failed, #2980).

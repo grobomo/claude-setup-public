@@ -727,7 +727,7 @@ def has_private_data(text):
 
 
 def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
-            now=None, draft_s=None, input_key=""):
+            now=None, draft_s=None, input_key="", ask=None):
     """#3348: one planner-ticks.jsonl row per tick; draft_s (#3546) on
     every row that ran a draft."""
     os.makedirs(state_dir, exist_ok=True)
@@ -736,6 +736,10 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
            "tokens": tokens}
     if draft_s is not None:
         row["draft_s"] = int(draft_s)
+    if ask is not None:
+        row["ask"] = int(ask)  # #4039: items asked for
+    if draft_s is not None and result == "posted" and keys:
+        row["item_s"] = int(draft_s / len(keys))  # #4039: s per posted item
     if input_key:
         row["input"] = input_key
     with open(os.path.join(state_dir, "planner-ticks.jsonl"), "a",
@@ -809,7 +813,52 @@ def chain_floor(state_dir):
     vals = sorted(vals[-CHAIN_FLOOR_ROWS:])
     if len(vals) < CHAIN_FLOOR_MIN_ROWS:
         return CHAIN_FLOOR_DEFAULT_S
-    return int(vals[(len(vals) * 9 + 9) // 10 - 1])
+    return p90(vals)
+
+
+def p90(sorted_vals):
+    """#3546: nearest-rank p90 of an ascending list."""
+    return int(sorted_vals[(len(sorted_vals) * 9 + 9) // 10 - 1])
+
+
+ASK_BUDGET = 0.7  # #4039: share of DRAFT_TIMEOUT_S a draft may plan for
+
+
+def read_tick_rows(state_dir):
+    rows = []
+    try:
+        with open(os.path.join(state_dir, "planner-ticks.jsonl"),
+                  encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict):
+                    rows.append(r)
+    except OSError:
+        pass
+    return rows
+
+
+def cap_ask(n_ask, state_dir):
+    """#4039: items to ask for so a draft ends well before
+    DRAFT_TIMEOUT_S. (1) p90 seconds per posted item (newest
+    CHAIN_FLOOR_ROWS posted rows, at least CHAIN_FLOOR_MIN_ROWS) times
+    the ask stays under ASK_BUDGET of the timeout. (2) After a draft
+    timeout, at most half of that tick's ask. Never below 1 item."""
+    rows = read_tick_rows(state_dir)
+    n = n_ask
+    per = [r["item_s"] for r in rows if r.get("result") == "posted"
+           and isinstance(r.get("item_s"), (int, float))]
+    per = sorted(per[-CHAIN_FLOOR_ROWS:])
+    if len(per) >= CHAIN_FLOOR_MIN_ROWS and p90(per) > 0:
+        n = min(n, int(ASK_BUDGET * DRAFT_TIMEOUT_S / p90(per)))
+    drafts = [r for r in rows if r.get("draft_s") is not None]
+    if (drafts and str(drafts[-1].get("why", "")).startswith("draft timed out")
+            and isinstance(drafts[-1].get("ask"), int)):
+        n = min(n, drafts[-1]["ask"] // 2)
+    return max(1, min(n_ask, n))
 
 
 CHAIN_AFTER = ("posted",)  # #3748: results that chain a second draft
@@ -919,7 +968,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
               out=None):
     """Runs one tick and writes its one tick row (not on --dry-run)."""
     res = {"result": "error", "why": "", "keys": [], "adopted": [],
-           "tokens": None, "draft_s": None, "input": ""}
+           "tokens": None, "draft_s": None, "input": "", "ask": None}
     try:
         return _tick(p0, state_dir, dry, now, res, chain, draft_s)
     except StepTimeout as e:
@@ -935,7 +984,8 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
             out.append(res["result"])
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
-                    res["adopted"], res["tokens"], now, res["draft_s"], res["input"])
+                    res["adopted"], res["tokens"], now, res["draft_s"], res["input"],
+                    res["ask"])
 
 
 def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
@@ -980,6 +1030,12 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     starving = routed is None or len(ok) < floor(standby, workers)
     n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + sum(pins.values()))
+    if n_ask:
+        capped = cap_ask(n_ask, state_dir)  # #4039
+        if capped < n_ask:
+            print(f"ask cut {n_ask} -> {capped}: slow drafts or a timeout")
+        n_ask = capped
+    res["ask"] = n_ask
     print(f"asking for at most {n_ask} item(s)")
     cap = draft_s or DRAFT_TIMEOUT_S
     d0 = time.monotonic()

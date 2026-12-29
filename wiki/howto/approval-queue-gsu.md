@@ -34,10 +34,11 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 ## Why it is safe
 - The gate is YOU reading the plan on the gsu screen. Root enforces none of the queue rules (audit G2, [review](../reviews/2026-12-15-gsu-batch-audit.md)): the tool runs as Claude's user, and so does everything it checks. Read every line before you type yes.
 - What the tool does to make the plan trustworthy: steps only from `wiki/queue/N.steps` on origin/main, after `git fetch` and a check that origin/main equals `git ls-remote origin main`; `REF`/`REPO_DIR` from the environment are ignored (tests only); `plan` refuses while `sudo-plans/` holds other plans.
-- One gsu-check gate per card: a failing card does not stop the others (gsu counts a failed check as a result, not a failed run). Inside a card, `&&` stops at the first bad step.
+- One gsu-check gate per card (gsu-ask-check for a needs-input card, #3815): a failing card does not stop the others (gsu counts a failed check as a result, not a failed run). Inside a card, `&&` stops at the first bad step.
 - Only allowlisted root-owned scripts, plain arguments, never gsu-run-private.
-- A long step (a dnf update) can say `# limit N` (minutes, 1-120) on the line after the title in its steps file: the plan puts `$ gsu-limit N` before that card's check. Default is 10 minutes.
+- A long step (a dnf update) can say `# limit N` (minutes, 1-120) on the line after the title in its steps file: the plan puts `$ gsu-limit N` right before that card's check, after its gsu-totp line if any: the window resets the limit after every step (#3935). Default is 10 minutes.
 - A card that depends on another can say `# needs: N M` (card numbers; #2483). Its check runs only if each needed card passed earlier in the same run (or its steps file is already retired). Else the run prints `QUEUE-RESULT n SKIPPED (needs M)` and the card stays in Pending approval.
+- A card whose run asks you for a link and a pasted code says `# needs-input: TEXT` (#3485): the plan puts it last, its gate is `$ gsu-ask-check` (reads the terminal, echo off, so the code is never shown or saved, #3815), and the queue ask quotes TEXT (#3770). While the installed window script lacks gsu-ask-check, the card is held ("Held: #N until gsu update").
 - The ask names the plan hash; gsu does not show it yet.
 
 ## Not done here (needs the manager)

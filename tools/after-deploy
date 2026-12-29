@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""after-deploy: manager follow-ups that wait for a deploy (#3945, part of #1728).
+
+  tools/after-deploy add PR TEXT    # manager only (a convention, not checked)
+  tools/after-deploy notify OLD NEW # deploy-main, right after run-after-deploy
+  tools/after-deploy list           # pending follow-ups, one per line
+
+"add" stores TEXT in STATE_DIR/after-deploy-followups/PR.txt. "notify"
+checks, for each pending follow-up, whether main at NEW holds the PR's
+squash commit (a subject ending "(#PR)"). If so it hands TEXT to the
+manager as ONE secretary item (add-local alert; nothing runs by itself)
+and then writes PR.sent, so a second notify stays silent. A failed
+secretary call leaves the follow-up pending: the next deploy retries.
+OLD is accepted for symmetry with run-after-deploy but not needed: a
+follow-up added after its PR deployed is still found in the history.
+Env (tests): STATE_DIR REPO SECRETARY_CMD
+"""
+import os
+import shlex
+import subprocess
+import sys
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+from atomic_write import write_atomic  # noqa: E402
+
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+DIR = os.path.join(STATE, "after-deploy-followups")
+REPO = os.environ.get("REPO") or os.path.dirname(TOOLS)
+SEC = shlex.split(os.environ.get("SECRETARY_CMD") or os.path.join(TOOLS, "secretary"))
+
+
+def pending():
+    """[(pr, text)] of follow-ups not yet handed over, oldest PR first."""
+    out = []
+    if os.path.isdir(DIR):
+        for n in sorted(os.listdir(DIR), key=lambda s: (len(s), s)):
+            pr = n[:-4]
+            if n.endswith(".txt") and pr.isdigit() and not os.path.exists(os.path.join(DIR, pr + ".sent")):
+                with open(os.path.join(DIR, n)) as f:
+                    out.append((pr, f.read().strip()))
+    return out
+
+
+def deployed(pr, new):
+    r = subprocess.run(["git", "-C", REPO, "log", "--format=%s", "-F", "--grep=(#%s)" % pr, new],
+                       capture_output=True, text=True)
+    return r.returncode == 0 and any(s.endswith("(#%s)" % pr) for s in r.stdout.splitlines())
+
+
+def main(a):
+    if len(a) >= 3 and a[0] == "add" and a[1].isdigit() and " ".join(a[2:]).strip():
+        os.makedirs(DIR, exist_ok=True)
+        write_atomic(os.path.join(DIR, a[1] + ".txt"), " ".join(a[2:]).strip() + "\n")
+        sent = os.path.join(DIR, a[1] + ".sent")
+        if os.path.exists(sent):
+            os.unlink(sent)  # a new text for the same PR is a new follow-up
+        print("follow-up stored for PR %s" % a[1])
+    elif len(a) == 3 and a[0] == "notify":
+        rc = 0
+        for pr, text in pending():
+            if not deployed(pr, a[2]):
+                continue
+            r = subprocess.run(SEC + ["add-local", "alert", "After PR %s is live: %s" % (pr, text[:150]),
+                                      "PR %s is deployed. Follow-up you asked for: %s" % (pr, text)])
+            if r.returncode:
+                print("after-deploy: secretary failed for PR %s" % pr, file=sys.stderr)
+                rc = 1
+                continue
+            write_atomic(os.path.join(DIR, pr + ".sent"), "sent\n")
+        return rc
+    elif a == ["list"]:
+        for pr, text in pending():
+            print("PR %s: %s" % (pr, text))
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

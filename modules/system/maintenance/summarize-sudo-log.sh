@@ -6,6 +6,8 @@
 # bytes per run-as user (USER=); the top 20 programs by records and by
 # bytes; the longest record (size, user, program). For the top 3
 # programs by bytes (#2878): the top 10 PWD= values by bytes, and
+# the top 10 parent program x argv-length pairs by bytes (parent =
+# last record with another program, approximate), and
 # records/bytes per argument-count band and per longest-argument band
 # (words split on spaces, so approximate). Only sizes, never values.
 # Privacy: only the program path from COMMAND= is kept, never its
@@ -102,6 +104,13 @@ read_logs() {
     d = pwd(rec)
     k = p SUBSEP d; if (!(k in dr)) npwd[p]++; dr[k]++; db[k] += bytes
     args(rec)
+    # parent (approx): the last record with another program before this
+    # one; the log has no parent field. Argv length = chars after the
+    # program path, banded. Only sizes and program paths (#4069).
+    if (p != prevp) { diffp = prevp; prevp = p }
+    c = index(rec, "COMMAND="); al = c ? length(rec) - c - 7 - length(substr(rec, c + 8, index(substr(rec, c + 8) " ", " ") - 1)) : 0
+    ab = al < 100 ? 1 : al < 1000 ? 2 : al < 10000 ? 3 : 4
+    k = p SUBSEP diffp SUBSEP ab; gr[k]++; gb[k] += bytes
     k = p SUBSEP "n" nband; nr[k]++; nb[k] += bytes
     k = p SUBSEP "l" lband; nr[k]++; nb[k] += bytes
     rec = ""; bytes = 0
@@ -123,6 +132,7 @@ read_logs() {
     print "## longest record: bytes hour user program"
     if (n) printf "%d %s %s %s\n", maxb, maxh, maxu, maxp
     split("1-9 10-99 100-999 1000+", NL, " ")
+    split("<100 100-999 1000-9999 10000+", AL, " ")
     split("<100 100-999 1000-9999 10000+", LL, " ")
     print "## top 3 programs by bytes: breakdown (#2878)"
     for (t = 1; t <= 3; t++) {
@@ -134,6 +144,10 @@ read_logs() {
       print "PWD top 10 by bytes: bytes records pwd"
       cmd = "sort -k1,1nr -k3 | head -n 10"
       for (k in db) { split(k, kk, SUBSEP); if (kk[1] == p) printf "%d %d %s\n", db[k], dr[k], kk[2] | cmd }
+      close(cmd)
+      print "parent program x argv chars band (approx): bytes records parent band"
+      cmd = "sort -k1,1nr -k3 -k4 | head -n 10"
+      for (k in gb) { split(k, kk, SUBSEP); if (kk[1] == p) printf "%d %d %s %s\n", gb[k], gr[k], (kk[2] == "" ? "(first)" : kk[2]), AL[kk[3]] | cmd }
       close(cmd)
       print "argument count (approx, by spaces): band records bytes"
       for (i = 1; i <= 4; i++) printf "args %s %d %d\n", NL[i], nr[p SUBSEP "n" i], nb[p SUBSEP "n" i]
