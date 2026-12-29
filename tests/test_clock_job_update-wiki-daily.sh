@@ -2,6 +2,10 @@
 # Test (#3967): update-wiki-daily with fake gh and claude, a real temp repo.
 # A merge day gives one PR naming each merged PR; a day with no merges gives
 # no PR; a page no merge touched stays byte-identical; code is never kept.
+# Owner loop (#3957 card 7): a conflicted wiki-daily PR 2 h old is rebased
+# and pushed once; one 25 h old is closed once with a reason; a clean one
+# 2 h old gets nothing; a rebase that stops closes the PR; gh failing on
+# the open list does not stop the daily run.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 J=$R/modules/clock/user-jobs.d/update-wiki-daily
@@ -30,7 +34,12 @@ git add -A; git commit -qm init; git remote add origin "$T/origin.git"; git push
 # fake gh: pr list prints the fixture, pr create logs the body
 cat > "$T/gh" <<'SH'
 #!/bin/bash
-if [ "$1 $2" = "pr list" ]; then cat "$FIXTURE"
+if [ "$1 $2" = "pr list" ]; then
+  case " $* " in
+    *" --state open "*) [ -n "${OPENFAIL:-}" ] && exit 1; cat "${OPENFX:-/dev/null}" 2>/dev/null || echo '[]';;
+    *) cat "$FIXTURE";;
+  esac
+elif [ "$1 $2" = "pr close" ]; then echo "$*" >> "$PRLOG.close"
 elif [ "$1 $2" = "pr create" ]; then
   while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$PRLOG.$$"; shift; done
   echo created >> "$PRLOG.count"
@@ -78,5 +87,41 @@ cat > "$T/fx.json" <<'JS'
 JS
 NOEDIT=1 UPDATE_WIKI_DAILY_DATE=2027-03-12 bash "$J" > "$T/out3" 2>&1
 [ ! -e "$T/pr.count" ] && grep -q 'nothing to update' "$T/out3" && ok "no page change: no PR" || no "PR for an unchanged wiki"
+# owner loop: real branches on origin, fake open-PR list
+cat > "$T/origin.git/hooks/update" <<'SH'
+#!/bin/bash
+echo "$1" >> "$PUSHLOG"
+SH
+chmod +x "$T/origin.git/hooks/update"; export PUSHLOG=$T/pushes
+git checkout -q -b wiki-daily-old main; echo a > a.txt; git add a.txt; git commit -qm a; git push -q origin wiki-daily-old
+git checkout -q -b wiki-daily-cnf main; echo bad > modules/bar/README.md; git commit -qam c; git push -q origin wiki-daily-cnf
+git checkout -q main; echo b > b.txt; echo main > modules/bar/README.md; git add -A; git commit -qm b; git push -q origin main
+rm -f "$T"/pr.* "$PUSHLOG"; echo '[]' > "$T/fx.json"
+h2=$(date -u -d '2 hours ago' +%FT%TZ); h25=$(date -u -d '25 hours ago' +%FT%TZ)
+cat > "$T/open.json" <<JS
+[{"number":41,"headRefName":"wiki-daily-old","createdAt":"$h2","mergeable":"CONFLICTING"},
+ {"number":42,"headRefName":"wiki-daily-aged","createdAt":"$h25","mergeable":"MERGEABLE"},
+ {"number":43,"headRefName":"wiki-daily-fine","createdAt":"$h2","mergeable":"MERGEABLE"},
+ {"number":44,"headRefName":"claude2/9-x","createdAt":"$h25","mergeable":"CONFLICTING"},
+ {"number":45,"headRefName":"wiki-daily-cnf","createdAt":"$h2","mergeable":"CONFLICTING"}]
+JS
+old_sha=$(git rev-parse origin/wiki-daily-old)
+OPENFX=$T/open.json UPDATE_WIKI_DAILY_DATE=2027-03-13 bash "$J" > "$T/out4" 2>&1
+[ "$(grep -cx refs/heads/wiki-daily-old "$PUSHLOG" 2>/dev/null)" = 1 ] && ok "conflicted 2 h PR: exactly one push" || no "conflicted PR pushes: $(cat "$PUSHLOG" 2>&1)"
+[ "$(grep -c 'rebased #41' "$T/out4")" = 1 ] && ok "conflicted 2 h PR: one rebase logged" || no "rebase log: $(cat "$T/out4")"
+git fetch -q origin
+new_sha=$(git rev-parse origin/wiki-daily-old)
+[ "$new_sha" != "$old_sha" ] && git merge-base --is-ancestor origin/main origin/wiki-daily-old && ok "branch now on top of main" || no "branch not rebased"
+[ "$(grep -c '^pr close 42 ' "$T/pr.close" 2>/dev/null)" = 1 ] && ok "25 h PR: exactly one close" || no "25 h close: $(cat "$T/pr.close" 2>&1)"
+grep '^pr close 42 ' "$T/pr.close" 2>/dev/null | grep -q -- '--delete-branch' && grep '^pr close 42 ' "$T/pr.close" | grep -q 'open more than 24 h.*RCA 0037' && ok "25 h close: reason comment, branch deleted" || no "25 h close: no reason"
+grep -qE '^pr close (41|43) ' "$T/pr.close" 2>/dev/null && no "a young PR was closed" || ok "young PRs not closed"
+grep -qE 'wiki-daily-fine|#43' "$PUSHLOG" "$T/out4" && no "clean 2 h PR touched" || ok "clean 2 h PR: no action"
+grep -q '^pr close 44 ' "$T/pr.close" 2>/dev/null && no "non-bot PR closed" || ok "non-bot PR ignored"
+grep '^pr close 45 ' "$T/pr.close" 2>/dev/null | grep -q 'conflict the rebase cannot fix' && ok "stopped rebase: PR closed with reason" || no "stopped rebase not closed"
+grep -qx refs/heads/wiki-daily-cnf "$PUSHLOG" && no "stopped rebase pushed" || ok "stopped rebase: no push"
+git worktree list | grep -q rebase- && no "rebase worktree left behind" || ok "no worktree left"
+grep -q 'nothing to update' "$T/out4" && ok "daily run goes on after the loop" || no "daily run stopped: $(cat "$T/out4")"
+OPENFAIL=1 UPDATE_WIKI_DAILY_DATE=2027-03-13 bash "$J" > "$T/out5" 2>&1
+grep -q 'gh pr list (open) failed' "$T/out5" && grep -q 'nothing to update' "$T/out5" && ok "gh failing: one log line, run goes on" || no "gh failure: $(cat "$T/out5")"
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail
