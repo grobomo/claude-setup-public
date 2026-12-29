@@ -187,6 +187,13 @@ def backup_ref(orig, size, blob):
     return None
 
 
+def move_noreplace(n, sfd, dfd):
+    """Move n between dir fds; FileExistsError if the target exists.
+    os.rename would silently replace it; link() refuses atomically."""
+    os.link(n, n, src_dir_fd=sfd, dst_dir_fd=dfd, follow_symlinks=False)
+    os.unlink(n, dir_fd=sfd)
+
+
 def walk(top, skip_real, apply, rule):
     """Yield (dir parts, name, lstat) of files; log symlinks."""
     for d, dirs, files in os.walk(top, followlinks=False):
@@ -281,7 +288,11 @@ def sweep(roots, apply):
                         continue
                     dfd = open_dir(PURG, [name] + parts, create=True)
                     try:
-                        os.rename(n, n, src_dir_fd=sfd, dst_dir_fd=dfd)
+                        move_noreplace(n, sfd, dfd)
+                    except FileExistsError:
+                        log(apply, "skip", p, size, sha, r,
+                            reason="purgatory copy exists, not replaced")
+                        continue
                     finally:
                         os.close(dfd)
                     log(apply, "move", p, size, sha, r,
@@ -314,11 +325,9 @@ def restore(roots, path):
                 dfd = open_dir(root, parts, create=True)
                 try:
                     try:
-                        os.stat(n, dir_fd=dfd, follow_symlinks=False)
+                        move_noreplace(n, sfd, dfd)
+                    except FileExistsError:
                         sys.exit(f"janitor: {orig} exists, not overwritten")
-                    except FileNotFoundError:
-                        pass
-                    os.rename(n, n, src_dir_fd=sfd, dst_dir_fd=dfd)
                 finally:
                     os.close(dfd)
             finally:

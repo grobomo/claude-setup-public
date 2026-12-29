@@ -49,6 +49,12 @@ t "symlinked parent not followed" '[ -f "$T/out/o.txt" ] && [ ! -e "$P/linkdir" 
 python3 -I "$J" --conf "$T/roots.conf" restore "$R/sub/old.txt" >/dev/null
 t "restore brings it back, same sha256" '[ "$(sha256sum <sub/old.txt | cut -d" " -f1)" = "$sha0" ] && [ ! -e "$P/sub/old.txt" ]'
 t "restore logged" 'grep -q "\"restore\".*sub/old.txt" "$L"'
+echo older >"$P/cl.txt"; echo newer >cl.txt; touch -t "$old" cl.txt
+run --apply >/dev/null
+t "move clash: older purgatory copy kept" '[ "$(cat "$P/cl.txt")" = older ] && [ "$(cat cl.txt)" = newer ] && grep -q "cl.txt.*purgatory copy exists" "$L"'
+echo pc >"$P/rc.txt"; echo live >rc.txt
+python3 -I "$J" --conf "$T/roots.conf" restore "$R/rc.txt" >/dev/null 2>&1
+t "restore clash: refused, both kept" '[ $? != 0 ] && [ "$(cat rc.txt)" = live ] && [ "$(cat "$P/rc.txt")" = pc ]'
 export JANITOR_NOW=$(( $(date +%s) + 61 * 86400 ))
 run --apply >/dev/null
 t "no flag: backed-up file kept" '[ -f "$P/sub/backed.txt" ] && grep -q "backed.txt.*git:.*deletes off" "$L"'
