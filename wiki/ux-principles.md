@@ -282,3 +282,10 @@ Use the browser's native selection (`selectionchange`) and show one floating "Co
 Every wiki page carries one fixed top bar: the "Claude todo" header (a link back to the app, so navigation never scrolls away), a banner with the word PUBLIC or PRIVATE plus a sentence, and a light/dark button. The banner differs in word, border style and colour, so colour is never the only signal. The rule is the renderer's own: a page from the `--private` folder is PRIVATE, every other page PUBLIC; the search page says PUBLIC + PRIVATE and marks private hits. Header and banner sit in one fixed box and the page is padded by its height, so they cannot overlap. Light/dark follows `prefers-color-scheme` until the user taps the button; the choice is kept in localStorage.
 
 Test: [test_render_wiki_as_html.sh](../modules/wiki-viewer/tests/test_render_wiki_as_html.sh) cases 20-23. Mutation: `run-mutation` making every page public FAILS case 20; dropping the localStorage write FAILS case 23.
+
+## In the details view only the conversation scrolls (#3993)
+<!-- Index: UX principle: details view scrolls only the chat, buttons stay pinned -->
+
+The card details sheet is a flex column: header, then the conversation (`#scr`, `min-height:0; overflow-y:auto`), then the answer buttons and the text box (`flex:none`). The sheet and the page do not scroll, so the scroll bar ends where the buttons begin and never runs beside them (a bar next to buttons is hard to tap and looks like it belongs to them). Gotcha: a flex child needs `min-height:0` or it grows to its content and the parent scrolls instead.
+
+Test: [test_details_scroll_pinned.py](../modules/comms-app/tests/test_details_scroll_pinned.py): at 390x844 with 30 comments the scroller's bottom is at or above the button bar's top and the document does not scroll. Mutation: removing `overflow:hidden` from `#box` FAILS it; the old layout fails all three static checks.

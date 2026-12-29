@@ -84,13 +84,13 @@ with sync_playwright() as p:
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments .c")
     route_issue(page, base, 2, edit)
-    state = ("(()=>{const b=document.getElementById('box'),j=document.getElementById('jump'),"
+    state = ("(()=>{const b=document.getElementById('scr'),j=document.getElementById('jump'),"
              "n=document.getElementById('jumpn'),r=j.getBoundingClientRect(),q=n.getBoundingClientRect();"
              "return {top:Math.round(b.scrollTop),end:b.scrollHeight-b.clientHeight,"
              "jv:!j.hidden&&r.height>0,nv:!n.hidden&&q.height>0,nt:n.textContent,"
              "w:r.width,h:r.height,dx:q.left-r.left,dy:q.top-r.top,cnt:document.querySelectorAll('#comments .c').length}})()")
     wait_js(page, "document.querySelectorAll('#comments .c').length>=14")
-    wait_js(page, "(()=>{const b=document.getElementById('box');return b.scrollHeight>b.clientHeight+200})()")
+    wait_js(page, "(()=>{const b=document.getElementById('scr');return b.scrollHeight>b.clientHeight+200})()")
     page.wait_for_timeout(500)
     s = page.evaluate(state)
     check("at the bottom: no jump button", not s["jv"], s)
