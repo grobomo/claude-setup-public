@@ -171,6 +171,7 @@ chk "A3 bad and duplicate roster lines skipped" '[[ $OUT == *"roster: line skipp
 # B: remote start
 reset; cards "$(card 5 Queued)"; r
 chk "B1 remote start over ssh as ctl, prompt piped" '[[ $SSH == *"vps2 start claude5 5"* ]] && [ "$(cat "$T/prompt-5")" = "PROMPT for claude5 card 5" ] && [[ $LOG == *"start claude5 5 only=1"* ]]'
+chk "B1e remote start carries the effort level (#4011)" '[[ $SSH == *"vps2 start claude5 5 low"* ]]'
 chk "B2 row holds the remote pid and start time" '[ "$(rows)" = "5:claude5:running:5005:111" ]'
 chk "B3 card to Now" '[[ $LOG == *"act now 5 claude5"* ]]'
 cards "$(card 5 Now)"; r

@@ -11,7 +11,8 @@
 # never writes user-messages.txt.
 # Source: https://code.claude.com/docs/en/hooks (UserPromptSubmit
 # input: session_id, prompt).
-# Env (tests): STATE_DIR, MARK_HEADLESS (1 = act as headless, 0 = not).
+# #4000: also posts the prompt as a card comment (post-direct-chat.py).
+# Env (tests): DIRECT_CHAT=0 (off), STATE_DIR, MARK_HEADLESS (1 = act as headless, 0 = not).
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 mkdir -p "$ST"
 python3 -I -c '
@@ -67,5 +68,17 @@ try:
 except OSError:
     old = []
 open(p, "w", encoding="utf-8").write("\n".join((old + [line])[-5:]) + "\n")
-' "$ST" 2>/dev/null || true
+# #4000: post the chat on the manager card, in the background (the
+# helper skips automated prompts; workers never post)
+import re, subprocess
+if not re.fullmatch(r"claude[2-9]", os.environ.get("CLAUDE_AGENT", "")) and os.environ.get("DIRECT_CHAT") != "0":
+    try:
+        h = subprocess.Popen(["python3", "-I", os.path.join(sys.argv[2], "post-direct-chat.py")],
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        h.stdin.write(json.dumps({"prompt": msg}).encode())
+        h.stdin.close()
+    except OSError:
+        pass
+' "$ST" "$(dirname "$0")" 2>/dev/null || true
 exit 0

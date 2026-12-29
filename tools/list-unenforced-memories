@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""list-unenforced-memories - print each Claude feedback memory file
+that has no 'Enforced by:' line (rule 3, #4004), for a one-time
+backfill. Same check as the hook
+modules/claude/continuous-work/require-memory-enforcer.py.
+
+Usage: tools/list-unenforced-memories [MEMORY_ROOT]
+MEMORY_ROOT defaults to $HOME/.claude/projects. Exit 0 always.
+"""
+import glob
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HOOK = os.path.join(HERE, "..", "modules", "claude", "continuous-work",
+                    "require-memory-enforcer.py")
+spec = importlib.util.spec_from_file_location("rme", HOOK)
+rme = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rme)
+
+root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+    os.path.expanduser("~"), ".claude", "projects")
+for p in sorted(glob.glob(os.path.join(root, "*", "memory", "*.md"))):
+    if os.path.basename(p) == "MEMORY.md":
+        continue
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            if not rme.ok(f.read()):
+                print(p)
+    except OSError:
+        pass

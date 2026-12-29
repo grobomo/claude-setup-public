@@ -859,6 +859,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### retest-refused-done (clock job)
+- Does: every minute (fast lane), re-runs the check of a refused DONE ALREADY on a "P1 health: NAME failing" card once; passes go to verify, fails and missing checks go back to worker-ok with a note ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); a note on the card and a retested row in worker-flags.jsonl
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### follow-hub-events-to-master-log (clock job)
 - Does: every 2 min (fast lane) copies new hub events into the master log (tools/follow-hub-events-to-master-log; cursor keeps each event once). flock -n ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 2 tick(s)); a 10 s launcher where it starts a transient unit
@@ -1012,12 +1021,39 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### weekly-file-organizer (clock job)
+- Does: on Saturday files one worker-ok card per project in wiki/inventory/projects.md; each worker run writes an OLD NEW move plan, passes tools/check-move-references and opens one PR per folder (#3973)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 04:30 (timeout 60 s); it exits at once on other days
+- Restarts: not restarted: the next Saturday runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (one worker-ok card per project)
+- Channel: board cards in Queued
+- Level does: no level; it only files cards
+
 ### weekly-timing-review (clock job)
 - Does: on Wednesdays files one card per top slow spot (max 3) from the measure-* tools, with its numbers (#3969)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 04:15 (timeout 60 s); it exits at once on other days
 - Restarts: not restarted: the next day's run tries again
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: tools/board (one worker-ok card per slow spot)
+- Channel: board cards in Queued
+- Level does: no level; it only files cards
+
+### weekly-rca-review (clock job)
+- Does: on Tuesdays reviews new or edited RCAs and files a Parked card per missing check (#4025)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:00 (timeout 60 s); it starts tools/run-rca-review as a transient unit and exits at once on other days
+- Restarts: not restarted: the next week's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (Parked cards)
+- Channel: board cards in Parked
+- Level does: no level; it only files cards
+
+### weekly-refactor-review (clock job)
+- Does: on Fridays files one card per repeated-code spot (max 3) found in tools/ and modules/, naming every copy (#3982)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 04:30 (timeout 60 s); it exits at once on other days
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (one worker-ok card per spot)
 - Channel: board cards in Queued
 - Level does: no level; it only files cards
 
@@ -1190,6 +1226,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - run-health-checks: the health-check runner watches others; no named part checks that it ran.
 - claude-route-now: a pass cut at its cap exits 0 by design, so a router that never finishes is seen only by the health checks.
 
+### sticky-note-case-watch (clock job)
+- Does: answers each open sticky note linked to a case with the first human comment on that case newer than the note, once (#4017)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 15 min (one tick, timeout 60 s, 15 s per gh call)
+- Restarts: not restarted: the next tick runs it again; an unreadable case is retried then
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); a failed run raises clock-job-failed
+- Reports to: the note itself (the app shows the answer) and one cleanups journal line, or NOTE_POST_CMD if set
+- Channel: notes chain file in the state dir; journal line
+- Level does: none: it answers, it raises no pain
+
 ### sticky-note-pain (clock job)
 - Does: raises a pain signal (kind sticky_note_open) for each sticky note open more than 1 h with no answer (#3943)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 15 min (one tick, timeout 10 s)
@@ -1198,3 +1243,12 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; an answered note stops it
+
+### weekly-token-budget-review (clock job)
+- Does: on Mondays prints top token spenders and the weekly-limit percent, and files one card per waste sign (max 3) with its measured saving (#4008)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:30 (timeout 120 s); it exits at once on other days
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (one worker-ok card per waste sign)
+- Channel: board cards in Queued
+- Level does: no level; it only files cards

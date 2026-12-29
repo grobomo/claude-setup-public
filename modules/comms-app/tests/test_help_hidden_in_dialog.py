@@ -24,6 +24,6 @@ for d in ("newmodal", "setmodal"):
     check(f"? is hidden while #{d} is open",
           bool(m) and "display:none" in m.group(1))
 check("the ? button itself is still shown by default",
-      re.search(r'#help\{position:fixed[^}]*z-index:11', src) is not None)
+      re.search(r'#help\{position:fixed[^}]*z-index:9000', src) is not None)
 print(f"failed {fails}")
 sys.exit(1 if fails else 0)

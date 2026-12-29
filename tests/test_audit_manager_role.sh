@@ -18,7 +18,7 @@ STUB
 chmod +x "$T/board"
 # fake open-issue list (#617): prints $T/issues.json; none open by default
 echo '[]' > "$T/issues.json"
-export BOARD=$T/board FLAGS=$T/flags.jsonl ISSUES="cat $T/issues.json"
+export BOARD=$T/board FLAGS=$T/flags.jsonl ISSUES="cat $T/issues.json" MANAGER_DUTIES_LOG=$T/duties0.jsonl REFUSALS_LOG=$T/refusals0.jsonl REVIEW_DIR=$T/rv0
 run() { echo "$1" > "$T/cards.json"; out=$(python3 -I "$A" 2>&1); rc=$?; }
 : > "$FLAGS"
 card() { # N STATUS LABELS-JSON AGENT-JSON UPDATED
@@ -53,6 +53,10 @@ check "#838 closed flagged card: ok" '[ $rc = 0 ]'
 echo '{"t":1800000000,"card":8,"kind":"done"}' > "$FLAGS"
 run "[$(card 8 Queued '["worker-ok"]' '"claude3"' $OLD)]"
 check "DONE ALREADY row is not a failure" '[ $rc = 0 ]'
+
+echo '{"t":1800000000,"card":8,"kind":"retested"}' > "$FLAGS"
+run "[$(card 8 Queued '["worker-ok"]' '"claude3"' $OLD)]"
+check "#3886 retested row (retest relabelled it) is not a failure" '[ $rc = 0 ]'
 
 echo '{"t":1,"card":9,"kind":"flag"}
 {"t":1800000000,"card":9,"kind":"user"}' > "$FLAGS"
@@ -162,7 +166,8 @@ if [ -z "${MUTANT:-}" ]; then
   mut "refusal window" 's/if not now - 7 \* 86400 < t <= now:/if False:/'
   mut "false = ok file" 's/-{head}.ok/-{head}.nope/'
   mut "keep security checks" 's/if chk in KEEP_CHECKS:/if False:/'
-  mut "done rows count" 's/fl.get("kind") != "done"/True/'
+  mut "done rows count" 's/fl.get("kind") not in NOT_FLAGS/True/'
+  mut "#3886 retested not a flag" 's/^NOT_FLAGS = ("done", "retested")/NOT_FLAGS = ("done",)/'
 fi
 echo "$pass passed, $fail failed"
 [ $fail = 0 ]

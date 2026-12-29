@@ -19,10 +19,18 @@ run() { TR_DOW=$1 TR_TOOLS=$T/t TR_BOARD=$T/add bash "$j" >/dev/null 2>&1; }
 run 2; [ ! -e "$T/cards" ] && ok "Tuesday files nothing" || no "Tuesday filed"
 run 3
 [ "$(grep -c '^Speed up' "$T/cards")" = 3 ] && ok "top-3 cap: 4 steps with numbers give 3 cards" || no "card count"
-grep -q 'Speed up worker-busy (120.0)' "$T/cards" && ok "worker-busy ranked by longest gap" || no "worker-busy missing"
+grep -q 'Speed up worker-busy (120.0 idle min)' "$T/cards" && ok "worker-busy ranked by longest gap" || no "worker-busy missing"
 grep -q 'clock-jobs' "$T/cards" && no "clock-jobs (0.5) outranked the cap" || ok "5th, smallest step cut by the cap"
-grep -q 'Speed up reply-wait (45.0)' "$T/cards" && grep -q 'p95 45 max 90' "$T/cards" && ok "numbers in the card" || no "no numbers in card"
+grep -q 'Speed up reply-wait (45.0 wait min)' "$T/cards" && grep -q 'p95 45 max 90' "$T/cards" && ok "numbers in the card" || no "no numbers in card"
 grep -q 'merge-wait' "$T/cards" && no "null step got a card" || ok "no-number step: no card"
+grep -q 'Speed up ci-per-merge (12.5 CI min)' "$T/cards" && grep -q 'mix\|differ' "$T/cards" && ok "units in titles and body" || no "units"
+# twin refusal (exit 3) on the first title skips it; exit 1 fails the job
+rm -f "$T/cards"
+printf '#!/bin/bash\necho "$1" >>%s/cards\n[ "$1" = "Speed up worker-busy (120.0 idle min)" ] && exit 3\nexit 0\n' "$T" >"$T/add3"; chmod +x "$T/add3"
+TR_DOW=3 TR_TOOLS=$T/t TR_BOARD=$T/add3 bash "$j" >/dev/null 2>&1; rc=$?
+[ $rc = 0 ] && [ "$(grep -c '^Speed up' "$T/cards")" = 3 ] && ok "exit 3 skips one card, job exits 0, others filed" || no "twin skip (rc=$rc)"
+printf '#!/bin/bash\nexit 1\n' >"$T/add1"; chmod +x "$T/add1"
+TR_DOW=3 TR_TOOLS=$T/t TR_BOARD=$T/add1 bash "$j" >/dev/null 2>&1 && no "exit 1 did not fail the job" || ok "exit 1 fails the job"
 rm -f "$T/cards"
 printf '#!/bin/bash\necho 0\n' >"$T/t/measure-ci-per-merge"
 for x in reply-wait worker-busy; do printf '#!/bin/bash\n' >"$T/t/measure-$x"; done

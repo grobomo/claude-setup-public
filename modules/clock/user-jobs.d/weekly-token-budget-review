@@ -1,0 +1,139 @@
+#!/bin/bash
+# Clock user job (#4008, part of #1728): Monday token budget review: reads the last 7 days of Claude session logs and usage-limits.csv, prints top spenders (per agent, per session) and how close the week came to 100% of the weekly limit, and files one card per waste sign found (max 3, biggest measured saving first).
+# Waste signs: repeat_call (same tool + same input 3+ times in a session), hook_block (3+ hook-blocked calls), refused_post (3+ refused posts/pushes), idle_poll (5+ sleep/ls-remote polls). Saving = tokens of the replies that made the extra calls.
+# jobs.py has no weekday option: runs daily 05:30, exits 0 unless Monday. Env (tests): TB_DOW (date +%u), TB_NOW (epoch), TB_PROJECTS (session logs dir), TB_CSV (usage-limits.csv), TB_BOARD (card command: TITLE FILE).
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+dow=${TB_DOW:-$(date +%u)}
+[ "$dow" = 1 ] || exit 0
+board=${TB_BOARD:-}
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
+python3 -I - "$T" <<'PY' || exit 1
+import csv, datetime, glob, json, os, re, sys, time
+T = sys.argv[1]
+env = os.environ.get
+now = int(env("TB_NOW") or time.time())
+cut = now - 7 * 86400
+proj = env("TB_PROJECTS") or os.path.expanduser("~/.claude/projects")
+usage_csv = env("TB_CSV") or os.path.expanduser("~/.local/state/claude-setup/usage-limits.csv")
+KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+LIMITS = {"repeat_call": 3, "hook_block": 3, "refused_post": 3, "idle_poll": 5}
+HOOK = re.compile(r"hook.{0,40}(block|denied|error)|blocked by.{0,40}hook", re.I | re.S)
+REFUSED = re.compile(r"(refused|rejected).{0,80}(post|push|comment|leak scan)|leak scan.{0,40}(reject|refus)", re.I | re.S)
+POLL = re.compile(r"\bsleep\s+\d|ls-remote")
+
+def ts(s):
+    try:
+        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError):
+        return 0
+
+def text_of(c):
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+    return ""
+
+agents, sessions, signs = {}, {}, {}
+for f in glob.glob(os.path.join(proj, "*", "*.jsonl")):
+    try:
+        if os.stat(f).st_mtime < cut:
+            continue
+        lines = open(f, errors="replace").read().splitlines()
+    except OSError:
+        continue
+    agent, sess = os.path.basename(os.path.dirname(f)), os.path.basename(f)[:-6][:8]
+    seen, tok, use, calls = set(), {}, {}, {}
+    for ln in lines:
+        try:
+            d = json.loads(ln)
+        except ValueError:
+            continue
+        m = d.get("message") if isinstance(d, dict) else None
+        if not isinstance(m, dict) or ts(d.get("timestamp")) < cut:
+            continue
+        c = m.get("content")
+        if m.get("role") == "assistant":
+            mid = m.get("id") or ln[:40]
+            u = m.get("usage") if isinstance(m.get("usage"), dict) else {}
+            if mid not in seen:
+                seen.add(mid)
+                tok[mid] = sum(u.get(k) if isinstance(u.get(k), int) else 0 for k in KEYS)
+            for b in c if isinstance(c, list) else []:
+                if isinstance(b, dict) and b.get("type") == "tool_use":
+                    use[b.get("id")] = mid
+                    inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+                    key = (b.get("name"), json.dumps(inp, sort_keys=True))
+                    calls.setdefault(key, []).append(mid)
+                    if b.get("name") == "Bash" and POLL.search(str(inp.get("command", ""))):
+                        signs.setdefault(("idle_poll", agent, sess), []).append(mid)
+        elif isinstance(c, list):
+            for b in c:
+                if isinstance(b, dict) and b.get("type") == "tool_result":
+                    t, mid = text_of(b.get("content")), use.get(b.get("tool_use_id"))
+                    if mid and HOOK.search(t):
+                        signs.setdefault(("hook_block", agent, sess), []).append(mid)
+                    if mid and REFUSED.search(t):
+                        signs.setdefault(("refused_post", agent, sess), []).append(mid)
+    for mids in calls.values():
+        if len(mids) >= 3:
+            signs.setdefault(("repeat_call", agent, sess), []).extend(mids[1:])
+    total = sum(tok.values())
+    agents[agent] = agents.get(agent, 0) + total
+    sessions[(agent, sess)] = total
+    for k in [k for k in signs if k[1:] == (agent, sess)]:
+        mids = signs[k]
+        if len(mids) < LIMITS[k[0]]:
+            del signs[k]
+            continue
+        signs[k] = (len(mids), sum(tok.get(x, 0) for x in set(mids)))
+
+peak = last = None
+try:
+    for r in csv.reader(open(usage_csv)):
+        try:
+            e, w = int(r[0]), float(r[2])
+        except (ValueError, IndexError):
+            continue
+        if e >= cut:
+            peak, last = max(w, peak or 0), w
+except OSError:
+    pass
+tot = sum(agents.values())
+out = ["Token budget, last 7 days: %d tokens" % tot]
+if peak is None:
+    out.append("Weekly limit: no usage-limits.csv rows this week")
+else:
+    out.append("Weekly limit: peak %.0f%% (now %.0f%%), %.0f%% unused" % (peak, last, 100 - peak))
+out.append("Top agents:")
+out += ["- %s: %d" % (a, n) for a, n in sorted(agents.items(), key=lambda x: (-x[1], x[0]))[:3]]
+out.append("Top sessions:")
+out += ["- %s/%s: %d" % (a, s, n) for (a, s), n in sorted(sessions.items(), key=lambda x: (-x[1], x[0]))[:3]]
+summary = "\n".join(out)
+print(summary)
+by = {}
+for (sign, a, s), (n, sav) in signs.items():
+    r = by.setdefault(sign, [0, 0, []])
+    r[0] += n
+    r[1] += sav
+    r[2].append((sav, a, s, n))
+for i, (sign, (n, sav, where)) in enumerate(sorted(by.items(), key=lambda x: (-x[1][1], x[0]))[:3]):
+    if sav <= 0:
+        continue
+    where.sort(reverse=True)
+    w = "\n".join("- %s/%s: %d hits, %d tokens" % (a, s, h, v) for v, a, s, h in where[:5])
+    body = ("Waste sign %s: %d hits in the last 7 days, measured saving %d tokens (replies that made the extra calls), found by the weekly token budget review (#1728).\n\n"
+            "%s\n\nWhere:\n%s\n\nProposed: find why the sign repeats and remove the cause (a hook, a retry, a poll) so the saving is kept.\n") % (sign, n, sav, summary, w)
+    open(os.path.join(T, "card%d.body" % i), "w").write(body)
+    open(os.path.join(T, "card%d.title" % i), "w").write("Cut token waste: %s (%d tokens a week)" % (sign, sav))
+PY
+for b in "$T"/card*.body; do
+  [ -e "$b" ] || continue
+  title=$(cat "${b%.body}.title")
+  if [ -n "$board" ]; then $board "$title" "$b" || exit 1
+  else "$root/tools/board" add Queued "$title" -F "$b" --label worker-ok || exit 1; fi
+done
+exit 0

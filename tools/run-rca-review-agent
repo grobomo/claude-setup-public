@@ -1,0 +1,5 @@
+#!/bin/bash
+# run-rca-review-agent: one read-only reviewer (claude -p, prompt
+# and RCA text on stdin, cwd = the repo). Called by tools/run-rca-review (#4025).
+exec timeout 900 claude -p --model sonnet --tools Read,Grep,Glob \
+  --permission-mode dontAsk --strict-mcp-config --max-turns 30

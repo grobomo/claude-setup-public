@@ -102,8 +102,11 @@ def save(p, obj):
     os.replace(tmp, p)
 
 
-def set_task(text):
-    """tools/doing: the task line; "" removes it. Returns exit code."""
+def set_task(text, by=""):
+    """tools/doing: the task line; "" removes it. Returns exit code.
+    #4001: by = who wrote it: "" (tools/doing, the manager's own
+    words), "hand" (secretary hand-off), "secretary" (its title line),
+    "timer" (write-task-line-from-transcript.py). Kept in the file."""
     text = " ".join(str(text).split())[:80]
     if text and not text.startswith("#"):
         print('task must start with the issue: "#N phrase"',
@@ -122,8 +125,24 @@ def set_task(text):
                      {"card": m.group(1), "time": int(time.time())})
             os.remove(p)
         return 0
-    save(p, {"time": int(time.time()), "task": text})
+    save(p, {"time": int(time.time()), "task": text, **(
+        {"by": by} if by else {})})
     return 0
+
+
+def load_by():
+    """#4001: who wrote the task line (see set_task); "" = tools/doing."""
+    try:
+        with open(status_path(".task")[1], encoding="utf-8") as f:
+            return str(json.load(f).get("by") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def is_hand(task):
+    """#4001: task is a secretary hand-off line: marked by "hand", or
+    an older one ending in HAND_TAIL."""
+    return task.endswith(HAND_TAIL) or load_by() == "hand"
 
 
 def load_task():
@@ -177,11 +196,11 @@ def hand(text):
     so --resume clears the hand-off line (#405)."""
     _, r = status_path(".resume")
     cur = load_task()
-    if cur.endswith(HAND_TAIL):  # a stuck hand-off is not a task
+    if is_hand(cur):  # a stuck hand-off is not a task
         cur = ""
     if not os.path.exists(r):
         save(r, {"time": int(time.time()), "task": cur})
-    return set_task(text)
+    return set_task(text, "hand")
 
 
 def resume():
@@ -305,7 +324,8 @@ if __name__ == "__main__":
         if len(sys.argv) != 3:
             print('usage: --task "#N phrase"', file=sys.stderr)
             sys.exit(2)
-        rc = set_task(sys.argv[2])
+        # #4001: TASK_BY marks a writer other than tools/doing
+        rc = set_task(sys.argv[2], os.environ.get("TASK_BY", ""))
         if rc == 0:  # my own choice wins over a saved hand-off resume
             r = status_path(".resume")[1]
             if os.path.exists(r):
@@ -325,6 +345,9 @@ if __name__ == "__main__":
         sys.exit(session_start())
     if sys.argv[1:] == ["--resume"]:
         sys.exit(resume())
+    if sys.argv[1:] == ["--is-hand"]:  # #4001: "1" when a hand-off shows
+        print("1" if is_hand(load_task()) else "")
+        sys.exit(0)
     if sys.argv[1:] == ["--current"]:  # #586: secretary next reads it
         print(load_task())
         sys.exit(0)
