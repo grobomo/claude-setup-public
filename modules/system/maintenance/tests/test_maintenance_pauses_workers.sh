@@ -62,7 +62,7 @@ out=$(sh "$T/wrap.sh" updates "rm -rf" 2>&1); rc=$?
 check "4 wrapper refuses an unknown job, starts nothing" '[ $rc -eq 2 ] && [ ! -e $T/sdrun.args ]'
 out=$(sh "$T/wrap.sh" updates openscap 2>&1); rc=$?
 check "4b wrapper starts the pinned runner detached with the jobs" '[ $rc -eq 0 ] && grep -q -- "--on-active=90s /usr/local/lib/claude-maint/run-maintenance-while-claude-stopped.sh updates openscap" $T/sdrun.args'
-grep -q 'exec /usr/bin/systemd-run' "$W" && out=ok || out="wrapper has no exec systemd-run"
+grep -q '^/usr/bin/systemd-run' "$W" && out=ok || out="wrapper has no exec systemd-run"
 check "4c the real wrapper calls /usr/bin/systemd-run" '[ "$out" = ok ]'
 
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

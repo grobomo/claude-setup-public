@@ -12,5 +12,5 @@ set -u
 for j in "$@"; do
   case "$j" in updates|dev-tools|prereqs|openscap|claude-code) ;; *) echo "unknown job: $j"; exit 2 ;; esac
 done
-exec /usr/bin/systemd-run --unit=claude-maint --on-active=90s \
+/usr/bin/systemd-run --unit=claude-maint --on-active=90s \
   /usr/local/lib/claude-maint/run-maintenance-while-claude-stopped.sh "$@"
