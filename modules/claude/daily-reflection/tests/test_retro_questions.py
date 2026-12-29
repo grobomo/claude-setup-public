@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
-"""#3936: the four retro questions. Fixture day folder, fake model."""
-import datetime, importlib.util, os, shutil, sqlite3, sys, tempfile
+"""#3936: the six retro questions. Fixture day folder, fake model."""
+import datetime, importlib.util, json, os, shutil, sqlite3, sys, tempfile
 
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 T = tempfile.mkdtemp()
@@ -27,6 +27,23 @@ os.makedirs(st)
 open(os.path.join(st, "deploy-main.log"), "w").write(
     DAY + " 01:00:00 deployed abc\n" + DAY + " 02:00:00 WARN heal failed\n"
     "2026-12-26 01:00:00 old\n")
+# the watchdog writes epoch seconds as "time" (check-office.py event())
+ep = int(datetime.datetime(2026, 12, 27, 12, 0).timestamp())
+ep_old = int(datetime.datetime(2026, 12, 26, 12, 0).timestamp())
+open(os.path.join(st, "watchdog.log"), "w").write("".join(
+    json.dumps({"time": t, "event": "seen", "key": k}) + "\n"
+    for t, k in ((ep, "relay:unsent"), (ep, "relay:unsent"),
+                 (ep_old, "old:key"))))
+# the merge sweep and planner log to the journal, not to files
+units = []
+
+
+def fake_journal(unit, day):
+    units.append((unit, day))
+    return {"claude-merge-sweep.service": "a\nb failed\nc\n"}.get(unit, "")
+
+
+ri.journal_text = fake_journal
 c = sqlite3.connect(os.path.join(st, "secretary.db"))
 c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT, status "
           "TEXT, created TEXT, closed_at TEXT, note TEXT)")
@@ -41,6 +58,14 @@ os.makedirs(out)
 f = ri.gather_retro(out, DAY, hook, st)
 check("jobs: deploy counts 2 lines, 1 failure",
       any("deploy-main: 2 log lines, 1 failure" in l for l in f["jobs.txt"]))
+check("jobs: merge sweep read from its journal unit, 1 failure",
+      any("merge-sweep: 3 journal lines, 1 failure" in l
+          for l in f["jobs.txt"]) and units[0][1] == DAY)
+check("jobs: planner unit with no journal lines is absent",
+      not any(l.startswith("planner") for l in f["jobs.txt"]))
+check("jobs: watchdog epoch time counts by local day (2, not 3)",
+      any("watchdog: relay:unsent 2 alarms" in l for l in f["jobs.txt"])
+      and not any("old:key" in l for l in f["jobs.txt"]))
 check("secretary: kind/status and longest wait",
       "ask / done: 1 items" in f["secretary-day.txt"]
       and "longest item wait: 120 min" in f["secretary-day.txt"])
@@ -53,36 +78,40 @@ asked = []
 def fake(p):
     asked.append(p)
     return "\n".join(f"## {i}. x\n\nfact (evidence 1: jobs.txt line 1)\n"
-                     for i in range(1, 5))
+                     for i in range(1, 7))
 
 
 txt = ri.answer(f, fake)
-check("run on a fixture day writes four answers with a citation",
-      all(("## %d. " % i) in txt for i in range(1, 5))
-      and txt.count("(evidence 1: jobs.txt line 1)") == 4
+check("run on a fixture day writes six answers with a citation",
+      all(("## %d. " % i) in txt for i in range(1, 7))
+      and txt.count("(evidence 1: jobs.txt line 1)") == 6
       and "no data" not in txt)
 check("the questions are the user's words",
       "most and the least useful or productive" in txt
-      and "anything stuck or that you wish you did not have to do" in txt)
+      and "anything stuck or that you wish you did not have to do" in txt
+      and "## 5. what are you grateful for today" in txt
+      and "## 6. what are you proud of today" in txt)
 
 # input files removed: no data, no model call
 empty = os.path.join(T, "empty")
 os.makedirs(empty)
+ri.journal_text = lambda unit, day: ""
 g = ri.gather_retro(out, DAY, os.path.join(T, "none.log"), empty)
 asked.clear()
 txt = ri.answer(g, fake)
 check("inputs removed: every question says no data, no model call",
-      txt.count("no data") == 4 and not asked)
+      txt.count("no data") == 6 and not asked)
 
 # only friction has data: Q1 and Q2 stay "no data" even if the model
 # answers them (it is not asked, its text is ignored)
 h = dict(g, **{"friction.txt": f["friction.txt"]})
 txt = ri.answer(h, fake)
-check("partial data: Q1, Q2 no data, Q3, Q4 answered",
+check("partial data: Q1, Q2 no data, Q3 to Q6 answered",
       txt.index("## 1.") < txt.index("no data") < txt.index("## 3.")
       and "## 1. which scheduled tasks were the most and the least useful"
       " or productive to help build the system\n\nno data" in txt
-      and "evidence 1" in txt.split("## 3.")[1])
+      and "evidence 1" in txt.split("## 3.")[1]
+      and "evidence 1" in txt.split("## 6.")[1])
 
 # wiring: the runner writes retro.md and costs it
 r = load("r", "run-daily-reflection.py")

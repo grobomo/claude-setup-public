@@ -238,7 +238,7 @@ def stage(model, prompt, out, turns, budget, runner=run):
 
 
 def retro(out, now, runner=run):
-    """#3936: the user's four retro questions -> out/retro.md.
+    """#3936: the user's six retro questions -> out/retro.md.
     Returns the cost. A failed model call gives "no data" answers."""
     ri = _retro()
     day = (now - datetime.timedelta(days=1)).strftime("%F")

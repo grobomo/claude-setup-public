@@ -472,7 +472,7 @@ def main(argv, runner=run):
         with open(made, "a") as f:
             f.write(cards[-1] + "\n")
     c = cost(d)
-    try:  # #3936: the four retro questions (optional file)
+    try:  # #3936: the six retro questions (optional file)
         retro = read(d, "retro.md")
     except OSError:
         retro = ""

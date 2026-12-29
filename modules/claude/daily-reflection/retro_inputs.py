@@ -1,6 +1,6 @@
 """Retro inputs and answers for the daily reflection (#3936).
 
-The user's four retro questions, word for word, answered each day.
+The user's six retro questions, word for word, answered each day.
 gather_retro() writes three files into the day folder (no model):
   jobs.txt          per scheduled job: runs and outcome counts
   secretary-day.txt secretary items of the day by kind and how they
@@ -10,7 +10,7 @@ An empty source gives a line starting "no data". answer() asks one
 model call only about the questions that have data; the others get
 "no data" in code, never a guess. Every fact must cite a file line.
 """
-import collections, datetime, json, os, re, sqlite3
+import collections, datetime, json, os, re, sqlite3, subprocess
 
 STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
     "~/.local/state/claude-setup")
@@ -22,14 +22,41 @@ QUESTIONS = (
     "what felt frustrating today, anything stuck or that you wish you "
     "did not have to do",
     "any changes you would make",
+    "what are you grateful for today",
+    "what are you proud of today",
 )
 # job name -> log file (under STATE) with "YYYY-MM-DD HH:MM:SS text"
 # lines; every line counts as a run step, WARN/fail/error as a failure.
-LOGS = {"deploy-main": "deploy-main.log",
-        "merge-sweep": "route-merge-green-prs.log",
-        "planner": "planner.log"}
+LOGS = {"deploy-main": "deploy-main.log"}
+# job name -> systemd user unit; these two log to the journal only.
+UNITS = {"merge-sweep": "claude-merge-sweep.service",
+         "planner": "planner-run-run.service"}
 BAD = re.compile(r"\b(WARN|fail\w*|error\w*|refus\w*)\b", re.I)
 NO = "no data"
+
+
+def journal_text(unit, day):
+    """Journal lines of a user UNIT for DAY (local), "" if none."""
+    nxt = (datetime.date.fromisoformat(day)
+           + datetime.timedelta(days=1)).isoformat()
+    try:
+        r = subprocess.run(
+            ["journalctl", "--user", "-u", unit, "--since", day,
+             "--until", nxt, "--no-pager", "-q", "-o", "cat"],
+            capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout if r.returncode == 0 else ""
+
+
+def local_day(t):
+    """Local YYYY-MM-DD of an epoch number or a text time, else ''."""
+    if isinstance(t, (int, float)) and not isinstance(t, bool):
+        try:
+            return datetime.date.fromtimestamp(t).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return ""
+    return str(t or "")[:10]
 
 
 def jobs_lines(state, day):
@@ -44,7 +71,14 @@ def jobs_lines(state, day):
             bad = sum(1 for l in lines if BAD.search(l))
             out.append(f"{job}: {len(lines)} log lines, {bad} "
                        f"failure lines ({name})")
-    n = collections.Counter()  # watchdog alarms: JSON lines
+    for job, unit in sorted(UNITS.items()):
+        lines = [l for l in journal_text(unit, day).splitlines()
+                 if l.strip()]
+        if lines:
+            bad = sum(1 for l in lines if BAD.search(l))
+            out.append(f"{job}: {len(lines)} journal lines, {bad} "
+                       f"failure lines ({unit})")
+    n = collections.Counter()  # watchdog: JSON lines, time = epoch seconds
     try:
         for l in open(os.path.join(state, "watchdog.log"),
                       errors="replace"):
@@ -52,8 +86,8 @@ def jobs_lines(state, day):
                 e = json.loads(l)
             except ValueError:
                 continue
-            if isinstance(e, dict) and str(
-                    e.get("ts") or e.get("time") or "").startswith(day) \
+            if isinstance(e, dict) and local_day(
+                    e.get("time", e.get("ts"))) == day \
                     and e.get("event", "seen") == "seen":
                 n[str(e.get("key", "?"))] += 1
     except OSError:
@@ -148,10 +182,10 @@ def split_answers(text):
 
 def answer(files, ask):
     """FILES from gather_retro; ASK(prompt) -> model text. Returns
-    the retro.md text: the four questions, answered or "no data"."""
+    the retro.md text: the six questions, answered or "no data"."""
     ok = [has_data(files["jobs.txt"]), has_data(files["secretary-day.txt"]),
           has_data(files["friction.txt"])]
-    ok.append(any(ok))  # question 4 needs some evidence
+    ok += [any(ok)] * 3  # questions 4 to 6 need some evidence
     open_q = [i for i, v in enumerate(ok) if v]
     got = split_answers(ask(prompt(open_q))) if open_q else {}
     parts = ["# Retro questions"]
