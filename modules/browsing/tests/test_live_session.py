@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest
+import json, shutil, os, subprocess, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.dirname(HERE)
 sys.path.insert(0, MOD)
@@ -13,6 +13,7 @@ def meta(s):
 class T(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         os.environ["LIVE_SESSIONS_DIR"] = self.tmp
 
     def test_two_sessions_separate(self):
