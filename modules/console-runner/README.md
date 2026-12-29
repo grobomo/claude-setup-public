@@ -115,7 +115,7 @@ Unset, the driver launches Playwright's own chromium as before.
 `modules/browsing/live_session.py` (live-view plan, phase 2, #3928):
 set `CONSOLE_RUNNER_LIVE=1` (and optionally `CONSOLE_RUNNER_CARD=N`) and
 each open, click and type writes `live.jpg` into one session folder; close()
-marks `meta.json` ended. Unset (or any other value) creates no folder.
+marks `meta.json` ended (test: `tests/test_pw_driver_live_session.py`). Unset (or any other value) creates no folder.
 
 Why off by default: this is the customer-facing session. A frame is a
 picture of the customer's console page, and a picture cannot be masked
