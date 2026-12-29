@@ -109,6 +109,8 @@ def main(argv=None):
     if a.cmd == "delete":
         delete(a.path, a.log_file, a.why)
         return 0
+    if not 1 <= a.ttl <= DEFAULT_TTL:
+        raise SystemExit("refused: --ttl must be 1..%d seconds" % DEFAULT_TTL)
     secret = read_secret()
     if not secret:
         raise SystemExit("refused: empty credential")

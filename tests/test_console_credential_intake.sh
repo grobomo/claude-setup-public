@@ -64,4 +64,22 @@ grep -qx delete $T/sdargs && ok timer-runs-delete || bad timer-runs-delete
 grep -qF -- "$SEC" $T/sdargs && bad value-in-timer-args || ok value-not-in-timer-args
 grep -q 'deletes in 7200s' "$L" && ok log-says-7200 || bad log-says-7200
 rm -f $F
+
+# --ttl outside 1..7200 is refused, nothing written (#3790)
+for t in 7201 0 -5; do
+  e=$(echo x | I --path $F --ttl=$t 2>&1 >/dev/null); rc=$?
+  [ $rc -ne 0 ] && ok ttl-$t-nonzero || bad ttl-$t-nonzero
+  case $e in refused:*) ok ttl-$t-refused;; *) bad ttl-$t-refused;; esac
+  [ ! -e $F ] && ok ttl-$t-nofile || bad ttl-$t-nofile
+done
+echo $SEC | I --path $F --ttl 7200
+[ "$(stat -c %a $F)" = 600 ] && ok ttl-7200-writes || bad ttl-7200-writes
+python3 -I "$S" delete --path $F --log-file "$L" --why stop
+# DEFAULT_TTL must match the consent profiles' time box
+D=$(python3 -I -c "import sys;sys.path.insert(0,sys.argv[1]);import credential_intake as c;print(c.DEFAULT_TTL)" "$(dirname "$S")")
+for j in $(dirname "$0")/../wiki/legal/consent-profiles/*.json; do
+  m=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['time_box_minutes'])" $j)
+  n=$(basename "$j")
+  [ $((m*60)) = "$D" ] && ok "ttl-matches-$n" || bad "ttl-matches-$n"
+done
 exit $fail
