@@ -27,9 +27,17 @@
 # and the summary; paste the FAIL lines in the PR.
 # Exit: 0 passed, 1 a check FAILED, 2 error, 3 skipped (MemAvailable
 # < CHECK_MIN_MB, setup lock held, auto-setup cannot work: no
-# readable BROWSER_TAR, pip failed; or node cannot exec in the image,
-# #694). Say so in the PR, never force it: an OOM hurts the other
-# workers, #636.
+# readable BROWSER_TAR, pip failed; or node cannot exec in the image
+# AND no user namespace for the fallback). Say so in the PR, never
+# force it: an OOM hurts the other workers, #636.
+# No-exec fallback (#4094, lesson 726): when the image cannot exec its
+# own binaries (#694), copy Chromium and its libraries out of it
+# (tools/lib/copy_browser_files.py, about 400 MB in the temp dir,
+# deleted at exit) and run the same check on the host in a
+# loopback-only user namespace (unshare -Urn). No memory cap and no
+# Chromium sandbox there, and the host's fonts differ from CI's (the
+# #1033 font FAIL and layout FAILs follow): compare with a run of
+# main. Hook: UNSHARE (unshare).
 # A normal run sets itself up when the image or the venv is missing
 # (#697; prints "setup: loaded image, installed playwright"), under a
 # flock (CHECK_LOCK, wait CHECK_LOCK_WAIT s, 600).
@@ -164,11 +172,17 @@ have_pw || { echo "skipped: no Playwright in $venv after setup"; exit 3; }
 # Preflight (#694): in some accounts the kernel refuses to exec many
 # image binaries (ENOENT "required file not found", rc 127) though the
 # files exist. Then the real run only dies with a confusing crash, so
-# say so and skip. Same mount flags as the real run.
+# fall back to plain-file copies (#4094). Same mount flags as the run.
+us=${UNSHARE:-unshare}
+mode=container
 if ! $pm run --rm --network=none -v "$site":/pw:ro,Z "$img" \
   /pw/playwright/driver/node --version >/dev/null 2>&1; then
-  echo "skipped: node cannot exec in image $img in this account (#694, see wiki/lessons/694-image-exec-enoent.md); say so in the PR"
-  exit 3
+  if ! "$us" -Urn true 2>/dev/null; then
+    echo "skipped: node cannot exec in image $img (#694) and no user namespace for the plain-file fallback (#4094); say so in the PR"
+    exit 3
+  fi
+  mode=files
+  echo "fallback: node cannot exec in image $img (#694); running its Chromium from plain-file copies in a user namespace (#4094: no memory cap, host fonts, so compare FAILs with a run of main)"
 fi
 # Busy server (#951): "Timeout 30000ms exceeded" on a loaded box was
 # a slow server, not a bug. Wait longer instead of failing.
@@ -199,13 +213,32 @@ mkdir "$w/src" "$w/out"
 # beats keep-id here (measured on podman 6.1.4, though podman-run(1)
 # says keep-id overrides it), so in any account but uid 1000 the
 # run could not write /out: "[Errno 13] Permission denied".
-# cp, not tar: worker accounts have no tar. No .git.
+# cp, not tar: worker accounts have no tar. No .git, no .wt*.
 for f in $(cd "$root" && ls -A); do
-  [ "$f" = .git ] && continue
+  # #4094: .wt* are nested scratch worktrees (40 MB each), not this one
+  case $f in .git|.wt*) continue ;; esac
   cp -a "$root/$f" "$w/src/" || { echo "worktree copy failed"; exit 2; }
 done
 # Background + wait: bash runs a trap only between commands, so a
 # foreground podman would delay the TERM trap until it finished.
+if [ "$mode" = files ]; then
+  # shellcheck disable=SC2016  # $1 expands in the inner sh
+  $pm unshare sh -c 'm=$($0 image mount "$1") || exit 2
+    python3 -I "$2" "$m" "$3"; r=$?
+    $0 image umount "$1" >/dev/null; exit $r' \
+    "$pm" "$img" "$here/lib/copy_browser_files.py" "$w/bf" >/dev/null ||
+    { echo "fallback: copying the browser files out of $img failed"; exit 2; }
+  sh_=$w/src/modules/comms-app/tests
+  # shellcheck disable=SC2016  # $1 expands in the inner sh
+  timeout "${CHECK_TIMEOUT:-300}" "$us" -Urn env HOME=/tmp \
+    LD_LIBRARY_PATH="$w/bf/lib" CHROME="$w/bf/chrome/headless_shell" \
+    CHROME_ARGS=--no-sandbox PW_SITE="$site" \
+    SHOT_TIMEOUT_MS="${SHOT_TIMEOUT_MS:-30000}" \
+    SHOTS_CMD="sh $sh_/run-in-browser-image.sh" \
+    SHOTS_PY="${run:+$w/src/$run}" SHOTS_ONLY="${run:+1}" \
+    sh -c 'ip link set lo up && exec bash "$1/take-screenshots.sh" "$2"' \
+    sh "$sh_" "$w/out" > "$w/log" 2>&1 &
+else
 $pm run --rm --name "$cname" --timeout "${CHECK_TIMEOUT:-300}" \
   --network=none --memory="${CHECK_MEM:-700m}" --shm-size=256m \
   --cap-drop=all --cap-add=SYS_CHROOT \
@@ -217,6 +250,7 @@ $pm run --rm --name "$cname" --timeout "${CHECK_TIMEOUT:-300}" \
   -e SHOTS_PY="${run:+/src/$run}" -e SHOTS_ONLY="${run:+1}" \
   "$img" bash /src/modules/comms-app/tests/take-screenshots.sh /out \
   > "$w/log" 2>&1 &
+fi
 wait $!
 rc=$?
 if [ -n "$keep" ]; then  # #974: before the exits below; cleanup deletes $w
