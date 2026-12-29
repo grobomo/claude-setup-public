@@ -69,4 +69,17 @@ k={\"time\",\"action\",\"path\",\"size\",\"sha256\",\"rule\",\"backup_ref\",\"re
 sys.exit(any(set(json.loads(l))!=k for l in open(sys.argv[1])))" "$L"'
 t ".git never moved" '[ ! -e "$P/.git" ] && git -C "$R" log -1 >/dev/null'
 t "bad usage exits 2" 'run bogus; [ $? = 2 ]'
+# Roots are behavior (#4007): the shipped conf moves old files
+# under the claims-raw and disk-snapshots state dirs.
+X=$T/xdg/claude-setup; mkdir -p "$X/claims-raw" "$X/disk-snapshots"
+for d in claims-raw disk-snapshots; do
+  echo "$d" >"$X/$d/a.json"; touch -t "$old" "$X/$d/a.json"; done
+XDG_STATE_HOME=$T/xdg JANITOR_STATE=$T/st2 JANITOR_REPO=$T/repo \
+  JANITOR_UNIT_DIR=$T/units python3 -I "$J" --conf "$H/janitor-roots.conf" --apply >/dev/null
+for d in claims-raw disk-snapshots; do
+  t "real conf: old file under $d moved" '[ ! -e "$X/$d/a.json" ] && [ -f "$T/st2/purgatory/$d/a.json" ]'
+done
+# Map guard (#4014): run-cleanups.sh starts the janitor, so a change
+# to it must run this test (line in tools/local-tests.d/janitor-1728.conf).
+t "cleanups change runs this test" '(cd "$H/../../.." && tools/run-local-tests --list modules/monitoring/cleanups/run-cleanups.sh) | grep -qx "bash modules/monitoring/janitor/tests/test_janitor.sh"'
 exit $fail

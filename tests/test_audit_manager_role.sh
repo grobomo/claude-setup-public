@@ -54,6 +54,10 @@ echo '{"t":1800000000,"card":8,"kind":"done"}' > "$FLAGS"
 run "[$(card 8 Queued '["worker-ok"]' '"claude3"' $OLD)]"
 check "DONE ALREADY row is not a failure" '[ $rc = 0 ]'
 
+echo '{"t":1800000000,"card":8,"kind":"retested"}' > "$FLAGS"
+run "[$(card 8 Queued '["worker-ok"]' '"claude3"' $OLD)]"
+check "#3886 retested row (retest relabelled it) is not a failure" '[ $rc = 0 ]'
+
 echo '{"t":1,"card":9,"kind":"flag"}
 {"t":1800000000,"card":9,"kind":"user"}' > "$FLAGS"
 run "[$(card 9 Queued '["worker-ok"]' '"claude3"' $OLD)]"
@@ -162,7 +166,8 @@ if [ -z "${MUTANT:-}" ]; then
   mut "refusal window" 's/if not now - 7 \* 86400 < t <= now:/if False:/'
   mut "false = ok file" 's/-{head}.ok/-{head}.nope/'
   mut "keep security checks" 's/if chk in KEEP_CHECKS:/if False:/'
-  mut "done rows count" 's/fl.get("kind") != "done"/True/'
+  mut "done rows count" 's/fl.get("kind") not in NOT_FLAGS/True/'
+  mut "#3886 retested not a flag" 's/^NOT_FLAGS = ("done", "retested")/NOT_FLAGS = ("done",)/'
 fi
 echo "$pass passed, $fail failed"
 [ $fail = 0 ]

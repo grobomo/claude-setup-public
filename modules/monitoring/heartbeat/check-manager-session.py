@@ -181,6 +181,9 @@ def newest_flags():
     return out
 
 
+# #3886: row kinds that are not an open flag (retested = handled by
+# tools/retest-refused-done)
+NOT_FLAGS = ("done", "retested")
 REFUSED = ("auto-review refused", "OK is a comment")  # route-merge-green-prs alerts
 PROTECTED = "approved but protected"
 
@@ -209,7 +212,7 @@ def counts(items, cards, flags):
         open_ = {c["number"]: c for c in cards if c.get("state") == "OPEN"}
         mgr = {n for n, c in open_.items() if "manager" in (c.get("labels") or [])}
         fl = [n for n, r in flags.items()
-              if n in mgr and r.get("kind") != "done"]
+              if n in mgr and r.get("kind") not in NOT_FLAGS]
         out[5] = (len(fl), oldest(flags[n].get("t") for n in fl))
         q = [n for n in mgr if n not in fl and open_[n].get("status") == "Queued"]
         out[12] = (len(q), oldest(epoch(open_[n].get("updated")) for n in q))

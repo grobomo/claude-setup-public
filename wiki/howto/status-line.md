@@ -192,3 +192,7 @@ line and never changes the exit code.
 The status file and board sync are as
 before. Helper: `tools/lib/doing_hub_note.py`.
 Test: `tests/test_doing.sh` cases 28-32.
+
+## Who wrote the line (#4001)
+
+The task file keeps a `by` mark: empty = tools/doing (the manager's own words), `hand` = a secretary hand-off, `secretary` = the title line it sets, `timer` = the transcript timer. The hand-off text fits the item: `#N reading your comment`, `#N worker flag: TITLE`, `#M gsu run result: check failed` (M = the run's card; a closed or worker card is never named, `#700` is shown instead). The timer replaces a same-card phrase only when `by` is `timer` or `secretary`. Test: `tests/test_secretary_hand_off_line.sh`.

@@ -29,6 +29,8 @@
 #  Parked, Waiting on user, Pending approval, or gone from the board
 #  (closed, archived: a finished run's last line) needs no move. So the
 #  check reads the whole board (board list), not three columns.
+#  The same PR rule covers a task line on a Queued card (a fix run on
+#  a card with an open PR, #763), and a title may list cards "#1, #2 x".
 #  A PR merged in the last hour also counts as the PR above (the card
 #  waits for the move to Verify).
 #  Split run (#763): a task line "#N Splitting the P0: ..." names a P0
@@ -125,8 +127,8 @@ def open_pr_cards():  # #763: card numbers named by an open PR title
         except (ValueError, TypeError, AttributeError):
             titles = "".join(texts).splitlines()
         for t in titles:
-            m = re.match(r"#(\d+)(?!\d)", t)
-            if m: out.add(m.group(1))
+            m = re.match(r"((?:#\d+(?!\d)(?:,? *(?:and )?)?)+)", t)  # "#1, #2 x"
+            if m: out.update(re.findall(r"#(\d+)", m.group(1)))
             out.update(re.findall(r"\(part of #(\d+)\)", t))
         return out
     except (OSError, subprocess.SubprocessError):
@@ -192,8 +194,10 @@ def splitting():  # #763: cards named by a split run task line
     return out
 split = splitting()
 bad = []
-new = routed_recently() if any(col.get(n) == "Queued"
-                               for n in fresh) else set()
+new = set()
+if any(col.get(n) == "Queued" for n in fresh):
+    # #763: a worker fix run on a card back in Queued has an open PR
+    new = routed_recently() | open_pr_cards()
 for n, who in sorted(fresh.items(), key=lambda x: int(x[0])):
     if col.get(n) == "Queued" and n not in new and n not in split:
         bad.append("#%s (task line of %s) not in Now" % (n, who))
