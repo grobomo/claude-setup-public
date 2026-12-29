@@ -59,7 +59,7 @@ for p in "$STATE" "$ETC" "$ETC/image.conf" "$LIB" "$LIB/console_runner.py" \
   "$LIB/Containerfile" "$LIB/run_survey.py" "$LIB/run_change.py" "$LIB/fake_console.py" \
   "$LIB/pw_driver.py" "$LIB/log_sender.py" "$LIB/survey_summary.py" \
   "$LIB/change_summary.py" "$LIB/credential_intake.py" "$LIB/export_session.py" "$LIB/check_run_done.py" \
-  "$LIB/start-console-session.sh" "$LIB/providers" "$LIB/providers/fake-console.json" "$LIB/tools" \
+  "$LIB/sign_in.py" "$LIB/start-console-session.sh" "$LIB/providers" "$LIB/providers/fake-console.json" "$LIB/tools" \
   "$LIB/tools/render-consent" "$LIB/tools/check-console-provider" "$LEGAL" \
   "$LEGAL/assisted-setup-consent.template.md" "$LEGAL/consent-profiles"; do
   nolink "$p"
@@ -74,7 +74,7 @@ if [ "$DRY" = 1 ]; then
   say "would copy console_runner.py, Containerfile, run_survey.py, run_change.py,"
   say "  fake_console.py, pw_driver.py, log_sender.py, survey_summary.py,"
   say "  change_summary.py, credential_intake.py, export_session.py,"
-  say "  check_run_done.py,"
+  say "  check_run_done.py, sign_in.py,"
   say "  start-console-session.sh (0755), providers/,"
   say "  render-consent and consent profiles to $LIB"
   exit 0
@@ -110,7 +110,7 @@ chmod 0644 "$tmp"
 mv -f "$tmp" "$ETC/image.conf"
 for f in console_runner.py Containerfile run_survey.py run_change.py fake_console.py \
   pw_driver.py log_sender.py survey_summary.py change_summary.py credential_intake.py export_session.py check_run_done.py \
-  providers/fake-console.json; do
+  sign_in.py providers/fake-console.json; do
   install -m 0644 "$HERE/$f" "$LIB/$f"
 done
 install -m 0755 "$HERE/start-console-session.sh" "$LIB/start-console-session.sh"
