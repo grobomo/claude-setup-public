@@ -41,25 +41,25 @@ start() { STATE_DIR=$T $RCS --task "#50 main work"; }
 # 1 run item: gsu named, card of the run
 start; add run 71 "gsu run 2026-12-28 finished: check failed" "stopped at a check"; nextid
 check "1 run item: '#71 gsu run result: check failed'" '[ "$(tk)" = "#71 gsu run result: check failed" ]'
-$S done "$id" ok >/dev/null
+$S "done" "$id" ok >/dev/null
 check "1b done restores the old line (#132)" '[ "$(tk)" = "#50 main work" ]'
 
 # 2 run item for a closed card: never named; the queue card instead
 echo 72 > "$T/closed"
 add run 72 "gsu run 2026-12-28 finished: check failed" "x"; nextid
 check "2 closed card not named, gsu is" '[ "$(tk)" = "#700 gsu run result: check failed" ] && ! tk | grep -q "#72"'
-$S done "$id" ok >/dev/null
+$S "done" "$id" ok >/dev/null
 check "2b done restores" '[ "$(tk)" = "#50 main work" ]'
 
 # 3 plain comment keeps 'reading your comment'
 add comment 73 "Some card" "please change it"; nextid
 check "3 comment: '#73 reading your comment'" '[ "$(tk)" = "#73 reading your comment" ]'
-$S done "$id" ok >/dev/null
+$S "done" "$id" ok >/dev/null
 
 # 4 worker flag
 add comment 74 "Fix thing" "FLAG: can't do: needs sudo"; nextid
 check "4 flag: '#74 worker flag: ...'" '[[ "$(tk)" == "#74 worker flag: Fix thing" ]]'
-$S done "$id" ok >/dev/null
+$S "done" "$id" ok >/dev/null
 check "4b done restores" '[ "$(tk)" = "#50 main work" ]'
 
 # 5 a worker's card is not named either (lesson 818)
@@ -67,7 +67,7 @@ printf '%s\n' "#75 [Now] Worker card {claude2}" > "$T/board-snapshot.txt"
 BOARD_SNAPSHOT=$T/board-snapshot.txt add run 75 "gsu run x finished: ok" "x"
 BOARD_SNAPSHOT=$T/board-snapshot.txt nextid
 check "5 worker's card not named" '[ "$(tk)" = "#700 gsu run result: ok" ]'
-$S done "$id" ok >/dev/null
+$S "done" "$id" ok >/dev/null
 
 # 6 timer vs doing words (fake claude answers "#50 Other work")
 mkdir -p "$T/proj/-x-p"; export CLAUDE_PROJECTS=$T/proj PROJECT_DIR=/x/p
