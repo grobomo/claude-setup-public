@@ -1,7 +1,7 @@
 #!/bin/sh
 # start-claude-work.sh v3
 # Starts Claude in a tmux session named "work", unless a Claude already
-# runs. Run by claude-work.service (at boot and every 5 minutes, from
+# runs. Run by claude-work.service (at boot and every minute, from
 # claude-work.timer): together they are the autostart and the watchdog.
 #
 # Rules:
@@ -29,7 +29,8 @@
 # Env (tests): CLAUDE_LOCK, CL_CMD, TMUX_SOCKET, WORK_SESSION, STATE_DIR,
 # PROJECT_DIR, MAX_STARTS (3), MAX_HANDOFF_STARTS (8), WINDOW_SECS (3600), PAUSE_MINS (60),
 # BUSY_PATTERN (pgrep -x pattern of package managers),
-# MEMORY_HIGH (700M; soft cap on the tmux scope).
+# MEMORY_HIGH (700M; soft cap on the tmux scope),
+# HANDOFF_WAIT (120), KILL_AFTER (60), HANDOFF_POLL (1) for the planned-restart lock wait.
 set -eu
 # A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
 # then cannot find the user bus (#315). RUN_USER_DIR: tests only.
@@ -175,6 +176,31 @@ if pgrep -x "${BUSY_PATTERN:-dnf|dnf-3|yum|rpm|apt-get|apt|dpkg|apk}" >/dev/null
 fi
 
 # Is a Claude running? Test the lock without keeping it.
+# After a planned restart (fresh RESTART-HANDOFF, #3876) the old session
+# may still be shutting down: wait up to HANDOFF_WAIT (120) s for the
+# lock. The marker holds the pid restart-claude-work.sh ended; if that pid
+# still lives after KILL_AFTER (60) s and it (or its parent, the cl
+# wrapper) holds the lock, it ignored SIGTERM: only that pid gets SIGKILL.
+HMW=$STATE/RESTART-HANDOFF
+if [ -z "$BYHAND" ] && [ -e "$HMW" ] && [ -n "$(find "$HMW" -mmin -10 2>/dev/null)" ] && ! flock -n "$LOCK" true; then
+  t0=$(date +%s); killed=""
+  hpid=$(tr -cd '0-9' < "$HMW" 2>/dev/null)
+  holds() { for fd in "/proc/$1"/fd/*; do [ "$(readlink "$fd" 2>/dev/null)" = "$LOCK" ] && return 0; done; return 1; }
+  log "planned restart: waiting up to ${HANDOFF_WAIT:-120}s for the old session's lock"
+  while ! flock -n "$LOCK" true; do
+    el=$(($(date +%s) - t0))
+    [ "$el" -lt "${HANDOFF_WAIT:-120}" ] || break
+    if [ -z "$killed" ] && [ "$el" -ge "${KILL_AFTER:-60}" ] && [ -n "$hpid" ] && kill -0 "$hpid" 2>/dev/null; then
+      hp=$(awk '/^PPid:/{print $2}' "/proc/$hpid/status" 2>/dev/null)
+      if holds "$hpid" || holds "${hp:-0}"; then
+        log "old Claude pid $hpid ignored SIGTERM for ${el}s; sending SIGKILL to it only"
+        kill -KILL "$hpid" 2>/dev/null || true; killed=1
+      fi
+    fi
+    sleep "${HANDOFF_POLL:-1}"
+  done
+fi
+
 if ! flock -n "$LOCK" true; then
   # A session blocked by the usage limit writes no statusline row, so the
   # usage CSV has a gap (#795). The pane shows the limit message: log it.
@@ -196,19 +222,15 @@ fi
 # worker helper) ends by itself and holds no pane: it does not count,
 # or it blocks the manager start (#3638). Only the argv words -p and
 # --print are matched, as whole words.
-MY_UID=${CLAUDE_UID:-$(id -u)}
-for p in /proc/[0-9]*; do
-  [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
-  [ "$(stat -c %u "$p" 2>/dev/null)" = "$MY_UID" ] || continue
-  a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
-  [ "$a1" = daemon ] && continue
-  tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | grep -qx -e -p -e --print && continue
-  # The blocking command (argv words, first 200 chars) shows in the log.
-  cmd=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | paste -sd' ' - | cut -c1-200)
-  log "another Claude is running (pid ${p#/proc/}, without the lock; cmd: $cmd); not starting a second one"
-  [ -n "$BYHAND" ] && echo "Stop it first (kill ${p#/proc/}), then run start-work again."
+HERE=$(cd "$(dirname "$0")" && pwd)
+mr=$("$HERE/manager-running")
+if [ "${mr%% *}" = lockless ]; then
+  pid=${mr#lockless }
+  cmd=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | sed 1d | paste -sd' ' - | cut -c1-200)
+  log "another Claude is running (pid $pid, without the lock; cmd: $cmd); not starting a second one"
+  [ -n "$BYHAND" ] && echo "Stop it first (kill $pid), then run start-work again."
   exit 0
-done
+fi
 
 # Back-off: count recent starts. The first start after a boot is tagged
 # "boot" and not counted: a reboot is not a crash loop (2026-12-09: two

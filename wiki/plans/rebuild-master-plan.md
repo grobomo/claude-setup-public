@@ -324,6 +324,10 @@ The user asked (#2092) whether the rebuild changes the agent firewall (decision 
 2. In the hub, the ingest step (6.8) wraps every outside text (GitHub comments, chats, web pages, files from other agents) with agent_firewall.wrap once, before any role reads it. Callers stop wrapping by hand (today the comms app does it, modules/comms-app/serve-comms-app.py).
 3. The managed firewall hook (decision 0144) stays outside the per-role dispatcher (6.6): managed settings, root-owned, the same for every role.
 
+### 6.15 Self-reliant operations
+
+The office keeps itself alive without the user: one owner per duty (detect, restart, escalate) for every running part. The 8 phases are in wiki/plans/self-reliant-ops.md (#3881, part of #1728).
+
 ## 7. How the parts interact
 
 ```

@@ -433,6 +433,45 @@ def wait_for_blocks(page, secs=SETTLE_SECS):
         return False
 
 
+def jpg_of(png):
+    return os.path.splitext(png)[0] + ".jpg"
+
+
+def live_start():
+    """Open a live-view session (#3926, plan live-view-all-agent-browsers).
+    Any failure: None, the snap goes on without a live view."""
+    try:
+        sys.path.insert(0, os.path.join(HERE, "..", "modules", "browsing"))
+        import live_session
+        return live_session.start(os.environ.get("LIVE_AGENT", "snap-live-app"),
+                                  os.environ.get("LIVE_CARD", "ux-check"))
+    except Exception:
+        return None
+
+
+def live_frame(sess, png):
+    """Hand the JPEG twin of png to the session, then delete it."""
+    jpg = jpg_of(png)
+    try:
+        if sess is not None:
+            with open(jpg, "rb") as f:
+                sess.write_frame(f.read())
+    except Exception:
+        pass
+    try:
+        os.unlink(jpg)
+    except OSError:
+        pass
+
+
+def live_end(sess):
+    try:
+        if sess is not None:
+            sess.end()
+    except Exception:
+        pass
+
+
 def snap_local(url, png):
     """Open url read-only at 390x844 with a browser HERE, save png,
     return the failed checks. Runs inside the browser image (--inside)
@@ -469,6 +508,10 @@ def snap_local(url, png):
         except Exception:
             bad["_chips"] = []
         page.screenshot(path=png)
+        try:  # #3926: a JPEG twin for the live view; never fails the snap
+            page.screenshot(path=jpg_of(png), type="jpeg", quality=70)
+        except Exception:
+            pass
         b.close()
     return bad
 
@@ -606,11 +649,15 @@ def main(argv):
         if not is_due(now, last, verify, bool(idle_workers(ticks_file(), now))):
             return 0
     png = os.path.join(d, time.strftime("snap-%Y%m%d-%H%M%S.png", time.gmtime(now)))
+    sess = live_start()
     try:
         bad = snap_local(url, png) if os.environ.get("SNAP_LOCAL") else snap(url, png)
+        live_frame(sess, png)
     except Skipped as e:
         print("skipped: %s" % e)
         return 3
+    finally:
+        live_end(sess)
     bad = judge(bad, idle_workers(ticks_file(), time.time()))
     open(stamp, "w").close()
     prune(d)

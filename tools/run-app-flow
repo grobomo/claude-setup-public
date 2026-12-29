@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""run-app-flow FLOW.json URL OUTDIR (#3854, part of #1728): run the
+user steps of an app screen in a real browser at 390x844 (phone).
+
+FLOW.json: a list of steps, each {"name": TEXT, "do": ACTION, ...}:
+  {"do": "open"}                      load URL
+  {"do": "tap", "selector": CSS}      tap the control (see below)
+  {"do": "read", "selector": CSS, "contains": TEXT}   text is on screen
+One screenshot per step: OUTDIR/NN-name.png. Stops at the first failing
+step: "FAIL step N NAME: WHY", exit 1. All passed: "passed N steps", 0.
+
+A tap is what a finger does: the control's center must be inside the
+viewport and document.elementFromPoint there must be the control or a
+child of it (not a clipped or covered one); then the mouse clicks at
+that point. A grep of the source cannot see a clipped button.
+
+Browser: PW_CDP_URL (connect, as in the browser image) or CHROME (path
+to a chromium, launched headless). Neither, or no playwright: "SKIP",
+exit 3 (say so in the PR; never count it as a pass).
+"""
+import json, os, re, sys
+
+W, H = 390, 844
+TAP_JS = """(sel) => {
+  const el = document.querySelector(sel);
+  if (!el) return {why: 'no element ' + sel};
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (r.width < 1 || r.height < 1) return {why: 'no size ' + sel};
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight)
+    return {why: sel + ' center (' + Math.round(x) + ',' + Math.round(y) + ') is outside the screen'};
+  const top = document.elementFromPoint(x, y);
+  if (!top || !(top === el || el.contains(top)))
+    return {why: 'elementFromPoint at the center of ' + sel + ' hits ' +
+            (top ? top.tagName.toLowerCase() + (top.id ? '#' + top.id : '') : 'nothing') + ', not the control'};
+  return {x: x, y: y};
+}"""
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "step"
+
+
+def run(flow, url, out):
+    from playwright.sync_api import sync_playwright
+    os.makedirs(out, exist_ok=True)
+    with sync_playwright() as p:
+        cdp, chrome = os.environ.get("PW_CDP_URL"), os.environ.get("CHROME")
+        if cdp:
+            br = p.chromium.connect_over_cdp(cdp)
+        else:
+            br = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
+        ctx = br.new_context(viewport={"width": W, "height": H}, has_touch=True)
+        page = ctx.new_page()
+        for n, st in enumerate(flow, 1):
+            name = st.get("name", st.get("do", "step"))
+            why = None
+            try:
+                do = st.get("do")
+                if do == "open":
+                    page.goto(url)
+                elif do == "tap":
+                    r = page.evaluate(TAP_JS, st["selector"])
+                    if "why" in r:
+                        why = r["why"]
+                    else:
+                        page.mouse.click(r["x"], r["y"])
+                elif do == "read":
+                    page.wait_for_selector(st["selector"], timeout=5000)
+                    got = page.inner_text(st["selector"])
+                    if st["contains"] not in got:
+                        why = "%s shows %r, not %r" % (st["selector"], got[:60], st["contains"])
+                else:
+                    why = "unknown action %r" % do
+            except Exception as e:  # timeout, bad selector: a failed step
+                why = str(e).splitlines()[0][:120]
+            page.screenshot(path=os.path.join(out, "%02d-%s.png" % (n, slug(name))))
+            if why:
+                print("FAIL step %d %s: %s" % (n, name, why))
+                return 1
+            print("ok   step %d %s" % (n, name))
+        print("passed %d steps" % len(flow))
+        return 0
+
+
+def main(argv):
+    if len(argv) != 4:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    try:
+        from playwright.sync_api import sync_playwright  # noqa: F401
+    except ImportError:
+        print("SKIP: playwright not installed")
+        return 3
+    if not (os.environ.get("PW_CDP_URL") or os.environ.get("CHROME")):
+        print("SKIP: set PW_CDP_URL or CHROME")
+        return 3
+    flow = json.load(open(argv[1]))
+    return run(flow, argv[2], argv[3])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

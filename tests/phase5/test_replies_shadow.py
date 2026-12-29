@@ -276,6 +276,13 @@ class DraftKind(unittest.TestCase):
     def test_reply_draft_differs_for_deferred_item(self):
         self.assertEqual(cls(ITEM, {1: "defer"}, [self.K("reply")]), "differs")
 
+    def test_lone_defer_on_unacted_item_matches(self):  # #3857
+        self.assertEqual(cls(ITEM, {}, [self.K("defer", "")]), "match")
+
+    def test_defer_unacted_still_extra_when_two_drafts_or_reply(self):
+        self.assertEqual(cls(ITEM, {}, [self.K("defer", ""), self.K("defer", "")]), "extra")
+        self.assertEqual(cls(ITEM, {}, [self.K("reply")]), "extra")
+
     def test_no_kind_stays_reply(self):
         self.assertEqual(cls(ITEM, {1: "reply"}, [D()]), "match")
 

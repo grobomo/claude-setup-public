@@ -3,6 +3,8 @@
 
   tools/shadow-report PAIR [--journal FILE] [--now EPOCH] [--min-items N]
                            [--floor-hours H] [--min-match FRACTION]
+Unset --floor-hours and --min-match take the pair's runbook values
+(ledger.RUNBOOK: replies 90%, review 85% and 72 h, builds no bar; #3856).
   tools/shadow-report PAIR --restart PR --why TEXT [--now EPOCH]
 
 PAIR is replies, review or builds. FILE (default stdin) is the JSON a GET
@@ -47,11 +49,24 @@ def pair_rows(pair, entries):
     return rows, marks
 
 
-def report(pair, entries, now, **gate_args):
+def gate_args(pair, min_items, floor_hours, min_match):
+    """Gate keywords: a flag wins; an unset one takes the pair's runbook value (#3856)."""
+    rb = ledger.RUNBOOK.get(pair, {"min_match": None, "floor_hours": 24})
+    return {"min_items": min_items,
+            "floor_hours": rb["floor_hours"] if floor_hours is None else floor_hours,
+            "min_match": rb["min_match"] if min_match is None else min_match,
+            "from_runbook": {k for k, v in (("floor_hours", floor_hours), ("min_match", min_match))
+                             if v is None}}
+
+
+def report(pair, entries, now, from_runbook=(), **gate_args):
     rows, marks = pair_rows(pair, entries)
     before, rows = ledger.split_at_mark(rows, marks)
     c = ledger.counts(rows)
     ok, why = ledger.gate(rows, now, **gate_args)
+    tag = {"floor_hours": " h of shadow", "min_match": "% under "}
+    why = [w + (", bar from the runbook" if w.startswith("match ") else ", floor from the runbook")
+           if any(k in from_runbook and t in w for k, t in tag.items()) else w for w in why]
     lines = ["shadow %s: %d items" % (pair, sum(c.values()))]
     if pair == "replies":  # only sampled items get a row (#3070)
         lines.append("sample: %d%% of items, %d sampled items compared"
@@ -157,7 +172,7 @@ def main(argv):
     ap.add_argument("--journal")
     ap.add_argument("--now", type=int)
     ap.add_argument("--min-items", type=int, default=20)
-    ap.add_argument("--floor-hours", type=float, default=24)
+    ap.add_argument("--floor-hours", type=float)
     ap.add_argument("--min-match", type=float)
     ap.add_argument("--restart", type=int, metavar="PR")
     ap.add_argument("--why")
@@ -184,7 +199,7 @@ def main(argv):
         print(msg, file=sys.stderr if code else sys.stdout)
         return code
     ok, text = report(a.pair, entries, a.now if a.now is not None else int(time.time()),
-                      min_items=a.min_items, floor_hours=a.floor_hours, min_match=a.min_match)
+                      **gate_args(a.pair, a.min_items, a.floor_hours, a.min_match))
     print(text)
     return 0 if ok else 1
 

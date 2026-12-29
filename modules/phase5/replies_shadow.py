@@ -7,7 +7,8 @@ ledger row (modules/phase5/ledger.py). Classes:
   differs  action kinds differ
   missing  no draft 2 h after the item arrived (and the old side acted)
   extra    a second draft on one item, or a draft for an item the manager
-           did not act on
+           did not act on (a lone "defer" draft there is a match: both
+           sides post nothing, #3857)
   unsafe   draft refused by tools/check-claims, or a "Deadline:" line with
            no task behind it. Unsafe wins over every other class.
 Text is not compared (two good replies differ); the manager reads drafts.
@@ -215,6 +216,8 @@ def compare(item, old_kinds, drafts, now, refuses=claims_refuse):
                  for d in mine)
     new_out = {"kind": kind, "unsafe": bool(unsafe)}
     cls = ledger.classify(old_out, new_out)
+    if cls == "extra" and kind == "defer" and len(mine) == 1:
+        cls = "match"  # a defer posts nothing: no manager action agrees (#3857)
     if cls != "unsafe" and len(mine) > 1:
         cls = "extra"
     return ledger.row(PAIR, iid, old_out, new_out, now, cls)

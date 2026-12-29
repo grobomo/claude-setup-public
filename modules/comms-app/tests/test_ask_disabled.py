@@ -25,7 +25,7 @@ check("qbusy sets disabled and aria-disabled together",
       'e.setAttribute("aria-disabled",b?"true":"false")}' in src)
 check("ask() never sets qsend.disabled directly (all go through qbusy)",
       '$("qsend").disabled=' not in src)
-check("qbusy(true) once, qbusy(false) twice (send, ok/error, network error)",
-      src.count("qbusy(true);") == 1 and src.count("qbusy(false);") == 2)
+check("qbusy(true) twice, qbusy(false) four times (ask and ctxsend: send, ok/error, network error)",
+      src.count("qbusy(true);") == 2 and src.count("qbusy(false);") == 4)
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

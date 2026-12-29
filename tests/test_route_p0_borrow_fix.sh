@@ -53,10 +53,10 @@ setup() {  # MIN_IN_STANDBY: card 5 Now with red PR, card 7 Queued
   printf '{"claude2":%s}' "$(( $(date +%s) - $1 * 60 ))" >"$STATE_DIR/p0-standby-seen.json"
   cards Now ",$N7"; pr "ci: tests"
 }
-setup 16; r
-chk "F1 16 min standby, red PR -> fix run, no borrow" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $LOG != *"start claude2 7"* && $OUT == *"own red PR first (#3764)"* && $OUT != *"borrowed #7"* ]]'
-setup 14; r
-chk "F2 14 min -> held until P0, no fix run" '[[ $LOG != *--fix* && $OUT == *"held until P0 #9 ends"* ]]'
+setup 9; r
+chk "F1 9 min standby, red PR -> fix run, no borrow" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $LOG != *"start claude2 7"* && $OUT == *"own red PR first (#3764)"* && $OUT != *"borrowed #7"* ]]'
+setup 7; r
+chk "F2 7 min -> held until P0, no fix run" '[[ $LOG != *--fix* && $OUT == *"held until P0 #9 ends"* ]]'
 setup 16; export ROUTE_P0_BORROW=off; r
 chk "F3 ROUTE_P0_BORROW=off -> held" '[[ $LOG != *--fix* && $OUT == *"held until P0 #9 ends"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
