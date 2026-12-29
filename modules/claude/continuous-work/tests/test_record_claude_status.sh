@@ -70,7 +70,6 @@ FB_DOWN=1 "$D" "no issue" 2>/dev/null && bad "board down: no #N accepted" || ok
 [ -f "$TK" ] && ok || bad "bad call removed task"
 CLAUDE_AGENT=claude2 "$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
 [ "$(cat "$BL")" = "$(printf 'promote 138\nsync-now\nsync-now')" ] && ok || bad "doing sync: $(cat "$BL")"
-# #4022: doing promotes the task-line card before sync-now
 # #417: no #N -> board ensure opens/reuses a card, line names it
 : > "$BL"; "$D" "  Self-review   of hooks" && ok || bad "no #N refused"
 [ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TK")" = "#42 Self-review of hooks" ] && ok || bad "no #N: task not #42"
