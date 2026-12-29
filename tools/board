@@ -37,6 +37,7 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     user said to close it (--user-asked);
                                     #568: or it is an unused ensure stub
   board answered N                  user commented on #N: -> Queued (unless Now/Queued/Done)
+  board promote N                   #4022: only #N -> Now (fast)
   board sync-now                    #219: Now = the issues of every fresh task line
                                     (record-claude-status.py --now, all Claudes);
                                     the only way cards enter Now
@@ -1194,8 +1195,10 @@ class Board:
         return False
 
     def focus(self, numbers, quiet=False, agents=None, items=None,
-              drop_prior=()):
-        """#87: the secretary hands over #N: #N -> Now, every other Now card
+              drop_prior=(), keep_others=False):
+        """#4022: keep_others=True (board promote N) only moves the
+        wanted cards in; no other Now card leaves (the fast path).
+        #87: the secretary hands over #N: #N -> Now, every other Now card
         -> Queued, so Now shows only what Claude is working on.
         #968: a Now card leaves only after its line has been gone for
         NOW_GRACE_MIN (30) minutes; moves that end work (board move,
@@ -1210,7 +1213,8 @@ class Board:
         moved = 0
         for it in items:
             n = str(it.get("content", {}).get("number"))
-            if n not in want and it.get("status") == "Now" and n not in held:
+            if n not in want and it.get("status") == "Now" and n not in held \
+                    and not keep_others:
                 back = prior.pop(n, None)
                 if back is None:
                     # #310: memory lost (file reset, race): a card with
@@ -2796,7 +2800,7 @@ def duty(tool, ref=""):
 
 # #1835: commands that write a card's column or labels. Creation (add, ensure)
 # stays: ingest may create. On switch "new" (only sync writes) they exit 0.
-COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "focus", "agent", "ensure-agent",
+COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "promote", "focus", "agent", "ensure-agent",
                        "adopt", "move", "qa-backfill", "qa-close", "verify", "block",
                        "archive-done"}
 
@@ -2883,6 +2887,8 @@ def main(a):
         b.answered(a[1].lstrip("#"))
     elif cmd == "sync-now" and len(a) == 1:
         b.sync_now()
+    elif cmd == "promote" and len(a) == 2 and a[1].lstrip("#").isdigit():
+        b.focus([a[1].lstrip("#")], keep_others=True)  # #4022 fast path
     elif cmd == "focus" and len(a) >= 2 and all(x.lstrip("#").isdigit() for x in a[1:]):
         b.focus([x.lstrip("#") for x in a[1:]])
     elif cmd == "agent" and len(a) == 3 and a[1].lstrip("#").isdigit():

@@ -139,5 +139,29 @@ rc, o = chk("m-extra", lines + chg + [json.dumps(
     dict(json.loads(chg[-1]), seq=5), sort_keys=True)], local=CL)
 t("extra non-restart line after the change session: exit 1 naming seq 5",
   rc == 1 and "seq 5" in o, (rc, o))
+
+# --- #3946: the received copy matches the local log but the chain is bad ---
+def same_copy(name, ls):
+    lp = os.path.join(T, name + "-local")
+    open(lp, "w").write("\n".join(ls) + "\n")
+    return chk(name, ls, local=lp)
+
+
+bad = list(lines)
+rec = json.loads(bad[1])
+rec["hash"] = "f" * 64
+bad[1] = json.dumps(rec, sort_keys=True)
+rc, o = same_copy("c-badhash", bad)
+t("both copies equal, one hash does not verify: exit 1, one line, no OK",
+  rc == 1 and len(o.splitlines()) == 1 and "chain" in o
+  and "seq 2" in o and "OK" not in o, (rc, o))
+nh = list(lines)
+rec = json.loads(nh[1])
+del rec["hash"]
+nh[1] = json.dumps(rec, sort_keys=True)
+rc, o = same_copy("c-nohash", nh)
+t("middle line without hash: exit 2, one check: line, no traceback",
+  rc == 2 and len(o.splitlines()) == 1 and o.startswith("check:")
+  and "Traceback" not in o, (rc, o))
 sys.exit(1 if fails else 0)
 PY

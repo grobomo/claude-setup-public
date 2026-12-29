@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Manager-wait meter (#4067, RCA 0037): modules/pain/detect-manager-wait
 # with fake events and idle files. Run: bash tests/test_manager_wait.sh
 set -u
