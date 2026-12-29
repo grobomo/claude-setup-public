@@ -10,7 +10,7 @@ cat > "$T/cards.json" <<'J'
 [{"number":1728,"state":"OPEN","status":"Now","labels":["P0"],"title":"P0"}]
 J
 cat > "$T/items.json" <<'J'
-[{"step":"B1","title":"fix the 1728 card","files":["tools/a"],"accept":"a passes"}]
+[{"step":"B1","title":"fix the 1728 card","problem":"p","found":"f","approach":"a","files":["tools/a"],"accept":"a passes"}]
 J
 : > "$T/log"
 cat > "$T/say" <<EOF2
@@ -44,7 +44,7 @@ f=$(sed -n 's/^1\. \(\/.*\)$/\1/p' "$T/posted.md")
 grep -q '^starved' "$f" && ok "kept file has starved line" || no "kept file has starved line"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$PPE_MUT" ]; then
-  r=$("$M" modules/runner/start-planner-run 'text += evidence_part(starved_line, text, feed)' 'pass' -- env PPE_MUT=1 bash tests/test_planner_post_evidence.sh 2>&1)
+  r=$("$M" modules/runner/start-planner-run "$(printf 'if not dry:\n        text = with_evidence(starved_line, text, feed)\n    if has_private_data(text):')" "$(printf 'if not dry:\n        pass\n    if has_private_data(text):')" -- env PPE_MUT=1 bash tests/test_planner_post_evidence.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: caught" || no "mutation: caught"
 fi
 exit $fail
