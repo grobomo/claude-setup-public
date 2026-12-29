@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4137: a gsu run returns at once; its audit runs detached.
 # Runs the real audit_bg text of the script with a fake slow audit.
 S=modules/claude/gsu-run/claude-sudo-window.sh
