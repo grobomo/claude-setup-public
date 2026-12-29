@@ -47,7 +47,9 @@ ok "interactive claude: no prep" '[ ! -e "$T/home/log" ]'
 run 'WORKER_PREP_DONE=1 claude -p x'
 ok "route-start already ran it: no second prep" '[ ! -e "$T/home/log" ]'
 printf 'exit 1\n' > "$R/modules/system/maintenance/clean-own-tmp.sh"
-HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH bash -c 'claude -p x'; rc=$?
+HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH bash -c 'claude -p x'
+# shellcheck disable=SC2034  # rc is read in the eval string
+rc=$?
 sleep 1
 ok "a failing step never fails the run" '[ $rc = 0 ]'
 if [ "$fails" = 0 ]; then echo PASS; else echo "$fails failed"; cat "$T/out"; exit 1; fi
