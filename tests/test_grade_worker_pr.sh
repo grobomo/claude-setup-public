@@ -2,7 +2,7 @@
 # shellcheck disable=SC2015  # ok() never fails
 # shellcheck disable=SC2016  # literal backticks in PR-body fixtures
 # Tests for tools/grade-worker-pr (#239). Offline: fixtures for the
-# diff, PR body and file list. A good PR must score 9/9; each broken
+# diff, PR body and file list. A good PR must score 10/10; each broken
 # rule must lower the score and name the rule.
 D=$(cd "$(dirname "$0")/.." && pwd)
 G=${1:-$D/tools/grade-worker-pr}
@@ -34,9 +34,9 @@ EOF
 }
 run() { out=$(python3 "$G" --diff "$T/diff" --body "$T/body" --files "$T/files"); rc=$?; }
 good; run
-[ $rc = 0 ] && echo "$out" | grep -q '^grade 9/9' && ok "good PR -> 9/9" || no "good ($rc: $out)"
+[ $rc = 0 ] && echo "$out" | grep -q '^grade 10/10' && ok "good PR -> 10/10" || no "good ($rc: $out)"
 good; sed -i 's/^+y$/+caf\xc3\xa9/' "$T/diff"; run
-[ $rc = 1 ] && echo "$out" | grep -q '^grade 8/9' && echo "$out" | grep -q 'ascii FAIL' && ok "non-ASCII -> lower" || no "ascii ($rc: $out)"
+[ $rc = 1 ] && echo "$out" | grep -q '^grade 9/10' && echo "$out" | grep -q 'ascii FAIL' && ok "non-ASCII -> lower" || no "ascii ($rc: $out)"
 good; sed -i "s/^+echo short$/+$(printf 'x%.0s' $(seq 39))/" "$T/diff"; run
 echo "$out" | grep -q 'width FAIL' && ok "39-col code line -> width FAIL" || no "width ($out)"
 good; sed -i 's/^+y$/+'"$(printf 'x%.0s' $(seq 60))"'/' "$T/diff"; run
@@ -84,7 +84,7 @@ echo "$out" | grep -q 'source ok' && ok "#45 in the diff -> source ok" || no "di
 bodystat() { printf 'Mutation: broke it. See #886.\n wiki/lessons.md | 5 +++\n tests/test_x.sh | 2 +-\n' > "$T/body"; }
 cdiff() { good; printf '+check a\n+  check b\n+check c\n' >> "$T/diff"; }
 cdiff; bodystat; echo "3 passed" >> "$T/body"; run
-echo "$out" | grep -q '^grade 9/9' && ok "full stat + 3 passed -> 9/9" || no "clean ($out)"
+echo "$out" | grep -q '^grade 10/10' && ok "full stat + 3 passed -> 10/10" || no "clean ($out)"
 cdiff; bodystat; sed -i '/lessons.md |/d' "$T/body"; run
 echo "$out" | grep -q 'stat: stat misses wiki/lessons.md' && ok "stat row missing a file -> stat FAIL" || no "stat ($out)"
 cdiff; bodystat; sed -i '/ | /d' "$T/body"; echo "3 files changed" > "$T/b2"; cat "$T/b2" >> "$T/body"; run
