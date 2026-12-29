@@ -10,6 +10,9 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   deny list, approved-element check, hash-chained action log with
   masked screenshots, stop, credential time box.
 - `fake_console.py`: fake provider with a target and two decoys.
+- `sign_in.py` (#4040, phase 1 of #1199): types the credential file into the
+  profile's sign-in form, clicks only its sign-in label, waits for the
+  customer's MFA approval (timeout stops). Not installed or called yet.
 - `run_survey.py` (#3454): one
   read-only survey session; refuses
   a wrong consent line (exit 2). Every audit line also goes to the
