@@ -151,6 +151,45 @@ class T(unittest.TestCase):
         self.why_cards("Plan.\nWhy: planner draft dl-0000abcd")
         self.assertEqual([k for k in self.keys() if "0000abcd" in k], [])
 
+    def nobody(self, bodies):
+        """Real cards-json shape (no body field) plus a fake per-card
+        read: BODIES maps card number -> text (#4031)."""
+        cards = CARDS + [card(n, state="CLOSED") for n in bodies]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "CN", json.dumps(cards))
+        self.write("why.json", json.dumps({str(n): t for n, t in
+                                           bodies.items()}))
+        sh = self.write("why.py", "import json,sys\n"
+            "d=json.load(open(sys.argv[1]))\n"
+            "n=sys.argv[2]\n"
+            "sys.exit(1) if n not in d else print(d[n])\n")
+        self.env["PLANNER_FEED_WHY_CMD"] = "python3 %s %s" % (
+            sh, os.path.join(self.d, "why.json"))
+        self.dl_rows({"key": "dl-58c6f9fc", "text": "x"},
+                     {"key": "dl-544e6924", "text": "y"})
+        self.ticks({"result": "posted", "keys": ["dl-58c6f9fc", "dl-544e6924"]},
+                   {"result": "posted", "keys": ["dl-58c6f9fc", "dl-544e6924"]})
+
+    def test_why_lookup_plain_form_when_no_body_4031(self):
+        self.nobody({40: "Plan\nWhy: planner draft dl-58c6f9fc"})
+        k = self.keys()
+        self.assertFalse([x for x in k if "58c6f9fc" in x], k)
+
+    def test_why_lookup_step_form_when_no_body_4031(self):
+        self.nobody({41: "Plan\nWhy: planner draft STEP 2 (dl-544e6924)"})
+        k = self.keys()
+        self.assertFalse([x for x in k if "544e6924" in x], k)
+
+    def test_why_lookup_failure_logs_and_goes_on_4031(self):
+        self.nobody({})
+        self.env["PLANNER_FEED_WHY_CMD"] = "false"
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "CN2", json.dumps(CARDS))
+        p = subprocess.run([FEEDS, "--state-dir", self.state],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("cards: why lookup skipped", p.stderr)
+
     def test_key_in_other_body_text_keeps_row(self):
         self.dl_rows({"key": "dl-0000abcd", "text": "x"})
         self.why_cards("see dl-0000abcd for more")
