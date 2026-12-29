@@ -1,7 +1,7 @@
 # How to run an assisted console session (#3518)
 <!-- Index: Assisted console run: VPS B steps in run order, each with Check and Undo (#3518, pin of #1199) -->
 
-The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Steps 4, 6 and 7 also have a `Send:` line (the message for the customer, as a quote block) and a `Where:` line (where it goes). Each step has a command block (steps 4 and 10 have two; at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs the user and manager": a worker never runs it. The gsu part of the install is a separate steps file (#3512). Placeholders in angle brackets: never write a real address, key or credential on this page.
+The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Steps 4, 6, 7 and 11 also have a `Send:` line (the message for the customer, as a quote block) and a `Where:` line (where it goes). Each step has a command block (steps 4 and 10 have two; at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs the user and manager": a worker never runs it. The gsu part of the install is a separate steps file (#3512). Placeholders in angle brackets: never write a real address, key or credential on this page.
 
 Run the scripts from `modules/console-runner` (installed copy: `/usr/local/lib/console-runner`).
 
@@ -58,7 +58,17 @@ tools/record-consent-acceptance \
 ```
 
 Check: exit 0 and one new JSON line in the log (profile, version, full sha256, issue); run again with the same line and it adds nothing. Exit 2 means the line differs from the rendered one or the log path is refused (a symlink, or inside the repo): nothing was written.
-Undo: the log is private, outside the repo: delete that one JSON line from it by hand. If the customer does not accept, stop here.
+Undo: take that customer's lines out of the private log (#3746): the dry run counts them, the second command deletes them, other issues' lines stay byte for byte. If the customer does not accept, stop here.
+
+```
+tools/forget-customer-records \
+  --issue <setup-issue-ref> \
+  --log <private-dir>/consent.log \
+  --dry-run
+tools/forget-customer-records \
+  --issue <setup-issue-ref> \
+  --log <private-dir>/consent.log
+```
 
 ### 5. Run the survey
 
@@ -135,7 +145,7 @@ python3 -I change_summary.py \
 ```
 
 Needs the user and manager: root reads the session dir (the runner makes it mode 0700).
-Check: exit 0; it prints the target, the approved change and, last, `change done ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `change done`) prints no done line.
+Check: exit 0 (the log's last line is `session closed`); it prints the target, the approved change and, last, `change done ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `change done` then `session closed`, e.g. `session still open`) prints no done line.
 Undo: it only reads; nothing to undo.
 
 ### 10. Fetch and check the log copy
@@ -170,6 +180,9 @@ python3 -I export_session.py \
 Needs the user and manager: root reads the session dir (the runner makes it mode 0700). Run it once for the survey session and once for the change session, then give the customer both files.
 Check: exit 0 and the last stdout line is `export ok SHA256` (SHA256 = the sha256 of the archive); the customer checks the file against it. Exit 2 (a broken chain, a symlink, a missing shot or an `--out` that exists) writes no file.
 Undo: remove the `--out` file; the session dir is never changed.
+Send: both export files, then this message.
+> Here are the two export files: <survey-file> (export ok <survey-sha256>) and <change-file> (export ok <change-sha256>). Check each file against its value. To change your provider password after the session, see customer-undo-assisted-session.md.
+Where: the customer's private setup issue (<setup-issue-link>), never the public repo.
 
 ### 12. Delete the credential
 

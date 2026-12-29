@@ -94,7 +94,8 @@ class T(unittest.TestCase):
         with open(path) as f:
             rows = [json.loads(l) for l in f]
         for r in rows:
-            self.assertEqual(set(r), {"key", "kind", "fact", "source", "card"})
+            self.assertEqual(set(r) - {"priority"},
+                             {"key", "kind", "fact", "source", "card"})
         return rows
 
     def keys(self):
@@ -105,6 +106,14 @@ class T(unittest.TestCase):
         with open(os.path.join(self.state, "delegate.jsonl"), "w") as f:
             for r in rows:
                 f.write(json.dumps(r) + "\n")
+
+    def test_delegate_priority_user_carried_3868(self):
+        self.dl_rows({"key": "dl-aaaaaaaa", "text": "do a thing",
+                      "priority": "user"},
+                     {"key": "dl-bbbbbbbb", "text": "do b thing"})
+        got = {r["key"]: r.get("priority") for r in self.feed()}
+        self.assertEqual(got.get("dl-aaaaaaaa"), "user")
+        self.assertIsNone(got.get("dl-bbbbbbbb"))
 
     def test_delegate_done_row_drops_key(self):
         self.dl_rows({"key": "dl-aaaaaaaa", "text": "do a thing"},
@@ -126,6 +135,23 @@ class T(unittest.TestCase):
         k = self.keys()
         self.assertNotIn("dl-bbbbbbbb", k)
         self.assertIn("dl-cccccccc", k)
+
+    def why_cards(self, body):
+        cards = CARDS + [dict(card(32, state="CLOSED"), body=body)]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "CW", json.dumps(cards))
+
+    def test_why_line_in_closed_card_body_drops_key(self):
+        self.dl_rows({"key": "dl-0000abcd", "text": "x"})
+        self.ticks({"result": "posted", "keys": ["dl-0000abcd"]},
+                   {"result": "posted", "keys": ["dl-0000abcd"]})
+        self.why_cards("Plan.\nWhy: planner draft dl-0000abcd")
+        self.assertEqual([k for k in self.keys() if "0000abcd" in k], [])
+
+    def test_key_in_other_body_text_keeps_row(self):
+        self.dl_rows({"key": "dl-0000abcd", "text": "x"})
+        self.why_cards("see dl-0000abcd for more")
+        self.assertIn("dl-0000abcd", self.keys())
 
     def test_delegate_key_in_main_subject_dropped(self):
         self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
@@ -149,6 +175,32 @@ class T(unittest.TestCase):
     def two_dl(self):
         self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
                      {"key": "dl-bbbb2222", "text": "b"})
+
+    def two_posts(self):
+        self.dl_rows({"key": "dl-aaaa1111", "text": "a"})
+        self.ticks({"result": "posted", "keys": ["dl-aaaa1111"]},
+                   {"result": "posted", "keys": ["dl-aaaa1111"]})
+
+    def test_fd_named_by_title_no_rows(self):
+        self.two_posts()
+        cards = CARDS + [dict(card(30, "Verify"), title="dl-aaaa1111: x")]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "C2", json.dumps(cards))
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertNotIn("feed-dropped-dl-aaaa1111", k)
+
+    def test_fd_named_by_main_subject_no_rows(self):
+        self.two_posts()
+        self.mainlog("dl-aaaa1111: built it (#9001)\n")
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertNotIn("feed-dropped-dl-aaaa1111", k)
+
+    def test_fd_unnamed_keeps_feed_dropped(self):
+        self.two_posts()
+        self.assertEqual([k for k in self.keys() if "aaaa1111" in k],
+                         ["feed-dropped-dl-aaaa1111"])
 
     def test_delegate_posted_key_left_out(self):
         self.two_dl()

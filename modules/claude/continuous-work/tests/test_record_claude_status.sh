@@ -59,6 +59,7 @@ hook '{"tool_name":"Bash","tool_input":{"description":"x"}}' &&
 chmod 700 "$T/status"
 
 # task line (#132): tools/doing -> NAME.task, "#N" first
+# #1631: "" clears for a worker; the manager gets the admin card (own test), so clear as claude2
 TK=$T/status/c1.task
 D=$(cd "$(dirname "$H")/../../.." && pwd)/tools/doing
 "$D" "#138  Investigating   SSH" && ok || bad "doing exit"
@@ -67,14 +68,14 @@ python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(d["task"]
 FB_DOWN=1 "$D" "no issue" 2>/dev/null && bad "board down: no #N accepted" || ok
 "$D" 2>/dev/null && bad "no args accepted" || ok
 [ -f "$TK" ] && ok || bad "bad call removed task"
-"$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
+CLAUDE_AGENT=claude2 "$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
 [ "$(cat "$BL")" = "$(printf 'sync-now\nsync-now')" ] && ok || bad "doing sync: $(cat "$BL")"
 # #417: no #N -> board ensure opens/reuses a card, line names it
 : > "$BL"; "$D" "  Self-review   of hooks" && ok || bad "no #N refused"
 [ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TK")" = "#42 Self-review of hooks" ] && ok || bad "no #N: task not #42"
 [ "$(cat "$BL")" = "$(printf 'ensure Self-review   of hooks\nsync-now')" ] && ok || bad "ensure then sync: $(cat "$BL")"
 : > "$BL"; "$D" "  #43 x" && [ "$(cat "$BL")" = sync-now ] && ok || bad "#N: ensure called"
-"$D" "" && : > "$BL"
+CLAUDE_AGENT=claude2 "$D" "" && : > "$BL"
 BOARD_CMD="" "$D" "#139 x" && ok || bad "empty board"
 [ ! -s "$BL" ] && ok || bad "empty board called"
 # shellcheck disable=SC2016  # the fake expands its own args

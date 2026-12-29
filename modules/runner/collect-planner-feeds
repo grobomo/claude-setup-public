@@ -48,7 +48,8 @@ Sources, each one replaceable command (env, run without a shell):
   delegate  PLANNER_FEED_DELEGATE_CMD (default: read
             STATE_DIR/delegate.jsonl, see tools/delegate) -> its key.
             A later "done" row for a key drops it; so does a key named
-            in any title of the cards hand-over, any state (#3581);
+            in any title of the cards hand-over, any state (#3581),
+            or on a "Why: planner draft KEY" body line (FD-body);
             so does a key named in a subject of the newest 300
             commits of origin/main (PLANNER_FEED_MAINLOG_CMD, default
             git log origin/main -n 300 --format=%s): main built it.
@@ -182,12 +183,17 @@ STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 
 
 CARD_TITLES = []       # every title src_cards saw, any state (#3581)
+CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
+WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+(\S+)[ \t]*$",
+                    re.I | re.M)
 
 
 def src_cards(_):
     out = []
     for c in json.loads(run("CARDS")):
         CARD_TITLES.append(c.get("title") or "")
+        CARD_WHY.extend(k.lower() for k in
+                        WHY_RE.findall(c.get("body") or ""))
         labels = set(c.get("labels") or [])
         title = c.get("title") or ""
         if (c.get("state") == "OPEN" and c.get("status") == "Queued"
@@ -447,7 +453,14 @@ def posted_keys():
     return out
 
 
+DELEGATE_KINDS = ("delegate", "feed-dropped")
+
+
 def src_delegate(state):
+    """Delegate rows, and a feed-dropped row for a key posted 2+ times.
+    A key named by any card title (any state) or a main commit subject
+    gets neither row: a card or main already has it (FD-named, #3827).
+    collect() applies that name check to both kinds."""
     if os.environ.get("PLANNER_FEED_DELEGATE_CMD"):
         text = run("DELEGATE")
     else:
@@ -467,6 +480,8 @@ def src_delegate(state):
         elif d["key"] not in out:
             out[d["key"]] = row(d["key"], "delegate", d["text"],
                                 "delegate.jsonl")
+            if d.get("priority") == "user":  # #3868: p0_step goes first
+                out[d["key"]]["priority"] = "user"
     posted = posted_keys()
     try:
         hold = float(os.environ.get("PLANNER_POSTED_HOLD_S", "3600"))
@@ -515,18 +530,23 @@ def collect(state, now):
                         "%s: %s" % (type(e).__name__, e), "titles"))
         titles = []
     subjects = []
-    if any(r["kind"] == "delegate" for r in rows):
+    if any(r["kind"] in DELEGATE_KINDS for r in rows):
         try:
             subjects = run("MAINLOG").splitlines()
         except Exception as e:  # keep the rows, say why
             rows.append(row("feed-error-mainlog", "feed-error",
                             "main log: %s: %s" % (type(e).__name__, e),
                             "mainlog"))
+    def dkey(r):  # feed-dropped-KEY names the delegate key KEY
+        k = r["key"]
+        return k[len("feed-dropped-"):] if r["kind"] == "feed-dropped" else k
+
     return [r for r in rows if r["kind"] == "feed-error"
             or not named(r["key"], titles)
-            and not (r["kind"] == "delegate"
-                     and (named(r["key"], CARD_TITLES)
-                          or named(r["key"], subjects)))]
+            and not (r["kind"] in DELEGATE_KINDS
+                     and (named(dkey(r), CARD_TITLES)
+                          or dkey(r).lower() in CARD_WHY
+                          or named(dkey(r), subjects)))]
 
 
 def main(argv=None):

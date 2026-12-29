@@ -11,8 +11,10 @@ keep_open_after_stop is set (a console that ignores the logout).
 A server page asked with a cookie that is not an open session is
 refused with 401 and the path goes to FakeConsole.refused."""
 import html.parser
+import os
 import http.server
 import threading
+import time
 import urllib.parse
 import urllib.request
 
@@ -76,6 +78,9 @@ class FakeConsole:
                     if sid in SERVERS:
                         old, new = self._sid(), None
                         if old is None:
+                            # test knob (#3749): the first open hangs
+                            time.sleep(float(os.environ.get(
+                                "FAKE_CONSOLE_OPEN_BLOCK_S") or 0))
                             new = "s%d" % (len(outer.sessions) + 1)
                             outer.sessions.add(new)
                         elif old not in outer.sessions:

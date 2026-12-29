@@ -6,8 +6,8 @@
 Reads DIR/actions.jsonl (run_change.py) and checks it the way
 survey_summary.py does: the hash chain is intact, line 2 is the target
 line for the given ID, IP and hostname, a click line carries the
-approved change line for this ID, the last line is "change done" (so
-not a STOP line). Then prints
+approved change line for this ID, the log ends in "change done" then
+"session closed" (#3805; "session still open" and a STOP line are refused). Then prints
   target ID IP HOST
   approved change add-ssh-key ID KEYHASH12
   change done ID HASH12    (last line; HASH12 = first 12 chars of the
@@ -39,8 +39,10 @@ def summarize(d, sid, ip, host):
     want = "target %s %s %s" % (sid, ip, host)
     if recs[1]["action"] != want:
         raise ValueError("change target line is not: " + want)
-    if recs[-1]["action"] != "change done":
-        raise ValueError("change did not end in 'change done'")
+    if len(recs) < 4 or recs[-2]["action"] != "change done" \
+            or recs[-1]["action"] != "session closed":
+        raise ValueError("change did not end in 'change done' then "
+                         "'session closed'")
     prefix = "change add-ssh-key %s " % sid
     appr = [r["approval"] for r in recs
             if r["action"].startswith("click ")

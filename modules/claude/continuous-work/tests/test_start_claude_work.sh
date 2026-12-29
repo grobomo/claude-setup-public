@@ -15,6 +15,8 @@ export CLAUDE_LOCK=$T/claude.lock STATE_DIR=$T/state PROJECT_DIR=$T TMUX_SOCKET=
 export CLAUDE_COMM=cwfk$$
 # Boot tagging off unless a test sets BOOT_TIME.
 export BOOT_TIME=0
+# #1631: never the real tools/doing (it writes the real task line)
+export DOING_CMD=$T/doing; printf '#!/bin/sh\necho "$*" >> "%s/doing.log"\n' "$T" > "$T/doing"; chmod +x "$T/doing"
 # #1356: the script waits START_SETTLE (2 s) before it checks the session lives.
 export START_SETTLE=0.5
 # #1383: a real apt/rpm on a CI runner made every start stop with "package
@@ -66,6 +68,7 @@ fi
 kill "$(stubpid)"; waitfor '! alive'
 check "3b Claude exited: session stays (dead pane), viewer stays" 'tm has-session -t work && ! alive && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
 out=$(sh "$S")
+check "3b #1631 start sets the task line to the admin card" 'grep -q "^admin fresh session started" "$T/doing.log"'
 check "4 Claude died: watchdog starts it again" '[[ "$out" == *STARTED* ]] && [ "$(nstarts)" = 2 ] && alive'
 check "4b same tmux session reused, viewer still attached" '[ "$(sid)" = "$SID1" ] && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
 [ -n "$VIEW" ] && { tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null; }
@@ -218,6 +221,31 @@ printf '%s\n' $((n-30)) $((n-20)) $((n-10)) > "$STATE_DIR/claude-work.starts"
 : > "$STATE_DIR/RESTART-HANDOFF"; out=$(sh "$S")
 check "HO5 fresh marker with 3 crashes in window: handoff start is allowed" '[[ "$out" == *STARTED* ]]'
 rm -f "$STATE_DIR/ALERT-claude-work"
+
+# #3876 planned restart: wait for the old session's lock.
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+( exec 9>"$CLAUDE_LOCK"; flock 9; sleep 1 ) & HW=$!
+sleep 0.3; echo $HW > "$STATE_DIR/RESTART-HANDOFF"
+out=$(HANDOFF_WAIT=10 HANDOFF_POLL=0.2 sh "$S"); wait $HW
+check "HW1 fresh marker, holder frees the lock in the window: session starts" '[[ "$out" == *STARTED* ]] && alive'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+bash -c 'trap "" TERM; exec 9>"$1"; flock 9; while :; do sleep 0.2 9>&-; done' x "$CLAUDE_LOCK" & HK=$!
+sleep 0.5; echo $HK > "$STATE_DIR/RESTART-HANDOFF"
+out=$(HANDOFF_WAIT=10 KILL_AFTER=1 HANDOFF_POLL=0.2 sh "$S"); wait $HK 2>/dev/null
+check "HW2 holder ignores SIGTERM: that pid gets SIGKILL, session starts" '[[ "$out" == *STARTED* ]] && ! kill -0 $HK 2>/dev/null && grep -q "SIGKILL to it only" $STATE_DIR/claude-work.log'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+( exec 9>"$CLAUDE_LOCK"; flock 9; sleep 5 ) & HN=$!
+sleep 0.3; s0=$(date +%s)
+out=$(HANDOFF_WAIT=10 sh "$S"); s1=$(date +%s)
+check "HW3 held lock, no marker: exits at once as before" '[[ "$out" == *"nothing to do"* ]] && [ $((s1 - s0)) -lt 3 ]'
+kill $HN 2>/dev/null; wait $HN 2>/dev/null
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+( exec 9>"$CLAUDE_LOCK"; flock 9; sleep 5 ) & HN=$!
+sleep 0.3; echo 999999 > "$STATE_DIR/RESTART-HANDOFF"
+out=$(HANDOFF_WAIT=1 HANDOFF_POLL=0.2 sh "$S")
+check "HW4 wait over, lock still held (no such pid): gives up, no kill" '[[ "$out" == *"nothing to do"* ]] && kill -0 $HN'
+kill $HN 2>/dev/null; wait $HN 2>/dev/null; rm -f "$STATE_DIR/RESTART-HANDOFF"
+reset_tm
 
 # #305 Hand start: start-work takes the same lock and session, so the
 # watchdog sees it as running; a dead holder is stale (restart).

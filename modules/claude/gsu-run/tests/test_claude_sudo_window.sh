@@ -235,6 +235,13 @@ echo "    waiting for a 1-minute step limit..."
 s0=$(date +%s); out=$(echo yes | $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
 out="dt=$dt $out"
 check "34 time limit: step killed, rest skipped, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ] && [ ! -e /etc/csw-after ] && [[ "$out" == *"time limit"* ]]'
+# #3849 (#3781): a step's child in a new session outlives the limit;
+# the step exit line must still be written
+plan '$ gsu-limit 1\n$ gsu-run setsid sleep 300 & sleep 300\n'
+echo "    waiting for a 1-minute step limit (new-session child)..."
+s0=$(date +%s); out=$(echo yes | $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
+pkill -f "sleep 300" 2>/dev/null
+check "34b child in a new session: exit line still written" '[ $rc -eq 4 ] && [ $dt -lt 100 ] && grep -q "^== step 1 exit [1-9][0-9]* (time limit)" "$(LD)run.log"'
 check "35 log dir: root-owned, group-readable only; log root 711 (v13)" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %U:%a /var/log/claude-sudo-window)" = root:711 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
 # #464 (G1): a step that prints a fake header and touches /etc/passwd
 plan '$ gsu-run printf "== step 1 (gsu-run): useradd\\n"; touch /etc/passwd\n'
@@ -270,6 +277,17 @@ out="dt=$dt $out"
 check "45 time limit kills gsu-ask, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ]'
 L=$(LD)
 check "45b gsu-limit overrides the ask default" 'grep -q "(gsu-ask, limit 1 min)" "$L/run.log"'
+# #3815: gsu-ask-check = a gate that reads the terminal (needs-input
+# card): the typed line reaches it, never run.log; a failing one runs
+# its if-fail step and the next card still runs.
+printf '%s\n' '#!/bin/sh' "printf 'Code? '; IFS= read -r c" '[ "$c" = CODE-4711 ]' > /tmp/csw-gate.sh
+rm -f /etc/csw-after
+plan '$ gsu-ask-check sh /tmp/csw-gate.sh\n$ gsu-if-ok echo QUEUE-RESULT 7 ok\n$ gsu-if-fail echo QUEUE-RESULT 7 FAILED\n$ gsu-ask-check sh -c "exit 3"\n$ gsu-if-ok echo QUEUE-RESULT 8 ok\n$ gsu-if-fail echo QUEUE-RESULT 8 FAILED\n$ gsu-check true\n$ gsu-if-ok touch /etc/csw-after\n'
+out=$($DRV "Type yes" yes "Code?" CODE-4711 -- $B grant 1 2>&1); rc=$?; L=$(LD)
+check "45c gsu-ask-check: typed line reaches the gate, ok prints" '[ $rc -eq 0 ] && grep -q "^| QUEUE-RESULT 7 ok" "$L/run.log"'
+check "45d gsu-ask-check: typed text not in run.log" '! grep -rq CODE-4711 "$L"'
+check "45e failing gsu-ask-check: if-fail runs, next card runs" 'grep -q "^| QUEUE-RESULT 8 FAILED" "$L/run.log" && [ -e /etc/csw-after ]'
+rm -f /etc/csw-after /tmp/csw-gate.sh
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc /tmp/csw-ask.sh
 rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
 printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"

@@ -233,8 +233,29 @@ def local_stamp(v):
         return v
 
 
+def context_block(ctx, text):
+    """#3912: the case summary the Chat about this button shares comes
+    as a context block, not as the user's words. Returns the turn text."""
+    if not isinstance(ctx, dict):
+        return text
+    case = ctx.get("case")
+    if isinstance(case, str) and case.isascii() and case.isdigit():
+        case = int(case)  # #3923: the JS may pass "12" as text
+    if not isinstance(case, int) or isinstance(case, bool):
+        return text
+    body = str(ctx.get("text", ""))[:1800]
+    q = text or "(no question yet: ask what they want to know)"
+    return (f"[context block: summary of case #{case}, shared by the "
+            f"Chat about this button; the user did not type it]\n{body}\n"
+            f"[end context block]\nUser question: {q}")
+
+
 RECEPTION_PROMPT = (
-    "You are the receptionist for the user's claude-setup project. The user "
+    "You are the receptionist for the user's claude-setup project. If a turn "
+    "holds a context block (a case summary shared by a button) and no "
+    "question, reply only: What do you want to know about case #N? (N = "
+    "its case number). "
+    "The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
@@ -242,12 +263,14 @@ RECEPTION_PROMPT = (
     "comments on active cards; for how is X going, read it; its section Latest digest holds the newest "
     "digest posts: use it to summarize the digest). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
-    "starts discussing a specific issue, answer: Sure, I will pass it to the "
-    "secretary. Then write the request yourself from the chat, do not ask the "
+    "starts discussing a specific issue, open your reply with a short "
+    "acknowledgment in your own words (never in the middle or at the end), "
+    "saying you are passing it on: say I sent it, never I filed (a card "
+    "number exists only once Claude files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
-    "request makes no sense without it. Never say you cannot do something; "
-    "act at once. End your answer with one last line, exactly: "
+    "request makes no sense without it. Say I cannot only when the request "
+    "is truly not possible, and then say what can be done. End your answer with one last line, exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
     "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
     "The ROUTE line is how you reach the secretary: the server queues the "
@@ -288,6 +311,12 @@ WEB_PROMPT = (
     "nothing in this turn is passed on. Say plainly that the answer is from "
     "the web and unverified, and that you read only the link the user sent.")
 ROUTE = re.compile(r"^\s*ROUTE:\s*(.*?)\s*$", re.M)
+TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
+# #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
+TITLE_ASK = ("Your last answer routed a new request but has no Title: line. "
+             "Write the request now as three lines: Title: (short), Details: "
+             "(what and why), Priority: P0-P4. Then the same ROUTE: new line again.")
+ROUTE_QUEUED = {"id": ""}  # #3880: request id of the last route_chat
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -781,7 +810,45 @@ def refresh_reception(text="", sid=""):
                 + "\n".join(master_log_lines())
                 + "\n\nComments on issues named in this chat (#135):\n"
                 + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
-                   or "(none)") + "\n")
+                   or "(none)")
+                + "\n\nRequests routed from this chat and their state (#3888):\n"
+                + ("\n".join(chat_requests(sid)) or "(none)") + "\n")
+
+
+def request_state(status, note):
+    """#3888: one state word for a routed request, from the secretary
+    item's status and note (same reading as updates())."""
+    note = " ".join((note or "").split())
+    m = re.search(r"\b(?:filed|opened|new card)\b\D{0,20}#(\d+)", note, re.I)
+    if status == "done" and m:
+        return f"card #{m.group(1)} filed"
+    m = re.match(r"#(\d+)", note)
+    if status == "done" and m:
+        return f"answered on #{m.group(1)}"
+    if status in ("done", "deferred"):
+        return "closed: " + trim(note, 200) if note else "closed"
+    return "being worked on" if status == "given" else "waiting"
+
+
+def chat_requests(sid):
+    """#3888: each request routed from chat `sid` (chat-watch.json)
+    with its state from the secretary DB (read-only). No DB: waiting."""
+    e = watch_load().get(sid or "") or {}
+    out, rows = [], {}
+    try:
+        db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
+        for i in e.get("items", []):
+            rows[i] = db.execute("SELECT status, note, title FROM items WHERE id=?", (i,)).fetchone()
+        db.close()
+    except sqlite3.Error:
+        pass
+    for i in e.get("items", []):
+        r = rows.get(i) or ("pending", "", "")
+        title = re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "")
+        out.append(f"- item {i}" + (" " + trim(title, 120) if title else "") + ": " + request_state(r[0], r[1]))
+    for t in e.get("hub", []):
+        out.append(f"- hub {t}: waiting (hub state not read here)")
+    return out
 
 
 DIGEST_COMMENTS = 2                     # digest posts in recent.md (#2861)
@@ -1378,6 +1445,18 @@ def web_fetch(url):
         return 502, {"error": str(e)[:200]}
 
 
+def web_log_failure(text, line):
+    """#3820: the 'could not read' line goes in the chat log (sid "", like a
+    web answer) before the reply is sent, so a phone that closed the
+    socket still finds it on reload."""
+    fd = os.open(os.path.join(STATE, "receptionist-chats.jsonl"),
+                 os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": "",
+                            "q": text, "a": line, "routed": "", "tokens": 0,
+                            "web": True, "flags": [], "pics": []}) + "\n")
+
+
 def web_turn(text, url):
     """(http code, dict). The chat turn for a user message holding a link.
     Isolated (plan receptionist-web-lookup, step 2): no --resume (the
@@ -1501,6 +1580,7 @@ def chat(text, sid, pics=()):
                 res["sid"] = sid  # the caller's session stays as it was
             else:  # never silence: the chat shows "failed: <this line>"
                 res = {"error": "could not read that link: " + str(res.get("error", "lookup failed"))}
+                web_log_failure(text, res["error"])  # #3820: logged before the reply is sent
             return code, res
         os.makedirs(RECEPTION, exist_ok=True)
         saved = chat_save_pics(pics) if pics else []
@@ -1564,6 +1644,22 @@ def chat(text, sid, pics=()):
             routed, why = (("#" + m.group(1), m.group(2)) if m else
                            ("new", tags[-1][3:].strip()) if tags[-1].lower().startswith("new") else
                            ("?", tags[-1]))
+        if routed == "new" and not TITLE_LINE.search(answer) and d.get("session_id"):
+            try:  # #3880: one follow-up in the same session
+                i = len(SCOPE_CMD) + 2  # the prompt after CLAUDE_BIN -p (SCOPE_CMD may hold -p)
+                r2, d2 = run_turn(base_cmd[:i] + [TITLE_ASK] + base_cmd[i + 1:]
+                                  + ["--resume", d["session_id"]])
+            except (subprocess.TimeoutExpired, ChatCancelled):
+                d2 = None
+            if isinstance(d2, dict) and "result" in d2:
+                answer += "\n" + ROUTE.sub("", d2["result"]).strip()
+                u2 = d2.get("usage") or {}
+                d.setdefault("usage", {})
+                for k, v in u2.items():
+                    if isinstance(v, int):
+                        d["usage"][k] = int(d["usage"].get(k) or 0) + v
+            if not TITLE_LINE.search(answer):
+                print("comms-app: route: new without Title (queued anyway)", file=sys.stderr)
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
                   "cache_read_input_tokens", "cache_creation_input_tokens"))
@@ -1577,7 +1673,10 @@ def chat(text, sid, pics=()):
         # #234: every #N in the turn (question, answer, ROUTE tag)
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
         if routed:
+            ROUTE_QUEUED["id"] = ""
             routed = route_chat(log, d.get("session_id") or "", routed, why)
+            if routed and ROUTE_QUEUED["id"]:  # #3880: one line naming the request
+                answer += "\nI sent it as request " + ROUTE_QUEUED["id"] + "."
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
                      "routed": routed,
                      # #117: the turn cap, so the app can say it.
@@ -1708,10 +1807,15 @@ def route_chat(log, sid, target, why):
         tid = ""
         handoff_log(sid, target, "add-local (replies not new)")
     if tid:
+        ROUTE_QUEUED["id"] = "hub " + tid
+        if sid:
+            watch_add(sid, 0, 0, hub=tid)  # #3888: listed in recent.md
         return target
     q = subprocess.run([SECRETARY, "add-local", "chat", title[:200], body],
                        capture_output=True, text=True, timeout=30)
     m = re.search(r"queued: item (\d+)", q.stdout)
+    if q.returncode == 0 and m:
+        ROUTE_QUEUED["id"] = "item " + m.group(1)
     if q.returncode == 0 and m and sid:
         watch_add(sid, int(m.group(1)), int(target[1:]) if target[1:].isdigit() else 0)
     return target if q.returncode == 0 else ""
@@ -1744,11 +1848,13 @@ def watch_save(w):
     os.replace(f + ".tmp", f)
 
 
-def watch_add(sid, item, issue):
+def watch_add(sid, item, issue, hub=""):
     with WATCH_LOCK:
         w = watch_load()
         e = w.setdefault(sid, {"items": [], "issues": [], "last": {}, "events": [], "told": 0})
-        if item not in e["items"]:
+        if hub and hub not in e.setdefault("hub", []):
+            e["hub"].append(hub)
+        if item and item not in e["items"]:
             e["items"].append(item)
         if issue and issue not in e["issues"]:
             e["issues"].append(issue)
@@ -1766,6 +1872,7 @@ def updates(sid):
         if not e:
             return []
         last, new = e["last"], []
+        before = json.dumps(e, sort_keys=True)  # #3900: silent changes are saved too
         try:
             db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
             for i in e["items"]:
@@ -1775,19 +1882,13 @@ def updates(sid):
                     continue
                 last[f"item:{i}"] = r[0]
                 note = (r[1] or "").strip()
-                if r[0] == "given":
-                    # #80: say WHAT it works on, not "it"
-                    new.append((r[3], "The secretary is working on: "
-                                + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200]))
-                elif r[0] == "done":
-                    new.append((r[4], "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
-                elif r[0] == "deferred":
-                    # #3574: say where it went; a dl- key = the planner files it
-                    if re.search(r"\bdl-[0-9a-f]{8}\b", note):
-                        msg = "Handed to the planner, which files the card: " + note[:RELAY_MAX]
-                    else:
-                        msg = "The secretary noted it" + (": " + note[:RELAY_MAX] if note else ".")
-                    new.append((r[4], msg))
+                # #3900: only answers and major updates reach the chat; no
+                # "working on", "handled it" or "noted it" lines
+                if r[0] == "done" and note:
+                    new.append((r[4], "Claude: " + note[:RELAY_MAX]))
+                elif r[0] == "deferred" and re.search(r"\bdl-[0-9a-f]{8}\b", note):
+                    # #3574: a dl- key = the planner files it
+                    new.append((r[4], "Handed to the planner, which files the card: " + note[:RELAY_MAX]))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
@@ -1808,8 +1909,7 @@ def updates(sid):
         seen = None  # no real time: "seen HH:MM" at poll time
         for n in e["issues"]:
             if n in cols and last.get(f"board:{n}") != cols[n]:
-                last[f"board:{n}"] = cols[n]
-                new.append((seen, f"#{n} is in: {cols[n]}"))
+                last[f"board:{n}"] = cols[n]  # #3900: a column move is not relayed
             elif cols and n not in cols and last.get(f"board:{n}") not in (None, "-"):
                 # the snapshot keeps only active columns (#96); {} = no file: say nothing
                 last[f"board:{n}"] = "-"
@@ -1823,6 +1923,7 @@ def updates(sid):
             # updates between the chat turns where they happened
             e["events"] += [{"at": when(iso) if iso else "seen " + time.strftime("%H:%M %Z"),
                              "ts": iso_ts(iso) or now, "text": t} for iso, t in new]
+        if json.dumps(e, sort_keys=True) != before:
             watch_save(w)
         return e["events"]
 
@@ -5380,7 +5481,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:var(--r-pill
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}#close,#back{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#close.held,#back.held{opacity:.5}
-#box{padding-bottom:0;display:flex;flex-direction:column}#box>*{flex-shrink:0}#jump{position:fixed;right:1em;bottom:8em;z-index:6;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#jump[hidden],#jumpn[hidden]{display:none}#jump i{width:.6em;height:.6em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-.25em}#jumpn{position:absolute;top:-.4em;left:-.4em;min-width:1.4em;height:1.4em;padding:0 .3em;box-sizing:border-box;border-radius:var(--r-pill);background:var(--danger);color:var(--on-accent);font-size:var(--fs-xs);line-height:1.4em;text-align:center}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:var(--r-s)}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:30vh;overflow-y:auto;resize:vertical}#box>#head{max-height:20vh;overflow-y:auto}#box>#foot{max-height:45vh;overflow-y:auto}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s)}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:var(--r-m);color:var(--fg)}
+#box{padding-bottom:0;display:flex;flex-direction:column}#box>*{flex-shrink:0}#jump{position:fixed;right:1em;bottom:8em;z-index:6;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#jump[hidden],#jumpn[hidden]{display:none}#jump i{width:.6em;height:.6em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-.25em}#jumpn{position:absolute;top:-.4em;left:-.4em;min-width:1.4em;height:1.4em;padding:0 .3em;box-sizing:border-box;border-radius:var(--r-pill);background:var(--danger);color:var(--on-accent);font-size:var(--fs-xs);line-height:1.4em;text-align:center}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:var(--r-s)}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:30vh;overflow-y:auto;resize:vertical}#box>#head h2{max-height:30vh;overflow-y:auto}#box>#foot{max-height:45vh;overflow-y:auto}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s)}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:var(--r-m);color:var(--fg)}
 body.conv #back{display:block;width:100%;box-sizing:border-box;margin:.2em 0 .3em;padding:.5em;font-size:1em;border:1px solid var(--on-accent);border-radius:var(--r-m);background:var(--gray);color:var(--on-accent)}
 #setbox label{display:block;margin:1em 0}#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}/* #217: one link per row */
 small{color:var(--muted);display:block}
@@ -5396,7 +5497,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:20;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
-#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
+#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
@@ -6137,8 +6238,8 @@ if(cbx){cbx.checked=!tab.hidden;cbx.onchange=function(){tab.hidden=!this.checked
 var bdg=mk("span","chatbadge"),usid="";bdg.hidden=true;tab.appendChild(bdg);
 function unread(){fetch("api/chat-unread").then(function(r){return r.json()}).then(function(d){usid=d.sid||"";bdg.textContent=d.n>9?"9+":d.n;bdg.hidden=!d.n;tab.title=d.n?"Chat ("+d.n+" unread)":"Chat"}).catch(function(){})}
 unread();setInterval(function(){if(!document.hidden)unread()},30000);document.addEventListener("visibilitychange",function(){if(!document.hidden)unread()});
-// #1728 dl-50198f06: "Chat about this" opens the panel with text in the question box
-window.chatAbout=function(t){chat();function put(){var d=fr.contentDocument,x=d&&d.getElementById("q");if(!x)return false;x.value=t;x.focus();return true}if(!put())fr.addEventListener("load",put,{once:true})};
+// #3912: "Chat about this" sends the summary as a context block; the question box stays empty
+window.chatAbout=function(n,t){chat();function put(){var w=fr.contentWindow;if(!w||!w.ctxsend)return false;w.ctxsend(n,t);return true}if(!put())fr.addEventListener("load",put,{once:true})};
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
@@ -6431,12 +6532,12 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@<header id="chathdr"><h1>Receptionist<span id="hicons"><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1>
+<body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@<header id="chathdr"><h1>Receptionist<span id="hicons"><button id="csearch" type="button" title="Search chat" aria-label="Search chat" aria-expanded="false"><svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="10" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
 <div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p></div></div>
-<div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
+<div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
@@ -6497,6 +6598,11 @@ function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P
  qbusy(false);if(d.cancelled){ub.remove();$("q").value=d.text||q;PICS=P;DOCS=D;showpics();$("msg").textContent="stopped: question kept";return}
  if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
  else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();qbusy(false);$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+// #3912: "Chat about this": the summary is a context block, the box stays empty
+function ctxsend(n,t){if($("qsend").disabled)return;var b=add("context","Case #"+n+" summary (shared by the Chat about this button, not typed by you)\n"+t);b.id="ctxblock";qbusy(true);$("msg").textContent="thinking...";
+ fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:Number(n),text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
+  if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){qbusy(false);$("msg").textContent="not sent (app restarting?)"})}
+window.ctxsend=ctxsend;
 $("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
@@ -6514,6 +6620,23 @@ loadChatHistory();setInterval(poll,20000);
 // #144: gear -> settings (dark mode, same key as the todo page)
 $("darkmode").checked=localStorage.getItem("mode")!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
 $("gear").onclick=function(){$("setmodal").hidden=false};$("setclose").onclick=function(){$("setmodal").hidden=true};
+// #3804: plain-text search over the chat (restored history too); highlights, N of M, wrapping next/prev
+var HITS=[],CUR=0;
+var add0=add;add=function(){var d=add0.apply(this,arguments);if(!$("csbar").hidden&&$("csq").value)csrun(true);return d};// #3804: re-run an open search on a new message
+function csclear(){var l=$("chatlog");[].slice.call(l.querySelectorAll("mark.hit")).forEach(function(m){m.replaceWith(document.createTextNode(m.textContent))});l.normalize();HITS=[]}
+function csrun(keep){csclear();var q=$("csq").value.toLowerCase(),n=$("csn");if(!q){n.textContent="";return}
+ var W=document.createTreeWalker($("chatlog"),NodeFilter.SHOW_TEXT,{acceptNode:function(t){var e=t.parentNode;return e.closest("small,button")?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT}}),L=[],t;
+ while((t=W.nextNode()))L.push(t);
+ L.forEach(function(t){var v=t.data,lo=v.toLowerCase(),i=0,j,f=document.createDocumentFragment();if(lo.indexOf(q)<0)return;
+  while((j=lo.indexOf(q,i))>=0){f.appendChild(document.createTextNode(v.slice(i,j)));var m=document.createElement("mark");m.className="hit";m.textContent=v.slice(j,j+q.length);f.appendChild(m);HITS.push(m);i=j+q.length}
+  f.appendChild(document.createTextNode(v.slice(i)));t.replaceWith(f)});
+ CUR=keep&&CUR<HITS.length?CUR:0;csshow(!keep)}
+function csshow(go){var n=$("csn");HITS.forEach(function(m,i){m.classList.toggle("cur",i==CUR)});
+ n.textContent=HITS.length?(CUR+1)+" of "+HITS.length:"0 of 0";if(go&&HITS.length)HITS[CUR].scrollIntoView({block:"center"})}
+function csstep(d){if(!HITS.length)return;CUR=(CUR+d+HITS.length)%HITS.length;csshow(true)}
+$("csearch").onclick=function(){var b=$("csbar"),o=b.hidden;b.hidden=!o;this.setAttribute("aria-expanded",o?"true":"false");if(o)$("csq").focus();else{$("csq").value="";csclear();$("csn").textContent=""}};
+$("csq").oninput=function(){csrun(false)};$("csp").onclick=function(){csstep(-1)};$("csnx").onclick=function(){csstep(1)};
+$("csq").onkeydown=function(e){if(e.key=="Enter"){e.preventDefault();csstep(e.shiftKey?-1:1)}};
 $("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";MN=0;$("msg").textContent="new conversation"};
 function fh(){document.body.style.setProperty("--fh",$("cfoot").offsetHeight+"px")}fh();addEventListener("resize",fh);if(window.ResizeObserver)new ResizeObserver(fh).observe($("cfoot"));// #153
 $("qsend").onclick=ask;$("qclear").onclick=function(){$("q").value="";$("q").focus()};// #3796
@@ -6526,6 +6649,7 @@ $("qsend").onclick=ask;$("qclear").onclick=function(){$("q").value="";$("q").foc
 LINK_JS = r"""var LK=0;
 function lkel(t,c,x){var e=document.createElement(t);e.className=c;e.textContent=x;return e}
 function linkmenu(a,u){if(document.body.dataset.sum!="1")return;
+ a.style.webkitTouchCallout="none";a.oncontextmenu=function(e){e.preventDefault()};// #3820: no iPhone Safari link menu
  a.onclick=function(e){e.preventDefault();e.stopPropagation();var m=a.nextSibling;
   if(m&&m.className=="menu lmenu"){m.remove();return}m=lkel("span","menu lmenu","");
   function it(t,f){var i=lkel("button","",t);i.onclick=function(ev){ev.preventDefault();ev.stopPropagation();m.remove();f()};m.appendChild(i)}
@@ -6595,8 +6719,8 @@ CSS += "#mdview{position:fixed;top:calc(.4em + env(safe-area-inset-top));left:.4
 # At the end, inside each IIFE: the page's own start stays first.
 # #1728 dl-50198f06 (card #3568): Summarize in the case header. Four
 # ranges; the server reads comments, commits and changed files
-# (case_summary.py). Below the summary, "Chat about this" opens the
-# chat panel with it in the question box. SUMMARIZE_LINKS=0: no button.
+# (case_summary.py). Below the summary, "Chat about this" sends it to the
+# chat as a context block (#3912). SUMMARIZE_LINKS=0: no button.
 SUM_JS = r"""var SUMR=[["all","All time"],["today","Today"],["week","Last week"],["last","Since last summary"]];
 function sumclear(){var o=$("sumout");if(o)o.textContent=""}
 (function(){var b=$("sumb");if(!b)return;b.hidden=document.body.dataset.sum!="1";
@@ -6610,8 +6734,7 @@ function casesum(n,rg,lbl){var o=$("sumout"),bx=el("div","lookup","Summarizing "
   if(!r.ok){bx.textContent="No summary: "+(d.error||r.status);return}
   bx.textContent="Summary ("+lbl.toLowerCase()+")"+(d.warn?"\n"+d.warn:"")+"\n"+d.answer;
   var c=el("button","lkagain","Chat about this");c.id="sumchat";
-  c.onclick=function(){var t="Summary of #"+n+" ("+lbl.toLowerCase()+"):\n"+String(d.answer).slice(0,1700)+"\n\nWhat do you want to know about this?";
-   if(window.chatAbout)window.chatAbout(t)};bx.appendChild(c)})})
+  c.onclick=function(){if(window.chatAbout)window.chatAbout(n,"("+lbl.toLowerCase()+")\n"+String(d.answer).slice(0,1700))};bx.appendChild(c)})})
  .catch(function(e){if(cur==n)bx.textContent="No summary: "+(typeof e=="string"?e:"offline")})}
 """
 CSS += "#sumout{max-height:40vh;overflow:auto}#sumb{min-height:44px;font:inherit}.smenu{display:flex;flex-wrap:wrap;gap:.3em}.smenu button{min-height:44px;font:inherit}"
@@ -6636,8 +6759,11 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("X-Warming", "1")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.end_headers()
+            self.wfile.write(b)
+        except (ConnectionError, TimeoutError):  # #3820: phone closed first; the reply is in the log
+            pass
 
     def redirect(self, loc, cookie=None):
         self.send_response(303)
@@ -6758,7 +6884,6 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/app.css":
                 return self.out(200, CSS, "text/css")
             if p == "/api/wiki-comments":  # #1616: ?page=PATH.md
-                import urllib.parse
                 pg = urllib.parse.parse_qs(self.path.partition("?")[2]).get("page", [""])[0]
                 err, c = wiki_comments.check({"page": pg, "exact": "x", "text": "x"})
                 if err:
@@ -6814,11 +6939,12 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
             if p == "/api/chat/notes":  # #3733: open notes; a broken chain is a loud 500
                 try:
-                    ns = notes_chain.open_notes(STATE)
+                    ns = notes_chain.notes(STATE)
                 except notes_chain.NotesError as e:
                     return self.out(500, json.dumps({"error": str(e)}))
-                return self.out(200, json.dumps({"notes": [
-                    {"id": n["id"], "ask": n["ask"], "waits": n["waits"], "last": n["last"]} for n in ns]}))
+                return self.out(200, json.dumps({"notes": [  # #3900: status, answer, case, follows
+                    {k: n[k] for k in ("id", "ask", "waits", "last", "status", "answer",
+                                       "answered_at", "case", "follows")} for n in ns]}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
@@ -7004,6 +7130,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')
             text = str(d.get("text", "")).strip()[:2000]
+            text = context_block(d.get("context"), text)  # #3912
             b64s = d.get("pngs") or []
             if not isinstance(b64s, list) or len(b64s) > PICS_MAX:
                 return self.out(400, '{"error":"max %d pictures"}' % PICS_MAX)

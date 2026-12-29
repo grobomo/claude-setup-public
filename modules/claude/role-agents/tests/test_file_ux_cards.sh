@@ -139,6 +139,21 @@ check("rows differing only in nth-of-type: 1 card, no nth, body says 3 rows (#33
       and "3 rows" in open(t + "/fake/sec").read())
 
 reset()
+run([f(key="ux:list-open:tap44:#help"), f(key="ux:list-scroll:tap44:#help")])
+check("two views of one element: 1 card, view-free key, body names both views (#3842)",
+      len(adds()) == 1 and " ux:list:tap44:#help: " in adds()[0] + " "
+      and "list-open" not in adds()[0].split(" -F ")[0]
+      and "list-open, list-scroll" in open(t + "/fake/sec").read())
+reset()
+open(t + "/fake/open", "w").write("[Queued] #7 ux:list-open:tap44:#help: old\n")
+run([f(key="ux:list-scroll:tap44:#help")])
+check("open card with the old per-view key counts as filed (#3842)", adds() == [])
+reset()
+closed([cc("ux:list-open:tap44:#help", 5)])
+run([f(key="ux:list-scroll:tap44:#help")])
+check("recently closed old per-view card blocks too (#3842)", adds() == [])
+
+reset()
 r = run([f(key="bad"), f(kind="nope", key="ux:x:yyyy:1"), f(key="has space ux")])
 check("bad key, kind and spaced key skipped", adds() == [] and r.stderr.count("skipped") == 3)
 reset()

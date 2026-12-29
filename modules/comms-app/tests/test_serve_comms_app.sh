@@ -53,6 +53,7 @@ export PAIN_REPORT_JSON=$T/report.json  # #3239
 export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #1149: worker-alarm must not read live state (its STATE ignores STATE_DIR)
 export XDG_STATE_HOME=$T/xdg ROUTE_DB=$T/st/routes.db WORKER_STATUS_DIR=$T/wstatus ALARM_PRS_CMD="echo []" ALARM_STATE=$T/st/worker-alarm.json ALARM_LOG=$T/st/worker-alarm.log
+export PAIN_CMD=true  # #3813: worker-alarm show raises pain for the planted old PR; fake it (#1999)
 # #1185: plant, BEFORE the server starts, a fake gh (one old PR) on
 # PATH and a stale status file where the tool reads it; the WA tests
 # then prove the isolation above (part4.sh)
@@ -245,7 +246,7 @@ check "NC1 Now view tight: rows .35em pad, 44px min height, 3px gap, 1.2 header 
 check "FH2 scroll up: back-to-top grows a label (#175)" 'J=$(curl -s $U/top.js); [[ "$J" == *"<span>back to top</span>"* && "$J" == *"Math.abs(d)<8)return"* && "$J" == *"b.classList.toggle(\"wide\",d<0)"* && "$J" == *"B.classList.toggle(\"sup\",d<0&&y>0)"* ]] && curl -s $U/app.css | grep -q "#totop span{display:none}#totop.wide{width:auto"'
 check "FH3 list back-to-top: .5in higher, label+arrow 2pt bigger (#266)" 'C=$(curl -s $U/app.css); [[ "$C" == *"--fs-up2pt:calc(1em + 2pt)"* && "$C" == *"body.list #totop{bottom:calc(1.5em + .5in)}body.list #totop>*{font-size:var(--fs-up2pt)}"* ]]'
 check "GR1 reply box grows with the text up to 30% of the screen (#179)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"Math.min(t.scrollHeight+2,innerHeight*.3)"* && "$J" == *"addEventListener(\"input\",grow)"* && "$C" == *"#text{max-height:30vh;overflow-y:auto"* ]]'
-check "GR2 head and foot are capped so comments keep room (#280)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box>#head{max-height:20vh;overflow-y:auto}"* && "$C" == *"#box>#foot{max-height:45vh;overflow-y:auto}"* ]]'
+check "GR2 head title and foot are capped so comments keep room (#280)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box>#head h2{max-height:30vh;overflow-y:auto}"* && "$C" == *"#box>#foot{max-height:45vh;overflow-y:auto}"* ]]'
 check "SW1 swipe down closes all three sheets (#91)" 'J=$(curl -s $U/app.js); [[ "$J" == *"swipe(\"box\",\"close\")"* && "$J" == *"swipe(\"newbox\",\"newclose\")"* && "$J" == *"swipe(\"setbox\",\"setclose\")"* ]]'
 check "SW2 only when scrolled to top; past 138px (90 + 0.5 in, #124) it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>138"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
 check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap,#pins li.tap{background:"* ]]'

@@ -52,7 +52,15 @@ if [ "${1:-}" = --pass ]; then
   if [ -n "$bad" ] && [[ ",$failed," = *,run-pain-detectors,* ]]; then
     failed=${failed/run-pain-detectors/run-pain-detectors ($bad)}
   fi
-  step /usr/bin/python3 -I "$tl/write-pain-readings"
+  # #3841: keep write-pain-readings stderr, name its failed sensors.
+  we=$(mktemp)
+  step /usr/bin/python3 -I "$tl/write-pain-readings" 2>"$we"
+  cat "$we" >&2
+  ws=$(sed -n 's/^write-pain-readings: //p' "$we" | paste -sd ';' | sed 's/;/; /g')
+  rm -f "$we"
+  if [ -n "$ws" ] && [[ ",$failed," = *,write-pain-readings,* ]]; then
+    failed=${failed/write-pain-readings/write-pain-readings ($ws)}
+  fi
   # #3460: the summary line stays at most 300 characters.
   if [ -n "$failed" ]; then
     sum=$(echo "pain-restarts: failed steps: $failed" | cut -c1-300)
@@ -62,8 +70,12 @@ if [ "${1:-}" = --pass ]; then
   exit $rc
 fi
 unit=pain-restarts-pass
-if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+# #3806: deactivating (a stopping unit) skips too, else systemd-run waits on it.
+# exit 0 = active (stubs print nothing).
+st=$("${SYSTEMCTL:-systemctl}" --user is-active "$unit.service" 2>/dev/null) && st=active
+case $st in active|activating|deactivating|reloading)
   echo "pain-restarts: skipped, still running"
   exit 0
-fi
-exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result pain-restarts" --property=RuntimeMaxSec=280 /bin/bash "$here/pain-restarts" --pass
+  ;;
+esac
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --no-block --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result pain-restarts" --property=RuntimeMaxSec=280 /bin/bash "$here/pain-restarts" --pass

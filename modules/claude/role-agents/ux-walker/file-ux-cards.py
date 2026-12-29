@@ -46,7 +46,17 @@ ORDER = {"rule": 0, "flow": 1, "judgment": 2}
 KEY_RE = re.compile(r"[\w.:/#-]{%d,80}" % FRC.MIN_KEY)  # no spaces: the title starts with it
 NTH_RE = re.compile(r"-nth-of-type-\d+")
 FILE_RE = re.compile(r"[\w./-]{1,150}")
+VIEW_RE = re.compile(r"(-(?:open|scroll|390|375|dark|light))+$")
 MEM = os.path.join(FRC.STATE_DIR, "roles", NAME)
+
+
+def card_key(key):
+    """Card #3842 (part of #1728): one card per page element, not per view.
+    ux:list-open:tap44:#help and ux:list-scroll:tap44:#help -> ux:list:tap44:#help."""
+    p = key.split(":", 2)
+    if len(p) == 3 and p[0] == "ux" and ":" in p[2]:
+        p[1] = VIEW_RE.sub("", p[1]) or p[1]
+    return ":".join(p)
 
 
 def ts(t):
@@ -72,7 +82,8 @@ def recheck(findings):
             continue
         # Card NS (#3358, part of #1728): rows of one list differ only in
         # ':nth-of-type(N)' (facts.py), so drop it: one card per rule+list.
-        key = NTH_RE.sub("", RUN.clean(f["key"], 80, False))
+        key = card_key(NTH_RE.sub("", RUN.clean(f["key"], 80, False)))
+        view = f["key"].split(":")[1] if f["key"].count(":") >= 3 else ""
         title = RUN.clean(f["title"], RUN.MAX_TITLE, False)
         if not KEY_RE.fullmatch(key):
             print(f"skipped finding {i}: bad key {key!r}", file=sys.stderr)
@@ -82,6 +93,8 @@ def recheck(findings):
             continue
         if key in by_key:  # a repeat row: keep the first, count it
             by_key[key]["rows"] += 1
+            if view and view not in by_key[key]["views"]:
+                by_key[key]["views"].append(view)
             print(f"skipped finding {i}: repeated key", file=sys.stderr)
             continue
         body = RUN.clean(f["body"], RUN.MAX_BODY, True)
@@ -91,12 +104,15 @@ def recheck(findings):
         if worker_ok:
             body += f"\n\nOne-file fix: {fix}\nTest that catches it: {test}"
         by_key[key] = {"key": key, "kind": f["kind"], "worker_ok": worker_ok, "body": body,
-                       "title": f"{key}: {title}"[:RUN.MAX_TITLE], "rows": 1}
+                       "title": f"{key}: {title}"[:RUN.MAX_TITLE], "rows": 1,
+                       "views": [view] if view else []}
         out.append(by_key[key])
     for it in out:
         if it["rows"] > 1:
             it["body"] += f"\n\n{it['rows']} rows had this problem."
-        del it["rows"]
+        if len(it["views"]) > 1:
+            it["body"] += "\n\nSeen in views: " + ", ".join(it["views"])
+        del it["rows"], it["views"]
     return out
 
 
@@ -135,6 +151,12 @@ def closed_cards():
                  "closed": parse_ts(c.get("closedAt"))} for c in rows]
     except (ValueError, AttributeError, TypeError) as e:
         raise RuntimeError(f"closed card list is not the expected JSON: {e}")
+
+
+def title_keys(titles):
+    """Set of card_key()s named in card titles (any title format)."""
+    return {card_key(k.rstrip(":")) for t in titles
+            for k in re.findall(r"ux:[\w.:/#-]+", t.lower())}
 
 
 def key_of(title):
@@ -197,9 +219,12 @@ def main(argv, stdin=None):
         print(f"error: {e}", file=sys.stderr)  # never file blind
         return 2
     known = set(read_json("known-ok.json", []))
-    known |= {key_of(c["title"]).lower() for c in closed if "wontfix" in c["labels"]}
-    recent = [c["title"].lower() for c in closed if c["closed"] and c["closed"] >= cutoff]
-    recent_keys = recent_proposals(cutoff)
+    # Old cards and rows carry per-view keys: compare on card_key (#3842).
+    known = {card_key(k.lower()) for k in known}
+    known |= {card_key(key_of(c["title"]).lower()) for c in closed if "wontfix" in c["labels"]}
+    recent = title_keys(c["title"] for c in closed if c["closed"] and c["closed"] >= cutoff)
+    recent_keys = {card_key(k) for k in recent_proposals(cutoff)}
+    titles = title_keys(titles)
     seen = read_json("seen.json", {})
     for it in items:  # one more run with this key
         old = seen.get(it["key"])
@@ -214,7 +239,7 @@ def main(argv, stdin=None):
             print(f"wait: {it['key']} seen {it['count']} of {NEED[it['kind']]}")
         elif k in known:
             print(f"known-ok: {it['key']}")
-        elif k in recent_keys or any(k in t for t in titles) or any(k in t for t in recent):
+        elif k in recent_keys or k in titles or k in recent:
             print(f"dup: {it['key']}")
         else:
             todo.append(it)

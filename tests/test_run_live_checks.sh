@@ -64,13 +64,13 @@ chmod +x "$T/body" "$T/say" "$T/card"
 export PR_BODY_CMD=$T/body SAY_CMD=$T/say CARD_CMD=$T/card
 export REPO=o/board PR_REPO=o/code STATE_DIR=$T/state
 : >"$T/log"; OUT=$("$S" "$OLD" "$NEW" 2>&1); RC=$?
-chk "pass: each check line quoted with (evidence 1), Evidence list" 'grep -q "^SAY o/board#11 :: \"ok grep -q needle app.txt\" (evidence 1)" $T/log && grep -q "^\"ok test -f app.txt\" (evidence 1)" $T/log && grep -q "^Evidence:$" $T/log && grep -q "^1\. /.*kept-output/.*\.txt" $T/log && ! grep -q "^CARD.*#11" $T/log'
-chk "pass: no count wording" '! grep -q "passed after deploy\|check(s) ok" $T/log'
+chk "pass: SAY_CMD never called, log line says kept FILE" '! grep -q "^SAY o/board#11" $T/log && echo "$OUT" | grep -q "^live check #11 PR 101: pass (kept /.*kept-output/.*\.txt)$" && ! grep -q "^CARD.*#11" $T/log'
 printf '#!/bin/bash\nexit 2\n' >"$T/say3"; chmod +x "$T/say3"
 : >"$T/cards"; : >"$T/log"; SAY_CMD=$T/say3 "$S" "$OLD" "$NEW" >/dev/null 2>&1; RC3=$?
 chk "fail with say refused: deploy card still filed, exit 1" 'grep -q "^CARD Live check failed: #12 (PR #102)$" $T/log && [ $RC3 = 1 ]'
 : >"$T/cards"; : >"$T/log"; "$S" "$OLD" "$NEW" >/dev/null 2>&1
 chk "fail: say has output tail and exit" 'grep -q "^SAY o/board#12 :: Live check FAILED after deploy (PR o/code#102)" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
+chk "fail: one SAY_CMD call, no line starts with a quote, one CARD_CMD call" '[ $(grep -c "^SAY o/board#12 ::" $T/log) = 1 ] && ! grep -q "^\"" $T/log && [ $(grep -c "^CARD.*#12" $T/log) = 1 ]'
 chk "fail: one deploy card, no twin on rerun" '[ $(grep -c "^CARD Live check failed: #12 (PR #102)$" $T/log) = 1 ] && ! grep -q "^CARD.*#11" $T/log'
 chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && echo "$OUT" | grep -q "#103.*no Live check section, skipped"'
 chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 11 ] && ! ls out.txt x jar hdr 2>/dev/null && ! grep -q "tok=x" $T/log && grep -q "^CARD Live check failed: #14 " $T/log'
@@ -89,7 +89,7 @@ printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
 chk "timeout: counted as failure, names limit" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "timeout (limit 1 s), not a test failure" $T/log'
 # #1566: a test file outlives the short limit; curl-type keeps it
 : >"$T/log"; CHECK_TIMEOUT=1 CHECK_TEST_TIMEOUT=30 "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "slow test file passes under the test-file limit" 'grep -q "^SAY o/board#11 :: \"ok bash tests/t_slow.sh\"" $T/log'
+chk "slow test file passes under the test-file limit" '! grep -q "^SAY o/board#11" $T/log'
 L() { python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();print(l.limit_for(sys.argv[2:]))" "$S" "$@"; }
 chk "short limit for grep, long for bash/python3" '[ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L grep x f)" = 7 ] && [ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L bash tests/a.sh)" = 9 ]'
 : >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
@@ -121,12 +121,12 @@ printf '#!/bin/bash\n[ "$1" = o/board#11 ] && echo "<!-- ask: q1 -->"\nexit 0\n'
 printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\nexit 2\n' "$T" >"$T/say2"
 chmod +x "$T/oa" "$T/say2"
 : >"$T/log"; OPEN_ASK_CMD=$T/oa "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "open ask: marker is the note's last line" '[ "$(grep -A3 "^SAY o/board#11 ::" $T/log | sed -n 2p | grep -q "^Evidence:$" && grep -A3 "^SAY o/board#11 ::" $T/log | tail -1)" = "<!-- ask: q1 -->" ]'
+chk "open ask on a pass: still silent" '! grep -q "^SAY o/board#11" $T/log'
 chk "no open ask: message unchanged" '[ "$(grep -A1 "^SAY o/board#12 ::" $T/log | grep -c "ask:")" = 0 ]'
 git commit -q --allow-empty -m "#15 only pass (#105)"; P1=$(git rev-parse HEAD)
 cp "$T/b/101" "$T/b/105"
 OUT=$(SAY_CMD=$T/say2 "$S" "$NEW" "$P1" 2>&1); RC=$?
-chk "pass + say refused: exit 0, logged" '[ $RC = 0 ] && echo "$OUT" | grep -q "card #15: note refused"'
+chk "pass with say refusing: exit 0, no say" '[ $RC = 0 ] && echo "$OUT" | grep -q "^live check #15 PR 105: pass"'
 git commit -q --allow-empty -m "#16 only fail (#106)"; P2=$(git rev-parse HEAD)
 printf 'Live check: bash tests/t_bad.sh\n' >"$T/b/106"
 SAY_CMD=$T/say2 "$S" "$P1" "$P2" >/dev/null 2>&1; RC=$?
@@ -164,4 +164,28 @@ mkdir -p "$T/curlbin"; printf '#!/bin/sh\ntouch "%s/curl-ran"\n' "$T" >"$T/curlb
 OUT=$(printf 'Live check:\n- curl -s http://127.0.0.1:9/x\n' | PATH="$T/curlbin:$PATH" "$S" --lint 2>&1); RC=$?
 chk "lint: curl line not run" '[ $RC = 0 ] && [ ! -e "$T/curl-ran" ]'
 chk "lint: fake curl works when run" 'PATH="$T/curlbin:$PATH" curl; [ -e "$T/curl-ran" ]'
+# card #3830: --delete-old-notes with a fake gh
+mkdir "$T/dg"; cat >"$T/dg/gh" <<G
+#!/bin/bash
+echo "GH \$*" >>"$T/dlog"
+case "\$1 \$2" in
+ "issue list") echo 21; echo 22;;
+ "issue view") cat "$T/c/\$3";;
+ "api -X") ;;
+esac
+G
+chmod +x "$T/dg/gh"; mkdir "$T/c"
+python3 - "$T/c" <<'P'
+import json,sys
+raw=lambda i:"\"ok grep -q a f\" (evidence 1)\nEvidence:\n1. /x/kept-output/a.txt"
+ask=raw(0)+"\n<!-- ask: q1 -->"
+def c(i,b): return {"body":b,"url":f"https://h/o/board/issues/1#issuecomment-{i}"}
+json.dump({"comments":[c(1,raw(1)),c(2,"thanks, looks good"),c(3,raw(3))]},open(sys.argv[1]+"/21","w"))
+json.dump({"comments":[c(5,raw(5)),c(6,"plan: do x"),c(7,ask)]},open(sys.argv[1]+"/22","w"))
+P
+printf '#!/bin/bash\n[ "$1" = o/board#22 ] && echo "<!-- ask: q1 -->"\nexit 0\n' >"$T/oa2"; chmod +x "$T/oa2"
+: >"$T/dlog"; OUT=$(PATH="$T/dg:$PATH" OPEN_ASK_CMD=$T/oa2 "$S" --delete-old-notes --dry-run 2>&1)
+chk "dry-run: count 3, samples, nothing deleted" 'echo "$OUT" | grep -q "would delete 3 old" && [ $(echo "$OUT" | grep -c "^  card #") = 3 ] && ! grep -q "DELETE" $T/dlog'
+: >"$T/dlog"; OUT=$(PATH="$T/dg:$PATH" OPEN_ASK_CMD=$T/oa2 "$S" --delete-old-notes 2>&1)
+chk "real run: deletes exactly the 3, keeps the open ask note" '[ $(grep -c "DELETE" $T/dlog) = 3 ] && grep -q "comments/1$" $T/dlog && grep -q "comments/3$" $T/dlog && grep -q "comments/5$" $T/dlog && ! grep -q "comments/7$" $T/dlog && ! grep -q "comments/[246]$" $T/dlog'
 echo "passed $P, failed $F"; [ $F = 0 ]

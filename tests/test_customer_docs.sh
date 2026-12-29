@@ -61,6 +61,13 @@ for p in '~/vb' '~/.config/claude-setup'; do
   echo "$pre" | grep -qx "rm -rf $p" || bad "uninstall: no box rm -rf $p above Then type"
   echo "$un" | grep '^Does: ' | grep -qF "\`$p\`" || bad "uninstall Does: line lacks $p"
 done
+# #3844: Uninstall removes the key line from the VPS and the VPS host key from the phone
+echo "$un" | grep -q '^\$R "sed -i .*\$K.*\$F"$' || bad "uninstall: no box removing the vps.pub key from authorized_keys"
+echo "$un" | grep -q '^F=\.ssh/authorized_keys$' || bad "uninstall: no F=.ssh/authorized_keys box"
+echo "$un" | grep -qx 'ssh-keygen -R \${S#\*@}' || bad "uninstall: no ssh-keygen -R box for the VPS address"
+echo "$un" | grep '^Does: ' | grep -q 'authorized_keys' || bad "uninstall Does: lacks authorized_keys"
+echo "$un" | grep '^Does: ' | grep -q 'known_hosts' || bad "uninstall Does: lacks known_hosts"
+grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
 grep -qx 'Version: v1 (draft)' "$T" || bad "version not v1 (draft)"

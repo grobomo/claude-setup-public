@@ -63,11 +63,21 @@ out=$(HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
   || no "active unit not skipped ($rc: $out)"
 # #3487: fake systemctl prints a state, logs calls
 mk() { printf '#!/bin/bash\necho "$*" >>%s/calls\n[ "$2" = is-active ] && { echo %s; exit 3; }\nexit 0\n' "$T" "$1" > "$T/sctl-$1"; chmod +x "$T/sctl-$1"; }
-mk deactivating; mk failed; mk inactive
+mk activating; mk deactivating; mk failed; mk inactive
 run() { rm -f "$T/args" "$T/argv" "$T/calls"
   out=$(HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
     SYSTEMCTL=$T/sctl-$1 \
     "$T/modules/clock/user-jobs-fast.d/planner-run" 2>&1); rc=$?; }
+run activating
+[ $rc = 0 ] && [ "$out" = "planner-run: skipped, still running" ] \
+  && [ ! -e "$T/args" ] \
+  && ok "activating: skipped, exit 0, no unit" \
+  || no "activating not skipped ($rc: $out)"
+run inactive
+grep -q -- 'ExecStopPost=.*/log-detached-result planner-run' "$T/args" \
+  && grep -q -- 'CLOCK_STATE_DIR=/' "$T/args" \
+  && ok "ExecStopPost writes planner-run.last, state dir set" \
+  || no "ExecStopPost/CLOCK_STATE_DIR missing: $(cat "$T/args")"
 run deactivating
 [ $rc = 0 ] && [ "$out" = "planner-run: skipped, still stopping" ] \
   && [ ! -e "$T/args" ] \
@@ -81,5 +91,25 @@ grep -qx -- '--user reset-failed planner-run-run.service' "$T/calls" \
 run inactive
 ! grep -q reset-failed "$T/calls" && [ -e "$T/args" ] \
   && ok "inactive: started, no reset" || no "inactive ($rc: $out)"
+# #3877: retry once when the unit name is still loaded
+L="Failed to start transient service unit: Unit planner-run-run.service was already loaded or has a fragment file."
+mkr() { # $1 = fails before success (0,1,9), $2 = stderr line
+  printf '#!/bin/bash\necho x >>%s/n\nn=$(wc -l <%s/n)\n[ "$n" -le %s ] && { echo "%s" >&2; exit 1; }\nexit 0\n' \
+    "$T" "$T" "$1" "$2" > "$T/sdr-r"; chmod +x "$T/sdr-r"; }
+rr() { rm -f "$T/n"
+  out=$(HOME=$T/home PLANNER_RETRY_PAUSE=0 SYSTEMD_RUN=$T/sdr-r \
+    SYSTEMCTL=$T/sctl-inactive \
+    "$T/modules/clock/user-jobs-fast.d/planner-run" 2>&1); rc=$?
+  calls=$(wc -l <"$T/n" 2>/dev/null || echo 0); }
+mkr 1 "$L"; rr
+[ $rc = 0 ] && [ "$calls" = 2 ] \
+  && ok "loaded once: retried, exit 0" || no "retry ($rc, $calls: $out)"
+mkr 9 "$L"; rr
+[ $rc = 1 ] && [ "$calls" = 2 ] && [ "$(echo "$out" | wc -l)" = 1 ] \
+  && echo "$out" | grep -q planner-run-run.service \
+  && ok "loaded twice: exit 1, one line naming unit" || no "twice ($rc, $calls: $out)"
+mkr 9 "Failed to start: Access denied"; rr
+[ $rc = 1 ] && [ "$calls" = 1 ] \
+  && ok "other error: no retry" || no "other error ($rc, $calls: $out)"
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail

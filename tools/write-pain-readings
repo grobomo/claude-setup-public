@@ -24,6 +24,9 @@ PAIN_HEARTBEAT_FILE, else verify.heartbeat_path: PAIN_INPUTS_DIR/.heartbeat, its
 the reading). Exit 0 = clean; nonzero with stdout = pain; nonzero and silent
 = bad input. Stored with margin null and verdict; stale or bad input stores
 verdict null (streak to 0) and exits 1.
+All absent (#3841): worker-pr-stale and state-mismatch with no env var and
+none of their PAIN_INPUTS_DIR files print "unknown NAME: no input yet" and
+store nothing, exit unchanged (no producer has run yet; not bad input).
 A pain verdict keeps the sensor's first 5 stdout lines in "detail" (#3341). Neither input set: skipped.
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
@@ -67,11 +70,29 @@ def session_overrun():
     return rewards.write_reading("session-overrun", max(ages, default=0), limit, "minutes", floor=False)
 
 
+ABSENT_OK = ("worker-pr-stale", "state-mismatch")  # #3841
+
+
+class NoInputYet(Exception):
+    pass
+
+
+def check_absent(name, vars_):
+    """Raise NoInputYet when NAME may skip, no var is set and no input file exists."""
+    inputs = os.environ.get("PAIN_INPUTS_DIR")
+    if name not in ABSENT_OK or not inputs or any(os.environ.get(v) for v in vars_):
+        return
+    files = [f for _v, f, _a in verify.INPUT_FILES.get(name, [])]
+    if files and not any(os.path.lexists(os.path.join(inputs, f)) for f in files):
+        raise NoInputYet()
+
+
 def input_path(name, var):
     """Env var wins; else PAIN_INPUTS_DIR/NAME via verify.input_env (#3110).
     Missing, stale or future input raises ValueError: no reading, one stderr line."""
     if os.environ.get(var):
         return os.environ[var]
+    check_absent(name, [var])
     if os.environ.get("PAIN_INPUTS_DIR"):
         add, why = verify.input_env(name, os.environ["PAIN_INPUTS_DIR"])
         if add is None:
@@ -143,6 +164,7 @@ def verdict_env(name):
     inputs = os.environ.get("PAIN_INPUTS_DIR")
     if not inputs:
         raise NotConfigured()
+    check_absent(name, vars_)
     if name == "producer-heartbeat":
         env["PAIN_HEARTBEAT_FILE"] = verify.heartbeat_path(inputs)
         return env
@@ -176,8 +198,10 @@ def main():
                      ("worker-pr-stale", worker_pr_stale), ("data-wiped", data_wiped), ("past-due", past_due)):
         try:
             rec = fn()
-        except (KeyError, OSError, ValueError, IndexError, TypeError,
-                AttributeError, subprocess.SubprocessError) as e:
+        except NoInputYet:
+            print("unknown %s: no input yet" % name)
+            continue
+        except Exception as e:  # any sensor bug: name it, go on (#3866)
             print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
             rc = 1
             continue
@@ -191,7 +215,10 @@ def main():
         except NotConfigured:
             print("%s: no input set, skipped" % name)
             continue
-        except (OSError, ValueError, subprocess.SubprocessError) as e:
+        except NoInputYet:
+            print("unknown %s: no input yet" % name)
+            continue
+        except Exception as e:  # #3866
             print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
             rc = 1
             continue

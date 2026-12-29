@@ -29,14 +29,14 @@ export GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" \
   ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st
 DB=$T/s.db
 rs() { : >"$T/gh.log"; : >"$T/launch.log"; rm -f "$T/ro/split-7.prompt"; SECRETARY_DB=$DB python3 -I "$ROOT/tools/route-start" claude2 --split 7 3 2>&1; }
-# row SENT: one Plan post on card 7, SENT "NULL" = not sent yet
+# row SENT [BODY]: one post on card 7, SENT "NULL" = not sent yet
 row() { rm -f "$DB"; python3 -I -c "
 import sqlite3,sys,time
 c=sqlite3.connect(sys.argv[1])
 c.execute('CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER, body TEXT, created TEXT, tries INTEGER DEFAULT 0, last_error TEXT, sent_at TEXT, repo TEXT)')
 t=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(time.time()-60))
-c.execute('INSERT INTO outbox(issue,body,created,repo,sent_at) VALUES(7,?,?,?,?)',('[L4] Plan: x',t,'o/r',None if sys.argv[2]=='NULL' else sys.argv[2]))
-c.commit()" "$DB" "$1"; }
+c.execute('INSERT INTO outbox(issue,body,created,repo,sent_at) VALUES(7,?,?,?,?)',(sys.argv[3],t,'o/r',None if sys.argv[2]=='NULL' else sys.argv[2]))
+c.commit()" "$DB" "$1" "${2:-[L4] Plan: x}"; }
 
 row NULL; out=$(rs); rc=$?
 check "S1 unsent Plan post: split waits, rc 4" '[ $rc = 4 ] && grep -q "waiting: outbox has a post for #7" <<<"$out"'
@@ -46,6 +46,11 @@ row 2026-12-15T00:00:00Z; out=$(rs); rc=$?
 check "S3 sent post: split launched with a prompt" '[ $rc = 0 ] && grep -q route-split-7 "$T/launch.log" && grep -q DATA- "$T/ro/split-7.prompt"'
 rm -f "$DB"; out=$(rs); rc=$?
 check "S4 no DB: fail open, split starts" '[ $rc = 0 ] && grep -q route-split-7 "$T/launch.log"'
+# #3812: the router's own unsent note does not hold a split
+row NULL "[L4 router] note: y"; out=$(rs); rc=$?
+check "S7 only an unsent [L4 router] row: split launched" '[ $rc = 0 ] && grep -q route-split-7 "$T/launch.log" && grep -q DATA- "$T/ro/split-7.prompt"'
+row NULL "[L4 claude] Plan: x"; out=$(rs); rc=$?
+check "S8 unsent [L4 claude] Plan: split waits, rc 4" '[ $rc = 4 ] && grep -q "waiting: outbox has a post for #7" <<<"$out"'
 # #3021: planner draft in the prompt only when newer than the manager Plan
 cm() { python3 -I -c "
 import json,sys

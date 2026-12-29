@@ -103,6 +103,44 @@ class T(unittest.TestCase):
         self.assertEqual(len([l for l in lines if "job.failed" in l]), 1, lines)
         self.assertEqual([l for l in lines if "job.cut" in l], [])
 
+    # #3806: --no-block, and a deactivating (or active) unit skips.
+    SEVEN = ["claude-flow", "claude-route-now", "deadline-tick", "pain-restarts",
+             "run-master-log-rules", "secretary", "task-line-writer"]
+
+    def launch(self, state):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        rec = '#!/bin/bash\nprintf "%s\\n" "$*" >> "$T/argv"\n'
+        ctl = '#!/bin/sh\n[ -n "$ST" ] && echo "$ST"\n[ "$ST" = active ] || exit 3\n'
+        for n, body in (("run", rec), ("ctl", ctl)):
+            p = os.path.join(d, n)
+            open(p, "w").write(body)
+            os.chmod(p, 0o755)
+        os.mkdir(d + "/home")
+        env = dict(os.environ, HOME=d + "/home", T=d, ST=state, SYSTEMD_RUN=d + "/run",
+                   SYSTEMCTL=d + "/ctl", CLOCK_STATE_DIR=d + "/state")
+        out = {}
+        for n in self.SEVEN:
+            r = subprocess.run(["bash", os.path.join(FAST, n)], env=env,
+                               capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, (n, r.stderr))
+            out[n] = r.stdout
+        argv = d + "/argv"
+        return out, (open(argv).read().splitlines() if os.path.exists(argv) else [])
+
+    def test_each_launcher_passes_no_block(self):
+        out, argv = self.launch("inactive")
+        self.assertEqual(len(argv), 7, argv)
+        for a in argv:
+            self.assertIn("--no-block", a.split(), a)
+
+    def test_deactivating_or_active_unit_skips(self):
+        for st in ("deactivating", "active"):
+            out, argv = self.launch(st)
+            self.assertEqual(argv, [], st)
+            for n, o in out.items():
+                self.assertEqual(len([l for l in o.splitlines() if "skipped" in l]), 1, (st, n, o))
+
     def test_jobs_rule_job_cut_level_1_then_2(self):
         import json
         rules = json.load(open(os.path.join(ROOT, "modules", "pain", "master-log-rules", "jobs.json")))["rules"]

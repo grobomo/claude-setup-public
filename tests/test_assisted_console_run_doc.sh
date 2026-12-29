@@ -4,7 +4,7 @@
 # (<= 38 columns), a Check: and an Undo: line; a step that needs root
 # or a real credential says "Needs the user and manager"; every
 # --flag in a block exists in the script it names; an Open part; the
-# steps 4, 6, 7 have Send:, a quote block and Where: (#3708); the
+# steps 4, 6, 7, 11 have Send:, a quote block and Where: (#3708); the
 # the step 15 Undo names the survey and change step numbers (#3784); the
 # module README links the page. PAGE overrides the page (mutations).
 # Usage: bash tests/test_assisted_console_run_doc.sh
@@ -42,12 +42,19 @@ check_page() {
     long=$(awk '/^```$/ {b=!b; next} b && length($0) > 38 {print length($0)": "$0}' "$step")
     [ -z "$long" ] || { echo "FAIL step $n: line over 38 columns: $long"; rc=1; }
     # steps 4, 6, 7 tell what to send the customer and where (#3708)
-    case $(basename "$step") in s04|s06|s07)
+    case $(basename "$step") in s04|s06|s07|s11)
       grep -q '^Send: ' "$step" || { echo "FAIL step $n: no Send: line"; rc=1; }
       grep -q '^> ' "$step" || { echo "FAIL step $n: no quote block"; rc=1; }
       grep -q '^Where: .*private setup issue.*never the public repo' "$step" ||
         { echo "FAIL step $n: no Where: line naming the private setup issue"; rc=1; }
       ;; esac
+    # step 11 sends both export hashes and the undo page (#3814)
+    if [ "$(basename "$step")" = s11 ]; then
+      grep -q '^> .*export ok .*export ok ' "$step" ||
+        { echo "FAIL step 11: quote lacks both 'export ok SHA256' values"; rc=1; }
+      grep -q '^> .*customer-undo-assisted-session.md' "$step" ||
+        { echo "FAIL step 11: quote lacks customer-undo-assisted-session.md"; rc=1; }
+    fi
     # root / credential steps
     if grep -qE 'start-console-session\.sh|credential_intake\.py|^sh install-console-runner\.sh$' "$step" &&
        ! grep -q 'Needs the user and manager' "$step"; then
@@ -81,7 +88,9 @@ check_page() {
       *) script= ;;
     esac
     if [ -n "$script" ]; then
-      flags=$(sed -n "$FENCE" "$step" | grep -oE -- '--[a-z][a-z-]*' | sort -u)
+      # the step 4 Undo block runs forget-customer-records (#3879): its
+      # flags are checked against that tool below, not against $script
+      flags=$(awk '/^```$/ {if (b && blk !~ /forget-customer-records/) printf "%s", blk; b=!b; blk=""; next} b {blk=blk $0 "\n"}' "$step" | grep -oE -- '--[a-z][a-z-]*' | sort -u)
       for fl in $flags; do
         grep -qE -- "(${fl}|\"${fl#--}\")" "$M/$script" ||
           { echo "FAIL step $n: $fl is not in $script"; rc=1; }
@@ -169,6 +178,8 @@ if [ -z "${PAGE:-}" ]; then
   neg "no change summary step" '/^### 9\./,/^### 10\./{/^### 10\./!d}'
   neg "no Needs line on survey summary" '/^### 6\./,/^### 7\./s/^Needs the user and manager/Needs a person/'
   neg "no Send: line in step 6" '/^### 6\./,/^### 7\./s/^Send: /Note: /'
+  neg "no Send: line in step 11" '/^### 11\./,/^### 12\./s/^Send: /Note: /'
+  neg "step 11 quote without the undo page" '/^### 11\./,/^### 12\./s/customer-undo-assisted-session.md/x.md/'
   neg "no quote block in step 4" '/^### 4\./,/^### 5\./s/^> /  /'
   neg "no Where: line in step 7" '/^### 7\./,/^### 8\./s/^Where: /Note: /'
   neg "step 10 without the fetch line" '/^\.\.\/vps-builder\/fetch-received-log.sh /,/^  <dir>\/received.log/d'

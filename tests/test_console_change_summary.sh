@@ -98,8 +98,29 @@ try:
     t("edited line: no change done line",
       "change done" not in r.stdout, r.stdout)
 
-    r = summary(copy("cut", lambda ls: ls[:-1]))
+    r = summary(copy("cut", lambda ls: ls[:-2]))
     t("last action not change done: exit 2, no done line",
+      r.returncode == 2 and "change done" not in r.stdout,
+      (r.returncode, r.stdout))
+    r = summary(copy("nosess", lambda ls: ls[:-1]))
+    t("no session closed line (change done last): exit 2, no done line",
+      r.returncode == 2 and "change done" not in r.stdout,
+      (r.returncode, r.stdout))
+    t("good log ends in session closed", json.loads(open(os.path.join(
+        C, "actions.jsonl")).read().splitlines()[-1])["action"]
+      == "session closed")
+    c.keep_open_after_stop = True
+    K = os.path.join(T, "k")
+    r = run("run_change.py", "--driver", "fake", "--provider", prov,
+            "--server-id", "srv-1", "--ip", "203.0.113.10",
+            "--hostname", HOST, "--base", c.base, "--pubkey-file", kf,
+            "--survey", SD, "--survey-ok",
+            "survey ok srv-1 " + last_hash(SD)[:12], "--approved", want,
+            "--out", K)
+    c.keep_open_after_stop = False
+    t("keep-open change exits 2", r.returncode == 2, r.returncode)
+    r = summary(K)
+    t("session still open: exit 2, no done line",
       r.returncode == 2 and "change done" not in r.stdout,
       (r.returncode, r.stdout))
 

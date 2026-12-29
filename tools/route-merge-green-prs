@@ -89,7 +89,8 @@ of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
 left -> no card. Once per PR (review-followups.json in STATE_DIR);
-board add failing -> log line + secretary alert, merge still counts.
+board add failing -> retried each sweep tick (#3915), one secretary
+alert once the failed tries span 30 min; merge still counts.
 #765: after every merge, tools/accept-merged-decisions N -R REPO flips
 the decision records the PR added with "manager accepts on merge" to
 accepted (one commit on main each); a failure is a log line only.
@@ -233,6 +234,7 @@ def log(msg):
 
 PENDING_REVIEW_SECS = 3600  # #1868
 MAX_RETRIES_PER_SWEEP = 3  # #2218: dead-job retries started per run
+FOLLOWUP_RETRY_SECS = 1800  # #3915: alert after this many s of failed tries
 ALERT_EVERY_SECS = 86400  # #1868: one no-review alert a day
 REVIEW_TIMEOUT = int(os.environ.get("ROUTE_REVIEW_TIMEOUT") or 900)  # router's
 # #1931: as the router's REVIEW_SH: $1 job stem, $2 timeout, rest = command.
@@ -518,6 +520,15 @@ def inbox_at(n, head):
     except OSError:
         pass
     return None
+
+
+def ci_red(why):
+    """#3809: the failing checks in a 'CI not green: a=fail, b=pending'
+    reason, or '' when none failed (pending only gets no send-back)."""
+    if not why.startswith("CI not green: "):
+        return ""
+    bad = [x.strip() for x in why[len("CI not green: "):].rstrip(".").split(",")]
+    return ", ".join(x for x in bad if x and not x.endswith("=pending"))
 
 
 def reason(out):
@@ -846,6 +857,16 @@ class Sweep:
             log(f"{who}: review said changes, PR body fixes only; no follow-up card")
             return
         title = f"Review follow-up: PR {n} (part of #{card})"
+        crc, cout = call(self.board, "cards-json")
+        try:  # #3915: a card with this title exists: no second one
+            have = crc == 0 and any((c.get("title") or "") == title
+                                    for c in json.loads(cout))
+        except (ValueError, TypeError, AttributeError):
+            have = False
+        if have:
+            log(f"{who}: follow-up card already exists; no second card")
+            self.followup_retry_row(n, card, head, None)
+            return
         fd, tmp = tempfile.mkstemp(prefix="merge-sweep-followup-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -880,11 +901,46 @@ class Sweep:
         elif arc:
             log(f"{who}: review follow-up card FAILED (rc {arc}){why(aerr)};"
                 f" findings are in the saved review of PR {n}")
-            call(self.sec, "add-local", "alert", f"PR {n}: follow-up card failed",
-                 f"PR {n} merged with auto-review changes, but board add"
-                 f" failed (rc {arc}){why(aerr)}. Open the card by hand: {title}.")
+            first = self.followup_retry_row(n, card, head, True)
+            if self.now() - first >= FOLLOWUP_RETRY_SECS:
+                # #3915: tries spanned 30 min: one alert, stop retrying
+                call(self.sec, "add-local", "alert",
+                     f"PR {n}: follow-up card failed",
+                     f"PR {n} merged with auto-review changes, but board add"
+                     f" kept failing for {FOLLOWUP_RETRY_SECS // 60} min"
+                     f" (rc {arc}){why(aerr)}. Open the card by hand: {title}.")
+                self.followup_retry_row(n, card, head, None)
         else:
+            self.followup_retry_row(n, card, head, None)
             log(f"{who}: review follow-up card opened ({len(fixes)} fixes)")
+
+    def followup_retry_row(self, n, card, head, keep):
+        """#3915: review-followup-retry.json holds PRs whose follow-up
+        card failed to open. keep True: add or keep the row, return its
+        first-failure time; None: drop the row."""
+        rows = [e for e in self.state_list("review-followup-retry.json")
+                if isinstance(e, dict)]
+        mine = [e for e in rows if str(e.get("pr")) == n]
+        rest = [e for e in rows if str(e.get("pr")) != n]
+        first = float(mine[-1].get("first") or 0) if mine else self.now()
+        if keep:
+            rest.append({"pr": n, "card": card, "head": head, "first": first})
+        if keep or mine:
+            self.save_list("review-followup-retry.json", rest)
+        return first
+
+    def retry_followups(self):
+        """#3915: each sweep tick, try again the follow-up cards that
+        failed to open (alert only after FOLLOWUP_RETRY_SECS)."""
+        for e in self.state_list("review-followup-retry.json"):
+            if not isinstance(e, dict):
+                continue
+            n, card, head = str(e.get("pr")), str(e.get("card")), e.get("head") or ""
+            text = self.review_text(n, head)
+            if text is None or not text.startswith("[auto-review] changes"):
+                self.followup_retry_row(n, card, head, None)
+                continue
+            self.followup_card(f"PR {n} (#{card}, retry)", n, card, head, text)
 
     def start_review(self, who, n, head):
         """#1931: start tools/review-worker-pr N detached (own session,
@@ -1683,9 +1739,15 @@ class Sweep:
             log(f"{who}: not merged ({why}); commenting once")
             if self.dry:
                 return
-            text = (f"Merge sweep: not merged at commit {head[:7]}: {why}."
-                    " The manager or the worker acts on it; I check again"
-                    " after the next push.")
+            red = ci_red(why)
+            if red:  # #3809: a red head goes back to its worker
+                text = (f"Merge sweep: CI red at commit {head[:7]}: {red}."
+                        " Sent back to the worker: fix and push; I check"
+                        " again after the next push.\n<!-- manager: changes -->")
+            else:
+                text = (f"Merge sweep: not merged at commit {head[:7]}: {why}."
+                        " The manager or the worker acts on it; I check again"
+                        " after the next push.")
             src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
                           f"{self.repo}#{n}", text)
             if src:
@@ -2066,6 +2128,7 @@ class Sweep:
             log("sweep: no time left, skip alerts and flakes")
         elif not self.dry:
             self.sweep_pending()
+            self.retry_followups()
             self.backfill_followups()
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))

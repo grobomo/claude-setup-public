@@ -21,7 +21,7 @@ cat >"$T/psnone" <<'Y'
 echo "  102 60 claude"
 Y
 chmod +x "$T"/*
-run() { PATH=$T/bin:$PATH; OUT=$(PAIN_CMD=$T/pain "$C" 2>&1); RC=$?; }
+run() { PATH=$T/bin:$PATH; OUT=$(PAIN_RAISE=1 PAIN_CMD=$T/pain "$C" 2>&1); RC=$?; }
 mkdir "$T/bin"
 cp "$T/ps" "$T/bin/ps"; : >"$T/pain.log"
 run
@@ -31,8 +31,14 @@ chk "kind and source from the catalog" 'grep -q -- "--kind session_overrun --sou
 chk "call matches hand-written catalog signal" 'python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]))[\"rcas\"][\"0033\"][\"signal\"];a=open(sys.argv[2]).read();sys.exit(0 if \"--kind %s --source %s \"%(s[\"kind\"],s[\"source\"]) in a else 1)" $D/tests/pain/rca-signals.json $T/pain.log'
 chk "not the PR-age signal rca.0029" '! grep -q rca.0029 $T/pain.log'
 chk "stdout keeps pid line" 'echo "$OUT" | grep -q "pid=101 age=150m"'
-OUT=$(PAIN_CMD=$T/painfail "$C" 2>&1); RC=$?
+OUT=$(PAIN_RAISE=1 PAIN_CMD=$T/painfail "$C" 2>&1); RC=$?
 chk "pain failure: exit still 1" '[ $RC = 1 ]'
+cp "$T/ps" "$T/bin/ps"; : >"$T/pain.log"
+PATH=$T/bin:$PATH
+OUT=$(env -u PAIN_RAISE PAIN_CMD="$T/pain" "$C" 2>&1); RC=$?
+chk "no PAIN_RAISE: exit 1, pid line, no pain call" '[ $RC = 1 ] && echo "$OUT" | grep -q "pid=101 age=150m" && [ ! -s $T/pain.log ]'
+OUT=$(PAIN_RAISE=0 PAIN_CMD="$T/pain" "$C" 2>&1); RC=$?
+chk "PAIN_RAISE=0: exit 1, no pain call" '[ $RC = 1 ] && [ ! -s $T/pain.log ]'
 cp "$T/psnone" "$T/bin/ps"; : >"$T/pain.log"
 run
 chk "no long claude: exit 0, nothing raised" '[ $RC = 0 ] && [ ! -s $T/pain.log ]'

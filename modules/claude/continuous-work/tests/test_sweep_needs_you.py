@@ -22,6 +22,7 @@ def _tmp():
 H = os.path.dirname(os.path.abspath(__file__))
 T = _tmp()
 os.environ["STATE_DIR"] = T  # before the app loads: its token file goes here
+os.environ["SECRETARY_DB"] = os.path.join(T, "secretary.db")  # missing: no reminders (#3916)
 os.environ["ROUTE_FLAGS"] = os.path.join(T, "worker-flags.jsonl")
 sp = importlib.util.spec_from_file_location("sweep", os.path.join(H, "..", "sweep-needs-you.py"))
 sw = importlib.util.module_from_spec(sp)
@@ -461,6 +462,37 @@ os.remove(RB)
 moved.clear()
 check("51 stale columns copy: answer_now moves nothing", sw.answer_now(app, "61", mv2) == "" and moved == [])
 open(RB, "w").close()
+
+# #3916: an open secretary reminder keeps a Waiting card in Waiting.
+import sqlite3
+DB = os.environ["SECRETARY_DB"]
+cn = sqlite3.connect(DB)
+cn.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT, issue INTEGER,"
+           " status TEXT, repo TEXT)")
+cn.executemany("INSERT INTO items(kind,issue,status,repo) VALUES(?,?,?,?)", [
+    ("reminder", 71, "waiting", "o/r"), ("reminder", 72, "given", "o/r"),
+    ("reminder", 73, "done", "o/r"), ("reminder", 74, "waiting", "x/other")])
+cn.commit(); cn.close()
+CARDS.update({n: dict(CARDS[61], number=n) for n in (71, 72, 73, 74)})
+app.board = lambda full=False, raw=False: {n: "Waiting on user" for n in (71, 72, 73, 74)}
+app.gh = lambda path, *a, **k: CARDS[int(path.rsplit("/", 1)[1])]
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    r71 = sw.answer_now(app, "71", mv2)
+moved.clear()
+check("52 open reminder: stays Waiting, says so", r71 == "" and moved == []
+      and "sweep-needs-you: #71 stays Waiting (open reminder)" in buf.getvalue())
+for n, what in ((72, "given"), (73, "done"), (74, "another repo")):
+    moved.clear()
+    check(f"53 {what} reminder: still Queued", sw.answer_now(app, str(n), mv2) == "Queued"
+          and moved == [(n, "Queued")])
+os.remove(DB)
+moved.clear()
+check("54 missing DB: moves to Queued", sw.answer_now(app, "71", mv2) == "Queued")
+open(DB, "w").write("not a database")
+moved.clear()
+check("55 unreadable DB: nothing moves", sw.answer_now(app, "71", mv2) == "" and moved == [])
+os.remove(DB)
 app.gh, app.issue_comments, app.board = real_gh, real_ic, real_board
 print("failed", fails)
 sys.exit(1 if fails else 0)

@@ -115,6 +115,11 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
 - A steps file may hold a line "# needs-input: TEXT" (#3485): the run
   will ask the user for a link and a pasted code. The plan puts that
   card last (after the cards it needs) and the queue ask names it.
+  #3815: its gate is "$ gsu-ask-check" (reads the terminal, echo off),
+  not gsu-check, so the pasted code reaches the step. Until the
+  installed window script (/usr/local/sbin/claude-sudo-window; tests:
+  GSU_WINDOW_BIN) has that kind, the card is held: "Held: #N until gsu
+  update" (unreadable script: held too, fail closed).
 - A steps file may hold a line "# not-before: ISO-UTC" (#3504, e.g.
   2030-01-01T00:00:00Z). Until then the card is left out of the plan,
   and the plan gets a line "Held: #N until ..." that the ask shows in
@@ -587,16 +592,34 @@ def now_utc():
     return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
 
+GSU_WINDOW_BIN = "/usr/local/sbin/claude-sudo-window"
+
+
+def window_has_ask_check():
+    """#3815: True if the installed window script runs gsu-ask-check
+    steps. Unreadable = False (fail closed)."""
+    f = (os.environ.get("GSU_WINDOW_BIN") if TESTING else None) or GSU_WINDOW_BIN
+    try:
+        with open(f, encoding="utf-8", errors="replace") as h:
+            return "gsu-ask-check)" in h.read()
+    except OSError:
+        return False
+
+
 def held_text(n):
     """None if card n may be planned now, else the hold text for the
-    plan's 'Held:' line: an ISO time, or 'bad date'."""
+    plan's 'Held:' line: an ISO time, 'bad date' or 'gsu update'."""
     nb = not_before_of(n)
     if nb is None:
+        if needs_input_of(n) is not None and not window_has_ask_check():
+            return "gsu update"
         return None
     ok, when = nb
     if not ok:
         return "bad date"
     if now_utc() >= when:
+        if needs_input_of(n) is not None and not window_has_ask_check():
+            return "gsu update"
         return None
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -738,8 +761,6 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
         sec = [f"## #{n} {title}"]
         if left:  # shown on the gsu screen; `after` keeps the card open
             sec.append(NOT_RUN + ", ".join(map(str, left)))
-        if limit:
-            sec.append(f"$ gsu-limit {limit}")
         # #2483: a needed card must have printed its ok earlier in this
         # run.log (step output has "| " in front, so only a step prints it)
         pre = [f'grep -qxF "| {RESULT} {m} ok" "${{GSU_FILES%/*}}/run.log"'
@@ -749,14 +770,21 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
                # pass counts only when M is not in this plan
                and (m in cards or not ok_before(m))
                and from_ref(f"wiki/queue/{m}.steps") is not None]
-        check = "$ gsu-check " + " && ".join(pre + steps)
+        # #3815: a needs-input card's gate reads the terminal
+        gate = "gsu-check" if needs_input_of(n) is None else "gsu-ask-check"
+        check = f"$ {gate} " + " && ".join(pre + steps)
         fail = f"echo {RESULT} {n} FAILED"
         if pre:
             fail = (" && ".join(pre) + f" && {fail} || echo \"{RESULT} {n} "
                     f"SKIPPED (needs {' '.join(map(str, needs_of(n)))})\"")
         if triggers.search(check):  # boundary step: code first (#1241)
             sec.append(f"$ gsu-totp #{n} {title}")
-        sec += [*pins, check,
+        # #3935: the window resets lim after every step (totp too), so
+        # the limit goes last, right before the check
+        sec += pins
+        if limit:
+            sec.append(f"$ gsu-limit {limit}")
+        sec += [check,
                 f"$ gsu-if-ok echo {RESULT} {n} ok",
                 f"$ gsu-if-fail {fail}", ""]
         text = "\n".join(sec)
@@ -890,7 +918,8 @@ def results(plan, log):
 def check_blocks(plan, log):
     """{card: output text of its gsu-check step}. gsu numbers steps in
     order, skipping gsu-limit lines: card k's check is the k-th check."""
-    checks = [s for s in steps_of(log) if s[1] == "gsu-check"]
+    checks = [s for s in steps_of(log)
+              if s[1] in ("gsu-check", "gsu-ask-check")]
     return {n: c[3] for n, c in zip(plan_cards(plan), checks)}
 
 
@@ -1228,7 +1257,7 @@ def totp_lines(plan):
     steps (none: []). Numbers count like run_steps in
     claude-sudo-window.sh: every "$ gsu-KIND " line it runs, not
     gsu-limit. Each line fits 38 columns."""
-    kinds = ("run", "run-private", "ask", "pause", "check", "if-ok",
+    kinds = ("run", "run-private", "ask", "ask-check", "pause", "check", "if-ok",
              "if-fail", "totp")
     i, want = 0, []
     for line in plan.splitlines():
@@ -1271,6 +1300,9 @@ def held_lines(plan):
     for n, h in re.findall(r"^Held: #(\d+) until (\S.*)$", plan, re.M):
         if h == "bad date":
             out += [f"#{n} is held: its not-before", "date is bad."]
+            continue
+        if h == "gsu update":  # #3815
+            out += [f"#{n} is held until the", "gsu window script update."]
             continue
         t = datetime.datetime.strptime(h, "%Y-%m-%dT%H:%M:%SZ")
         t -= datetime.timedelta(hours=6)

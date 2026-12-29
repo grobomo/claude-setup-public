@@ -113,6 +113,17 @@ os.remove(os.path.join(T, "haiku-in"))
 code, res = app.case_sum(5, "last")
 check("route since last summary right after one: nothing new, no Haiku run",
       code == 200 and res.get("items") == 0 and not os.path.exists(os.path.join(T, "haiku-in")), res)
+# #3912: no account login or email in the output, even if the model writes one
+code, res = cs.summarize([{"kind": "comment", "at": "", "text": "x"}], "t")
+check("prompt tells the model to say only 'the user'", "never write an account login" in cs.PROMPT)
+AT = chr(64)  # #3923: built at run time so the leak scan sees no address
+MIX = "ask a.b" + AT + "example.invalid and " + AT + "octo-cat now"
+check("scrub removes email and @login", cs.scrub(MIX) == "ask the user and the user now", cs.scrub(MIX))
+check("scrub keeps plain text", cs.scrub("PR #5 fixed in a/b@v1") != "" and "#5" in cs.scrub("PR #5"))
+open(fake, "w").write("#!/bin/sh\ncat >/dev/null\necho '{\"result\":\"- ask me" + AT + "example.invalid or " + AT + "octocat\"}'\n")
+code, res = cs.summarize([{"kind": "comment", "at": "", "text": "x"}], "t")
+check("summarize output has no email or @login", code == 200 and "@" not in res["text"], res)
+open(fake, "w").write("#!/bin/sh\ncat > \"%s/haiku-in\"\necho '{\"result\":\"- did X today\"}'\n" % T)
 check("route: bad range 400", app.case_sum(5, "x")[0] == 400)
 os.environ["SUMMARIZE_LINKS"] = "0"
 check("route: SUMMARIZE_LINKS=0 -> 404", app.case_sum(5, "all")[0] == 404)
@@ -169,12 +180,24 @@ with sync_playwright() as p:
     check("tap Today: request range today", sent and sent[-1].get("range") == "today", sent)
     check("summary shown", "FAKE-SUMMARY" in page.inner_text("#sumout"))
     page.screenshot(path=os.path.join(sys.argv[2], "3568-case-summary.png"))
+    posts = []
+
+    def fake_chat(route):
+        posts.append(json.loads(route.request.post_data or "{}"))
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"sid": "s1", "answer": "FAKE-ANSWER"}))
+
+    page.route("**/api/chat", fake_chat)
     page.click("#sumchat")
-    wait_js(page, "(()=>{const f=document.querySelector('iframe#chatframe');const q=f&&f.contentDocument&&"
-                  "f.contentDocument.getElementById('q');return !!q&&q.value.length>0})()")
+    wait_js(page, "(()=>{const f=document.querySelector('iframe#chatframe');"
+                  "return !!(f&&f.contentDocument&&f.contentDocument.getElementById('ctxblock'))})()")
+    blk = page.evaluate("document.querySelector('iframe#chatframe').contentDocument.getElementById('ctxblock').textContent")
     q = page.evaluate("document.querySelector('iframe#chatframe').contentDocument.getElementById('q').value")
-    check("Chat about this: panel open with the summary in the question box",
-          "FAKE-SUMMARY" in q and "What do you want to know" in q, q)
+    check("Chat about this (#3912): summary shown as a context block, question box empty",
+          "FAKE-SUMMARY" in blk and "not typed by you" in blk and q == "", (blk, q))
+    check("sent as context, not as typed text",
+          posts and posts[-1].get("text") == "" and isinstance(posts[-1].get("context", {}).get("case"), int)
+          and "FAKE-SUMMARY" in posts[-1]["context"].get("text", ""), posts)
     ctx.close()
 print("failed", len(fails))
 sys.exit(1 if fails else 0)

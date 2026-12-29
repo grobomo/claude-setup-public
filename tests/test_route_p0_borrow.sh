@@ -56,9 +56,12 @@ chk "B1 16 min in standby, no P0 card -> claude2 borrows #5" '[[ $LOG == *"start
 chk "B1 borrow recorded" 'grep -q "\"claude2\": 5" "$STATE_DIR/p0-borrow.json"'
 : >"$T/log"; r
 chk "B2 next tick: p0_pass keeps the borrowed run" '[[ $LOG != *stop* && -d $T/proc/45 && $OUT != *"p0 -> save, stop"* ]]'
-setup 14
+setup 7
 r
-chk "B3 14 min -> no borrow" '[[ $LOG != *start* ]]'
+chk "B3 7 min (default 8) -> no borrow" '[[ $LOG != *start* ]]'
+setup 8
+r
+chk "B10 8 min (default 8, #3851) -> claude2 borrows #5" '[[ $LOG == *"start claude2 5"* ]]'
 setup 16 "$P9"
 r
 chk "B4 startable P0 card -> claude2 gets the P0 card" '[[ $LOG == *"start claude2 9"* && $LOG != *"start claude2 5"* ]]'

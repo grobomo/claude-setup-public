@@ -30,7 +30,9 @@ purpose, --over-changes "reason" (reason required) approves and the
 trail reads "Manager: OK over auto-review changes: reason".
 
 REASON keeps its line breaks (#1751), so an "Evidence:" list starts
-a line. The evidence gate (tools/claim_gate.py) runs before the .ok
+a line. An empty or all-blank REASON is refused (exit 4, #3884):
+a shell variable that expanded to nothing must not skip the gate.
+The evidence gate (tools/claim_gate.py) runs before the .ok
 file is written: a refused review leaves nothing behind (exit 2).
 
 It does not refuse PRs that need no review. Whether gate 4 of
@@ -105,12 +107,21 @@ def write_ok(path, text):
     os.replace(tmp, path)
 
 
-def changes_review(d, n, head):
+def body_tag(body):
+    """Same 8 hex as review-worker-pr body_tag (#635)."""
+    import hashlib
+    t = (body or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
+
+
+def changes_review(d, n, head, body=""):
     """(path, first Fixes line) of the newest saved review of this head
-    when it says changes, else None (#907)."""
+    AND this PR body when it says changes, else None (#907). A review
+    of an older body is stale: a body-only fix clears it (#3840)."""
     import glob
     fs = sorted(glob.glob(os.path.join(
-        glob.escape(d), f"pr-{n}-{head[:12]}-*.md")), key=os.path.getmtime)
+        glob.escape(d),
+        f"pr-{n}-{head[:12]}-{body_tag(body)}.md")), key=os.path.getmtime)
     if not fs:
         return None
     try:
@@ -166,6 +177,10 @@ def main(a):
         # #1751: keep line breaks so an "Evidence:" list starts a line
         lines = (" ".join(x.split()) for x in a[1].splitlines())
         reason = "\n".join(x for x in lines if x)
+        if not reason:  # #3884: "$EMPTY" would skip the claim gate
+            print("empty reason: give a REASON or leave it out",
+                  file=sys.stderr)
+            return 4
         if len(reason) > 1000:  # #2082: no silent cut before the gate
             print(f"reason is {len(reason)} chars, max 1000: shorten it",
                   file=sys.stderr)
@@ -181,7 +196,7 @@ def main(a):
         print("not approved: no repo (PR_REPO or PUBLIC_REPO)")
         return 1
     r = subprocess.run(["gh", "pr", "view", n, "-R", repo, "--json",
-                        "state,headRefOid,title"], capture_output=True, text=True)
+                        "state,headRefOid,title,body"], capture_output=True, text=True)
     try:
         pr = json.loads(r.stdout) if r.returncode == 0 else {}
     except ValueError:
@@ -202,7 +217,7 @@ def main(a):
               " and run approve-pr again")
         return 2
     d = review_dir()
-    bad = changes_review(d, n, head)
+    bad = changes_review(d, n, head, pr.get("body"))
     if bad and over is None:
         print(f"not approved: the auto-review of head {head[:7]} says"
               f" changes: {bad[0]}\nfirst fix: {bad[1]}\n"

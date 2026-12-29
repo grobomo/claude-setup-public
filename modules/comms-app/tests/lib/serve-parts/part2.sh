@@ -151,7 +151,12 @@ check "Q1 plain chat: not routed, secretary not called" '[[ "$out" == *"\"routed
 check "Q2 receptionist instructions say how to tag (ROUTE: #N why)" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; assert \"ROUTE: #N\" in a[a.index(\"--append-system-prompt\")+1]" "$CL_ARGS"'
 check "Q2b receptionist instructions: ROUTE line IS the hand-over; never claim it cannot reach the secretary (chat 2026-12-08)" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; p=a[a.index(\"--append-system-prompt\")+1]; assert \"ROUTE line is how\" in p and \"Never tell the user you cannot\" in p" "$CL_ARGS"'
 out=$(ch "{\"text\":\"ROUTE please add zoom\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
-check "Q2c work request: says Sure, fills title/details/priority itself, no questions first (chat 2026-12-09)" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; p=a[a.index(\"--append-system-prompt\")+1]; assert \"Sure, I will pass it to the secretary\" in p and \"Title:\" in p and \"Priority: P\" in p and \"do not ask the user first\" in p and \"you will pass it to the secretary,\" not in p" "$CL_ARGS"'
+check "Q2c work request: opens with own-words ack, I cannot only if impossible, fills title/details/priority itself, no questions first (chat 2026-12-09)" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; p=a[a.index(\"--append-system-prompt\")+1]; assert \"open your reply with a short acknowledgment in your own words (never in the middle or at the end)\" in p and \"Say I cannot only when the request is truly not possible, and then say what can be done\" in p and \"Sure, I will pass it\" not in p and \"Never say you cannot do something\" not in p and \"Title:\" in p and \"Priority: P\" in p and \"do not ask the user first\" in p and \"you will pass it to the secretary,\" not in p" "$CL_ARGS"'
+check "Q2e ack rule: a reply with Sure, I will pass it in its middle fails" 'python3 -c "
+ok=lambda r: r.split(chr(10))[0].lower().startswith(\"got it\") and r.count(\"will pass it\")<=1 and \"Sure, I will pass it\" not in r
+assert ok(\"Got it, passing that on.\\nTitle: x\")
+assert not ok(\"Title: x\\nSure, I will pass it on.\\nDone\")
+assert not ok(\"Got it.\\nSure, I will pass it on.\")"'
 check "Q2d receptionist: facts first, more humor unless frustrated (3+ cues); no humor in alerts, outage, failure, approval reports (#3386, #3594)" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; p=a[a.index(\"--append-system-prompt\")+1]; assert \"Put the facts first\" in p and \"more\" in p and \"unless the message shows frustration\" in p and all(c in p for c in (\"a complaint\",\"still broken\",\"a repeated ask\")) and \"No humor in alerts, outage, failure or approval reports\" in p" "$CL_ARGS"'
 check "Q3 tagged chat: tag hidden from the answer, routed #80" '[[ "$out" != *"ROUTE:"* && "$out" == *"I will pass this on."* && "$out" == *"\"routed\": \"#80\""* ]]'
 check "Q4 secretary item: kind chat, #80 + why in title, whole session in body" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"$'"'"'\n'"'"'"chat"$'"'"'\n'"'"'"chat about #80: wants zoom"* && "$A" == *"plain question"* && "$A" == *"ROUTE please add zoom"* && "$A" == *"I will pass this on."* ]]'
@@ -184,32 +189,32 @@ sq "insert into items values(5,'waiting',null,'SUSPECT (x): chat about #80: dark
 out=$(ev)
 check "U3 waiting + old replies: nothing shown" '[ -z "$out" ]'
 sq "update items set status='given', given_at='2020-01-02T03:04:05Z' where id=5"; out=$(ev)
-check "U4 item given: names the task, SUSPECT tag cut (#80)" '[ "$out" = "The secretary is working on: chat about #80: dark mode" ]'
-check "U4b stamped with the real time, not the poll time (#118)" 'up | python3 -c "import json,sys; e=json.load(sys.stdin)[\"events\"][-1]; assert e[\"at\"].startswith(\"01-0\"), e"'
-out=$(ev)
-check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "working on:")" = 1 ]'
+check "U4 item given: no secretary is-working-on line (#3900)" '[ -z "$out" ]'
 sq "insert into outbox values(2,80,'[claude] zoom added','o/r','x')"; sq "insert into outbox values(3,80,'[claude] other repo','x/y',null)"
 out=$(ev)
 check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #80: zoom added"* && "$out" != *"other repo"* ]]'
 echo "#81 [Now] dark mode {claude2} {worker-ok}" >> "$T/st/board-snapshot.txt"
 mkdir -p "$T/st/status"; printf '{"name":"cx","time":%s,"text":"x"}' "$(date +%s)" > "$T/st/status/cx.json"; printf '{"time":1,"task":"#81 dark"}' > "$T/st/status/cx.task"  # #219: Now = task line
-sq "update items set status='done', note='#81 opened for dark mode' where id=5"; out=$(ev)
-check "U7 item done: Claude's note shown; #N in it is tracked (board column)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" == *"#81 is in: Now"* ]]'
+sq "update items set status='done', note='#81 opened for dark mode', closed_at='2020-01-02T03:04:05Z' where id=5"; out=$(ev)
+check "U7 item done: Claude's note shown; no #N is-in line (#3900)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" != *" is in: "* ]]'
+check "U4b stamped with the real time, not the poll time (#118)" 'up | python3 -c "import json,sys; e=json.load(sys.stdin)[\"events\"][-1]; assert e[\"at\"].startswith(\"01-0\"), e"'
+out=$(ev)
+check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "Claude: #81")" = 1 ]'
 rm "$T/st/status/cx."*; sed -i 's/^#81 \[Now\]/#81 [Next]/' "$T/st/board-snapshot.txt"; out=$(ev)
-check "U8 board move relayed" '[[ "$out" == *"#81 is in: Next"* ]]'
-check "U8a board line: no real time kept, says seen; bad stamp: ?" 'up | python3 -c "import json,sys; a=[e[\"at\"] for e in json.load(sys.stdin)[\"events\"]]; assert a[-1].startswith(\"seen \") and \"?\" in a, a"'
+check "U8 board move not relayed (#3900)" '[[ "$out" != *"is in:"* ]]'
 # The real snapshot holds only active columns: Done/Parked = line gone (#96).
 sed -i '/^#81 /d' "$T/st/board-snapshot.txt"; out=$(ev)
 check "U8b card leaves the snapshot: told it left the active board" '[[ "$out" == *"#81 left the active board (Done or Parked)"* ]]'
 out=$(ev)
 check "U8c told once, not on every poll" '[ "$(echo "$out" | grep -c "#81 left")" = 1 ]'
+check "U8a board line: no real time kept, says seen" 'up | python3 -c "import json,sys; a=[e[\"at\"] for e in json.load(sys.stdin)[\"events\"]]; assert a[-1].startswith(\"seen \"), a"'
 out=$(ch "{\"text\":\"any news?\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
 check "U9 next question: receptionist gets the unseen updates as server facts" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; q=a[a.index(\"-p\")+1]; assert \"not from the user\" in q and \"zoom added\" in q and q.endswith(\"any news?\")" "$CL_ARGS"'
 out=$(ch "{\"text\":\"and now?\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
 check "U10 updates told once only" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; assert a[a.index(\"-p\")+1]==\"and now?\"" "$CL_ARGS"'
 out=$(curl -s $U/api/chat/updates/99999999-2222-3333-4444-555555555555)
 check "U11 unknown sid: empty; bad sid: 404" '[[ "$out" == *"\"events\": []"* ]] && [ "$(curl -s -o /dev/null -w "%{http_code}" $U/api/chat/updates/x)" = 404 ]'
-check "U13 every event has ts; given at 2020-01-02T03:04:05Z -> 1577934245 (#136)" 'up | python3 -c "import json,sys; e=json.load(sys.stdin)[\"events\"]; assert all(isinstance(x[\"ts\"],int) for x in e), e; assert any(x[\"ts\"]==1577934245 and \"working on\" in x[\"text\"] for x in e), e"'
+check "U13 every event has ts; done at 2020-01-02T03:04:05Z -> 1577934245 (#136)" 'up | python3 -c "import json,sys; e=json.load(sys.stdin)[\"events\"]; assert all(isinstance(x[\"ts\"],int) for x in e), e; assert any(x[\"ts\"]==1577934245 and \"Claude: #81\" in x[\"text\"] for x in e), e"'
 python3 -c "import json,sys; w=json.load(open(sys.argv[1])); w[sys.argv[2]][\"events\"].append({\"at\":\"01-02 03:04 CST\",\"text\":\"OLDEV\"}); json.dump(w,open(sys.argv[1],\"w\"))" "$W" "$SID"
 check "U14 old event saved without ts gets one from its label (#136)" 'up | python3 -c "import json,sys,time; e=[x for x in json.load(sys.stdin)[\"events\"] if x[\"text\"]==\"OLDEV\"][0]; t=time.localtime(e[\"ts\"]); assert (t.tm_mon,t.tm_mday,t.tm_hour,t.tm_min)==(1,2,3,4), e"'
 check "U12 chat page: sid kept in localStorage, polls updates, update bubble" 'J=$(curl -s $U/chat.js); [[ "$J" == *"localStorage.getItem(\"sid\")"* && "$J" == *"api/chat/updates/"* && "$J" == *"setInterval(poll,20000)"* && "$J" == *"\"update\""* ]]'
@@ -217,9 +222,9 @@ check "U12 chat page: sid kept in localStorage, polls updates, update bubble" 'J
 sq "update items set status='deferred', note='to the planner: dl-0123abcd', closed_at='2020-01-02T03:04:05Z' where id=5"; out=$(ev)
 check "U15 deferred, note has a dl- key: handed to the planner (#3574)" '[[ "$out" == *"Handed to the planner, which files the card: to the planner: dl-0123abcd"* ]]'
 sq "update items set status='given' where id=5"; ev >/dev/null; sq "update items set status='deferred', note='not now, ask later' where id=5"; out=$(ev)
-check "U15a deferred, no key: the secretary noted it: NOTE (#3574)" '[[ "$out" == *"The secretary noted it: not now, ask later"* && "$out" != *"set it aside"* ]]'
+check "U15a deferred, no key: no noted-it line (#3900)" '[[ "$out" != *"noted it"* && "$out" != *"not now, ask later"* ]]'
 sq "update items set status='given' where id=5"; ev >/dev/null; sq "update items set status='deferred', note=null where id=5"; out=$(ev)
-check "U15b deferred, empty note: the secretary noted it. (#3574)" '[ "$(echo "$out" | tail -n1)" = "The secretary noted it." ]'
+check "U15b deferred, empty note: nothing relayed, never handled-it (#3900)" '[[ "$out" != *"noted it"* ]] && ! up | grep -q -e "The secretary handled it." -e "is working on" -e " is in: "'
 check "Q8 screen unit: clean text no flags; bad samples flagged" 'python3 -I -c "
 import importlib.util as u,sys
 s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)

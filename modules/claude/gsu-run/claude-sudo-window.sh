@@ -44,6 +44,9 @@
 #   user questions: it runs on the user's terminal through script(1);
 #   only its OUTPUT is saved to run.log (never --log-in: typed
 #   passwords would be saved).
+#   v16 (#3815): "$ gsu-ask-check CMD" = a gate (like gsu-check) that
+#   reads the terminal like gsu-ask, with echo off: a pasted login
+#   code reaches CMD but is never shown or saved to run.log.
 #   v9 (#106 audit): "$ gsu-file NAME SHA256 PATH" pins a file: at
 #   grant, before the plan is shown, PATH is read as the user into a
 #   root-owned copy and its SHA256 checked (mismatch = plan refused).
@@ -121,7 +124,7 @@ TOTP_ARGS_GLOBAL=""; TOTP_ARGS_REQUEST=""; TOTP_ARGS_CONFIRM=""
 totp_unguarded() {
   TOTP_RE=$TOTP_TRIGGERS awk 'BEGIN { re = ENVIRON["TOTP_RE"] }
     /^\$ gsu-totp / { seen = 1; next }
-    /^\$ (sudo|gsu-run|gsu-run-private|gsu-ask|gsu-check|gsu-if-ok|gsu-if-fail) / && $0 ~ re {
+    /^\$ (sudo|gsu-run|gsu-run-private|gsu-ask|gsu-ask-check|gsu-check|gsu-if-ok|gsu-if-fail) / && $0 ~ re {
       if ($2 == "sudo") { if (!late) late = $0 }
       else if (!seen) { print; found = 1; exit }
     }
@@ -308,7 +311,7 @@ run_one() {
 # failing step, 5 if Claude asked to stop.
 run_steps() {
   i=0; ck=""; lim=600; own=""
-  grep '^\$ gsu-\(run\|run-private\|ask\|pause\|check\|if-ok\|if-fail\|limit\|totp\) ' "$1/plan.md" > "$1/steps.txt" || true
+  grep '^\$ gsu-\(run\|run-private\|ask\|ask-check\|pause\|check\|if-ok\|if-fail\|limit\|totp\) ' "$1/plan.md" > "$1/steps.txt" || true
   exec 4<&0   # v11: terminal input for gsu-ask steps (run_one)
   while IFS= read -r line <&3; do
     kind=${line#\$ }; kind=${kind%% *}; cmd=${line#\$ "$kind" }
@@ -346,13 +349,17 @@ run_steps() {
         [ -n "$own" ] || lim=300
         echo "== step $i (gsu-ask, limit $((lim / 60)) min): $cmd" >> "$1/run.log"
         run_one "$1" ask "$cmd" ;;
+      gsu-ask-check) box "STEP $i ASKS YOU (a check):" "$cmd" "Paste or type it here, then Enter" "(it is not shown or saved)."
+        # #3815: echo off in the pty, so typed text never reaches the log
+        echo "== step $i (gsu-ask-check): $cmd" >> "$1/run.log"
+        run_one "$1" ask "stty -echo 2>/dev/null; $cmd" ;;
       *) box "STEP $i ($kind):" "$cmd"; echo "== step $i ($kind): $cmd" >> "$1/run.log"
         run_one "$1" no "$cmd" ;;
     esac
     lim=600; own=""
     echo "== step $i exit $rc${why:+ ($why)}" >> "$1/run.log"
     if [ "$why" = stopped ]; then say "" "STOPPED (Claude asked) during step $i."; return 5; fi
-    if [ "$kind" = gsu-check ]; then
+    if [ "$kind" = gsu-check ] || [ "$kind" = gsu-ask-check ]; then
       if [ "$rc" -eq 0 ]; then ck=ok; else ck=fail; fi
       say "" "check: $ck"; continue
     fi
@@ -625,7 +632,7 @@ UNITEOF
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
     { [ -z "$(planuser)" ] && ! is_worker "$U"; } || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo (decision 0030, gsu runs only):" "plan must use gsu-run lines."
-    nrun=$(grep -c '^\$ gsu-\(run\|run-private\|ask\|check\|if-ok\|if-fail\|totp\) ' "$P" || true)
+    nrun=$(grep -c '^\$ gsu-\(run\|run-private\|ask\|ask-check\|check\|if-ok\|if-fail\|totp\) ' "$P" || true)
     bad=$(totp_unguarded "$P")
     [ -z "$bad" ] || fail "Plan refused: boundary step with" "no '\$ gsu-totp TEXT' line before it" "(wiki/plans/totp-approval.md):" "$bad"
     # v6: gsu-limit must be a plain number 1-120 (it reaches shell
@@ -633,7 +640,7 @@ UNITEOF
     bad=$(grep '^\$ gsu-limit ' "$P" | grep -vE '^\$ gsu-limit ([1-9]|[1-9][0-9]|1[01][0-9]|120)$' || true)
     [ -z "$bad" ] || fail "Bad gsu-limit line (1-120 min):" "$bad"
     first_if=$(grep -n '^\$ gsu-if-\(ok\|fail\) ' "$P" | head -n 1 | cut -d: -f1)
-    first_ck=$(grep -n '^\$ gsu-check ' "$P" | head -n 1 | cut -d: -f1)
+    first_ck=$(grep -n '^\$ gsu-\(ask-\)\{0,1\}check ' "$P" | head -n 1 | cut -d: -f1)
     [ -z "$first_if" ] || { [ -n "$first_ck" ] && [ "$first_ck" -lt "$first_if" ]; } \
       || fail "gsu-if-ok/gsu-if-fail needs" "a gsu-check line above it."
     [ "$nsudo" -gt 0 ] || [ "$nrun" -gt 0 ] || fail "The plan lists no" "'\$ sudo ...' or" "'\$ gsu-run ...' lines."

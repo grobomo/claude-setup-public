@@ -57,6 +57,7 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 
@@ -138,6 +139,29 @@ def needs_you(app):
     return out
 
 
+def open_reminders(app):
+    """Set of card numbers with an open secretary reminder for the board
+    repo (#3916): an items row of kind reminder, status waiting, repo
+    app.REPO. The DB is SECRETARY_DB (default as tools/secretary), read
+    only. A missing DB means none. Any other read error raises
+    RuntimeError: then nothing is moved."""
+    db = os.environ.get("SECRETARY_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/secretary.db")
+    if not os.path.exists(db):
+        return set()
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = c.execute("SELECT issue FROM items WHERE kind='reminder'"
+                             " AND status='waiting' AND repo=?",
+                             (app.REPO,)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error as e:
+        raise RuntimeError(f"secretary DB: {e}")
+    return {int(r[0]) for r in rows if r[0] is not None}
+
+
 def waiting_no_ask(app, issues, st):
     """{N: "Queued" or "Verify"} for open cards in "Waiting on user"
     with no open ask: Verify when an ok|problem test prompt is open.
@@ -146,12 +170,18 @@ def waiting_no_ask(app, issues, st):
     one unseen. The body counts as Claude's oldest message on a
     by-claude card, as in open_asks."""
     out = {}
+    held = None
     for i in issues:
         n = i["number"]
         if "pull_request" in i or app.norm_status(st.get(n, "")) != WAITING:
             continue
         bs = thread_bodies(app, i)
         if app.ask_kind(bs):
+            continue
+        if held is None:  # #3916: read once, only if a card needs it
+            held = open_reminders(app)
+        if n in held:  # waiting for the reminder: stays in Waiting on user
+            print(f"sweep-needs-you: #{n} stays Waiting (open reminder)")
             continue
         out[n] = "Verify" if test_prompt_open(app, bs) else "Queued"
     return out

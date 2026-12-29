@@ -10,6 +10,8 @@ S=${1:-$HERE/restart-claude-work.sh}
 T=$(mktemp -d)
 # Clean up even when interrupted (Lesson 28).
 trap 'rm -rf "$T"' EXIT INT TERM
+# #1631: a fake tools/doing
+export DOING_CMD=$T/doing; printf '#!/bin/sh\necho "$*" >> "%s/doing.log"\n' "$T" > "$T/doing"; chmod +x "$T/doing"
 export CLAUDE_LOCK=$T/claude.lock STATE_DIR=$T/st START_CMD="touch $T/started" DELAY=1
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      output: $out"; fail=$((fail+1)); fi; }
@@ -56,6 +58,10 @@ kill $DECOY 2>/dev/null
 check "3 caller holds the lock: state written" 'grep -q "user asked for X" "$STATE_DIR/session-state.md"'
 check "4 ended the calling Claude" '! kill -0 $C 2>/dev/null'
 check "5 fresh start was scheduled and ran" '[ -e "$T/started" ]'
+check "5b #1631 task line set to the admin card before ending Claude" '[ "$(cat "$T/doing.log")" = "admin restart session" ]'
+check "5c #3876 second start scheduled at +90 s (and first at +20 s)" 'grep -q "fresh start in 1s and 90s" "$STATE_DIR/claude-work.log" && grep -q "DELAY2:-90" "$S" && grep -q "DELAY:-20" "$S"'
+check "5d marker holds the ended pid" 'grep -qx "$C" "$STATE_DIR/RESTART-HANDOFF"'
+check "5e #3876 timer: OnBootSec=1min, OnUnitActiveSec=1min" 'grep -qx "OnBootSec=1min" "$HERE/claude-work.timer" && grep -qx "OnUnitActiveSec=1min" "$HERE/claude-work.timer"'
 check "6 logged" 'grep -q "ending Claude pid $C" "$STATE_DIR/claude-work.log"'
 check "6b #1411 handoff marker written for the start script" '[ -e "$STATE_DIR/RESTART-HANDOFF" ]'
 check "6c #1991 handoff-expected stamp written for the start hook" '[ -e "$STATE_DIR/HANDOFF-EXPECTED" ]'

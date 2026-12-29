@@ -19,7 +19,7 @@ BRIEF = os.path.join(D, "modules", "runner", "planner-brief.md")
 
 # a whole line of the draft: #3744 only_drops keeps no other line
 KEEP = ("Plan: no p0-of-1728 card is startable (evidence 1). Draft"
-        " cards, stop-the-bleeding first:\n")
+        " cards:\n")
 
 
 class T(unittest.TestCase):

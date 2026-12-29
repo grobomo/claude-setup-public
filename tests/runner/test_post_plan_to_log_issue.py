@@ -4,6 +4,8 @@ import os
 import shutil
 import stat
 import subprocess
+import importlib.machinery
+import importlib.util
 import tempfile
 import unittest
 
@@ -26,6 +28,7 @@ for i in "${!a[@]}"; do
   [ "${a[$i]}" = -F ] && f=${a[$((i+1))]}
 done
 echo "say $* BODY=$(cat "$f")" >> "$LOG"
+[ -n "$COPY" ] && cp "$f" "$COPY"
 [ -n "$SAY_ERR" ] && echo "$SAY_ERR" >&2
 exit "${SAY_RC:-0}"
 """
@@ -119,6 +122,54 @@ class PostPlanToLogIssue(unittest.TestCase):
         # the setenv must come before the command systemd-run starts
         self.assertLess(job.index("PLANNER_POST_CMD"),
                         job.index("/usr/bin/flock"))
+
+    # #3920: bare mentions outside code are wrapped in backticks.
+    MIXED = ("Ask @alice and @bob/team now.\n"
+             "Span `@carol` stays.\n"
+             "```\n@dave in a fence\n```\n"
+             "mail a@b.c stays\n")
+    SAFE = ("Ask `@alice` and `@bob/team` now.\n"
+            "Span `@carol` stays.\n"
+            "```\n@dave in a fence\n```\n"
+            "mail a@b.c stays\n")
+
+    def post_mixed(self, text):
+        os.makedirs(self.state)
+        with open(self.pl, "w") as f:
+            json.dump({"20": 77}, f)
+        with open(self.plan, "w") as f:
+            f.write(text)
+        copy = os.path.join(self.d, "posted")
+        r = self.run_wrap(COPY=copy)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(copy, "rb") as f:
+            return f.read()
+
+    def test_bare_mention_wrapped_code_unchanged(self):
+        self.assertEqual(self.post_mixed(self.MIXED).decode(), self.SAFE)
+
+    def test_secretary_no_mention_accepts_posted_text(self):
+        posted = self.post_mixed(self.MIXED).decode()
+        ld = importlib.machinery.SourceFileLoader(
+            "secretary_t", os.path.join(REPO, "tools", "secretary"))
+        sec = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader(ld.name, ld))
+        ld.exec_module(sec)
+        env = dict(os.environ)
+        os.environ.pop("SAY_MENTIONS", None)
+        self.addCleanup(os.environ.update, env)
+        sec.no_mention(posted, "o/r")  # exits 2 if refused
+        with self.assertRaises(SystemExit):
+            sec.no_mention(self.MIXED, "o/r")  # the raw text is
+
+    def test_no_mention_posts_same_bytes(self):
+        text = "Plan: no mention, `code` and a@b.c\n"
+        self.assertEqual(self.post_mixed(text), text.encode())
+
+    def test_caller_plan_file_unchanged(self):
+        self.post_mixed(self.MIXED)
+        with open(self.plan) as f:
+            self.assertEqual(f.read(), self.MIXED)
 
 
 if __name__ == "__main__":

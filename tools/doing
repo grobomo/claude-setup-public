@@ -39,6 +39,9 @@
 # #2276: HUB_SOCKET set and the line starts #N: also one hub journal
 # note (type note) on the task with payload.key board-card-N, if any.
 # Best effort: failure never changes the exit code; one warning line.
+# #1631: the manager (not claude2..9) with a board: "" or "admin TEXT" is
+# today's card "Manager admin YYYY-MM-DD" (made once, label manager); TEXT
+# becomes a line in its body (background, 20 s cap). Now never goes empty.
 # Also refused: a blocked card whose Agent is not {claude}
 # ("#N is blocked; use --take"); the manager's own blocked
 # card (#742) stays allowed.
@@ -58,6 +61,23 @@ B=${BOARD_CMD-$D/tools/board}
 export GH_LIMIT_MAX_SLEEP=0
 T=$*
 T=${T#"${T%%[! ]*}"}  # leading blanks: "  #5 x" has a number
+# #1631: the manager with no card ("" or "admin TEXT") works on today's admin
+# card, so Now never goes empty. board ensure finds it by exact title (or makes
+# it once, label manager); each call adds a line to its body (admin-log, in the
+# background, 20 s cap: never blocks, failure ignored). Workers still clear.
+if [ -n "$B" ] && { [ -z "$T" ] || [ "${T%% *}" = admin ]; }; then
+  case ${CLAUDE_AGENT:-$(id -un)} in claude[2-9]) ;; *)
+    AT=${T#admin}; AT=${AT#"${AT%%[! ]*}"}
+    TITLE="Manager admin $(date +%F)"
+    N=$(timeout 20 "$B" ensure "$TITLE" 2>/dev/null </dev/null)
+    case $N in *[!0-9]*|"") ;; *)
+      T="#$N $TITLE"
+      # old days' admin cards go to Done by the mover (board admin-close)
+      ( { timeout -k 2 20 "$B" admin-log "$N" "${AT:-(no text)}"
+          timeout -k 2 20 "$B" admin-close "$N"; } >/dev/null 2>&1 </dev/null & ) ;;
+    esac ;;
+  esac
+fi
 case $T in
   ""|"#"*) ;;
   *) N=$(printf '%s\n' "$T" | grep -o '#[0-9][0-9]*' | sort -u)
