@@ -27,6 +27,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,25 @@ from log_sender import SyslogSink  # noqa: E402
 CONSENT = os.path.join(HERE, "tools", "render-consent")
 if not os.path.exists(CONSENT):  # repo checkout
     CONSENT = os.path.join(HERE, "..", "..", "tools", "render-consent")
+
+# Installed copy: check-console-provider sits in tools/ too (#3845).
+CHECKER = os.path.join(HERE, "tools", "check-console-provider")
+if not os.path.exists(CHECKER):  # repo checkout
+    CHECKER = os.path.join(HERE, "..", "..", "tools",
+                           "check-console-provider")
+
+
+def provider_problem(path):
+    """None if tools/check-console-provider accepts the profile, else
+    the line it prints (or why it could not run). Refuse on any doubt."""
+    try:
+        r = subprocess.run([sys.executable, "-I", CHECKER, path],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "check-console-provider did not run: %s" % e
+    if r.returncode == 0:
+        return None
+    return r.stdout.strip() or "check-console-provider failed"
 
 
 def load_consent(path):
@@ -101,6 +121,10 @@ def main(argv):
         return 2
     if a.driver not in ("fake", "playwright"):
         print("bad --driver: " + a.driver, file=sys.stderr)
+        return 2
+    bad = provider_problem(a.provider)
+    if bad:
+        print(bad, file=sys.stderr)
         return 2
     try:
         prof, want = expected_line(a.render_consent, a.profile)
