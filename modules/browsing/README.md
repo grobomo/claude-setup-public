@@ -73,3 +73,5 @@ It reads the volume from the host (`podman unshare` plus the volume directory), 
 ## Not built yet
 - Click test against the real container (only fakes so far).
 - The "Browsing" board.
+
+- `live_session.py`: per-session folder with meta.json and an atomic live.jpg for the live browser view (#3918, plan: wiki/plans/live-view-all-agent-browsers.md).
