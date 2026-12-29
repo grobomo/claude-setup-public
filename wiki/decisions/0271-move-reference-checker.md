@@ -2,7 +2,7 @@
 <!-- Index: 0271 Move-reference checker: own small script, not a refactoring tool || #3973 #1728 -->
 Topics: shell-and-scripts wiki-and-docs
 
-Status: proposed 2026-12-28 (claude2, card #3973; manager accepts on merge).
+Status: accepted 2026-12-29 (manager, on merge of PR 3582); was proposed 2026-12-28 (claude2, card #3973; manager accepts on merge).
 
 ## Context
 The user asked for a weekly job that moves project files into functional folders and archives stale ones (#3973, part of #1728). A move is safe only if nothing still names the old path: code, tests, configs, systemd units, docs and wiki links.
