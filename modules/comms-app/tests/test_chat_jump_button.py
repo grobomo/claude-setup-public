@@ -101,7 +101,9 @@ with sync_playwright() as p:
     check("new message at the bottom: stays at the end, no button, no badge",
           abs(s["top"] - s["end"]) < 5 and not s["jv"] and not s["nv"], s)
     # scroll up with the wheel (a real reader touch)
-    page.mouse.move(W / 2, H / 2)
+    # wheel over the conversation (#scr): answer buttons below it scroll on their own (#3993)
+    r = page.evaluate("(()=>{const q=document.getElementById('scr').getBoundingClientRect();return [q.left+q.width/2,q.top+q.height/2]})()")
+    page.mouse.move(r[0], r[1])
     page.mouse.wheel(0, -700)
     page.wait_for_timeout(500)
     s0 = page.evaluate(state)
