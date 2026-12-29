@@ -1867,6 +1867,7 @@ def updates(sid):
         if not e:
             return []
         last, new = e["last"], []
+        before = json.dumps(e, sort_keys=True)  # #3900: silent changes are saved too
         try:
             db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
             for i in e["items"]:
@@ -1876,19 +1877,13 @@ def updates(sid):
                     continue
                 last[f"item:{i}"] = r[0]
                 note = (r[1] or "").strip()
-                if r[0] == "given":
-                    # #80: say WHAT it works on, not "it"
-                    new.append((r[3], "The secretary is working on: "
-                                + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200]))
-                elif r[0] == "done":
-                    new.append((r[4], "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
-                elif r[0] == "deferred":
-                    # #3574: say where it went; a dl- key = the planner files it
-                    if re.search(r"\bdl-[0-9a-f]{8}\b", note):
-                        msg = "Handed to the planner, which files the card: " + note[:RELAY_MAX]
-                    else:
-                        msg = "The secretary noted it" + (": " + note[:RELAY_MAX] if note else ".")
-                    new.append((r[4], msg))
+                # #3900: only answers and major updates reach the chat; no
+                # "working on", "handled it" or "noted it" lines
+                if r[0] == "done" and note:
+                    new.append((r[4], "Claude: " + note[:RELAY_MAX]))
+                elif r[0] == "deferred" and re.search(r"\bdl-[0-9a-f]{8}\b", note):
+                    # #3574: a dl- key = the planner files it
+                    new.append((r[4], "Handed to the planner, which files the card: " + note[:RELAY_MAX]))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
@@ -1909,8 +1904,7 @@ def updates(sid):
         seen = None  # no real time: "seen HH:MM" at poll time
         for n in e["issues"]:
             if n in cols and last.get(f"board:{n}") != cols[n]:
-                last[f"board:{n}"] = cols[n]
-                new.append((seen, f"#{n} is in: {cols[n]}"))
+                last[f"board:{n}"] = cols[n]  # #3900: a column move is not relayed
             elif cols and n not in cols and last.get(f"board:{n}") not in (None, "-"):
                 # the snapshot keeps only active columns (#96); {} = no file: say nothing
                 last[f"board:{n}"] = "-"
@@ -1924,6 +1918,7 @@ def updates(sid):
             # updates between the chat turns where they happened
             e["events"] += [{"at": when(iso) if iso else "seen " + time.strftime("%H:%M %Z"),
                              "ts": iso_ts(iso) or now, "text": t} for iso, t in new]
+        if json.dumps(e, sort_keys=True) != before:
             watch_save(w)
         return e["events"]
 
@@ -6939,11 +6934,12 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
             if p == "/api/chat/notes":  # #3733: open notes; a broken chain is a loud 500
                 try:
-                    ns = notes_chain.open_notes(STATE)
+                    ns = notes_chain.notes(STATE)
                 except notes_chain.NotesError as e:
                     return self.out(500, json.dumps({"error": str(e)}))
-                return self.out(200, json.dumps({"notes": [
-                    {"id": n["id"], "ask": n["ask"], "waits": n["waits"], "last": n["last"]} for n in ns]}))
+                return self.out(200, json.dumps({"notes": [  # #3900: status, answer, case, follows
+                    {k: n[k] for k in ("id", "ask", "waits", "last", "status", "answer",
+                                       "answered_at", "case", "follows")} for n in ns]}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))

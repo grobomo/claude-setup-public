@@ -5,7 +5,9 @@ the app server. A line is JSON with `prev` (hash of the line before) and `h`
 (sha256 of prev + the line without h). `receptionist-notes.head` holds the
 line count and last hash, so cutting the last line is caught too. Reading
 verifies the whole chain and raises NotesError on any edit or cut.
-Events: op "add" (id, ask, waits, sid) and op "done" (id).
+Events: op "add" (id, ask, waits, sid, follows), op "done" (id),
+op "case" (id, case) and op "answer" (id, text, case) (#3900).
+A note is open until an answer is written on it; "done" drops it.
 """
 import hashlib, json, os, re, threading, time
 
@@ -79,16 +81,39 @@ def _append(state, rec):
         f.write("%d %s\n" % (len(recs) + 1, rec["h"]))
 
 
-def add(state, ask, waits="", sid=""):
+ANSWER_MAX = 1500
+
+
+def add(state, ask, waits="", sid="", follows=0):
+    """follows = id of the note this one follows up (#3900); 0 = none."""
     ask, waits = screen(ask, ASK_MAX), screen(waits, WAITS_MAX)
     if not ask:
         raise ValueError("empty note")
     with LOCK:
         recs, _ = _read_all(state)
-        nid = 1 + max([r["id"] for r in recs] + [0])
+        ids = [r["id"] for r in recs if r["op"] == "add"]
+        if follows and int(follows) not in ids:
+            raise ValueError("no such note to follow up")
+        nid = 1 + max(ids + [0])
         _append(state, {"op": "add", "id": nid, "ask": ask, "waits": waits,
-                        "sid": str(sid)[:36], "at": time.time()})
+                        "sid": str(sid)[:36], "follows": int(follows or 0), "at": time.time()})
     return nid
+
+
+def link_case(state, nid, case):
+    """Link note nid to the case (issue number) that should answer it."""
+    with LOCK:
+        _append(state, {"op": "case", "id": int(nid), "case": int(case), "at": time.time()})
+
+
+def answer(state, nid, text, case=0):
+    """Write the answer on note nid; the note is answered from then on."""
+    text = screen(text, ANSWER_MAX)
+    if not text:
+        raise ValueError("empty answer")
+    with LOCK:
+        _append(state, {"op": "answer", "id": int(nid), "text": text,
+                        "case": int(case or 0), "at": time.time()})
 
 
 def done(state, nid):
@@ -107,15 +132,46 @@ def done_for_sid(state, sid):
     return n
 
 
-def open_notes(state):
-    """Open notes in order added; last = newest event time for the note."""
+def _fold(state):
+    """id -> note: last (newest event time), status open/answered/done,
+    case, answer, answered_at, follows (#3900)."""
     recs, _ = _read_all(state)
     notes = {}
     for r in recs:
         if r["op"] == "add":
-            notes[r["id"]] = dict(r, last=r["at"], open=True)
-        elif r["id"] in notes:
-            notes[r["id"]]["last"] = r["at"]
-            if r["op"] == "done":
-                notes[r["id"]]["open"] = False
-    return [n for _, n in sorted(notes.items()) if n["open"]]  # done filter
+            notes[r["id"]] = dict(r, last=r["at"], status="open", case=0,
+                                  answer="", answered_at=0, follows=r.get("follows", 0))
+            continue
+        n = notes.get(r["id"])
+        if n is None:
+            continue
+        n["last"] = r["at"]
+        if r["op"] == "done":
+            n["status"] = "done"
+        elif r["op"] == "case":
+            n["case"] = r["case"]
+        elif r["op"] == "answer" and n["status"] != "done":
+            n.update(status="answered", answer=r["text"], answered_at=r["at"])
+            n["case"] = r["case"] or n["case"]
+    return notes
+
+
+def notes(state):
+    """Open and answered notes in order added (done ones dropped)."""
+    return [n for _, n in sorted(_fold(state).items()) if n["status"] != "done"]
+
+
+def open_notes(state):
+    """Notes still waiting for an answer, in order added."""
+    return [n for n in notes(state) if n["status"] == "open"]  # answered filter
+
+
+def thread(state, nid):
+    """The follow-up chain that ends at note nid, oldest first (#3900)."""
+    all_ = _fold(state)
+    out, seen = [], set()
+    while nid in all_ and nid not in seen:
+        seen.add(nid)
+        out.append(all_[nid])
+        nid = all_[nid]["follows"]
+    return out[::-1]
