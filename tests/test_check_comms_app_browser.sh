@@ -105,8 +105,12 @@ echo nodelib > "$T/mode"
 t "3c driver cannot load a library (rc 127) -> exit 2" 2 "libatomic.so.1"
 rm "$T/mode"
 touch "$T/nonode"; rm -f "$T/args"
-t "3d node cannot exec in image -> skipped rc 3" 3 "skipped: node cannot exec"
+# #4094: the skip is left only for a host with no user namespace;
+# the fallback itself: tests/test_browser_check_no_exec_skip.sh
+export UNSHARE=/bin/false
+t "3d node cannot exec, no userns -> skipped rc 3" 3 "skipped: node cannot exec"
 ok "3e skipped before the real run" "$([ ! -e "$T/args" ] && echo y)"
+unset UNSHARE
 rm "$T/nonode"
 printf 'MemAvailable: 500000 kB\n' > "$T/mem"
 t "4 low RAM -> skipped rc 3, no run" 3 "skipped: MemAvailable 488 MB < 800"
