@@ -291,6 +291,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
+- `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960).
 - `scores_view.py`: the scores page (four cards from report.json).
 - `ask_rules.py`: rules for answer buttons.
 - `chat_threads.py`: comment threads.
