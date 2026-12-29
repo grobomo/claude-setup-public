@@ -5,7 +5,7 @@ Topics: security deploy-and-services
 Status: proposed 2026-12-29 (worker, card #4083; the manager accepts on merge). Supersedes nothing. Builds on decision 0040.
 
 ## Context
-[RCA 0041](../rca/0041-sudo-log-fills-root.md): sudo.log grows about 1.27 GB/h, 97% `/bin/grep` records, so `rotate 7` keeps about 7 h of the audit (decision 0040) against the 90 days the user wants. PR 3651 added a parent x argv-length section to the summary but nobody with root has run it, so the caller is still unnamed. Static search of tools/ and modules/ found no grep with an expanded file list. Worker accounts cannot read sudo.log, so naming the caller needs root data.
+[RCA 0041](../rca/0041-sudo-log-fills-root.md): sudo.log grows about 1.27 GB/h, 97% `/bin/grep` records, so `rotate 7` keeps about 7 h of the audit (decision 0040) against the 90 days the user wants. PR 3651 added a parent x argv-length section to the summary. The caller was then named from a static search of tests/: tests/test_no_orphan_tests.sh (fixed in #4091, 1396 greps of 53600 bytes argv per run). #4083 fixes the same pattern in tests/test_pain_tests_mapped.sh. Worker accounts cannot read sudo.log, so the measured after-size needs root data.
 
 ## Options
 - A. Fix the caller so grep gets a short argv. No sudoers change, no audit loss. Chosen, as soon as the data names the caller.
@@ -15,7 +15,7 @@ Status: proposed 2026-12-29 (worker, card #4083; the manager accepts on merge). 
 - E. Compress and keep (gzip about 11x): about 270 GB for 90 days at this rate. Only after A.
 
 ## Choice
-A now. The one root step needed is read-only: refresh the summary (wiki/queue/4083.steps, the user's yes in Pending approval). Nothing else waits on it; no sudoers file or rotation setting is edited by this change. After the run, a worker names the caller from the new section and opens the fix PR (card stays open until then).
+A, done for the named callers. The one root step needed is read-only: refresh the summary (wiki/queue/4083.steps, the user's yes in Pending approval). Nothing else waits on it; no sudoers file or rotation setting is edited by this change. After the run, a worker names the caller from the new section and opens the fix PR (card stays open until then).
 B stays unapplied unless A cannot shorten the argv. If the user says yes to B, the change is one sudoers drop-in line `Defaults!/bin/grep !log_subcmds` for worker accounts, written by a new pinned gsu step; not prepared here. C is dropped, D is rejected on numbers. E is revisited after A, with the measured post-fix rate.
 
 ## Before and after
