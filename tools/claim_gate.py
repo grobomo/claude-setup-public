@@ -40,6 +40,8 @@ HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
 # when"): an instruction, not a result. A bare "## Plan" heading runs to the
 # next "## " heading or the end (like HOWTO); an inline "Plan: text" line
 # stops at the first blank line, so a result paragraph after it is still seen.
+# Known gap: a result in the SAME paragraph ('Plan: x. The bug is fixed.') is
+# hidden with it; keep the plan and any result claim in separate paragraphs.
 PLAN = re.compile(
     r"(?im)^[ \t#*_>-]*(?:\[[\w -]{1,12}\][ \t]*)?plan\b[ \t*_]*"
     r"(?:(?::[ \t*_]*(?=\S).*?(?=\n[ \t]*\n|^##[ \t]|\Z))"
