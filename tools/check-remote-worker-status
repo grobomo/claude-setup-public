@@ -11,6 +11,9 @@ and reads the JSON line of each roster user.
 Exit 0: every roster user has a non-null "status".
 Exit 1: some user has a null or missing status; prints the user and the
         raw reply line.
+Exit 1 also (#4135): a worker has a route "running" but its newest
+        status file is older than STALE_S (1800 s): the hook is broken
+        there. Also raises pain (tool_crash) via PAIN_CMD.
 Exit 2: ssh failed or the reply is not JSON (or no remote workers).
         A failure wins over exit 1: a host we cannot read proves nothing.
 Output: at most 20 lines, each at most 200 characters.
@@ -25,9 +28,33 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_LINES = 20
+STALE_S = int(os.environ.get("STATUS_STALE_S", "1800"))
+
+
+def status_age(raw, now):
+    """Seconds since the status file's own "time", or None (unknown)."""
+    try:
+        j = json.loads(raw) if isinstance(raw, str) else raw
+        return now - float(j["time"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def raise_pain(lines):
+    cmd = os.environ.get("PAIN_CMD") or os.path.join(HERE, "pain-raise")
+    # one line: the sensor-coverage scan reads a call per line (#1976)
+    argv = [cmd, "--kind", "tool_crash", "--source", "rca.0058"]  # PAIN_CMD
+    argv += ["--subject", "remote worker status", "--severity", "2"]
+    argv += ["--retry-s", "0", "--key", "remote-status-stale"]
+    argv += ["--text", lines[0][:200], "--evidence", "; ".join(lines)[:500]]
+    try:
+        subprocess.run(argv, capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def load_router():
@@ -64,29 +91,41 @@ def main():
     workers = [w for w in workers if host[w] != "local"]
     if not workers:
         return 2, ["no remote workers in the roster"]
-    out, bad, down = [], [], []
+    out, bad, down, stale = [], [], [], []
     for h in sorted({host[w] for w in workers}):
         lines, err = ask(rt, h)
         if err:
             down.append("%s: %s" % (h, err))
             continue
         seen = {}
+        routes = {}
         for ln in lines:
             try:
                 j = json.loads(ln)
                 seen[j["user"]] = (j.get("status"), ln)
+                routes[j["user"]] = j.get("routes") or []
             except (ValueError, KeyError, TypeError):
                 down.append("%s: not JSON: %s" % (h, ln[:80]))
         for w in workers:
-            if host[w] != h or w in seen and seen[w][0] is not None:
+            if host[w] != h:
+                continue
+            if w in seen and seen[w][0] is not None:
+                age = status_age(seen[w][0], time.time())
+                run = [r.get("card") for r in routes[w]
+                       if isinstance(r, dict) and r.get("state") == "running"]
+                if run and age is not None and age > STALE_S:
+                    stale.append("%s@%s status stale: last step %d min ago,"
+                                 " card %s running" % (w, h, age // 60, run[0]))
                 continue
             bad.append("%s@%s status null/missing: %s"
                        % (w, h, seen[w][1] if w in seen else "(no reply line)"))
     if down:
         out = down + bad
         code = 2
-    elif bad:
-        out, code = bad, 1
+    elif bad or stale:
+        out, code = bad + stale, 1
+        if stale:
+            raise_pain(stale)
     else:
         out, code = ["ok: %d remote worker(s) have a status" % len(workers)], 0
     out = [x[:200] for x in out]
