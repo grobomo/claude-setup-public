@@ -10,11 +10,12 @@ Status: stages 1-3, posting and the daily timer built.
 - `label-issue-types.py`: gives open issues a type label.
 - Run hourly by the clock job `modules/clock/user-jobs.d/label-issue-types` (`--max 300`, #2526).
 - `run-daily-reflection.py`: stages 2-3, the patterns and proposals.
+- `retro_inputs.py`: the user's six retro questions (#3936): job, secretary and friction inputs, and the answers.
 - `post-daily-reflection.py`: posts the cards and the comment.
 - `score-manager.py`: the manager scorecard.
 - `router_history.py`: shared reader for `router-history.jsonl`.
 - `install-daily-reflection.sh`: creates the issue and env file, turns the job on.
-- `tests/`: one test per script, plus the installer, timer and service env checks.
+- `tests/`: one test per script (`test_retro_questions.py` for the retro), plus the installer, timer and service env checks.
 
 ## Stage 1: facts (no model)
 
@@ -44,6 +45,10 @@ Gathers the day's inputs into a work folder (facts, new RCAs, new lessons, Stop-
 Writes facts.md, patterns.md and proposals.md under ~/.local/state/claude-setup/reflection/DATE/, and appends both costs to costs.log there. Posts nothing itself (see Posting). Budget caps: $1 (stage 2), $2 (stage 3); a dry run cost about $0.54. Exit 0 ok, 2 error.
 
 Cost check (#1027): `tools/report-reflection-cost --days 7` reads costs.log and the day folders: runs ok, failed and skipped, mean and max per stage against these caps, the total, then a verdict (OVER at 80% of a cap or after a failed run).
+
+## Retro questions (#3936)
+
+The run asks the user's six retro questions, word for word: which scheduled tasks were most and least useful, the same for unscheduled tasks (what the user asked or the secretary handed over), what felt frustrating, any changes, what you are grateful for today, what you are proud of today. Inputs written to the day folder, no model: `jobs.txt` (per job log lines and failure lines from the deploy-main log, the merge sweep and planner journal units via `journalctl --user`, watchdog alarms (epoch time, read as a local date)), `secretary-day.txt` (items by kind and status, closing notes, longest wait, from secretary.db), `friction.txt` (hook refusals by rule). One Sonnet call (cap $0.4, inside stage 2's $1: stage 2 itself is now capped at $0.6) answers only the questions that have data, each fact cited as (evidence N: FILE line M); a question without data says "no data" in code, never a guess. Writes `retro.md`; the posted comment includes it. The worker exit survey (sister card) is read if `worker-exit-survey.txt` is in the folder.
 
 ## Manager scorecard (#325)
 
