@@ -19,6 +19,11 @@ Sources, each one replaceable command (env, run without a shell):
             title plus at most 300 body chars (#3391).
             A manager card with a role: label stays (#3356): role
             cards are the feed's work.
+  why       PLANNER_FEED_WHY_CMD  prints one card (number last argument)
+            when cards-json has no bodies: its "Why: planner draft KEY"
+            or "... STEP N (KEY)" line drops a delegate key. Cached in
+            STATE_DIR/why-cache.json; "cards: why lookup skipped (WHY)"
+            on a failure (#4031, #1728).
   units     PLANNER_FEED_UNITS_CMD  journal lines "U: Failed with
             result" from the last 24 h -> unit-U, with a count
   unitlog   PLANNER_FEED_UNITLOG_CMD  prints a unit's journal, the unit
@@ -127,6 +132,7 @@ DROP_STATUS = {"Waiting on user", "Pending approval", "Verify"}
 DEFAULTS = {
     "PLAN": "cat " + os.path.join(REPO, "wiki/plans/rebuild-master-plan.md"),
     "CARDS": os.path.join(REPO, "tools/board") + " cards-json",
+    "WHY": os.path.join(REPO, "tools/read-card"),
     "UNITS": "journalctl --user --since -24h -o cat --no-pager",
     # -n 500: a newer run's lines must not push the failed run out
     # of the window (#3455; -n 50 lost it after 50 lines).
@@ -208,16 +214,27 @@ STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 CARD_TITLES = []       # every title src_cards saw, any state (#3581)
 DROPPED_TEXT = {}      # key -> full delegate text of a feed-dropped key (#3947)
 CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
-WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+(\S+)[ \t]*$",
+# Two forms (#4031): "Why: planner draft KEY" and
+# "Why: planner draft STEP N (KEY)". Groups: STEP form, plain form.
+WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
+                    r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))[ \t]*$",
                     re.I | re.M)
+WHY_S = 15             # all per-card Why reads together (#4031)
+WHY_ONE_S = 5          # one per-card read
+BODYLESS = []          # card numbers whose cards-json row had no body
+
+
+def why_keys(text):
+    return [a.lower() or b.lower() for a, b in WHY_RE.findall(text or "")]
 
 
 def src_cards(_):
     out = []
     for c in json.loads(run("CARDS")):
         CARD_TITLES.append(c.get("title") or "")
-        CARD_WHY.extend(k.lower() for k in
-                        WHY_RE.findall(c.get("body") or ""))
+        CARD_WHY.extend(why_keys(c.get("body")))
+        if "body" not in c and c.get("number") is not None:
+            BODYLESS.append(c["number"])
         labels = set(c.get("labels") or [])
         title = c.get("title") or ""
         if (c.get("state") == "OPEN" and c.get("status") == "Queued"
@@ -628,12 +645,58 @@ def collect(state, now):
         k = r["key"]
         return k[len("feed-dropped-"):] if r["kind"] == "feed-dropped" else k
 
+    wanted = [dkey(r).lower() for r in rows
+              if r["kind"] in DELEGATE_KINDS and not named(r["key"], titles)
+              and not named(dkey(r), CARD_TITLES)
+              and not named(dkey(r), subjects)
+              and dkey(r).lower() not in CARD_WHY]
+    if wanted and BODYLESS:
+        lookup_why(state, wanted)
+
     return [r for r in rows if r["kind"] == "feed-error"
             or not named(r["key"], titles)
             and not (r["kind"] in DELEGATE_KINDS
                      and (named(dkey(r), CARD_TITLES)
                           or dkey(r).lower() in CARD_WHY
                           or named(dkey(r), subjects)))]
+
+
+def lookup_why(state, wanted):
+    """#4031 (#1728): cards-json has no bodies, so read the Why line of
+    each card by itself (newest first) until every wanted key is found.
+    Answers are cached in STATE_DIR/why-cache.json (a Why line is set at
+    creation); a failed read is not cached: one stderr line, stop."""
+    path = os.path.join(state, "why-cache.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    end = time.monotonic() + WHY_S
+    dirty = False
+    for n in sorted(set(BODYLESS), reverse=True):
+        if all(k in CARD_WHY for k in wanted):
+            break
+        if str(n) not in cache:
+            if time.monotonic() > end:
+                print("cards: why lookup skipped (time budget)",
+                      file=sys.stderr)
+                break
+            try:
+                cache[str(n)] = why_keys(run("WHY", cap=WHY_ONE_S,
+                                             extra=[str(n)]))
+                dirty = True
+            except Exception as e:  # noqa: BLE001 -- go on without
+                print("cards: why lookup skipped (%s)" % e, file=sys.stderr)
+                break
+        CARD_WHY.extend(cache[str(n)])
+    if dirty:
+        try:
+            os.makedirs(state, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(cache, f)
+        except OSError:
+            pass
 
 
 def tell_dropped(state, rows):
