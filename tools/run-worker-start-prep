@@ -9,30 +9,18 @@
 # (allowlist in tests/test_run_worker_start_prep_parity.sh): park (#2647, needs
 # the fetch and the pid), silent-watch (#1412, tracks the run's pid).
 # Usage: run-worker-start-prep [--hook]
-#   --hook: for a SessionStart hook. Does nothing unless the first claude
-#   ancestor was started with -p/--print (a worker run, not a person's session),
-#   and nothing when WORKER_PREP_DONE=1 (route-start already ran it).
+#   --hook: for a SessionStart hook. Does nothing unless CLAUDE_WORKER_RUN=1
+#   (the marker worker-launch sets on a remote run; not inferred from claude -p,
+#   the manager's helpers run that too), and nothing when WORKER_PREP_DONE=1
+#   (route-start already ran it).
 # Run from the repo (cwd). Helpers run from origin/main (the tree copy if main
 # lacks them), as route-start does: om PATH CMD... (#2647).
 cd "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null || exit 0
 if [ "${1:-}" = --hook ]; then
   [ "${WORKER_PREP_DONE:-}" = 1 ] && exit 0
-  python3 -I -c '
-import os, sys
-pid = os.getppid()
-try:
-    for _ in range(8):
-        if pid <= 1:
-            break
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            argv = f.read().decode(errors="replace").split("\0")
-        if any(os.path.basename(a) == "claude" for a in argv[:2]):
-            sys.exit(0 if ("-p" in argv or "--print" in argv) else 1)
-        with open(f"/proc/{pid}/stat") as f:
-            pid = int(f.read().rsplit(")", 1)[1].split()[1])
-except (OSError, ValueError, IndexError):
-    pass
-sys.exit(1)' 2>/dev/null || exit 0
+  # opt-in: only a remote worker run (worker-launch sets the marker). A person's
+  # session and the manager's own claude -p helpers (judges, claim checks) do not.
+  [ "${CLAUDE_WORKER_RUN:-}" = 1 ] || exit 0
   # the hook must not hold claude back: do the work detached
   [ "${WORKER_PREP_FG:-}" = 1 ] || { WORKER_PREP_DONE=1 setsid nohup "$0" </dev/null >/dev/null 2>&1 & exit 0; }
 fi

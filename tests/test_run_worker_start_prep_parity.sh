@@ -40,12 +40,14 @@ printf 'import os\nopen(os.environ["HOME"]+"/log","a").write("gzip\\n")\n' > "$R
 printf '#!/bin/sh\n"$CLAUDE_PROJECT_DIR/tools/run-worker-start-prep" --hook\nexit 0\n' > "$T/bin/claude"
 chmod +x "$R"/tools/* "$T/bin/claude"
 run() { HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH timeout 60 bash -c "$1" </dev/null >"$T/out" 2>&1; w=0; while [ "$(cat "$T/home/log" 2>/dev/null | wc -l)" -lt "${2:-0}" ] && [ $w -lt 50 ]; do sleep 0.1; w=$((w+1)); done; sleep 0.3; }
-run 'claude -p x' 4
-ok "remote -p run executes all 4 steps" '[ "$(sort "$T/home/log" | tr "\n" " ")" = "gzip heal tmp units " ]'
+run 'CLAUDE_WORKER_RUN=1 claude -p x' 4
+ok "marked remote run executes all 4 steps" '[ "$(sort "$T/home/log" | tr "\n" " ")" = "gzip heal tmp units " ]'
 rm -f "$T/home/log" "$T/home/.local/state/claude-setup/scratch-gzip.stamp"
 run 'claude x'
 ok "interactive claude: no prep" '[ ! -e "$T/home/log" ]'
-run 'WORKER_PREP_DONE=1 claude -p x'
+run 'claude -p x'
+ok "claude -p ancestor without the worker marker: no prep" '[ ! -e "$T/home/log" ]'
+run 'WORKER_PREP_DONE=1 CLAUDE_WORKER_RUN=1 claude -p x'
 ok "route-start already ran it: no second prep" '[ ! -e "$T/home/log" ]'
 # the real run head (what route-start sends): prep once in the head, and the
 # claude -p it execs must not run it again through the hook (WORKER_PREP_DONE
@@ -56,11 +58,12 @@ printf 'echo tmp >> "$HOME/log"\n' > "$H/modules/system/maintenance/clean-own-tm
 printf '#!/bin/sh\nexit 0\n' > "$H/tools/route-start-park"; cp "$H/tools/route-start-park" "$H/tools/silent-watch"
 chmod +x "$H"/tools/*
 rm -f "$T/home/log" "$T/home/.local/state/claude-setup/scratch-gzip.stamp"
-HOME=$T/home CLAUDE_PROJECT_DIR=$H WORKER_PREP_FG=1 PATH=$T/bin:$PATH timeout 60 bash -c "$head" </dev/null >"$T/out" 2>&1
+CLAUDE_WORKER_RUN=1 HOME=$T/home CLAUDE_PROJECT_DIR=$H WORKER_PREP_FG=1 PATH=$T/bin:$PATH timeout 60 bash -c "$head" </dev/null >"$T/out" 2>&1
 sleep 1
 ok "route-start head: prep runs exactly once (4 lines)" '[ "$(sort "$T/home/log" | tr "\n" " ")" = "gzip heal tmp units " ]'
+ok "worker-launch sets the worker marker on the run" 'grep -q "^HEAD = .export CLAUDE_WORKER_RUN=1;" "$D/modules/remote-workers/worker-launch"'
 printf 'exit 1\n' > "$R/modules/system/maintenance/clean-own-tmp.sh"
-HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH bash -c 'claude -p x'
+HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH bash -c 'CLAUDE_WORKER_RUN=1 claude -p x'
 # shellcheck disable=SC2034  # rc is read in the eval string
 rc=$?
 sleep 1
