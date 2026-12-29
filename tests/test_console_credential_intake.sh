@@ -53,4 +53,15 @@ echo $SEC | python3 -I "$S" intake --owner no-such-user-x \
   --timer local --path $F 2>/dev/null \
   && bad owner-fail-exit0 || ok owner-fail-nonzero
 [ ! -e $F ] && ok owner-fail-removed || bad owner-fail-kept
+
+# #1199 plan phase 4: with no --ttl the systemd timer fires at 2 h (7200 s)
+# and its command line names the delete job, never the value.
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/sdargs"\n' "$T" >$T/bin/systemd-run
+echo $SEC | PATH=$T/bin:$PATH python3 -I "$S" intake \
+  --owner none --timer systemd --path $F --log-file "$L"
+grep -qx -- '--on-active=7200s' $T/sdargs && ok default-ttl-2h || bad default-ttl-2h
+grep -qx delete $T/sdargs && ok timer-runs-delete || bad timer-runs-delete
+grep -qF -- "$SEC" $T/sdargs && bad value-in-timer-args || ok value-not-in-timer-args
+grep -q 'deletes in 7200s' "$L" && ok log-says-7200 || bad log-says-7200
+rm -f $F
 exit $fail

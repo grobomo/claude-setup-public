@@ -1208,6 +1208,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - run-health-checks: the health-check runner watches others; no named part checks that it ran.
 - claude-route-now: a pass cut at its cap exits 0 by design, so a router that never finishes is seen only by the health checks.
 
+### sticky-note-case-watch (clock job)
+- Does: answers each open sticky note linked to a case with the first human comment on that case newer than the note, once (#4017)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 15 min (one tick, timeout 60 s, 15 s per gh call)
+- Restarts: not restarted: the next tick runs it again; an unreadable case is retried then
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); a failed run raises clock-job-failed
+- Reports to: the note itself (the app shows the answer) and one cleanups journal line, or NOTE_POST_CMD if set
+- Channel: notes chain file in the state dir; journal line
+- Level does: none: it answers, it raises no pain
+
 ### sticky-note-pain (clock job)
 - Does: raises a pain signal (kind sticky_note_open) for each sticky note open more than 1 h with no answer (#3943)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 15 min (one tick, timeout 10 s)
