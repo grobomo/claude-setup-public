@@ -12,6 +12,21 @@ claude: #132 building status line
   - Run 4 mutants for #132 changes
 ```
 
+## The daily admin card (#1631)
+
+As the manager (not claude2..9), `tools/doing ""` or
+`tools/doing "admin TEXT"` points the line at today's card
+"Manager admin YYYY-MM-DD" instead of clearing it, so Now is
+never empty (restart, merges, alerts). `board ensure` finds
+the card by exact title or opens it once with label `manager`
+(the router never routes it). TEXT becomes one line
+"- HH:MM TZ TEXT" in the card body (`board admin-log`: a body
+edit, no comment; newest 60 kept; background, 20 s cap).
+restart-claude-work.sh and start-claude-work.sh call it.
+Each call then runs `board admin-close N`: every other open
+"Manager admin ..." card (yesterday's) goes to Done through the
+normal mover, so one admin card stays open.
+
 ## Two parts, two writers
 
 1. Task line (`#N phrase`): set by Claude

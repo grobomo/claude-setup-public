@@ -137,7 +137,7 @@ cat ~/.ssh/vps.pub
 
 If you see "Could not resolve hostname" or "usage:" instead: the app was closed and `S` is lost; do step 5 again.
 If you see "Connection timed out" instead: the IP address is wrong or the VPS is off; check the provider's control panel.
-Undo: not needed: the key alone lets nobody in without the secret half on your phone. To remove it anyway, ask for help (below).
+Undo: not needed: the key alone lets nobody in without the secret half on your phone. To remove it anyway, see the Uninstall part below.
 
 ### Step 7: log in with the key
 <!-- ci-skip: needs a real VPS -->
@@ -252,11 +252,31 @@ rm -rf ~/vb
 ```
 rm -rf ~/.config/claude-setup
 ```
-Then type `exit` and tap Enter to go back to the phone, and paste:
+Then type `exit` and tap Enter to go back to the phone. Check `S` is still set (`echo $S` prints your user and IP; if not, do step 5 again). Paste each box, then Enter. The first four remove the key line from the VPS, so do them before the last box:
+<!-- ci-skip: needs a real VPS -->
+```
+K=$(cut -d' ' -f2 ~/.ssh/vps.pub)
+```
+<!-- ci-skip: needs a real VPS -->
+```
+F=.ssh/authorized_keys
+```
+<!-- ci-skip: needs a real VPS -->
+```
+R="ssh -i $HOME/.ssh/vps $S"
+```
+<!-- ci-skip: needs a real VPS -->
+```
+$R "sed -i '\,$K,d' $F"
+```
+<!-- ci-skip: needs a real VPS -->
+```
+ssh-keygen -R ${S#*@}
+```
 ```
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
-Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, and the key from the phone.
+Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
 Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
 

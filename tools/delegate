@@ -8,6 +8,8 @@ TEXT of one word is refused (exit 2, no row, #3377).
 delegate --done KEY: append {key, t, done: true}; the feed then drops
 KEY (#3581). KEY must be "dl-" plus 8 hex digits, else exit 2, no row.
 Each evidence PATH must be absolute and exist, else exit 2.
+--priority user (#3868): the row gets "priority": "user", and
+modules/runner/p0_step.py hands it out first. Any other value: exit 2.
 """
 import argparse
 import hashlib
@@ -29,10 +31,11 @@ def append(d):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... | delegate --done KEY')
+        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY')
     ap.add_argument("text", nargs="?")
     ap.add_argument("--done", metavar="KEY")
     ap.add_argument("--evidence", action="append", default=[])
+    ap.add_argument("--priority")
     a = ap.parse_args(argv)
     if a.done is not None:
         if a.text is not None or not re.fullmatch(r"dl-[0-9a-f]{8}", a.done):
@@ -42,6 +45,9 @@ def main(argv=None):
         append({"key": a.done, "t": int(time.time()), "done": True})
         print(a.done)
         return 0
+    if a.priority is not None and a.priority != "user":
+        print("delegate: --priority takes only: user", file=sys.stderr)
+        return 2
     if a.text is None:
         ap.error("TEXT is required")
     if not a.text.strip():
@@ -57,8 +63,11 @@ def main(argv=None):
                   " exists: %s" % p, file=sys.stderr)
             return 2
     key = "dl-" + hashlib.sha1(a.text.encode("utf-8")).hexdigest()[:8]
-    append({"key": key, "t": int(time.time()), "text": a.text,
-            "evidence": a.evidence})
+    d = {"key": key, "t": int(time.time()), "text": a.text,
+         "evidence": a.evidence}
+    if a.priority:
+        d["priority"] = a.priority
+    append(d)
     print(key)
     return 0
 

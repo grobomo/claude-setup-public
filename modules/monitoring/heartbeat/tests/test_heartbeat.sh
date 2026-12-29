@@ -162,6 +162,7 @@ check "33 no claude binary: unknown, no alert" 'grep -qx "claude-login: unknown"
 # Manager session alarm on the server (#304): fake clock (NOW), fake gh,
 # a real flock on a temp lock stands in for the manager Claude.
 export CLAUDE_LOCK=$T/claude.lock; MS=$T/ms; export BOOT_TIME=0
+export CLAUDE_UID=99999  # a real claude of mine must not count (#3922)
 mgr() { STATE_DIR=$MS python3 -I "$D/check-manager-session.py" 2>&1; }
 # hold: the sleep itself keeps fd 9 (the lock); no output pipe kept open.
 hold() { ( exec 9>"$CLAUDE_LOCK"; flock 9; exec sleep 600 ) >/dev/null 2>&1 & HP=$!; sleep 0.3; }
@@ -173,7 +174,7 @@ check "34 manager gone: tick 0 starts the clock, no alert" '[ "$(mstuck)" = 0 ] 
 out=$(NOW=$((T0+600)) mgr)
 check "35 down 10 min: no alert" '[ "$(mstuck)" = 0 ] && [[ "$out" == *"down 10 min"*waiting* ]]'
 out=$(NOW=$((T0+960)) mgr)
-check "36 down 16 min: exactly one claude-stuck alert, owner cc" '[ "$(mstuck)" = 1 ] && [ "$(posts)" = 1 ] && [[ "$out" == *"opened alert #2"* ]] && grep -q "cc @o" "$CALLS" && grep -q "assignees\[\]=o" "$CALLS"'
+check "36 down 16 min: exactly one claude-stuck alert, no cc" '[ "$(mstuck)" = 1 ] && [ "$(posts)" = 1 ] && [[ "$out" == *"opened alert #2"* ]] && ! grep -q "cc @o" "$CALLS" && grep -q "assignees\[\]=o" "$CALLS"'
 out=$(NOW=$((T0+1800)) mgr)
 check "37 down 30 min: still one alert, nothing new posted" '[ "$(mstuck)" = 1 ] && [ "$(posts)" = 1 ]'
 # The GitHub check closes its own claude-stuck when the queue is fine,
@@ -263,7 +264,7 @@ check "56 an hour after: body EDITED (PATCH, new count 2), no comment posted" '[
 check "57 no cap: body has no ALERT-claude-work line" '[[ "$(dbody)" != *ALERT-claude-work* ]]'
 touch "$MS/ALERT-claude-work"
 out=$(NOW=$((T1+960+7400)) mgr)
-check "58 cap hit later: first line says so, owner mentioned once" '[[ "$(dbody | sed -n 2p)" == "The watchdog stopped restarting"* ]] && [[ "$(dbody)" == *"cc @o"* ]]'
+check "58 cap hit later: first line says so, no mention" '[[ "$(dbody | sed -n 2p)" == "The watchdog stopped restarting"* ]] && [[ "$(dbody)" != *"cc @o"* ]]'
 out=$(NOW=$((T1+960+11100)) mgr)
 check "59 next hourly edit: still says so, no second mention" '[[ "$(dbody | sed -n 2p)" == "The watchdog stopped restarting"* ]] && [[ "$(dbody)" != *"cc @o"* ]]'
 rm -f "$MS/secretary.db"; out=$(NOW=$((T1+960+14800)) mgr)

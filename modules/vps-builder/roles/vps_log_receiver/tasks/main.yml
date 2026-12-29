@@ -83,3 +83,37 @@
         state: enabled
         permanent: true
         runtime: true
+
+# Retention (#3825): do not keep received console-runner logs longer
+# than the consent says (vps_log_retention_days, see defaults).
+- name: Is crontab there?
+  ansible.builtin.stat:
+    path: /usr/bin/crontab
+  register: vps_log_crontab
+
+# Same pattern as vps_log_cert's openssl: only touch the package
+# manager when the tool is missing. The package module picks dnf or
+# apt (the dnf module needs python3-dnf, absent on Debian). A dry
+# run installs nothing, so the cron task below is skipped then.
+- name: Cron is there (runs the daily prune)
+  ansible.builtin.package:
+    name: "{{ 'cron' if (ansible_os_family | default('')) == 'Debian' else 'cronie' }}"
+    state: present
+  when: vps_log_retention_cron | bool and not vps_log_crontab.stat.exists and not ansible_check_mode
+
+- name: Would install cron and set up the daily prune (dry run)
+  ansible.builtin.debug:
+    msg: "Would install cron and set up the daily prune (dry run)."
+  changed_when: true
+  when: vps_log_retention_cron | bool and not vps_log_crontab.stat.exists and ansible_check_mode
+
+- name: Daily prune of old received console-runner logs
+  when: vps_log_retention_cron | bool and (vps_log_crontab.stat.exists or not ansible_check_mode)
+  ansible.builtin.cron:
+    name: prune received console-runner logs
+    cron_file: vps-log-retention
+    user: root
+    special_time: daily
+    job: >-
+      find /var/log/remote -type f -name 'console-runner*'
+      -mtime +{{ vps_log_retention_days }} -delete

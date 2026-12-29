@@ -1,0 +1,19 @@
+#!/bin/bash
+# Prints whether a manager Claude is running (#3922): "lock" (a process
+# holds the lock), "lockless PID" (my user's claude without the lock) or
+# "none". Used by start-claude-work.sh and check-manager-session.py, so
+# the watchdog and the alarm answer the same way.
+# Env: CLAUDE_LOCK, CLAUDE_UID (owner to match), CLAUDE_COMM (name).
+# Skipped: "claude daemon", and one-shot runs with argv -p / --print.
+LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
+if [ -e "$LOCK" ] && ! flock -n "$LOCK" true; then echo lock; exit 0; fi
+MY_UID=${CLAUDE_UID:-$(id -u)}
+for p in /proc/[0-9]*; do
+  [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
+  [ "$(stat -c %u "$p" 2>/dev/null)" = "$MY_UID" ] || continue
+  a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
+  [ "$a1" = daemon ] && continue
+  tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | grep -qx -e -p -e --print && continue
+  echo "lockless ${p#/proc/}"; exit 0
+done
+echo none

@@ -135,6 +135,8 @@ python3 -I "$H/test_chat_jump_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_chat_stop_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3568: case Summarize button and Chat about this
 python3 -I "$H/test_case_summarize.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+# #3843: Summarize stays in view under a 5 line title (phone)
+python3 -I "$H/test_case_summarize_phone.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3528: Enter adds a line, Send sends, message ids
 python3 -I "$H/test_chat_enter_newline.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3796: chat box clear x (hidden while empty, one tap clears)

@@ -479,7 +479,8 @@ def main(argv):
         print(f"not merged: PR {n} is {pr.get('state')}", file=sys.stderr)
         return 1
     appr = load(os.path.join(HERE, "approve-pr"), "approve")
-    bad = appr.changes_review(appr.review_dir(), n, pr["headRefOid"])
+    bad = appr.changes_review(appr.review_dir(), n, pr["headRefOid"],
+                              pr.get("body"))
     if bad and over is None:  # #1345: same check and flag as approve-pr
         print(f"not merged: the auto-review of head {pr['headRefOid'][:7]}"
               f" says changes: {bad[0]}\nfirst fix: {bad[1]}\n"

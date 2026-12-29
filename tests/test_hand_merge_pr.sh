@@ -274,9 +274,9 @@ lacks "#1578 CI running: no alert" sec.log "add-local alert"
 rm -f "$SL" "$T/holder.json" "$T/behind" "$RF"
 rm -f "$T/parents" "$T/mine" "$T/theirs" "$RF" "$T/behind"
 # #1345: auto-review of the head (the fake gh head is 111111111111)
-printf '[auto-review] changes\nFixes:\nrename the thing\n' >"$T/reviews/pr-21-111111111111-1.md"
-printf '[auto-review] approve\n' >"$T/reviews/pr-22-111111111111-1.md"
-printf '[auto-review] changes\nFixes:\nx\n' >"$T/reviews/pr-23-111111111111-1.md"
+printf '[auto-review] changes\nFixes:\nrename the thing\n' >"$T/reviews/pr-21-111111111111-6f85bdd1.md"
+printf '[auto-review] approve\n' >"$T/reviews/pr-22-111111111111-6f85bdd1.md"
+printf '[auto-review] changes\nFixes:\nx\n' >"$T/reviews/pr-23-111111111111-6f85bdd1.md"
 t "#1345 head review says changes" 5 21
 lacks "#1345 changes: no merge" gh.log "pr merge"
 has "#1345 changes: names the first fix" out.log "first fix: rename the thing"

@@ -37,6 +37,9 @@ cat $D/p0-step-claims.jsonl
 date +%s
 ```
 
+## Priority user keys go first
+`tools/delegate --priority user "TEXT"` marks the row `"priority": "user"`; collect-planner-feeds carries it into the feed row, and `p0_step.py pick` hands out free priority user keys before all others. Without one, keys go in feed order as before (#3868). Check: `python3 -I tests/runner/test_p0_step_priority.py`.
+
 ## No feed, no free key: fail open
 No feed file, no free key, a picker error or a timeout gives no key line. The split runs as before. Run by hand with no feed and claims, `p0_step.py` exits 2; with no free key it prints nothing and exits 0.
 

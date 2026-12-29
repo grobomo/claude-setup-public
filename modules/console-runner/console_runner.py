@@ -19,12 +19,22 @@ import hashlib
 import json
 import os
 import re
+import signal
 import threading
 import time
 
 
 class Stop(Exception):
     """The session ended on purpose; the reason is the text."""
+
+
+class Signalled(BaseException):
+    """SIGTERM or SIGINT arrived (#3749). A BaseException so a driver's
+    `except Exception` cannot swallow it; run_survey and run_change catch
+    it and call Runner.finish_signal()."""
+
+
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
 def mask(text, secrets):
@@ -44,9 +54,26 @@ class AuditLog:
         self.path = os.path.join(directory, "actions.jsonl")
         self.prev = "0" * 64
         self.seq = 0
-        os.makedirs(os.path.join(directory, "shots"), exist_ok=True)
+        shots = os.path.join(directory, "shots")
+        # a second log in a used dir would restart the chain and overwrite shots
+        if os.path.islink(directory):
+            raise ValueError("audit dir is a symlink: %s" % directory)
+        if os.path.lexists(self.path):
+            raise ValueError("audit dir already holds a log: %s" % directory)
+        if os.path.islink(shots) or (os.path.isdir(shots) and os.listdir(shots)):
+            raise ValueError("audit dir already holds shots: %s" % directory)
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        os.makedirs(shots, mode=0o700, exist_ok=True)
 
     def add(self, url, action, approval, shot_text=""):
+        # a signal waits until the line is whole: the chain stays valid
+        old = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+        try:
+            return self._add(url, action, approval, shot_text)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, old)
+
+    def _add(self, url, action, approval, shot_text):
         self.seq += 1
         shot = "shots/%04d.txt" % self.seq
         with open(os.path.join(self.dir, shot), "w") as f:  # plain-write: one-shot screenshot file
@@ -104,6 +131,23 @@ class Runner:
     def stop(self, reason="stopped by user"):
         self.reason = self.reason or reason
         self.stopped.set()
+
+    def install_signal_stop(self):
+        """SIGTERM or SIGINT ends the session cleanly (#3749): the
+        handler raises Signalled, even inside a blocked page open."""
+        def handler(signum, frame):
+            self.stop("stopped by user")
+            raise Signalled(signum)
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, handler)
+
+    def finish_signal(self):
+        """After Signalled: ignore further signals, log the STOP line,
+        close the session (#3654). The caller exits 1."""
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
+        self._note("STOP: " + self.reason, "-")
+        self.close_session()
 
     def _fail(self, reason):
         self.stop(reason)

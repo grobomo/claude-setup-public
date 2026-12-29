@@ -249,7 +249,10 @@ Runs that end without a step result count as failed too (#231):
 a step killed or cancelled mid-way (its `Script done` line has a
 non-zero code and no `== step N exit` follows), or a run with no
 audit whose log has not changed for 5 min (`GSU_STALE_SECS`) while
-no gsu process runs (a gsu-ask may wait on you longer).
+no gsu process runs (a gsu-ask may wait on you longer). gsu-ask runs
+`script -q`, so new logs have no `Script done` line; a run whose last
+step shows the typed-input prompt and has no result is named "run
+stopped after the typed-input prompt" (#3858).
 
     sh install-watch-gsu-runs.sh
 

@@ -68,6 +68,50 @@ for bad in ("key ghp_" + "a" * 30, "use sk-" + "b" * 24, "password=hunter22x",
 nid = nc.add(S, "long " * 200)
 check("text capped at 400", len(nc.open_notes(S)[-1]["ask"]) <= 400)
 
+# --- #3900 step 1: case link and answer records; step 5: follow-up chain
+S2 = os.path.join(T, "status")
+os.makedirs(S2)
+q = nc.add(S2, "Is the dev port 8080?")
+nc.link_case(S2, q, 3900)
+n = nc.notes(S2)[0]
+check("case linked, note still open", (n["case"], n["status"]) == (3900, "open"), n)
+nc.answer(S2, q, "Yes, 8080.", 3900)
+n = nc.notes(S2)[0]
+check("answer written: status answered, text, time, case",
+      (n["status"], n["answer"], n["case"]) == ("answered", "Yes, 8080.", 3900) and n["answered_at"] > 0, n)
+check("answered note leaves the open list, stays in notes()",
+      nc.open_notes(S2) == [] and [x["id"] for x in nc.notes(S2)] == [q])
+try:
+    nc.answer(S2, q, "token=" + "z" * 20)
+    check("secret answer refused", False)
+except ValueError:
+    check("secret answer refused", True)
+# --- #3919 (step 4 of #3900): archive 48 h after ack, or after the answer if ignored
+D = 48 * 3600
+na = nc.notes(S2)[0]["answered_at"]
+check("answered note kept before 48 h", [x["id"] for x in nc.notes(S2, na + D - 60)] == [q])
+check("ignored answer archived 48 h after the answer", nc.notes(S2, na + D + 60) == [])
+real_time = nc.time.time
+nc.time.time = lambda: na + D  # ack seen just before the 48 h run out
+nc.ack(S2, q)
+nc.time.time = real_time
+ka = nc.notes(S2, na)[0]["acked_at"]
+check("ack restarts the 48 h", ka == na + D and [x["id"] for x in nc.notes(S2, ka + D - 60)] == [q])
+check("acked note archived 48 h after ack", nc.notes(S2, ka + D + 60) == [])
+S3 = os.path.join(T, "archive")
+os.makedirs(S3)
+o = nc.add(S3, "Still waiting")
+check("open note never archived", [x["id"] for x in nc.notes(S3, time.time() + 10 * D)] == [o])
+f1 = nc.add(S2, "And for prod?", follows=q)
+f2 = nc.add(S2, "Which host then?", follows=f1)
+check("follow-up links to the old note", nc.notes(S2)[1]["follows"] == q)
+check("reading the newest reads the whole chain", [x["id"] for x in nc.thread(S2, f2)] == [q, f1, f2])
+try:
+    nc.add(S2, "orphan", follows=999)
+    check("follow-up of a missing note refused", False)
+except ValueError:
+    check("follow-up of a missing note refused", True)
+
 # --- CSS: row cap and no space when empty
 check("row capped at 20% height", re.search(r"#notes\{[^}]*max-height:20dvh", src) is not None)
 check("row scrolls sideways inside itself", re.search(r"#notes\{[^}]*overflow-x:auto", src) is not None)
@@ -140,6 +184,10 @@ check("add without token refused", post("/api/chat/notes", {"text": "x"})[0] == 
 check("add with a secret refused", post("/api/chat/notes", {"text": "ghp_" + "a" * 30, "token": TK})[0] == 400)
 post("/api/chat/notes", {"text": "first ask", "waits": "the user", "sid": SID, "token": TK})
 post("/api/chat/notes", {"text": "second ask", "sid": "", "token": TK})
+nc.answer(os.path.join(T, "st"), 2, "the second answer", 81)  # #3900: answered stays listed
+x = [n for n in json.loads(get("/api/chat/notes")[1])["notes"] if n["id"] == 2]
+check("GET serves status, answer, case, follows",
+      x and (x[0]["status"], x[0]["answer"], x[0]["case"], x[0]["follows"]) == ("answered", "the second answer", 81, 0), x)
 ns = json.loads(get("/api/chat/notes")[1])["notes"]
 check("2 open notes give 2 boxes in order", [n["ask"] for n in ns] == ["first ask", "second ask"], ns)
 check("details data: ask, last time, waits on", ns[0]["waits"] == "the user" and ns[0]["last"] > 0)

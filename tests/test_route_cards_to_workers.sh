@@ -6,6 +6,7 @@
 # unset runs all. Each part prints its seconds (#2187).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 export ROUTE_NO_SYSTEMD_RUN=1  # #2513: no real units in tests
+export ROUTE_ENDED_PR_DELAY=0  # #3852: no wait between the run-end PR lookups
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -28,6 +29,11 @@ cat >"$T/bin/prs" <<'EOF'
 [ -e "$RT/prsfail-$2" ] && { echo "HTTP 504" >&2; exit 1; }
 # #2062: $RT/prs-stale-N: a cached (non-0 TTL) ask sees no PR yet
 [ -e "$RT/prs-stale-$2" ] && [ "$ROUTE_PRS_CACHE_TTL" != 0 ] && { echo '[]'; exit 0; }
+# #3852: $RT/prs-late-N holds a count: that many fresh asks still see no PR
+if [ -e "$RT/prs-late-$2" ] && [ "$ROUTE_PRS_CACHE_TTL" = 0 ]; then
+  n=$(cat "$RT/prs-late-$2")
+  [ "$n" -gt 0 ] && { echo $((n-1)) >"$RT/prs-late-$2"; echo "ask $2" >>"$RT/asks"; echo '[]'; exit 0; }
+fi
 cat "$RT/prs/$2" 2>/dev/null || echo '[]'
 EOF
 cat >"$T/bin/start" <<'EOF'
@@ -290,11 +296,11 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
 # #1301: the note states the cause: rc, minutes, out size, last line
-chk "C3c no out file -> cause says rc ?, out none, empty" '[[ $LOG == *"rc ?, "*" min, out none, last message: empty);"* ]]'
+chk "C3c no out file -> cause says rc ?, out none, empty" '[[ $LOG == *"rc ?, "*" min, out none, last message: empty; fresh PR lookup 3x: none);"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 mkdir -p "$T/out"; printf '%s' '{"result":"line one\nI gave up @bob http://x.io/a"}' >"$T/out/5.out"
 rm -rf "$T/proc/45"; : >"$T/log"; r
-chk "C3d out file -> cause has size and cleaned last line" '[[ $LOG == *"out 51 bytes, last message: I gave up bob [link removed]);"* ]]'
+chk "C3d out file -> cause has size and cleaned last line" '[[ $LOG == *"out 51 bytes, last message: I gave up bob [link removed]; fresh PR lookup 3x: none);"* ]]'
 rm -f "$T/out/5.out"
 # #917: release (line off) must come BEFORE the move to Queued, else
 # a sync-now in between pulls the card back to Now (a flap)
@@ -531,6 +537,8 @@ if want part5; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part5.sh"; f
 if want part6; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part6.sh"; fi; stamp part6
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 if want timeout; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-timeout.sh"; fi; stamp timeout
+# shellcheck source=/dev/null  # CI runs shellcheck without -x
+if want endrace; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-ended-pr-race.sh"; fi; stamp endrace
 case " $RAN " in *" ${ROUTE_TEST_ONLY:-$RAN} "*) ;; *) echo "FAIL  unknown ROUTE_TEST_ONLY=$ROUTE_TEST_ONLY"; F=$((F+1));; esac
 echo "parts run: ${RAN# }"
 echo "---"; echo "passed $P, failed $F"

@@ -90,6 +90,29 @@ last=$("$K" --pass 2>&1 | tail -n 1)
 [ "$last" = "pain-restarts: failed steps: run-pain-detectors" ] \
   && ok "detector fail, no names: plain summary" || no "detector plain ($last)"
 cp "$T/det.keep" "$T/tools/run-pain-detectors"
+# #3841: write-pain-readings failed sensors are named on the last line
+cp "$T/tools/write-pain-readings" "$T/wpr.keep"
+printf '#!/bin/bash\necho "write-pain-readings: data-wiped: ValueError: x" >&2\nexit 1\n' > "$T/tools/write-pain-readings"
+o=$("$K" --pass 2>&1); rc=$?; last=$(echo "$o" | tail -n 1)
+if [ $rc = 1 ] && echo "$o" | grep -qx 'write-pain-readings: data-wiped: ValueError: x' \
+  && [[ $last = *"write-pain-readings (data-wiped: ValueError: x)"* ]]; then
+  ok "write-pain-readings failed sensor named on the last line"; else no "wpr names (rc=$rc o=$o)"; fi
+cp "$T/wpr.keep" "$T/tools/write-pain-readings"
+# #3848: failed write-pain-readings sensors are named with their error
+cp "$T/tools/write-pain-readings" "$T/wpr.keep"
+printf '#!/bin/bash\necho "write-pain-readings: worker-pr-stale: ValueError: stale input" >&2\nexit 1\n' > "$T/tools/write-pain-readings"
+o=$("$K" --pass 2>&1); rc=$?
+[ $rc = 1 ] && echo "$o" | grep -qx 'write-pain-readings: worker-pr-stale: ValueError: stale input' \
+  && [ "$(echo "$o" | tail -n 1)" = "pain-restarts: failed steps: write-pain-readings (worker-pr-stale: ValueError: stale input)" ] \
+  && ok "write-pain-readings sensor named with its error, stderr kept" || no "wpr name (rc=$rc o=$o)"
+printf '#!/bin/bash\necho "write-pain-readings: a-sensor: KeyError: x" >&2\necho "write-pain-readings: b-sensor: OSError: y" >&2\nexit 1\n' > "$T/tools/write-pain-readings"
+last=$("$K" --pass 2>&1 | tail -n 1)
+[[ $last = *"(a-sensor: KeyError: x; b-sensor: OSError: y)" ]] && [ ${#last} -le 300 ] \
+  && ok "two failed sensors both named" || no "wpr two ($last)"
+printf '#!/bin/bash\necho "write-pain-readings: s: %0400d" >&2\nexit 1\n' 0 > "$T/tools/write-pain-readings"
+last=$("$K" --pass 2>&1 | tail -n 1)
+[ ${#last} -le 300 ] && ok "long sensor error: last line cut to 300" || no "wpr long ${#last}"
+cp "$T/wpr.keep" "$T/tools/write-pain-readings"
 grep -q "^py -I $T/tools/run-pain-detectors\$" "$T/argv" \
   && ok "run-pain-detectors started by python3 -I" || no "run-pain-detectors argv"
 rm -f "$T/cwds" "$T/dd"
