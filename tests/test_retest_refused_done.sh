@@ -76,6 +76,11 @@ check "6b 3 failed ticks -> error row, stderr line, no act" \
 python3 -I tools/retest-refused-done 2> "$T/err"
 check "6c after the error row the card is not run again" '[ ! -s $T/err ]'
 
+now=$(date +%s)
+{ printf '{"t": %s, "card": 1, "kind": "done", "refused": "bad"}\n' "$now"
+  printf '{"t": %s, "card": 1, "kind": "retested", "worker": "retest", "text": "verify"}\n' "$now"
+} > "$T/marked"
+export ROUTE_FLAGS=$T/marked
 # shellcheck disable=SC2034
 n=$(python3 -I - "$R" <<'PY'
 import importlib.util, sys
