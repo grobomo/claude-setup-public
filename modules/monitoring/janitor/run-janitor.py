@@ -15,6 +15,11 @@ Sweep, per root in janitor-roots.conf (nothing else is touched):
  2. move: a regular file whose max(mtime, atime) is over 30 days
     old moves to PURG/NAME/RELPATH (same filesystem, st_dev
     checked), unless a repo file or a systemd user unit names it.
+Worktrees (#4068): each `.wt*` worktree directly under REPO whose
+dir mtime is over 30 days old is removed with `git worktree remove`
+(never --force), only with --apply and the delete flag. Skipped and
+logged: a dirty or untracked tree, a HEAD with commits no remote
+has, a locked worktree. Without the flag it only logs the plan.
 Symlinks are refused and never followed: the walk does not enter
 symlinked dirs, and every open/rename goes through dir fds opened
 with O_NOFOLLOW (lesson 720). The delete step runs before the move
@@ -301,9 +306,66 @@ def sweep(roots, apply):
                     os.close(sfd)
             except OSError as e:
                 log(apply, "skip", p, rule=r, reason=f"error: {e}")
+    worktrees(apply)
     print("janitor: " + (", ".join(f"{k} {v}" for k, v in
                                    sorted(COUNT.items())) or "nothing to do")
           + ("" if apply else " (dry run)"))
+
+
+def git_out(wt, *args):
+    r = subprocess.run(["git", "-C", wt] + list(args),
+                       capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout
+
+
+def worktrees(apply):
+    """Step 3: old .wt* worktrees of REPO via git worktree remove."""
+    rule = f"worktrees: .wt* unused > {MOVE_DAYS} d"
+    deletes_on = apply and os.path.exists(FLAG)
+    try:
+        rc, out = git_out(REPO, "worktree", "list", "--porcelain")
+    except (OSError, subprocess.SubprocessError):
+        return
+    if rc != 0:
+        return
+    for block in out.split("\n\n"):
+        lines = block.splitlines()
+        if not lines or not lines[0].startswith("worktree "):
+            continue
+        wt = lines[0][9:]
+        if (os.path.dirname(wt) != REPO
+                or not os.path.basename(wt).startswith(".wt")
+                or os.path.islink(wt) or not os.path.isdir(wt)):
+            continue
+        try:
+            if NOW - os.lstat(wt).st_mtime <= MOVE_DAYS * DAY:
+                continue
+            why = None
+            if any(x.startswith("locked") for x in lines):
+                why = "locked"
+            else:
+                rc, st = git_out(wt, "status", "--porcelain",
+                                 "--untracked-files=all")
+                rc2, un = git_out(wt, "rev-list", "HEAD", "--not",
+                                  "--remotes", "--max-count=1")
+                if rc != 0 or rc2 != 0:
+                    why = "git status failed"
+                elif st.strip():
+                    why = "uncommitted or untracked changes"
+                elif un.strip():
+                    why = "commits no remote has (unpushed)"
+        except (OSError, subprocess.SubprocessError) as e:
+            log(apply, "skip", wt, rule=rule, reason=f"error: {e}")
+            continue
+        if why:
+            log(apply, "skip", wt, rule=rule, reason=why)
+        elif not deletes_on:
+            log(apply, "skip" if apply else "worktree-remove", wt,
+                rule=rule, reason="deletes off (no --apply or no flag file)")
+        else:
+            rc, _ = git_out(REPO, "worktree", "remove", wt)
+            log(apply, "worktree-remove" if rc == 0 else "skip", wt,
+                rule=rule, reason="" if rc == 0 else "git refused removal")
 
 
 def restore(roots, path):
