@@ -154,5 +154,55 @@ for k in ("allow_pages", "net_allow"):
               for x in (bad, "http://x/?u=" + good)), prov[k])
 t("F3 server_url has no backslash", "\\" not in prov["server_url"],
   prov["server_url"])
+# 5 AuditLog refuses a used or symlinked dir (#3903)
+def refused(path):
+    try:
+        AuditLog(path, lambda line: None)
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+ad = os.path.join(T, "reuse")
+first = AuditLog(ad, lambda line: None)
+first.add("http://x/", "click", "ok", "shot text")
+with open(os.path.join(ad, "actions.jsonl"), "rb") as f:
+    b1 = f.read()
+with open(os.path.join(ad, "shots", "0001.txt"), "rb") as f:
+    b2 = f.read()
+m = refused(ad)
+with open(os.path.join(ad, "actions.jsonl"), "rb") as f:
+    a1 = f.read()
+with open(os.path.join(ad, "shots", "0001.txt"), "rb") as f:
+    a2 = f.read()
+t("L1 second AuditLog on a dir with a log raises ValueError naming it",
+  m is not None and ad in m, m)
+t("L2 the log and the shot keep their bytes", (a1, a2) == (b1, b2))
+ld = os.path.join(T, "logonly")
+os.makedirs(os.path.join(ld, "shots"))
+with open(os.path.join(ld, "actions.jsonl"), "w") as f:
+    f.write("x\n")
+m = refused(ld)
+t("L2b a dir with only a log (empty shots/) is refused",
+  m is not None and ld in m, m)
+sd = os.path.join(T, "shotsonly")
+os.makedirs(os.path.join(sd, "shots"))
+with open(os.path.join(sd, "shots", "0001.txt"), "w") as f:
+    f.write("x")
+m = refused(sd)
+t("L3 a dir whose shots/ holds a file is refused", m is not None and sd in m, m)
+real = os.path.join(T, "realdir")
+os.makedirs(real)
+ln = os.path.join(T, "linkdir")
+os.symlink(real, ln)
+m = refused(ln)
+t("L4 a symlinked dir is refused", m is not None and ln in m, m)
+nd = os.path.join(T, "newdir")
+AuditLog(nd, lambda line: None)
+t("L5 a new dir is made 0700", (os.stat(nd).st_mode & 0o777) == 0o700,
+  oct(os.stat(nd).st_mode))
+ed = os.path.join(T, "emptydir")
+os.makedirs(ed, mode=0o700)
+t("L6 an existing empty dir is accepted", refused(ed) is None)
 sys.exit(1 if fails else 0)
 PY
