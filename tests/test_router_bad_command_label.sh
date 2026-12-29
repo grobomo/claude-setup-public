@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings (OUT is read there)
 # #4102: the router's bad-command alarm (#4036) must file a card with labels
 # that exist. It used --label P0, a label the board repo never has, so gh
 # issue create failed and no card came. The fake gh here refuses an unknown
