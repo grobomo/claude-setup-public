@@ -15,7 +15,8 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 - `fake_console.py`: fake provider with a target and two decoys.
 - `sign_in.py` (#4040, phase 1 of #1199): types the credential file into the
   profile's sign-in form, clicks only its sign-in label, waits for the
-  customer's MFA approval (timeout stops). Not installed or called yet.
+  customer's MFA approval (timeout stops). Installed into the box code dir by
+  `install-console-runner.sh` (#4095); not called yet.
 - `run_survey.py` (#3454): one
   read-only survey session; refuses
   a wrong consent line (exit 2). Every audit line also goes to the
@@ -55,7 +56,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   nothing written) when any path it writes, or a parent, is a
   symlink. It also copies `run_survey.py` (#3454), `fake_console.py`,
   `pw_driver.py`, `log_sender.py` (#3475), `survey_summary.py`, `change_summary.py`,
-  `credential_intake.py`, `export_session.py` (#3686), `check_run_done.py` (#3832) (0644), `start-console-session.sh` (0755, #3592), `providers/`, `render-consent` and the consent profiles, so the
+  `credential_intake.py`, `export_session.py` (#3686), `check_run_done.py` (#3832), `sign_in.py` (#4095) (0644), `start-console-session.sh` (0755, #3592), `providers/`, `render-consent` and the consent profiles, so the
   installed copy can run a survey (#3465).
 - `uninstall-console-runner.sh` (#3531): root uninstall, the undo of
   `install-console-runner.sh`. Removes `/var/lib/console-runner`,

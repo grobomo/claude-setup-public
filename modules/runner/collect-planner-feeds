@@ -65,6 +65,10 @@ Sources, each one replaceable command (env, run without a shell):
             so does a key named in a subject of the newest 300
             commits of origin/main (PLANNER_FEED_MAINLOG_CMD, default
             git log origin/main -n 300 --format=%s): main built it.
+            A key once dropped by one of these three name checks gets
+            a "KEY title|why|main" line in PLANNER_STATE_DIR/
+            built-keys.txt and stays out of every later feed (#4113).
+            The Why key is the first word, less one trailing .,;:
             That command fails: one feed-error-mainlog row, the
             delegate rows stay.
             A key in the keys list of a row of PLANNER_STATE_DIR/
@@ -218,7 +222,7 @@ CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
 # Two forms (#4031): "Why: planner draft KEY" and
 # "Why: planner draft STEP N (KEY)". Groups: STEP form, plain form.
 WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
-                    r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))[ \t]*$",
+                    r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))",
                     re.I | re.M)
 WHY_S = 15             # all per-card Why reads together (#4031)
 WHY_ONE_S = 5          # one per-card read
@@ -226,7 +230,9 @@ BODYLESS = []          # card numbers whose cards-json row had no body
 
 
 def why_keys(text):
-    return [a.lower() or b.lower() for a, b in WHY_RE.findall(text or "")]
+    # First word after "planner draft", less one trailing . , ; : (#4113)
+    return [a.lower() or re.sub(r"[.,;:]$", "", b.lower())
+            for a, b in WHY_RE.findall(text or "")]
 
 
 def src_cards(_):
@@ -490,13 +496,47 @@ def src_ci(_):
     return out
 
 
+def planner_dir():
+    return (os.environ.get("PLANNER_STATE_DIR")
+            or os.path.expanduser("~/.local/state/planner-run"))
+
+
+BUILT = "built-keys.txt"   # "KEY SOURCE" lines: proven built (#4113)
+
+
+def built_keys():
+    """Keys a name check once dropped; they never come back (#4113)."""
+    try:
+        with open(os.path.join(planner_dir(), BUILT),
+                  encoding="utf-8", errors="replace") as f:
+            return {ln.split()[0] for ln in f if ln.split()}
+    except OSError:
+        return set()
+
+
+def note_built(found):
+    """Append KEY SOURCE lines (O_APPEND: one write per line)."""
+    if not found:
+        return
+    try:
+        os.makedirs(planner_dir(), exist_ok=True)
+        fd = os.open(os.path.join(planner_dir(), BUILT),
+                     os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            for k, why in found.items():
+                os.write(fd, ("%s %s\n" % (k, why)).encode())
+        finally:
+            os.close(fd)
+    except OSError as e:
+        print("built-keys: not saved (%s)" % e, file=sys.stderr)
+
+
 def posted_keys():
     """{key: [count, newest t]} of the posted rows of planner-ticks.jsonl,
     read from PLANNER_STATE_DIR (default ~/.local/state/planner-run)."""
     out = {}
     now = time.time()
-    pdir = (os.environ.get("PLANNER_STATE_DIR")
-            or os.path.expanduser("~/.local/state/planner-run"))
+    pdir = planner_dir()
     try:
         with open(os.path.join(pdir, "planner-ticks.jsonl"),
                   encoding="utf-8", errors="replace") as f:
@@ -578,6 +618,8 @@ def src_delegate(state):
                                 "delegate.jsonl")
             if d.get("priority") == "user":  # #3868: p0_step goes first
                 out[d["key"]]["priority"] = "user"
+    built = built_keys()
+    out = {k: r for k, r in out.items() if k not in built}
     posted = posted_keys()
     try:
         hold = float(os.environ.get("PLANNER_POSTED_HOLD_S", "3600"))
@@ -654,12 +696,24 @@ def collect(state, now):
     if wanted and BODYLESS:
         lookup_why(state, wanted)
 
+    def built_by(r):  # source word of the name check that drops it
+        k = dkey(r)
+        if r["kind"] not in DELEGATE_KINDS:
+            return None
+        if named(k, CARD_TITLES):
+            return "title"
+        if k.lower() in CARD_WHY:
+            return "why"
+        return "main" if named(k, subjects) else None
+
+    found = {}
+    for r in rows:
+        w = built_by(r)
+        if w:
+            found.setdefault(dkey(r), w)
+    note_built(found)
     return [r for r in rows if r["kind"] == "feed-error"
-            or not named(r["key"], titles)
-            and not (r["kind"] in DELEGATE_KINDS
-                     and (named(dkey(r), CARD_TITLES)
-                          or dkey(r).lower() in CARD_WHY
-                          or named(dkey(r), subjects)))]
+            or not named(r["key"], titles) and not built_by(r)]
 
 
 def lookup_why(state, wanted):

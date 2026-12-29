@@ -512,6 +512,73 @@ def render(items, p0, how=True):
     return "\n".join(out).rstrip() + "\n"
 
 
+QUOTE_REF = re.compile(
+    r'(?<![\w./-])([\w./-]+):(\d+) says: "([^"]*)"(?: \(evidence \d+\))?')
+
+
+def repo_line(path, n):
+    """#4122: line N (1-based) of repo file PATH, or None."""
+    full = os.path.realpath(os.path.join(REPO, path))
+    if os.path.commonpath([full, os.path.realpath(REPO)]) \
+            != os.path.realpath(REPO) or not os.path.isfile(full):
+        return None
+    with open(full, encoding="utf-8", errors="replace") as f:
+        for i, l in enumerate(f, 1):
+            if i == int(n):
+                return l
+    return None
+
+
+def quote_refs(text):
+    """#4122 (part of #1728): the distinct PATH:LINE refs of 'PATH:LINE
+    says: "QUOTE"' in TEXT whose QUOTE (spaces collapsed) is 20+ chars
+    and on that line of the repo file, in order of first use. A ref
+    that fails gets one log line and no entry."""
+    out = []
+    for m in QUOTE_REF.finditer(text):
+        ref = f"{m.group(1)}:{m.group(2)}"
+        q = " ".join(m.group(3).split())
+        line = repo_line(m.group(1), m.group(2))
+        if len(q) >= 20 and line is not None \
+                and q in " ".join(line.split()):
+            if ref not in out:
+                out.append(ref)
+        else:
+            print(f"quote not on its line, no evidence entry: {ref}")
+    return out
+
+
+def tag_quotes(text, base, refs):
+    """#4122: write (evidence N) after the closing quote of each ref in
+    REFS (from quote_refs); N counts from BASE+1. An old tag there is
+    replaced; a ref not in REFS loses its tag."""
+
+    def sub(m):
+        ref = f"{m.group(1)}:{m.group(2)}"
+        if ref not in refs:
+            return m.group(0).split(" (evidence")[0]
+        return (f'{m.group(1)}:{m.group(2)} says: "{m.group(3)}"'
+                f" (evidence {base + refs.index(ref) + 1})")
+    return QUOTE_REF.sub(sub, text)
+
+
+def with_evidence(starved_line, text, feed_path=""):
+    """#4122: TEXT with its quoted repo lines tagged, then the
+    Evidence part: the kept file, the How-to-read line if the text
+    has its tag, then one PATH:LINE entry per quoted ref."""
+    # #4123: a revised or reposted body already carries quote tags;
+    # strip them first so only the How-to-read tag counts as base
+    text = QUOTE_REF.sub(
+        lambda m: f'{m.group(1)}:{m.group(2)} says: "{m.group(3)}"', text)
+    base = 2 if "(evidence 2)" in text else 1
+    refs = quote_refs(text)
+    part = evidence_part(starved_line, text, feed_path)
+    text = tag_quotes(text, base, refs)
+    if part:
+        part += "".join(f"{base + i + 1}. {r}\n" for i, r in enumerate(refs))
+    return text + part
+
+
 def evidence_part(starved_line, text, feed_path=""):
     """#2758, lesson 2089: the claim gate (#1607) wants an 'Evidence:'
     part. Keep the tick's starved line and the plan lines in one file
@@ -844,14 +911,17 @@ def read_tick_rows(state_dir):
 
 def cap_ask(n_ask, state_dir):
     """#4039: items to ask for so a draft ends well before
-    DRAFT_TIMEOUT_S. (1) p90 seconds per posted item (newest
-    CHAIN_FLOOR_ROWS posted rows, at least CHAIN_FLOOR_MIN_ROWS) times
+    DRAFT_TIMEOUT_S. (1) p90 seconds per item (draft_s / keys, newest
+    CHAIN_FLOOR_ROWS rows, at least CHAIN_FLOOR_MIN_ROWS) times
     the ask stays under ASK_BUDGET of the timeout. (2) After a draft
     timeout, at most half of that tick's ask. Never below 1 item."""
     rows = read_tick_rows(state_dir)
     n = n_ask
-    per = [r["item_s"] for r in rows if r.get("result") == "posted"
-           and isinstance(r.get("item_s"), (int, float))]
+    # #4120: s per item = draft_s / len(keys), any result (rows older
+    # than #4039 have no item_s; a cut draft still cost its time)
+    per = [r["draft_s"] / len(r["keys"]) for r in rows
+           if isinstance(r.get("draft_s"), (int, float))
+           and isinstance(r.get("keys"), list) and r["keys"]]
     per = sorted(per[-CHAIN_FLOOR_ROWS:])
     if len(per) >= CHAIN_FLOOR_MIN_ROWS and p90(per) > 0:
         n = min(n, int(ASK_BUDGET * DRAFT_TIMEOUT_S / p90(per)))
@@ -1115,7 +1185,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     res["adopted"] = [it["adopt"] for it in items if it.get("adopt")]
     text = render(items, p0)
     if not dry:
-        text += evidence_part(starved_line, text, feed)
+        text = with_evidence(starved_line, text, feed)
     if has_private_data(text):
         # #3963: scan per item; drop only the items whose lines hit
         hit = [i for i, it in enumerate(items)
@@ -1124,7 +1194,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
         if hit and keep:
             text = render(keep, p0)
             if not dry:
-                text += evidence_part(starved_line, text, feed)
+                text = with_evidence(starved_line, text, feed)
         if not hit or not keep or has_private_data(text):
             res.update(result="pii", why=res["why"] + "scanner hit; not posted")
             print("pii: scanner hit, nothing posted")
@@ -1167,7 +1237,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
         else:
             print(f"gate refused {len(refused)} line(s); one revise call")
             body = revise(text.split("\nEvidence:\n")[0], refused)
-        text2 = body.rstrip() + "\n" + evidence_part(starved_line, body, feed)
+        text2 = with_evidence(starved_line, body.rstrip() + "\n", feed)
         if has_private_data(text2):
             res.update(result="pii", why=res["why"] + "revised: scanner hit")
             print("pii: scanner hit on the revised draft, nothing posted")
@@ -1205,8 +1275,8 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                     res["why"] += ("dropped refused "
                                    + ", ".join(map(str, drop)) + "; ")
                 body = render(items, p0, how)
-                text2 = body.rstrip() + "\n" + evidence_part(
-                    starved_line, body, feed)
+                text2 = with_evidence(starved_line, body.rstrip() + "\n",
+                                      feed)
                 draft = os.path.join(state_dir, "planner-last-draft-3.md")
                 write_atomic(draft, text2)
                 code, err = post_file(p0, draft)

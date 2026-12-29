@@ -93,17 +93,26 @@ def problem(prof):
         if err:
             return err
     if "sign_in" in prof:
-        return sign_in_problem(prof["sign_in"])
+        return sign_in_problem(prof["sign_in"], prof["net_allow"])
     return None
 
 
-def sign_in_problem(s):
+def sign_in_problem(s, net_allow):
     """Optional sign_in block (#4021, plan console-session-sign-in)."""
     if not isinstance(s, dict):
         return "sign_in must be an object"
     for k in ("user_field", "password_field", "label"):
         if not isinstance(s.get(k), str) or not s[k]:
             return "sign_in has no %s (non-empty string)" % k
+    pg = s.get("page")
+    if not isinstance(pg, str) or "{base}" not in pg:
+        return "sign_in has no page (a string holding {base})"
+    try:
+        url = fill(pg)
+    except (KeyError, IndexError, ValueError) as e:
+        return "sign_in page cannot be filled (%s)" % e
+    if not any(re.fullmatch(fill(x), url) for x in net_allow):
+        return "sign_in page matches no net_allow entry: " + pg
     if s["user_field"] == s["password_field"]:
         return "sign_in user_field and password_field must differ"
     d = s.get("deny_labels")
@@ -116,7 +125,7 @@ def sign_in_problem(s):
     if type(m) is not int or not 1 <= m <= 900:
         return "sign_in mfa_wait_s must be an integer from 1 to 900"
     for k in s:
-        if k not in ("user_field", "password_field", "label",
+        if k not in ("page", "user_field", "password_field", "label",
                      "deny_labels", "mfa_wait_s"):
             return "sign_in has an unknown key: " + k
     return None

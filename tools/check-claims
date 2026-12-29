@@ -327,6 +327,37 @@ def prepass(text):
     return "\n".join(keep), n
 
 
+def tagged_entry(quote, text):
+    """#4084: the N of the "(evidence N)" tag on the reply line(s) holding
+    QUOTE -> N, or None if no such line has a tag. Two lines with
+    different tags -> raise Refuse (ambiguous). #4114: on a line with
+    several tags, the tag right after the quote counts (the text
+    between the previous tag and this one holds the quote); no tag
+    after it -> raise Refuse."""
+    q, tags = norm(quote), set()
+    for l in text.splitlines():
+        if not (q and q in norm(l)):
+            continue
+        ts = list(PRE_TAG.finditer(l))
+        if len(ts) == 1:
+            tags.add(int(ts[0].group(1)))
+        elif ts:
+            start, hit = 0, None
+            for t in ts:
+                if q in norm(l[start:t.start()]):
+                    hit = int(t.group(1))
+                    break
+                start = t.end()
+            if hit is None:
+                raise Refuse("no evidence tag after the quote: %s"
+                             % quote.strip())
+            tags.add(hit)
+    if len(tags) > 1:
+        raise Refuse("quote tagged with different evidence entries: %s"
+                     % quote.strip())
+    return tags.pop() if tags else None
+
+
 def public_host(host):
     """True if every address HOST resolves to is public."""
     try:
@@ -550,8 +581,16 @@ def check(text):
         return ["%d claims, the limit is %d: split the reply"
                 % (len(pairs), MAX_CLAIMS)], len(pairs), False
     reasons, unchecked = [], False
+    entries = evidence_entries(text)
     for claim, entry, quote in pairs:
         qc = '"%s" %s' % (quote.strip(), claim)  # #3745: quote, then claim
+        try:  # #4084: a tag names the entry; the model's pick is not used
+            i = tagged_entry(quote, text)
+        except Refuse as e:
+            reasons.append("%s: %s" % (qc, e))
+            continue
+        if i is not None and 1 <= i <= len(entries):
+            entry = entries[i - 1]  # a tag with no such entry: model's pick
         if not entry:
             reasons.append("no evidence entry: %s" % qc)
             continue

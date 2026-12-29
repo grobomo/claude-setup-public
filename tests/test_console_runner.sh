@@ -147,8 +147,11 @@ with open(os.path.join(sys.argv[1], "providers", "fake-console.json")) as f:
 good = "http://127.0.0.1:8080/servers/srv-1"
 bad = "http://127X0.0.1:8080/servers/srv-1"
 for k in ("allow_pages", "net_allow"):
+    # net_allow also holds the sign-in page (#4096): F1 tests the
+    # server entries only
+    ents = [p for p in prov[k] if "/servers/" in p]
     t("F1 " + k + " fullmatches the page",
-      all(re.fullmatch(p, good) for p in prov[k]), prov[k])
+      bool(ents) and all(re.fullmatch(p, good) for p in ents), ents)
     t("F2 " + k + " refuses a dot-wildcard host and a longer URL",
       not any(re.fullmatch(p, x) for p in prov[k]
               for x in (bad, "http://x/?u=" + good)), prov[k])

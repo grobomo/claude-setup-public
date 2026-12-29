@@ -3,6 +3,7 @@ part of #1728). Run: python3 -I tests/runner/test_planner_evidence_part.py
 The Evidence entry must be only the kept path: a trailing note reads as
 more entries and the claim gate (#1607) refuses the post."""
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -91,6 +92,103 @@ class HowQuote(unittest.TestCase):
         q = self.mod.quotes_how
         self.assertFalse(q('"Plan: no p0-of-1 card is startable" unproven'))
         self.assertFalse(q("you do need a reply"))
+
+
+CC = os.path.join(REPO, "tools", "check-claims")
+FAKE = r"""
+import json, re, sys
+s = sys.stdin.read()
+if "list the factual claims" in s:
+    out = []
+    for l in s.splitlines():
+        for m in re.finditer(r'"[^"]{20,}"', l):
+            if " says: " in l:
+                out.append({"claim": "c", "quote": m.group(0), "evidence": ""})
+    print(json.dumps({"claims": out}))
+else:
+    print(json.dumps({"verdict": "no"}))
+"""
+
+
+class QuoteEntries(unittest.TestCase):
+    """#4122 (part of #1728): 'PATH:LINE says: "QUOTE"' gets its own
+    Evidence entry and a tag, so the gate needs no model pick."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        os.environ["STATE_DIR"] = self.d.name
+        self.mod = SourceFileLoader("spr5", START).load_module()
+        rel = "tools/README.md"
+        with open(os.path.join(REPO, rel), encoding="utf-8") as f:
+            for n, l in enumerate(f, 1):
+                if len(l.strip()) >= 30 and '"' not in l:
+                    self.ref, self.q = f"{rel}:{n}", " ".join(l.split())
+                    break
+        with open(os.path.join(self.d.name, "fake.py"), "w") as f:
+            f.write(FAKE)
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def post(self, ref, quote):
+        it = {"step": "S1", "title": "t", "files": ["a"], "problem": "p",
+              "found": f'{ref} says: "{quote}"', "approach": "a",
+              "accept": "x"}
+        text = self.mod.render([it], 1)
+        return self.mod.with_evidence("starved: 0", text)
+
+    def run_gate(self, post):
+        pf = os.path.join(self.d.name, "post.md")
+        with open(pf, "w") as f:
+            f.write(post)
+        env = dict(os.environ, PAIN_CMD="true",
+                   CHECK_CLAIMS_STATE=os.path.join(self.d.name, "st"),
+                   CHECK_CLAIMS_TIMEOUT="10",
+                   CHECK_CLAIMS_MODEL="python3 -I " + os.path.join(
+                       self.d.name, "fake.py"))
+        return subprocess.run(["python3", "-I", CC, pf], env=env,
+                              capture_output=True, text=True)
+
+    def test_1_found_quote_gets_entry_and_passes(self):
+        post = self.post(self.ref, self.q)
+        self.assertIn(f'"{self.q}" (evidence 2)', post)
+        self.assertTrue(post.rstrip().endswith("2. " + self.ref))
+        r = self.run_gate(post)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
+    def test_2_quote_not_on_line_adds_nothing(self):
+        other = self.ref.rsplit(":", 1)[0] + ":1"
+        post = self.post(other, self.q)
+        self.assertNotIn("(evidence 2)", post)
+        self.assertEqual(post.split("Evidence:")[1].count("\n"), 2)
+
+    def test_3_short_quote_adds_nothing(self):
+        self.assertEqual(self.mod.quote_refs(
+            f'{self.ref} says: "{self.q[:10]}"'), [])
+
+    def test_4_two_quotes_same_line_one_entry(self):
+        t = (f'{self.ref} says: "{self.q}" and {self.ref} says: '
+             f'"{self.q}"')
+        self.assertEqual(self.mod.quote_refs(t), [self.ref])
+        self.assertEqual(self.mod.tag_quotes(t, 1, [self.ref]).count(
+            "(evidence 2)"), 2)
+
+    def test_5_retag_is_idempotent(self):
+        t = f'{self.ref} says: "{self.q}"'
+        once = self.mod.tag_quotes(t, 1, [self.ref])
+        self.assertEqual(self.mod.tag_quotes(once, 1, [self.ref]), once)
+
+    def test_6_tagged_body_keeps_entry_2(self):
+        """#4123: the revise path passes a body already tagged."""
+        first = self.post(self.ref, self.q)
+        body = first.split("\nEvidence:")[0] + "\n"
+        self.assertIn("(evidence 2)", body)
+        again = self.mod.with_evidence("starved: 0", body)
+        self.assertIn(f'"{self.q}" (evidence 2)', again)
+        self.assertNotIn("(evidence 3)", again)
+        self.assertTrue(again.rstrip().endswith("2. " + self.ref))
+        r = self.run_gate(again)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
 
 if __name__ == "__main__":

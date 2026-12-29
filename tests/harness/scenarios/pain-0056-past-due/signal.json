@@ -1,0 +1,8 @@
+{
+ "source": "rca.0056",
+ "kind": "past_due",
+ "severity": 2,
+ "subject": "PR merge",
+ "text": "7 worker rebase runs in 6.3 h only re-added pain rows: every RCA PR appends to the same last rows of three tables",
+ "evidence": "wiki/rca 0056: 7 worker rebase runs in 6.3 h only re-added pain rows: every RCA PR appends to the same last rows of three tables"
+}
