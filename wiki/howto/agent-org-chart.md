@@ -859,6 +859,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### retest-refused-done (clock job)
+- Does: every minute (fast lane), re-runs the check of a refused DONE ALREADY on a "P1 health: NAME failing" card once; passes go to verify, fails and missing checks go back to worker-ok with a note ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); a note on the card and a retested row in worker-flags.jsonl
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### follow-hub-events-to-master-log (clock job)
 - Does: every 2 min (fast lane) copies new hub events into the master log (tools/follow-hub-events-to-master-log; cursor keeps each event once). flock -n ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 2 tick(s)); a 10 s launcher where it starts a transient unit
