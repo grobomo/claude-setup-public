@@ -301,10 +301,14 @@ def say_part(d, day, target, key, sections, st, runner):
         # inside the claim_gate "- check-claims refused: ..." line.
         doubted = " ".join(x for x in r.stderr.splitlines()
                            if DOUBT.search(x))
+        # #3643: "drop the words after A (found 'B')" names the bad
+        # entry B; A is only the entry before it. With a "found", drop
+        # B alone.
+        found = re.findall(r"found '([^']+)'", r.stderr)
         keep_lines, dropped = [], []
         for ln in open(path, encoding="utf-8").readlines():
             m = re.match(r"\d+\. (\S+)$", ln.strip())
-            if (m and m.group(1) in r.stderr
+            if (m and m.group(1) in (found or r.stderr)
                     and m.group(1) not in doubted):
                 dropped.append(ln.strip())
             else:
