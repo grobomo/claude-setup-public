@@ -22,7 +22,9 @@ Always use the wrapper, never reddit-reader's scripts directly:
 SUBREDDIT must be a real subreddit (for example sysadmin, devops, selfhosted). `search all ...` is refused with exit 2 and sends no request: the reader puts subreddit:NAME in every search, so r/all finds nothing (#3047).
 
 Rules:
-- Minimize live requests: search once, then open the 2 or 3 most relevant threads with `post URL` at the reader defaults (no --depth or --limit). Build the findings mainly from the comments, not the titles: give each point with its comment score, and say how many threads and comments you read.
+- Step 1, find where to look: run a web search (WebSearch) with the word "reddit" plus the topic, for example `reddit TOPIC`. Note which subreddits and thread URLs appear. The search engine rarely returns Reddit pages (even with site:reddit.com), so if none appear, pick 3 to 5 plausible subreddits yourself and say so.
+- Step 2, search those subreddits with the wrapper, one `search` per subreddit.
+- Step 3: minimize live requests. Open the 2 or 3 best threads with `post URL --limit 10` (top 10 top-level comments; the default depth shows replies; read up to 50 replies under each). Build the findings mainly from the comments, not the titles: give each point with its comment score, and say how many threads and comments you read.
 - If the wrapper says STOPPED (blocked or rate limited): stop and tell the user. No retry, no other access method.
 - Interactive sessions only. Unattended runs: use
   modules/agent-firewall/summarize-reddit-quarantined (decision 0033).
