@@ -35,7 +35,7 @@ echo "gh $*" >>"$FAKE_LOG"
 case "$*" in
   "pr diff"*) if [ -n "${BIGDIFF:-}" ]; then echo "diff --git a/one b/one"; head -c 90000 /dev/zero | tr '\0' x; else echo "diff --git a/a.txt b/a.txt"; fi ;;
   "pr view"*"--json state,headRefOid,mergedAt,closedAt") v=CUR_$3; case " ${MERGED:-} " in *" $3 "*) echo '{"state":"MERGED","headRefOid":"zz","mergedAt":"'"$(date -u -d "@$(( $(date +%s) - ${MERGED_AGO:-7200} ))" +%FT%TZ)"'"}' ;; *) echo "{\"state\":\"OPEN\",\"headRefOid\":\"${!v:-}\"}" ;; esac ;;
-  "pr view"*"--json state,"*) echo "${PRSTATE:-{\"state\":\"OPEN\",\"comments\":[]\}}" ;;
+  "pr view"*"--json state,"*) v=PRSTATE_$3; echo "${!v:-${PRSTATE:-{\"state\":\"OPEN\",\"comments\":[]\}}}" ;;
   "pr view"*) echo '{"title":"t","body":"b","headRefName":"x","commits":[{"oid":"abcdef123","messageHeadline":"c1"}],"files":[{"path":"one"},{"path":"two"}],"statusCheckRollup":[{"name":"tests","conclusion":"'"${CIC:-SUCCESS}"'"}]}' ;;
 esac
 EOF2
@@ -138,6 +138,29 @@ PRSTATE='{"state":"OPEN","headRefOid":"aaaaaaa1","comments":[{"body":"[auto-revi
 t "learning: send-back comment: final changes" 'grep -q "\"final\": \"changes\"" "$A/verdicts.jsonl"'
 reset; item 5 aaaaaaa1; go; PRSTATE='{"state":"MERGED","headRefOid":"aaaaaaa1","comments":[]}' go
 t "learning: merged: final merged" 'grep -q "\"final\": \"merged\"" "$A/verdicts.jsonl"'
+# --- #4041: the manager's real verdicts, not "superseded" ---
+# approve-pr writes pr-N-HEAD12.ok, first line "manager-ok #N HEAD40"
+# (its docstring); a send-back is the route-prs marker; then a close.
+reset; item 5 aaaaaaa1; item 6 bbbbbbb2; item 7 ccccccc3; go
+echo "manager-ok #5 aaaaaaa1" >"$T/rev/pr-5-aaaaaaa1.ok"
+export PRSTATE_6='{"state":"OPEN","headRefOid":"fixed999","comments":[{"createdAt":"2026-12-29T10:00:00Z","body":"[L4 claude] Review: fix x\n<!-- manager: changes -->"}],"reviews":[]}'
+export PRSTATE_7='{"state":"CLOSED","headRefOid":"ccccccc3","comments":[]}'
+go
+vrow() { python3 -I -c 'import json,sys
+r=[json.loads(x) for x in open(sys.argv[1])]
+print(" ".join("%s:%s:%s" % (x["pr"],x["head"],x["final"]) for x in sorted(r,key=lambda x:x["pr"])))' "$A/verdicts.jsonl"; }
+t "verdicts: approve-pr ok, send-back changes, close; head SHAs" '[ "$(vrow)" = "5:aaaaaaa1:ok 6:bbbbbbb2:changes 7:ccccccc3:close" ]'
+t "verdicts: none superseded, each reason names the head" '! grep -q superseded "$A/verdicts.jsonl" && [ "$(grep -c "head aaaaaaa1\|head bbbbbbb2\|head ccccccc3" "$A/verdicts.jsonl")" = 3 ]'
+unset PRSTATE_6 PRSTATE_7
+reset; item 5 aaaaaaa1; go
+PRSTATE='{"state":"OPEN","headRefOid":"zz9","comments":[{"createdAt":"1970-01-01T00:00:00Z","body":"<!-- manager: changes -->"}]}' go
+t "send-back older than the queued head: head moved, superseded" 'grep -q "\"final\": \"superseded\"" "$A/verdicts.jsonl"'
+reset; item 5 aaaaaaa1; go
+PRSTATE='{"state":"OPEN","headRefOid":"zz9","comments":[],"reviews":[{"submittedAt":"2026-12-29T10:00:00Z","body":"[claude] Review: changes, see x"}]}' go
+t "send-back as a PR review: final changes" 'grep -q "\"final\": \"changes\"" "$A/verdicts.jsonl"'
+reset; item 5 aaaaaaa1; go
+PRSTATE='{"state":"OPEN","headRefOid":"zz9","comments":[{"createdAt":"2026-12-29T10:00:00Z","body":"Fixed: <!-- manager: changes -->"}]}' go
+t "worker reply starting Fixed is no send-back" 'grep -q "\"final\": \"superseded\"" "$A/verdicts.jsonl"'
 reset; item 5 aaaaaaa1; echo 'not json' >"$T/bad"; export FAKE_OUT=$T/bad; export GIT=/nonexistent; go
 t "checkout fails: not marked done, retried" 'done_n 0 && grep -q "could not prepare" <<<"$out"'
 export GIT=$T/bin/git

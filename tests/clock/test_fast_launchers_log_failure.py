@@ -7,7 +7,7 @@ import glob, os, shutil, subprocess, tempfile, unittest
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 FAST = os.path.join(ROOT, "modules", "clock", "user-jobs-fast.d")
 HELPER = os.path.join(ROOT, "modules", "clock", "log-detached-result")
-NAMES = ["claude-flow", "claude-route-now", "deadline-tick", "pain-restarts",
+NAMES = ["brief-manager-pr", "claude-flow", "claude-route-now", "deadline-tick", "pain-restarts",
          "run-health-checks", "run-master-log-rules", "secretary", "task-line-writer"]
 
 FAKE_RUN = """#!/bin/bash

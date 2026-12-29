@@ -20,7 +20,7 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 4. Output JSON validated (ASCII, no @, no foreign URL, no secret or home-path shape, caps). Bad: one retry, then a "no brief" item.
 5. Live only: secretary item kind `brief` (text built here from validated fields, `fw.scan` flag -> "SUSPECT", free text dropped) and marker `briefed/pr-N-HEAD12` (holds the item id; a new head closes the old item).
 6. Red CI: flake line from `tools/find-ci-flake`.
-7. Learning: each run polls briefed heads (`.ok` file, a PR comment starting "[auto-review] changes", merged/closed) and appends `{pr, head, draft, final, reason, minutes}` to `verdicts.jsonl`. `minutes` since the inbox line is the baseline. Overruled drafts (last 10, scrubbed) go into the next prompt as data.
+7. Learning: each run polls briefed heads and appends `{pr, head, draft, final, reason, minutes}` to `verdicts.jsonl` (#4041). `final` is the manager's verdict: `ok` (tools/approve-pr wrote `pr-N-HEAD12.ok` for this head), `changes` (a send-back posted after the head was queued: a "<!-- manager: changes -->" line or a "[claude] Review: changes", "[L4 claude] Review: changes" or "[auto-review] changes" start, comment or review, same forms as tools/route-prs), `close` (closed unmerged; rows before #4041 say `closed`), `merged` (merged with neither), `superseded` (the head moved with no verdict). `minutes` since the inbox line is the baseline. Overruled drafts (last 10, scrubbed) go into the next prompt as data.
 
 ## Hub shadow (#3073)
 
@@ -39,7 +39,7 @@ Each head the daily cap leaves undrafted gets one line `{"pr": N, "head": SHA, "
 
 ## Files
 
-- `brief-manager-pr`: the agent script (run by the clock user job `modules/clock/user-jobs.d/brief-manager-pr` under flock; dry run until `briefing-on` exists).
+- `brief-manager-pr`: the agent script (run by the fast-lane launcher `modules/clock/user-jobs-fast.d/brief-manager-pr` (every 5 min, a transient unit under flock, #4073); dry run until `briefing-on` exists).
 - Master log (#2971): the script writes `review-agent.briefed` (level 1) per posted brief and `review-agent.failed` (level 2) per failure, subject = PR number, via `tools/master-log`; best effort. Test: `tests/test_review_agent_master_log.sh`.
 - `tests/`: the test, `tests/test_brief_manager_pr.sh`.
 - `README.md`: this page.

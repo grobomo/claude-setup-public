@@ -30,6 +30,10 @@ stderr and exit code, nothing buffered.
   is held until the block ends; it is dropped only if it mentions
   "gh event listen", else written out as it was. Held text is written at
   EOF. GH_SHIM_NO_FILTER=1 turns the filter off.
+- Write guard (RCA 0040, #4080): gh_limit.guard_refusal refuses a write
+  verb (exit 78, one stderr line, a guard.tsv row) when HOME, STATE_DIR or
+  XDG_STATE_HOME is under /tmp, /var/tmp or $TMPDIR and the gh to run is
+  not itself under one (a test's fake). No env var turns it off.
 - Logging never breaks a call: any error in it is ignored.
 """
 import os
@@ -164,6 +168,13 @@ def main():
         print("gh shim: no real gh found on PATH (set GH_REAL)", file=sys.stderr)
         return 127
     args = sys.argv[1:]
+    # RCA 0040 (#4080): no writes to the real gh from a temp HOME/state dir.
+    # Before the stacked-shim exec, so every copy checks.
+    gl = _limit()
+    g = gl.guard_refusal(args, gh, caller()) if gl else ""
+    if g:
+        print(g, file=sys.stderr)
+        return gl.RC_GUARD
     # #1613: a shim reached from another shim only runs gh (one log row).
     if os.environ.get("GH_SHIM_ACTIVE"):
         os.execv(gh, [gh] + args)

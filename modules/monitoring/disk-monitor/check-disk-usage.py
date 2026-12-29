@@ -71,6 +71,16 @@ old level above 0), one resource.disk_cleared line at level 1 follows
 (#4027); none when the old level was already 0. Best effort: a missing
 or failing master-log changes nothing. Env MASTER_LOG_CMD replaces the command (tests).
 
+Deleted-but-open files (#4074, part of #3765): space is not freed
+while a process holds a deleted file open (2026-12-27: 12 GB came
+back with no file deleted, when a stray process was stopped). At or
+above --warn the journal line and the card body add the top 5 holders:
+"held deleted: 1.2G pid 42 python3 /tmp/x". The scan reads
+PROC_ROOT/*/fd links ending in " (deleted)" (no lsof), sums the size
+of each fd per pid with os.stat, and skips pids it cannot read.
+Read-only: stopping a process stays a manager step (the text says
+so). Env PROC_ROOT (default /proc) points tests at a fake tree.
+
 Env (tests): DISK_NOW (epoch seconds), DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
 "du -xk -d 2"), DISK_CARD_CMD (default "ROOT/tools/board add Queued").
 Exit: 0 ok (also when a card could not be posted: the line says so),
@@ -346,15 +356,71 @@ def log_archive_size(logdir=None):
     return f"{total / 1073741824:.1f}G"
 
 
+def deleted_holders(n=5):
+    """Top n (bytes, pid, command, path) of deleted files that
+    processes still hold open, largest first (#4074). Reads
+    PROC_ROOT/PID/fd/* links ending in " (deleted)"; unreadable pids
+    and fds are skipped. Same inode via two fds counts once."""
+    root = os.environ.get("PROC_ROOT") or "/proc"
+    rows = []
+    try:
+        pids = [d for d in os.listdir(root) if d.isdigit()]
+    except OSError:
+        return []
+    for pid in pids:
+        fdir = os.path.join(root, pid, "fd")
+        total, path, big, seen = 0, "", -1, set()
+        try:
+            fds = os.listdir(fdir)
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                target = os.readlink(os.path.join(fdir, fd))
+                if not target.endswith(" (deleted)"):
+                    continue
+                st = os.stat(os.path.join(fdir, fd))
+            except OSError:
+                continue
+            if (st.st_dev, st.st_ino) in seen:
+                continue
+            seen.add((st.st_dev, st.st_ino))
+            if st.st_size > big:
+                big, path = st.st_size, target[:-len(" (deleted)")]
+            total += st.st_size
+        if not seen:
+            continue
+        try:
+            with open(os.path.join(root, pid, "comm")) as f:
+                comm = f.read().strip() or "?"
+        except OSError:
+            comm = "?"
+        rows.append((total, int(pid), comm, mask(path)))
+    rows.sort(reverse=True)
+    return rows[:n]
+
+
+def holders_text(rows):
+    """"" for no holders, else one line naming them (#4074)."""
+    if not rows:
+        return ""
+    return ("held deleted: " + "; ".join(
+        f"{b / 1073741824:.1f}G pid {p} {c} {f}"
+        for b, p, c, f in rows) +
+        " (a manager step: stop that process to free the space)")
+
+
 def post_card(level, pct, args, trend):
     title = f"{NAMES[level]}Disk at {pct}%"
+    held = holders_text(deleted_holders())
     body = (f"`{args.path}` is {pct}% full (card at {args.warn}%, urgent "
             f"at {args.urgent}%, critical at {args.critical}%).\n"
             f"Trend: {trend}.\n\n"
             "Biggest readable dirs:\n\n" +
             "".join(f"    {r}\n" for r in top_dirs(args.path)) +
             f"\nLog archives (*.xz): {log_archive_size()} "
-            "(90-day budget about 2.9G).\n"
+            "(90-day budget about 2.9G).\n" +
+            (f"\n{held}\n" if held else "") +
             "\nPlan: wiki/plans/disk-under-70.md. Opened by "
             "check-disk-usage.py (#720); no new card until it is above "
             f"the next level, or after it drops below {args.rearm}%.")
@@ -472,6 +538,9 @@ def main():
                    "cleaned": cleaned, "scanned": scanned,
                    "full_card": full_card}, f)
     os.replace(tmp, a.state)
+    held = holders_text(deleted_holders()) if pct >= a.warn else ""
+    if held:
+        extra += ", " + held
     print(f"disk {a.path} {pct}% level {old}->{new} ({note}) "
           f"{trend}, xz {log_archive_size()}{extra}{full}")
 

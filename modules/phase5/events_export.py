@@ -118,6 +118,13 @@ HUB_MAPPED = ("task_ready", "task_started", "lease_start", "lease_end", "pain_op
 # owner for its kind (as modules/pain/storm.py). A case not in the list has
 # no owner and day_verdict skips it (#3303). Lease events use the agent as slot.
 UNSOURCED = ("verdict_ok", "merged", "watchdog_restart")
+# Manager-wait meter (#4067, RCA 0037, next to user_wait, decision 0181):
+# the system waiting on the manager. data.item names what waits (a PR,
+# flag or item); manager_done with the same item closes it. Today they
+# come in as journal entries (task phase5-events, from_journal); readers
+# of review labels, merge-sweep alerts and flags are follow-ups.
+# modules/pain/detect-manager-wait reads them.
+MANAGER_TYPES = ("manager_wait", "manager_done")
 PAIRS = ("replies", "review", "builds")
 
 
