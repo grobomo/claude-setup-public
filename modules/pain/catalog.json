@@ -78,6 +78,7 @@
   "0032": {"kind": "past_due", "fixes_cause": "n"},
   "0033": {"kind": "session_overrun", "fixes_cause": "n"},
   "0034": {"kind": "session_overrun", "fixes_cause": "y"},
-  "0035": {"kind": "session_overrun", "fixes_cause": "n"}
+  "0035": {"kind": "session_overrun", "fixes_cause": "n"},
+  "0036": {"kind": "session_overrun", "fixes_cause": "n"}
  }
 }
