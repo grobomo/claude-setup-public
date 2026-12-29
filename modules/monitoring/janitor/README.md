@@ -9,10 +9,15 @@ What it does, per root in `janitor-roots.conf` (the only dirs it may touch):
 3. Symlinks and anything under a symlinked dir are refused; `.git` dirs are never entered.
 4. Every move, skip, restore and delete: one JSON line in `~/.local/state/claude-setup/janitor/log.jsonl` (time, action, path, size, sha256, rule, backup_ref, reason).
 
+5. Worktrees (#4068): a `.wt*` dir directly under the repo, unused over 30 days, goes through `git worktree remove` (no --force). Skipped and logged: uncommitted or untracked changes, commits no remote has, a locked worktree. Like deletes, the removal needs `--apply` and the delete flag; otherwise only the plan is logged.
+
+## Scratch stays separate
+Claude session scratch (`clean-claude-scratch.py`, run by `run-cleanups.sh`) is not taken over: it deletes `/tmp/claude-UID` session dirs after a live-session check, and gzips transcripts and trims the pip cache. The janitor moves files on one filesystem and deletes only backed-up ones, so the two rules do not fit.
+
 ## Parts
 - `run-janitor.py`: the sweep (dry run unless `--apply`) and `restore PATH`.
 - `janitor-roots.conf`: the allow-list, one `NAME PATH` per line.
-- `tests/`: `test_janitor.sh`, fixture tree with old, new, referenced, unbacked, symlinked files and a fake restic.
+- `tests/`: `test_janitor_worktrees.sh` (clean, dirty, unpushed, fresh worktrees), `test_janitor.sh`, fixture tree with old, new, referenced, unbacked, symlinked files and a fake restic.
 
 ## First-time steps
 1. See what it would do: `python3 -I run-janitor.py` (dry run, prints a report, logs nothing).
@@ -20,6 +25,5 @@ What it does, per root in `janitor-roots.conf` (the only dirs it may touch):
 3. Deletes stay off. Turning them on (`touch ~/.config/claude-setup/janitor-delete.enabled`) is an irreversible step: it waits in Pending approval, nothing turns it on by itself.
 
 ## Not yet
-- Old worktrees (`.wt*`): a worktree must go with `git worktree remove`, not file moves; its own card.
 - The organizer's `archive/` folder (dl-d4335d0a): add a line when it exists.
 - restic: not installed on the reference host; until it is, only git-held files can ever be deleted.

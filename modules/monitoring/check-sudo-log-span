@@ -1,0 +1,34 @@
+#!/bin/bash
+# check-sudo-log-span (#4070, option E of the sudo.log RCA, part of #2056):
+# no root. Reads only the mtimes (stat) of the sudo.log copies. When the
+# newest copy minus the oldest copy covers less than MIN_SPAN_H hours
+# (default 24), the log is rotating too fast to keep a day of sudo
+# history: one level 2 master-log line (part guard, kind sudo-log.span).
+# No file at all: one level 1 line (kind check.skip) and exit 0.
+# Exit 0: span ok or skipped. Exit 2: span too short.
+# Env (tests): SUDO_LOG_GLOB, MIN_SPAN_H, MASTER_LOG_CMD.
+set -u
+R=$(cd "$(dirname "$0")/../.." && pwd)
+GLOB=${SUDO_LOG_GLOB:-/var/log/sudo.log*}
+MIN_H=${MIN_SPAN_H:-24}
+ML=${MASTER_LOG_CMD:-$R/tools/master-log}
+files=()
+for f in $GLOB; do [ -f "$f" ] && files+=("$f"); done
+if [ ${#files[@]} -eq 0 ]; then
+  echo "skip: no files match $GLOB"
+  "$ML" add guard check.skip 1 sudo-log-span "skip: no sudo.log copies readable" >/dev/null 2>&1
+  exit 0
+fi
+min='' max=''
+while IFS= read -r t; do
+  [ -z "$min" ] || [ "$t" -lt "$min" ] && min=$t
+  [ -z "$max" ] || [ "$t" -gt "$max" ] && max=$t
+done < <(stat -c %Y -- "${files[@]}")
+span=$((max - min))
+echo "sudo.log copies: ${#files[@]}, span $((span / 3600)) h (need $MIN_H h)"
+if [ "$span" -lt $((MIN_H * 3600)) ]; then
+  "$ML" add guard sudo-log.span 2 sudo-log-span \
+    "sudo.log copies cover $((span / 3600)) h, under $MIN_H h" >/dev/null 2>&1
+  exit 2
+fi
+exit 0

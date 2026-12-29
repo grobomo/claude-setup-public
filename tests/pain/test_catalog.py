@@ -25,6 +25,9 @@ OWNERS = {
     "0036": "runner",
     "0037": "merger", "0038": "dispatcher",
     "0039": "ingest",
+    "0040": "relay",
+    "0041": "limiter",
+    "0042": "ingest",
 }
 
 
