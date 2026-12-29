@@ -73,6 +73,14 @@ Sources, each one replaceable command (env, run without a shell):
             2+ posted rows stays out and gives one row
             "feed-dropped KEY: posted 2x, no card"; rows with
             another result, bad lines or no file leave it in.
+            Exception (#3979): a key the router's split skipped for an
+            overlap with an open PR (lines "split #N: overlap with an
+            open PR, skipped: KEY: ...: FILE (PR M)" in
+            PLANNER_FEED_SPLITLOG_CMD, default journalctl --user
+            --since -48h) is never feed-dropped. While one of its PRs
+            is open (PLANNER_FEED_PRSTATE_CMD M, default gh pr view
+            --json state M; a failed call counts as open) it stays
+            out; once all are closed or merged the hold rule offers it.
             Each such key also makes one secretary add-local call
             (SECRETARY, default ~/claude-setup/tools/secretary) with the
             key and the full delegate text, once per key (STATE_DIR/
@@ -130,6 +138,8 @@ DEFAULTS = {
     "CASES": "",
     "CI": "gh run list --branch main --limit 50"
           " --json headSha,conclusion,workflowName,databaseId,createdAt",
+    "SPLITLOG": "journalctl --user --since -48h -o cat --no-pager",
+    "PRSTATE": "gh pr view --json state",
     "MAINLOG": "git log origin/main -n 300 --format=%s",
     "TITLES": "gh issue list --state all --limit 200"
               " --json title,createdAt",
@@ -490,6 +500,37 @@ def posted_keys():
     return out
 
 
+SPLIT_RX = re.compile(r"overlap with an open PR, skipped: ([A-Za-z0-9.-]+)"
+                      r"\b.*")
+
+
+def split_prs():
+    """{key: {PR numbers}} from the router's overlap skip lines (#3979).
+    No log or a failed call: {} (the old rule applies)."""
+    try:
+        text = run("SPLITLOG", cap=UNITLOG_S)
+    except Exception as e:
+        print("splitlog: skipped (%s)" % e, file=sys.stderr)
+        return {}
+    out = {}
+    for line in text.splitlines():
+        m = SPLIT_RX.search(line)
+        if m:
+            out.setdefault(m.group(1), set()).update(
+                re.findall(r"\(PR (\d+)\)", line))
+    return out
+
+
+def pr_open(num, cache):
+    if num not in cache:
+        try:
+            st = json.loads(run("PRSTATE", cap=UNITLOG_S, extra=(num,)))
+            cache[num] = str(st.get("state")).upper() == "OPEN"
+        except Exception:
+            cache[num] = True
+    return cache[num]
+
+
 DELEGATE_KINDS = ("delegate", "feed-dropped")
 
 
@@ -525,9 +566,17 @@ def src_delegate(state):
     except ValueError:
         hold = 3600.0
     now, res = time.time(), []
+    skipped = split_prs() if any(posted.get(k, (0, 0))[0] >= 2
+                                 for k in out) else {}
+    states = {}
     for k, r in out.items():
         n, t = posted.get(k, (0, 0))
-        if n >= 2:
+        if n >= 2 and k in skipped:  # #3979: no drop; open PR keeps it out
+            prs = sorted(skipped[k])
+            if any(pr_open(m, states) for m in prs) or now - t < hold:
+                continue
+            res.append(r)
+        elif n >= 2:
             DROPPED_TEXT[k] = r["fact"]
             res.append(row("feed-dropped-" + k, "feed-dropped",
                            "feed-dropped %s: posted %dx, no card" % (k, n),

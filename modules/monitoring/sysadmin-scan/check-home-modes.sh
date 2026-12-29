@@ -5,7 +5,7 @@
 CHECK=home-modes; . "$(dirname "$0")/lib.sh"
 h=${SCAN_HOME:-$HOME}
 m=$(stat -c %a "$h" 2>/dev/null) || exit 0
-case ${m: -2} in *[2367]) finding "home $h mode $m (group/other writable)" ;; esac
+case ${m: -2} in [2367]?|?[2367]) finding "home $h mode $m (group/other writable)" ;; esac
 [ -d "$h/.ssh" ] || exit 0
 m=$(stat -c %a "$h/.ssh")
 [ "$m" = 700 ] || finding "$h/.ssh mode $m, want 700"

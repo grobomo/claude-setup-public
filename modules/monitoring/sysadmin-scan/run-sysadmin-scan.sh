@@ -14,10 +14,12 @@ mkdir -p "$state" || exit 2
 seen=$state/carded; touch "$seen"
 all=$(mktemp); keep=$(mktemp); trap 'rm -f "$all" "$keep"' EXIT
 rc=0
+failed=
 for c in "$dir"/check-*.sh; do
   [ -f "$c" ] || continue
   if ! bash "$c" >>"$all"; then
     echo "sysadmin-scan: $(basename "$c") failed" >&2; rc=2
+    failed="$failed $(basename "$c" .sh | sed 's/^check-//')"
   fi
 done
 found=0
@@ -32,6 +34,8 @@ while IFS= read -r key; do
     echo "sysadmin-scan: board add failed: $key" >&2; rc=2
   fi
 done < <(awk -F': ' 'NF>=3{print $1": "$2}' "$all" | sort -u)
+# a failed check's output is incomplete: keep its old keys so they stay carded
+for n in $failed; do grep -E ": $n\$" "$seen" >>"$keep"; done
 cp "$keep" "$seen"
 [ $rc -ne 0 ] || rc=$found
 exit $rc

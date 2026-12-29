@@ -66,6 +66,7 @@ class T(unittest.TestCase):
         self.mainlog("")
         # Never the real journal (#3958); tests set their own lookup.
         self.env["PLANNER_FEED_UNITFAIL_CMD"] = "true"
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "true"  # not the journal
         # Never the real master log (#3597).
         self.mlog = os.path.join(self.d, "mlog")
         self.env["MASTER_LOG_DIR"] = self.mlog
@@ -210,6 +211,23 @@ class T(unittest.TestCase):
         k = self.keys()
         self.assertNotIn("dl-aaaa1111", k)
         self.assertIn("dl-bbbb2222", k)
+
+    def test_split_skipped_key_returns_when_pr_closes_3979(self):
+        self.dl_rows({"key": "dl-aaaa0009", "text": "x"})
+        old = int(time.time() - 7200)
+        self.ticks(*({"t": old, "result": "posted",
+                      "keys": ["dl-aaaa0009"]},) * 2)
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
+            "split #5: overlap with an open PR, skipped: "
+            "dl-aaaa0009: Plan x: a.py (PR 77)")
+        for state, want in (("OPEN", False), ("MERGED", True)):
+            self.env["PLANNER_FEED_PRSTATE_CMD"] = "sh " + self.write(
+                "ST", "echo '%s'\n" % json.dumps({"state": state}))
+            rows = self.feed()
+            self.assertEqual("dl-aaaa0009" in [r["key"] for r in rows],
+                             want, state)
+            self.assertEqual([r for r in rows
+                              if r["kind"] == "feed-dropped"], [])
 
     def test_posted_hold_3751(self):
         now = time.time()

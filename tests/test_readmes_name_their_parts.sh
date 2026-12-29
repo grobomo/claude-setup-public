@@ -98,6 +98,7 @@ modules/monitoring/repo-fingerprints/README.md	top	modules/monitoring/repo-finge
 modules/monitoring/review-rcas/README.md	top	modules/monitoring/review-rcas
 modules/monitoring/scheduled-jobs/README.md	top	modules/monitoring/scheduled-jobs
 modules/monitoring/security-checks/README.md	top	modules/monitoring/security-checks
+modules/monitoring/sysadmin-scan/README.md	gtop	modules/monitoring/sysadmin-scan
 modules/monitoring/security-digest/README.md	top	modules/monitoring/security-digest
 modules/monitoring/token-inventory/README.md	top	modules/monitoring/token-inventory
 modules/monitoring/vpn-login-alert/README.md	top	modules/monitoring/vpn-login-alert
