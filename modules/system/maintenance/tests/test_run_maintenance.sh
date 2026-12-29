@@ -69,7 +69,7 @@ out=$(sh "$S" updates 2>&1)
 check "8 planted symlink: root did not write through it" '[ ! -e /etc/maint-target ]'
 
 out=$(JOBDIR=$T/inst sh "$HERE/install-claude-maintenance.sh" 2>&1); rc=$?
-check "9 installer: 7 scripts, root-owned, not group/other writable" '[ $rc -eq 0 ] && [ "$(find $T/inst -name "*.sh" -user root ! -perm /022 | wc -l)" = 7 ]'
+check "9 installer: 8 scripts, root-owned, not group/other writable" '[ $rc -eq 0 ] && [ "$(find $T/inst -name "*.sh" -user root ! -perm /022 | wc -l)" = 8 ]'
 
 rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
