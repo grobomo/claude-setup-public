@@ -104,12 +104,12 @@ got = []
 def fake_run(cmd, **kw):
     import types
     got.append(cmd)
-    return types.SimpleNamespace(returncode=0, stdout="L1\n")
+    return types.SimpleNamespace(returncode=0, stdout="ok\n")
 
 
 real.subprocess.run = fake_run
 check("journal_text asks the user journal for the day, DAY to NEXTDAY",
-      real.journal_text("u.service", "2026-12-31") == "L1\n"
+      real.journal_text("u.service", "2026-12-31") == "ok\n"
       and got[0][:8] == ["journalctl", "--user", "-u", "u.service",
                          "--since", "2026-12-31", "--until",
                          "2027-01-01"])

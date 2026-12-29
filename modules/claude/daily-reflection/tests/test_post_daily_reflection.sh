@@ -257,7 +257,7 @@ check("#2089 bad evidence line: 2nd say without it, rc 0, alert lists it",
       and "/nonexistent" in seen[0] and "/nonexistent" not in seen[1]
       and len(al) == 1 and "/nonexistent/kept.txt" in al[0][4])
 # #3643: the gate says "drop the words after A (found 'B')": drop B only
-d11 = os.path.join(t, "2026-12-25"); os.makedirs(d11)
+d11 = os.path.join(t, "2026-12-29"); os.makedirs(d11)
 for n in ("facts.md", "patterns.md", "proposals.md"):
     open(os.path.join(d11, n), "w").write("No changes.")
 seen11 = []
