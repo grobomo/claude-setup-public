@@ -112,6 +112,7 @@ class PlaywrightDriver:
         self._ctx.on("page", self._popup)
         self._page = self._ctx.new_page()
         self._main = self._page
+        self._masked = []  # selectors of secret fields typed into (#4152)
         self._live = _live_start()
         if self._live is not None:
             # a run that ends without close() must not leave the picture
@@ -122,7 +123,11 @@ class PlaywrightDriver:
         if self._live is None:
             return
         try:
-            self._live.write_frame(self._page.screenshot(type="jpeg"))
+            kw = {}
+            if self._masked:
+                # fail closed: if the masked shot raises, no frame at all
+                kw["mask"] = [self._page.locator(s) for s in self._masked]
+            self._live.write_frame(self._page.screenshot(type="jpeg", **kw))
         except Exception:
             pass
 
@@ -180,12 +185,17 @@ class PlaywrightDriver:
         self._frame()
 
     def type_into(self, field, value):
-        loc = self._page.locator('input[name="%s"]' % field)
+        sel = 'input[name="%s"]' % field
+        loc = self._page.locator(sel)
         if loc.count() != 1:
             raise BlockedRequest("not exactly one field: " + field)
         loc.fill(value)
-        if not _is_secret_field(loc, field):
-            self._frame()  # a secret field: the next click() frames
+        if _is_secret_field(loc, field):
+            # every later frame hides this field; the next click() frames
+            if sel not in self._masked:
+                self._masked.append(sel)
+        else:
+            self._frame()
 
     def screenshot(self):
         """Text stand-in for the shot: visible text only (typed

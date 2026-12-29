@@ -52,6 +52,67 @@ class T(unittest.TestCase):
         with open(os.path.join(out, "meta.json")) as f:
             self.assertTrue(json.load(f)["ended"])
 
+    def _fake(self, name, m, jpg=True):
+        d = os.path.join(self.tmp, name)
+        os.mkdir(d)
+        with open(os.path.join(d, "meta.json"), "w") as f:
+            json.dump(m, f)
+        if jpg:
+            open(os.path.join(d, "live.jpg"), "wb").write(b"x")
+        return os.path.join(d, "live.jpg")
+
+    def _dead_pid(self):
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        p.wait()
+        return p.pid
+
+    def test_meta_has_pid(self):
+        self.assertEqual(meta(live_session.start("a", 1))["pid"], os.getpid())
+
+    def test_sigkilled_run_loses_live_jpg(self):
+        code = ("import sys, time; sys.path.insert(0, %r); import live_session;"
+                "s = live_session.start('x', 5); s.write_frame(b'jpg');"
+                "print(s.folder, flush=True); time.sleep(60)" % MOD)
+        p = subprocess.Popen([sys.executable, "-I", "-c", code],
+                             stdout=subprocess.PIPE, text=True,
+                             env=dict(os.environ))
+        folder = p.stdout.readline().strip()
+        p.kill()
+        p.wait()
+        jpg = os.path.join(folder, "live.jpg")
+        self.assertTrue(os.path.exists(jpg))
+        live_session.start("y", 6)
+        self.assertFalse(os.path.exists(jpg))
+
+    def test_sweep_leaves_the_rest(self):
+        dead = self._dead_pid()
+        keep = [
+            self._fake("alive", {"ended": False, "pid": os.getpid()}),
+            self._fake("nopid", {"ended": False}),
+            self._fake("ended", {"ended": True, "pid": dead}),
+            self._fake("badpid", {"ended": False, "pid": "x"}),
+        ]
+        open(os.path.join(self.tmp, "bad"), "w").write("{")
+        os.mkdir(os.path.join(self.tmp, "nometa"))
+        gone = self._fake("dead", {"ended": False, "pid": dead})
+        self._fake("deadnojpg", {"ended": False, "pid": dead}, jpg=False)
+        live_session.start("z", 1)
+        self.assertFalse(os.path.exists(gone))
+        for k in keep:
+            self.assertTrue(os.path.exists(k), k)
+
+    def test_permission_error_keeps_frame(self):
+        jpg = self._fake("p", {"ended": False, "pid": 1})
+        real = os.kill
+        def deny(pid, sig):
+            raise PermissionError()
+        os.kill = deny
+        try:
+            live_session.start("z", 1)
+        finally:
+            os.kill = real
+        self.assertTrue(os.path.exists(jpg))
+
 
 if __name__ == "__main__":
     unittest.main()
