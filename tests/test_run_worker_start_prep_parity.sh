@@ -61,7 +61,20 @@ rm -f "$T/home/log" "$T/home/.local/state/claude-setup/scratch-gzip.stamp"
 CLAUDE_WORKER_RUN=1 HOME=$T/home CLAUDE_PROJECT_DIR=$H WORKER_PREP_FG=1 PATH=$T/bin:$PATH timeout 60 bash -c "$head" </dev/null >"$T/out" 2>&1
 sleep 1
 ok "route-start head: prep runs exactly once (4 lines)" '[ "$(sort "$T/home/log" | tr "\n" " ")" = "gzip heal tmp units " ]'
-ok "worker-launch sets the worker marker on the run" 'grep -q "^HEAD = .export CLAUDE_WORKER_RUN=1;" "$D/modules/remote-workers/worker-launch"'
+# worker-launch: run its real HEAD string with a fake claude and look at the
+# environment claude gets (not a grep of the source line)
+wl=$(python3 -I - "$D/modules/remote-workers/worker-launch" <<'P'
+import sys, importlib.machinery, importlib.util
+l = importlib.machinery.SourceFileLoader("wl", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("wl", l))
+l.exec_module(m)
+print(m.HEAD)
+P
+)
+mkdir -p "$T/bin2" "$T/home/claude-setup-public"
+printf '#!/bin/sh\necho "marker=${CLAUDE_WORKER_RUN:-unset}" > "$HOME/wl-env"\n' > "$T/bin2/claude"; chmod +x "$T/bin2/claude"
+env -u CLAUDE_WORKER_RUN HOME=$T/home PATH=$T/bin2:$PATH bash -c "$wl claude -p x" </dev/null >/dev/null 2>&1
+ok "worker-launch HEAD: claude runs with CLAUDE_WORKER_RUN=1 in its environment" '[ "$(cat "$T/home/wl-env" 2>/dev/null)" = marker=1 ]'
 printf 'exit 1\n' > "$R/modules/system/maintenance/clean-own-tmp.sh"
 HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH bash -c 'CLAUDE_WORKER_RUN=1 claude -p x'
 # shellcheck disable=SC2034  # rc is read in the eval string
