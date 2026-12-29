@@ -1,6 +1,7 @@
 #!/bin/bash
 # #4135: a clone missing status_log.py must still save status; a stale
 # remote status file with a running route must raise pain.
+. "$(dirname "$0")/lib/hermetic-header.sh"
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
