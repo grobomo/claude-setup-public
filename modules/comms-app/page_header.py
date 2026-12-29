@@ -24,9 +24,15 @@ THEME_JS = (
     'tb.onclick=function(){var d=document.body.classList.toggle("dark");'
     'localStorage.setItem("mode",d?"dark":"light");lb()}}')
 
-CSS = ("#apphdr .pname{margin-left:.5em;font-weight:normal}"
+# #3913: on a 375 px phone the row (home, name, theme, the chat icon
+# help.js adds) must fit left of the fixed "?" (#217): the name shrinks
+# with an ellipsis and the button keeps its text on one short line.
+CSS = ("#apphdr{min-width:0}"
+       "#apphdr .pname{margin-left:.5em;font-weight:normal;min-width:0;"
+       "flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
        "#apphdr #theme{margin-left:auto;min-height:44px;font:inherit;"
-       "font-size:var(--fs-s,.8em)}")
+       "font-size:var(--fs-s,.8em);flex:none;white-space:nowrap}"
+       "#apphdr #hicons{flex:none}")
 
 
 def page_header(name="", home="./", back=None):

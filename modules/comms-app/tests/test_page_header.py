@@ -110,8 +110,18 @@ os.makedirs(os.path.join(w, "plans"))
 open(os.path.join(w, "README.md"), "w").write("# R\n\n[a](a.md)\n")
 open(os.path.join(w, "a.md"), "w").write("# A\n\nhi\n")
 open(os.path.join(w, "plans", "b.md"), "w").write("# B\n\nhi\n")
-r = subprocess.run([sys.executable, WIKI, w, o], capture_output=True, text=True)
-for f, home in (("a.html", "../"), ("plans/b.html", "../../")):
+try:
+    import markdown  # noqa: F401  the wiki renderer's one dependency
+except ImportError:
+    # run-local-tests (Ubuntu) has no python3-markdown; the wiki-viewer
+    # job (AlmaLinux, distro package) checks the header in its test 22.
+    print("SKIP  wiki checks: python markdown not installed")
+    WIKI_FILES = ()
+else:
+    WIKI_FILES = (("a.html", "../"), ("plans/b.html", "../../"))
+r = subprocess.run([sys.executable, WIKI, w, o], capture_output=True,
+                   text=True) if WIKI_FILES else None
+for f, home in WIKI_FILES:
     try:
         t = open(os.path.join(o, f), encoding="utf-8").read()
     except OSError:
