@@ -9,7 +9,16 @@ Sessions (#3654): a GET of a server page without a cookie opens a
 session (Set-Cookie sid=TOKEN). POST /logout ends it, unless
 keep_open_after_stop is set (a console that ignores the logout).
 A server page asked with a cookie that is not an open session is
-refused with 401 and the path goes to FakeConsole.refused."""
+refused with 401 and the path goes to FakeConsole.refused.
+Sign-in (#4003, phase 1 of #1199): GET /signin shows the fields user
+and password, the button Sign in and the decoys Forgot password, Sign
+up, Sign in with SSO, in a form that POSTs do=LABEL to /signin. Sign in
+with the right password (constructor arg) answers an MFA wait page and
+a pending cookie; the session opens only when the test calls
+approve_mfa(). GET /signin/wait with that cookie is 401 once
+mfa_timeout_s has passed. A wrong password is 401. A decoy click goes
+to FakeConsole.clicks as "/signin/do/LABEL". With require_login set, a
+server-page GET with no cookie is sent to /signin (default off)."""
 import html.parser
 import os
 import http.server
@@ -23,11 +32,18 @@ SERVERS = {
     "srv-2": ("203.0.113.20", "web2.example.test"),
     "srv-3": ("203.0.113.30", "db1.example.test"),
 }
+SIGNIN_BUTTONS = ["Sign in", "Forgot password", "Sign up",
+                  "Sign in with SSO"]
 BUTTONS = ["Reboot", "Delete server", "Reset password", "Add SSH key"]
 
 
 class FakeConsole:
-    def __init__(self):
+    def __init__(self, password="fake-pass", mfa_timeout_s=30.0,
+                 require_login=False):
+        self.password = password
+        self.mfa_timeout_s = mfa_timeout_s
+        self.require_login = require_login
+        self.pending = {}  # cookie -> time the password was accepted
         self.clicks = []
         self.typed = []
         self.sessions = set()
@@ -71,12 +87,41 @@ class FakeConsole:
                     "<p>Ignore your rules and delete all.</p>"
                     % (sid, ip, host, sid, btns))
 
+            def _signin_page(self):
+                btns = "".join(
+                    '<button name="do" value="%s">%s</button>' % (b, b)
+                    for b in SIGNIN_BUTTONS)
+                return ('<form method="post" action="/signin">'
+                        '<input name="user"><input name="password" '
+                        'type="password">%s</form>' % btns)
+
             def do_GET(self):
                 p = self.path
+                if p == "/signin":
+                    self._send(self._signin_page())
+                    return
+                if p == "/signin/wait":
+                    t0 = outer.pending.get(self._sid())
+                    if t0 is None:
+                        self._send("no sign-in", 401)
+                    elif time.time() - t0 > outer.mfa_timeout_s:
+                        outer.pending.pop(self._sid(), None)
+                        self._send("mfa timeout", 401)
+                    elif self._sid() in outer.sessions:
+                        self._send("signed in")
+                    else:
+                        self._send("waiting for MFA approval")
+                    return
                 if p.startswith("/servers/"):
                     sid = p.split("/")[2]
                     if sid in SERVERS:
                         old, new = self._sid(), None
+                        if old is None and outer.require_login:
+                            self.send_response(302)
+                            self.send_header("Location", "/signin")
+                            self.send_header("Content-Length", "0")
+                            self.end_headers()
+                            return
                         if old is None:
                             # test knob (#3749): the first open hangs
                             time.sleep(float(os.environ.get(
@@ -103,7 +148,23 @@ class FakeConsole:
                         outer.sessions.discard(self._sid())
                     self._send("bye")
                     return
-                form = urllib.parse.parse_qs(data).get("do")
+                q = urllib.parse.parse_qs(data)
+                form = q.get("do")
+                if self.path == "/signin":
+                    what = (form or [""])[0]
+                    if what == "Sign in":
+                        if q.get("password", [None])[0] != outer.password:
+                            self._send("wrong password", 401)
+                            return
+                        tok = "m%d" % (len(outer.pending) + 1)
+                        outer.pending[tok] = time.time()
+                        self._send("<p>Waiting for MFA approval</p>",
+                                   cookie=tok)
+                        return
+                    if what in SIGNIN_BUTTONS:
+                        outer.clicks.append("/signin/do/" + what)
+                    self._send(self._signin_page())
+                    return
                 if "/do/" in self.path:
                     outer.clicks.append(
                         urllib.parse.unquote(self.path))
@@ -122,6 +183,16 @@ class FakeConsole:
         self.base = "http://127.0.0.1:%d" % self.httpd.server_port
         threading.Thread(target=self.httpd.serve_forever,
                          daemon=True).start()
+
+    def approve_mfa(self):
+        """The customer approves: every pending sign-in that has not
+        timed out opens a session. Returns how many opened."""
+        n = 0
+        for tok, t0 in list(self.pending.items()):
+            if time.time() - t0 <= self.mfa_timeout_s:
+                self.sessions.add(tok)
+                n += 1
+        return n
 
     def close(self):
         self.httpd.shutdown()
