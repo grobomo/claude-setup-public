@@ -57,7 +57,7 @@ done
 # stop line (#3864): no leftover plan text, names who stops it, 5 s, links the howto
 for f in no-billing full-control; do
   grep -q 'planned: phase 2.3' "$T/$f.md" && bad "$f: stop line has no 'planned' text" || ok "$f: stop line has no 'planned' text"
-  grep -q 'operator.*stop button.*within 5 seconds.*assisted-console-run.md' "$T/$f.md" \
+  grep -q 'operator.*stop button.*within 5 seconds.*profile goes with the container.*credential is deleted in step 12.*7200 s.*assisted-console-run.md' "$T/$f.md" \
     && ok "$f: stop line names who, 5 s, howto" || bad "$f: stop line names who, 5 s, howto"
 done
 # full-control: billing allowed, always-denied still listed

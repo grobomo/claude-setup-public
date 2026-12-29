@@ -15,8 +15,8 @@ gsu-file modules/console-runner/export_session.py /opt/claude-setup/modules/cons
 gsu-file modules/console-runner/check_run_done.py /opt/claude-setup/modules/console-runner/check_run_done.py b7f19cc5e28b46fedb5b7f2a5f69b3d7ec75cc1972e00c12d4122c2cadcc00d7
 gsu-file modules/console-runner/providers/fake-console.json /opt/claude-setup/modules/console-runner/providers/fake-console.json 8b79d7122df36e87a41c0edcab268de18501867ad56a3c2fe2884b135a88ed5b
 gsu-file tools/render-consent /opt/claude-setup/tools/render-consent 73ff1c8363f0fdb10db9c479b06385b17d032c3b319160929868aaa962de4553
-gsu-file wiki/legal/assisted-setup-consent.template.md /opt/claude-setup/wiki/legal/assisted-setup-consent.template.md 1e5d1e08669016176f02e0d721de6b106947333332b1df09aafa0becc86564b7
-gsu-file wiki/legal/consent-profiles/full-control.json /opt/claude-setup/wiki/legal/consent-profiles/full-control.json 4847e971504ee53db52f82e4e621f71afc54f5abb694881613540260be9b7a2b
-gsu-file wiki/legal/consent-profiles/no-billing.json /opt/claude-setup/wiki/legal/consent-profiles/no-billing.json a90e3f1e7a6631a1cabfcd550953ebbec88472ae608d5535179c18f8850cea6e
+gsu-file wiki/legal/assisted-setup-consent.template.md /opt/claude-setup/wiki/legal/assisted-setup-consent.template.md 9327ada02d8304c32ba8eb02551cc26a8639cda62ccf1b61877b3c9fc6a02b37
+gsu-file wiki/legal/consent-profiles/full-control.json /opt/claude-setup/wiki/legal/consent-profiles/full-control.json 360b498aef4737b898b7597983f69f5a4218aef5fc0ae24bf670a20e0ad07130
+gsu-file wiki/legal/consent-profiles/no-billing.json /opt/claude-setup/wiki/legal/consent-profiles/no-billing.json de23755474db45637769b2d66f65c9a4d788b9ae8e17f8bf5c7fee9fb3055d22
 /opt/claude-setup/modules/console-runner/install-console-runner.sh --dry-run
 /opt/claude-setup/modules/console-runner/install-console-runner.sh
