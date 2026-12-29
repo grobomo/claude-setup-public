@@ -35,6 +35,9 @@ one rule for the board's Now column and the app's Now group.
 Input: hook JSON on stdin. Always exits 0 and prints nothing
 (never blocks or slows work). Source:
 https://code.claude.com/docs/en/hooks (PreToolUse input).
+History (#3896): every step line and every task change (a
+"*** TASK: ... ***" line) is also appended to
+STATE_DIR/status-log/NAME.log, see status_log.py.
 Env (tests): STATE_DIR, CLAUDE_STATUS_NAME.
 """
 import getpass
@@ -43,6 +46,9 @@ import os
 import re
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import status_log  # noqa: E402  #3896 history in status-log/NAME.log
 
 ISSUE_REF = re.compile(r"\(?#\d+\)?")
 VERBS = {"Edit": "Editing", "Write": "Writing", "Read": "Reading",
@@ -70,6 +76,17 @@ def status_text(tool, inp):
     return None  # small tools (ToolSearch...) keep the last line
 
 
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup")
+
+
+def log_line(text):
+    """#3896: append to this agent's status log; never fails."""
+    name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
+    status_log.write(state_dir(), name, text)
+
+
 def status_path(ext):
     name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
     d = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
@@ -92,6 +109,8 @@ def set_task(text):
         print('task must start with the issue: "#N phrase"',
               file=sys.stderr)
         return 2
+    if text != load_task():  # #3896: mark each task change
+        log_line(status_log.task_marker(text))
     _, p = status_path(".task")
     if not text:
         if os.path.exists(p):
@@ -278,6 +297,7 @@ def main():
         return
     name, p = status_path(".json")
     save(p, {"name": name, "time": int(time.time()), "text": text})
+    log_line(text)
 
 
 if __name__ == "__main__":
