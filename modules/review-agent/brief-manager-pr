@@ -458,24 +458,58 @@ def pr_now(n):
         return None, None, None
 
 
+# The manager's send-back, same forms as tools/route-prs asks() (#340,
+# #746): a line "<!-- manager: changes -->" (one speaker tag allowed)
+# or a "[claude] Review: changes" / "[L4 claude] Review: changes"
+# start. "[auto-review] changes" is the auto-review's own send-back.
+SEND_BACK_LINE = re.compile(r"^(\[[^\]]+\] )?<!-- manager: changes -->$")
+SEND_BACK_START = ("[claude] review: changes", "[l4 claude] review: changes",
+                   "[auto-review] changes")
+
+
+def sent_back(body):
+    b = str(body or "").strip()
+    if b.lower().startswith("fixed"):  # a worker reply, as in route-prs
+        return False
+    return (b.lower().startswith(SEND_BACK_START) or
+            any(SEND_BACK_LINE.match(x.strip()) for x in b.splitlines()))
+
+
+def epoch(at):
+    try:
+        return calendar.timegm(time.strptime(str(at), "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return None
+
+
 def final_of(e):
-    """What happened to a briefed head: (final, reason) or None yet."""
+    """What the manager did with a briefed head: (final, reason) or None
+    yet. ok = tools/approve-pr's .ok for this head; changes = a
+    send-back posted after the head was queued; close = closed
+    unmerged; merged = merged with neither; superseded = the head moved
+    with no verdict (#4041)."""
     n, head = e["pr"], e["head"]
     if os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
-        return "ok", "approved (.ok for this head)"
+        return "ok", f"approved (.ok for head {head[:12]})"
     try:
         pr = json.loads(gh("pr", "view", str(n), "-R", repo_name(), "--json",
-                           "state,headRefOid,comments"))
+                           "state,headRefOid,comments,reviews"))
     except (RuntimeError, ValueError, subprocess.SubprocessError):
         return None
-    for c in reversed(pr.get("comments") or []):
-        b = str(c.get("body") or "")
-        if b.startswith("[auto-review] changes"):
-            return "changes", b
-    if pr.get("state") in ("MERGED", "CLOSED"):
-        return pr["state"].lower(), "state " + pr["state"]
+    since = e.get("at") or 0
+    said = []  # (epoch, body); no readable time = counts (as before)
+    for c in (pr.get("comments") or []) + (pr.get("reviews") or []):
+        t = epoch(c.get("createdAt") or c.get("submittedAt"))
+        said.append((since if t is None else t, str(c.get("body") or "")))
+    for _, b in sorted((x for x in said if x[0] >= since), key=lambda x: x[0], reverse=True):
+        if sent_back(b):
+            return "changes", f"send-back at head {head[:12]}: {b}"
+    if pr.get("state") == "CLOSED":
+        return "close", f"closed unmerged at head {head[:12]}"
+    if pr.get("state") == "MERGED":
+        return "merged", f"merged at head {head[:12]}"
     if pr.get("headRefOid") and pr["headRefOid"] != head:
-        return "superseded", "new head"
+        return "superseded", "new head, no verdict"
     return None
 
 
