@@ -3,7 +3,8 @@
 # (#4093). Docs: code.claude.com/docs/en/skills, field
 # disallowed-tools: "With context: fork, it applies to the
 # forked subagent's calls."
-# Usage: test_skill_fork_tool_limits.sh [ROOT]
+# Usage: test_skill_fork_tool_limits.sh [ROOT] (ROOT is dropped by the hermetic header)
+. "$(dirname "$0")/lib/hermetic-header.sh"
 R=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 fail=0; n=0
 while IFS= read -r f; do
