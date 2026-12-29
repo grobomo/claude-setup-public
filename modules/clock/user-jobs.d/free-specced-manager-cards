@@ -8,7 +8,7 @@ gh=${GH:-gh}
 act=${ROUTE_ACT:-$here/../../../tools/route-act}
 cfg=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 repo=$(sed -n 's/^REPO=//p' "$cfg" 2>/dev/null | head -1)
-a=(issue list --label manager --state open --limit 200 --json number,title,body,comments)
+a=(issue list --label manager --state open --limit 200 --json "number,title,body,comments")
 [ -n "$repo" ] && a+=(--repo "$repo")
 json=$("$gh" "${a[@]}") || { echo "free-specced-manager-cards: gh list failed" >&2; exit 0; }
 picks=$(printf '%s' "$json" | python3 -I -c '
