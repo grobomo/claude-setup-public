@@ -81,6 +81,92 @@ try:
     t("wrong --accepted exits 2", r.returncode == 2, r.returncode)
     t("wrong --accepted writes no actions.jsonl", lines is None)
     t("wrong --accepted writes nothing to the sink", sl is None)
+    # sign-in (#4143): --credential and --sign-in-user
+    import threading, time
+    PW = "Fake-Sign1n-pw-91"
+    prov = json.load(open(os.path.join(M, "providers", "fake-console.json")))
+    slow = os.path.join(T, "slow.json")
+    prov["sign_in"]["mfa_wait_s"] = 1
+    json.dump(prov, open(slow, "w"))
+    nosi = os.path.join(T, "nosi.json")
+    del prov["sign_in"]
+    json.dump(prov, open(nosi, "w"))
+    cred = os.path.join(T, "cred")
+    open(cred, "w").write(PW + "\n")
+
+    def signed(name, approve, provider, extra=("--credential", cred,
+                                               "--sign-in-user", "alice")):
+        lc = FakeConsole(password=PW, require_login=True)
+        stop = threading.Event()
+
+        def appr():
+            while not stop.is_set():
+                if approve:
+                    lc.approve_mfa()
+                time.sleep(0.1)
+        th = threading.Thread(target=appr, daemon=True)
+        th.start()
+        d = os.path.join(T, name)
+        sink = os.path.join(T, name + ".sink")
+        r = subprocess.run(
+            [sys.executable, "-I", os.path.join(M, "run_survey.py"),
+             "--driver", "fake", "--provider", provider,
+             "--profile", "no-billing", "--accepted", line,
+             "--server-id", "srv-1", "--ip", "203.0.113.10",
+             "--hostname", "web1.example.test", "--base", lc.base,
+             "--render-consent", os.path.join(D, "tools", "render-consent"),
+             "--sink-file", sink, "--out", d, *extra],
+            capture_output=True, text=True)
+        stop.set(); th.join(); lc.close()
+        p = os.path.join(d, "actions.jsonl")
+        lines = open(p).read().splitlines() if os.path.exists(p) else None
+        every = ""
+        for root, _, fs in os.walk(d):
+            for f in fs:
+                every += open(os.path.join(root, f)).read()
+        if os.path.exists(sink):
+            every += open(sink).read()
+        return r, lines, every, lc, d
+
+    prv = os.path.join(M, "providers", "fake-console.json")
+    r, lines, every, lc, d = signed("si_ok", True, prv)
+    acts = [json.loads(x)["action"] for x in lines or []]
+    t("sign-in run exits 0", r.returncode == 0, (r.returncode, r.stderr))
+    t("log has signed in (MFA approved)",
+      "signed in (MFA approved)" in acts, acts)
+    t("sign-in block sits before the first open",
+      "signed in (MFA approved)" in acts and "open" in acts
+      and acts.index("signed in (MFA approved)") < acts.index("open"), acts)
+    t("sign-in chain verifies", bool(lines) and verify_chain(lines))
+    t("fake password in no log line, shot or sink copy",
+      bool(lines) and PW not in every)
+    t("no decoy clicked", lc.clicks == [], lc.clicks)
+    sm = subprocess.run(
+        [sys.executable, "-I", os.path.join(M, "survey_summary.py"),
+         "--survey", d, "--server-id", "srv-1", "--ip", "203.0.113.10",
+         "--hostname", "web1.example.test"], capture_output=True,
+        text=True)
+    t("summary prints survey ok for the signed-in survey",
+      sm.returncode == 0 and sm.stdout.splitlines()[-1].startswith(
+          "survey ok srv-1 "), (sm.stdout, sm.stderr))
+
+    r, lines, every, lc, d = signed("si_no", False, slow)
+    acts = [json.loads(x)["action"] for x in lines or []]
+    t("no MFA approval exits 1", r.returncode == 1, (r.returncode, r.stderr))
+    t("no MFA approval logs a STOP line",
+      any(a.startswith("STOP: sign-in: no MFA") for a in acts), acts)
+    t("no MFA approval: password still in no line",
+      bool(lines) and PW not in every)
+
+    r, lines, every, lc, d = signed("si_none", True, nosi)
+    t("profile with no sign_in block exits 2", r.returncode == 2,
+      (r.returncode, r.stderr))
+    t("no sign_in block writes no log", lines is None
+      and not os.path.exists(d))
+    r, lines, every, lc, d = signed("si_half", True, prv,
+                                    ("--credential", cred))
+    t("--credential without --sign-in-user exits 2, no log",
+      r.returncode == 2 and lines is None, (r.returncode, lines))
 finally:
     c.close()
 sys.exit(1 if fails else 0)

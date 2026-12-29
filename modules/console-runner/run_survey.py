@@ -10,7 +10,17 @@ labels, network allow-list; {base}, {server_id} are filled in), checks
 that --accepted is exactly the line `tools/render-consent NAME` prints,
 opens the one server page through Runner (target lock, URL lock) and
 logs it; each audit line also goes to the syslog sink (log_sender.py).
-It never clicks or types: a survey only reads.
+It never clicks or types: a survey only reads, with one exception
+(#4143): with --credential PATH and --sign-in-user NAME it first signs
+in through sign_in.py (the profile's sign_in block; a profile without
+one exits 2 before any log line). The driver opens the sign-in page
+itself, not through Runner.open (that runs the target lock first), and
+sign_in runs with that page as the only page pattern. The log then
+holds, after the target line, two "type into" lines, one "click" line
+and "signed in (MFA approved)", all with approval sign-in, before the
+first open; survey_summary.py accepts exactly that block. Without
+--credential the run never clicks or types. No MFA approval in time
+stops the run (exit 1).
 Log (OUT/actions.jsonl): line 1 names the profile and version, line 2
 the target, then the page open, then "survey done".
 After "survey done" the runner stops, logs out and asks for the page
@@ -32,8 +42,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from console_runner import AuditLog, Runner, Signalled, Stop  # noqa: E402
+from console_runner import (AuditLog, Credential, Runner,  # noqa: E402
+                            Signalled, Stop)
 from log_sender import SyslogSink  # noqa: E402
+from sign_in import sign_in  # noqa: E402
+
+CRED_TTL_S = 3600  # time box of the credential file for one survey
 
 # Installed copy: render-consent sits in tools/ next to this file.
 CONSENT = os.path.join(HERE, "tools", "render-consent")
@@ -118,11 +132,24 @@ def make_driver(kind, base, prov):
                             logout_url=prov.get("logout_url"))
 
 
+def sign_in_first(run, prov, user):
+    """Open the profile's sign-in page on the driver (not through
+    Runner.open: that locks on the target, a sign-in page shows none)
+    and sign in; the escaped page is the only page pattern (#4143)."""
+    spec = prov["sign_in"]
+    run.driver.open(spec["page"])
+    sign_in(run, spec, user, [re.escape(spec["page"])], prov["server_url"])
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for a in ("driver", "provider", "profile", "accepted", "server-id",
               "ip", "hostname", "base", "out"):
         ap.add_argument("--" + a, required=True)
+    ap.add_argument("--credential", default=None,
+                    help="file holding the sign-in password (0600)")
+    ap.add_argument("--sign-in-user", default=None,
+                    help="user name to sign in with (needs --credential)")
     ap.add_argument("--render-consent", default=CONSENT)
     ap.add_argument("--sink-file", default=None,
                     help="test stand-in: append audit lines to FILE "
@@ -151,11 +178,21 @@ def main(argv):
         print("--accepted is not the consent line for %s" % a.profile,
               file=sys.stderr)
         return 2
+    if bool(a.credential) != bool(a.sign_in_user):
+        print("--credential and --sign-in-user go together",
+              file=sys.stderr)
+        return 2
+    if a.credential and not (isinstance(prov.get("sign_in"), dict)
+                             and os.path.isfile(a.credential)):
+        print("no sign_in block in the profile, or no credential file",
+              file=sys.stderr)
+        return 2
     target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
     driver = make_driver(a.driver, a.base, prov)
     log = AuditLog(a.out, make_sink(a.sink_file))
+    cred = Credential(a.credential, CRED_TTL_S) if a.credential else None
     run = Runner(driver, log, target, prov["allow_pages"],
-                 prov["deny_labels"])
+                 prov["deny_labels"], cred)
     log.add("", "survey start: profile %s v%s" % (prof["profile"],
                                                     prof["version"]),
             "survey")
@@ -164,6 +201,8 @@ def main(argv):
     rc = 0
     run.install_signal_stop()
     try:
+        if cred:
+            sign_in_first(run, prov, a.sign_in_user)
         run.open(prov["server_url"])
         run._note("survey done", "survey")
         run.stop("survey done")

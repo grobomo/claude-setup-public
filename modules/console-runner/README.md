@@ -16,11 +16,15 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 - `sign_in.py` (#4040, phase 1 of #1199): types the credential file into the
   profile's sign-in form, clicks only its sign-in label, waits for the
   customer's MFA approval (timeout stops). Installed into the box code dir by
-  `install-console-runner.sh` (#4095); not called yet.
+  `install-console-runner.sh` (#4095). `run_survey.py` calls it with
+  `--credential` (#4143); `run_change.py` does not yet.
 - `run_survey.py` (#3454): one
   read-only survey session; refuses
   a wrong consent line (exit 2). Every audit line also goes to the
   syslog sink of `log_sender.py` (#3475).
+  With `--credential PATH --sign-in-user NAME` (#4143) it signs in first
+  (the profile's `sign_in` block; none: exit 2, no log); no MFA approval:
+  exit 1. `survey_summary.py` accepts exactly that one sign-in block.
   Test: tests/test_console_survey.sh
 - `providers/`: per-provider
   profiles (`fake-console.json`).
