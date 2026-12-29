@@ -52,7 +52,7 @@ check("back online: fresh copy, no mark", "stale" not in app.issue_cached(7))
 
 src = open(os.path.join(H, "..", "serve-comms-app.py"), encoding="utf-8").read()
 i = src.index("function open_(n,t,st){")
-body = src[i:src.index("\n$(\"box\").addEventListener", i)]
+body = src[i:src.index("\n$(\"scr\").addEventListener", i)]
 g, t = body.find("if(!d.title||!Array.isArray(d.comments))"), body.find('"#"+d.n+" "+d.title')
 check("client: error reply guarded before the title is drawn", 0 <= g < t)
 check("client: stale warning text", "GitHub not reachable, showing copy from" in body)
