@@ -4437,11 +4437,43 @@ def now_workers():
 GROUP_RANK = {NEEDS_APPROVAL: 0, NEEDS_DECISION: 1}  # approval first
 
 
-def p0_chip(i, card, status, worker):
+def worker_pins():
+    """#3949: {worker: "N" or "N@HH:MM"} from STATE/PIN/WORKER (the
+    card number, tools/pin-worker; read as tools/route-cards-to-workers
+    does) and STATE/PIN-UNTIL/WORKER (epoch seconds, #3950; shown in
+    America/Chicago). A file that is not a number is ignored."""
+    out, d = {}, os.path.join(STATE, "PIN")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return out
+    for w in names:
+        try:
+            with open(os.path.join(d, w), encoding="utf-8") as f:
+                n = int(f.read().strip().lstrip("#"))
+        except (OSError, ValueError):
+            continue
+        out[w] = str(n)
+        try:
+            with open(os.path.join(STATE, "PIN-UNTIL", w), encoding="utf-8") as f:
+                t = int(f.read().strip())
+            from zoneinfo import ZoneInfo
+            z = ZoneInfo("America/Chicago")
+            out[w] += "@" + datetime.datetime.fromtimestamp(t, z).strftime("%H:%M")
+        except Exception:  # noqa: BLE001 - no end time: chip without it
+            pass
+    return out
+
+
+def p0_chip(i, card, status, worker, pins=None):
     """#544: the P0 chip of a Now card while STATE/P0 names card:
     "N" = the card is N or labelled p0-of-N (red "P0 #N"); "off" = a
     worker sits on a card that is not part of the P0 (red "not on
-    P0"); "" = no chip. No P0, or not a Now card: ""."""
+    P0"); "" = no chip. No P0, or not a Now card: "".
+    #3949: a pinned worker (pins from worker_pins) gets "pin:N" or
+    "pin:N@HH:MM" ("assigned to #N"), with or without a P0."""
+    if status == "Now" and worker and worker in (pins or {}):
+        return "pin:" + pins[worker]
     if card is None or status != "Now":
         return ""
     names = [lb.get("name") for lb in i.get("labels", [])]
@@ -4485,6 +4517,7 @@ def issue_list(fresh=False, done=False):
     p0 = p0_read()
     p0c = p0["card"] if p0 else None
     who = now_workers()
+    pins = worker_pins()  # #3949
     routes = heartbeat_routes()  # #650
     blocks = status_blocks() if routes or who else []
     asks, issues = github_lists(fresh)
@@ -4504,7 +4537,7 @@ def issue_list(fresh=False, done=False):
                      "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", "")) if s == "Now" else "",  # #265, #650
-                     "z": p0_chip(i, p0c, s, who.get(i["number"], "")),  # #544
+                     "z": p0_chip(i, p0c, s, who.get(i["number"], ""), pins),  # #544, #3949
                      "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
@@ -5453,7 +5486,7 @@ ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--
 /* #963: a long unbroken word in a title must wrap, not push the pin off the right edge */#nowl li>span:not([class]),#pins li>span:not([class]),#list li>span:not([class]){min-width:0;overflow-wrap:anywhere}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}.drg{flex:none;align-self:center;min-width:44px;min-height:44px;margin:-11px 0 -11px -.4em;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);touch-action:none;cursor:grab;letter-spacing:-.1em;font-weight:bold}#list li.drag{opacity:.5}#list li.dro{box-shadow:inset 0 3px 0 var(--ok)}#list li.dro.drb{box-shadow:inset 0 -3px 0 var(--ok)}
-.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
+.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.asg{flex:none;font-size:var(--fs-xs);padding:0 .3em;border-radius:var(--r-s);background:var(--chipon);color:var(--fg);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
 /* #228: a group header is a button that folds its cards */
 .gb{display:flex;align-items:center;gap:.5em;width:100%;min-height:44px;padding:0 .4em;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.gm{width:.4em;height:.4em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 .15em .2em}li.grp[data-f] .gm{transform:rotate(-45deg);margin:0 .2em 0 .05em}.gc{font-weight:normal}
@@ -5675,7 +5708,7 @@ function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
  var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
-function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
+function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z.indexOf("pin:")==0){var a=z.slice(4).split("@");p.after(el("span","asg","assigned to #"+a[0]+(a[1]?" until "+a[1]:"")));return}if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
 // #542: drag handle on Queued rows; drop = POST api/queue-order
 // #615: a drag message in #cstat clears after 4 s (only if still that text)
 function dnote(m){var S=$("cstat");S.textContent=m;setTimeout(function(){if(S.textContent==m)S.textContent=""},4000)}
