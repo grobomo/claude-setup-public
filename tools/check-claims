@@ -330,13 +330,28 @@ def prepass(text):
 def tagged_entry(quote, text):
     """#4084: the N of the "(evidence N)" tag on the reply line(s) holding
     QUOTE -> N, or None if no such line has a tag. Two lines with
-    different tags -> raise Refuse (ambiguous)."""
+    different tags -> raise Refuse (ambiguous). #4114: on a line with
+    several tags, the tag right after the quote counts (the text
+    between the previous tag and this one holds the quote); no tag
+    after it -> raise Refuse."""
     q, tags = norm(quote), set()
     for l in text.splitlines():
-        if q and q in norm(l):
-            t = PRE_TAG.search(l)
-            if t:
-                tags.add(int(t.group(1)))
+        if not (q and q in norm(l)):
+            continue
+        ts = list(PRE_TAG.finditer(l))
+        if len(ts) == 1:
+            tags.add(int(ts[0].group(1)))
+        elif ts:
+            start, hit = 0, None
+            for t in ts:
+                if q in norm(l[start:t.start()]):
+                    hit = int(t.group(1))
+                    break
+                start = t.end()
+            if hit is None:
+                raise Refuse("no evidence tag after the quote: %s"
+                             % quote.strip())
+            tags.add(hit)
     if len(tags) > 1:
         raise Refuse("quote tagged with different evidence entries: %s"
                      % quote.strip())

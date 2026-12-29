@@ -23,3 +23,6 @@ Every test faked an extractor that named the right entry. No test had the model 
 
 ## Not done: measuring instability
 Repeating one reply 5 times needs live model calls; the worker has none that are safe to spend. The wrong-entry pick explains the observed flips; with the tag mapped in code the model is given one fixed pair, so the remaining variance is the verdict call alone. Options left if it still flips: majority of 3 verdict calls (3x cost on the slow path), or a yes-cache keyed by claim and the entry's file hash (already: a yes is cached by claim and evidence text). Measure on the first flip seen after this merge before adding either.
+
+## Follow-up: two tags on one line (#4114)
+Found live on 2026-12-29: an approve-pr CI quote was checked against entry 1 and refused. Cause: `tagged_entry()` used `PRE_TAG.search(line)`, which returns the first tag on the line, not the tag after the quote. On `A is "x1" (evidence 1). B is "y2" (evidence 2).` the quote "y2" mapped to 1. Why no test caught it: every test reply had one tag per line. Fix: on a line with several tags, the tag right after the quote counts (the text between the previous tag and it holds the quote); no tag after it is refused as ambiguous. One-tag lines keep the old behaviour. Tests: four new checks in tests/test_check_claims_evidence_tag.sh; a mutation back to first-tag-only fails them.
