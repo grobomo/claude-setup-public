@@ -10,15 +10,18 @@ export STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 export CALLS=$T/calls
 printf '#!/bin/sh\necho "say $*" >> "$CALLS"\nfor a; do [ "$a" = -F ] && f=1; done\nfor a; do last=$a; done\ncat "$last" >> "$CALLS"\n' > "$T/sec"
 printf '#!/bin/sh\necho 55\n' > "$T/board"
-printf '#!/bin/sh\ncat "$TASKF"\n' > "$T/st"
-chmod +x "$T/sec" "$T/board" "$T/st"
-export SECRETARY_CMD=$T/sec BOARD_CMD=$T/board STATUS_CMD=$T/st
+chmod +x "$T/sec" "$T/board"
+export SECRETARY_CMD=$T/sec BOARD_CMD=$T/board
 fail=0
 ck() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 hook() { : > "$CALLS"; printf '{"session_id":"s","prompt":%s}' "$(python3 -I -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1")" \
-  | MARK_HEADLESS=${H:-0} sh "$M/mark-board-working.sh"; sleep 2; }
-# the --current stand-in prints the task line
-printf '#!/bin/sh\ncat "$TASKF"\n' > "$T/st"
+  | MARK_HEADLESS=${H:-0} sh "$M/mark-board-working.sh"; settle; }
+# the poster runs detached: poll up to 3 s for its say line, so a
+# positive case returns at once (no fixed sleep); a negative case
+# waits the full 3 s for a say that must never come
+settle() { i=0; while [ $i -lt 30 ]; do
+  grep -q "^say" "$CALLS" && { sleep 0.2; return; }
+  sleep 0.1; i=$((i+1)); done; }
 # the helper runs "python3 -I STATUS --current": make STATUS a python file
 printf 'import os\nprint(open(os.environ["TASKF"]).read())\n' > "$T/st.py"
 export STATUS_CMD=$T/st.py
