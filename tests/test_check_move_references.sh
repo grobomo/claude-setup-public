@@ -57,7 +57,8 @@ t "wiki-relative link found" \
   '[ $rc = 1 ] && grep -qx "wiki/howto/y.md:1: docs: wiki/plans/a.md" "$T/w.out"'
 
 # Frozen records are refused.
-for p in wiki/decisions/0001-a.md wiki/lessons/12-x.md wiki/lessons.md; do
+for p in wiki/decisions/0001-a.md wiki/lessons/12-x.md wiki/lessons.md \
+    wiki/decisions wiki/lessons/ wiki wiki/; do
   echo "$p wiki/old/x.md" >"$T/fplan"
   "$C" "$T/fplan" "$R" >/dev/null 2>"$T/f.err"; rc=$?
   t "refuses $p" '[ $rc = 2 ] && grep -q refused "$T/f.err"'

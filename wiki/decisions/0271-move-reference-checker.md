@@ -18,4 +18,4 @@ Option 4: tools/check-move-references. It adds no new dependency (rule 6: nothin
 
 ## Evidence
 - Web search (standard) for move/link checkers found only md-scoped tools: https://github.com/becheran/mlc, https://github.com/J-Siu/go-hugo-lc, https://apache.googlesource.com/doris-website/+/refs/heads/master/check_move.py
-- Reddit: asked via broker (community opinion, pending).
+- Reddit (community opinion, r/git via broker, PR 3582): no answer. The 3 threads read were about undo commands, Blender diffs and worktree storage; none names or discusses a tool for finding old-path references after git mv, so nothing to weigh.

@@ -10,8 +10,8 @@ Goal (user, 2026-12-28): keep project files in functional folders and archive st
 - Archive: NEW under archive/ needs a line in archive/INDEX.md naming OLD (what, why, last change). Never deletes.
 - Decision: wiki/decisions/0271-move-reference-checker.md.
 
-## Slice 2 (follow-up card): the Saturday clock job
-- modules/clock/user-jobs.d/weekly-file-organizer (+ .json): Saturday only (Sunday and Wednesday hold the weekly reviews). Starts one worker run per project in wiki/inventory/projects.md, claude-setup first.
+## Slice 2 (same PR, review fix): the Saturday clock job
+- modules/clock/user-jobs.d/weekly-file-organizer (+ .json): Saturday only (Sunday and Wednesday hold the weekly reviews). Files one worker-ok card per project (the router starts one worker run per card) in wiki/inventory/projects.md, claude-setup first.
 - The run writes a plan, runs the checker, and opens one PR per folder using git mv.
 - Test: tests/test_clock_job_weekly-file-organizer.sh (runs only on Saturday, one run per project) plus its local-tests.d conf.
 - After #3969 and #3970 merge: the user-jobs README bullet and tests/test_readmes_name_their_parts.sh.

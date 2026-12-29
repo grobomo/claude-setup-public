@@ -69,7 +69,9 @@ def read_plan(path):
                 if p.startswith("/") or ".." in p.split("/"):
                     die("%s:%d: path must be repo-relative: %s"
                         % (path, n, p))
-            if old.startswith(FROZEN) or old in FROZEN:
+            o = old.rstrip("/")
+            if any(o == f.rstrip("/") or o.startswith(f.rstrip("/") + "/")
+                   or f.startswith(o + "/") for f in FROZEN):
                 die("%s:%d: refused: %s is an accepted record, never "
                     "moved" % (path, n, old))
             moves.append((old.rstrip("/"), new.rstrip("/")))
