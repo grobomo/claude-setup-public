@@ -12,6 +12,8 @@ Numbered by model size, smallest first (the user on #239, 2026-12-13).
 - L3 = workers (claude2 and up, default model, Opus per #239): do one card each.
 - L4 = manager (claude, default model, Opus per #239): plans, reviews, merges.
 
+- Secretary (#3988): the queue that takes your GitHub and chat messages and hands them, one item at a time, to the manager. It does not act itself. "Claude" is a product name (Claude Code, Claude Opus), never a role: the one who acts is the manager. See decision 0273.
+
 Issue tag (#412): `tools/board add` starts the issue body with the opener, `[L3 claude4]` for a worker or `[L4]` for the manager, so case stats can count by level. It reads `CLAUDE_AGENT` or the login name; `BOARD_AS=L1` or `L2` overrides it.
 
 Old -> new (before 2026-12-13):
