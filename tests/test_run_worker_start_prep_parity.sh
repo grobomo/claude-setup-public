@@ -2,6 +2,7 @@
 # #4125: route-start's run head and the shared prep script stay in step, and
 # a fake remote run (the repo SessionStart hook) executes the prep.
 # ROOT overrides the repo root (mutation checks).
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
