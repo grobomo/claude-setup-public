@@ -78,7 +78,7 @@ W="python3 -I $ROOT/modules/claude/continuous-work/write-task-line-from-transcri
 start
 out=$($W)
 check "6 tools/doing words survive a timer run" '[ "$(tk)" = "#50 main work" ]'
-rm -f "$T/status/t1.task-writer" "$T"/status/t1.task-writer*; touch "$T/proj/-x-p/s.jsonl"
+rm -f "$T"/status/t1.task-writer*; touch "$T/proj/-x-p/s.jsonl"
 TASK_BY=secretary STATE_DIR=$T $RCS --task "#50 Old title"
 rm -f "$T"/status/t1.task-writer*; echo more >> "$T/proj/-x-p/s.jsonl"
 out=$($W)
