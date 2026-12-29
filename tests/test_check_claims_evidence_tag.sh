@@ -79,5 +79,6 @@ check "two tags: y2 -> 2" '[ "$(TE "\"y2\"" "$L2")" = 2 ]'
 L3='(evidence 1) (evidence 2) then "z3"'
 check "two tags, none after quote: refused" '[ "$(TE "\"z3\"" "$L3")" = refuse ]'
 L4='(evidence 1) then "z3"'
+export L2 L3 L4
 check "one tag before quote: kept (1)" '[ "$(TE "\"z3\"" "$L4")" = 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
