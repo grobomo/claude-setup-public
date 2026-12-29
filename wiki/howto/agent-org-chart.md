@@ -1165,7 +1165,7 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 
 ### sticky-note-pain (clock job)
 - Does: raises a pain signal (kind sticky_note_open) for each sticky note open more than 1 h with no answer (#3943)
-- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast runs this every minute (timeout 10 s)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 15 min (one tick, timeout 10 s)
 - Restarts: not restarted: the next tick runs it again
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
