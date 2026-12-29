@@ -5883,6 +5883,7 @@ class Router:
             if busy_why:  # #797: local load stops local workers only
                 print(f"{w}: {busy_why}; no new card")
                 v["state"] = "host-busy"
+                v["why"] = busy_why  # #1619: the app says RAM or load
                 continue
             if not self.room(w):
                 print(f"{w}: {self.where(w)} unreachable or at its limit; no new card")

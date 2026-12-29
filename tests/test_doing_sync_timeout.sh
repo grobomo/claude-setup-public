@@ -5,6 +5,7 @@
 # Usage: bash tests/test_doing_sync_timeout.sh
 # shellcheck disable=SC2016,SC2034
 set -u
+. "$(dirname "$0")/lib/hermetic-header.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM

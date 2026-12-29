@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Producer for sensor planner-starved (card 3350 of #1728).
 Prints {"standby": [{"worker", "since"}], "last_post": EPOCH or null}: only
-what the sensor judges. standby = workers the router heartbeat
+what the sensor judges, plus "ticks" (results of the newest 12
+planner-ticks rows, oldest first, for the yield check). standby = workers the router heartbeat
 (router-heartbeat.json) shows in p0-standby with sub none-startable, since =
 their first-seen time in p0-standby-seen.json (a worker with no time there
 is left out). last_post = newest "t" of a planner-ticks.jsonl row whose
@@ -45,14 +46,17 @@ try:
                and (workers[w] or {}).get("sub") == "none-startable"
                and isinstance(seen.get(w), (int, float)) and not isinstance(seen.get(w), bool)]
     post = None
+    ticks = []
     with open(ticks_path, encoding="utf-8", errors="replace") as f:
         for ln in f:
             try:
                 r = json.loads(ln)
+                if isinstance(r["t"], (int, float)):
+                    ticks.append(str(r.get("result")))
                 if r.get("result") == "posted" and isinstance(r["t"], (int, float)):
                     post = r["t"] if post is None else max(post, r["t"])
             except (ValueError, KeyError, TypeError, AttributeError):
                 pass
 except (OSError, ValueError, AttributeError):
     sys.exit(1)
-print(json.dumps({"standby": standby, "last_post": post}))
+print(json.dumps({"standby": standby, "last_post": post, "ticks": ticks[-12:]}))

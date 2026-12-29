@@ -35,6 +35,51 @@ TRIGGERS = re.compile(
 # instructions to the user ("Tap ok if it works"), not a claim. It runs
 # from its heading line to the next "## " heading or the end.
 HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
+# #4084: a "Plan:" spec (a line that starts with "Plan:" or "## Plan", after
+# an optional "[L4]" style tag) says what will be built: an instruction. A
+# bare "## Plan" heading runs to the next "## " heading or the end (like
+# HOWTO); any other "Plan:" line stops at the first blank line.
+# #4124: the block is no longer dropped whole (a result in the same
+# paragraph, 'Plan: x. The bug is fixed.', went unchecked). plan_residue()
+# keeps what still reads as a result; see wiki/rca/0046 (Follow-up).
+PLAN = re.compile(
+    r"(?im)^(?:[ \t>*_-]*(?P<h>\#)[ \t#*_>-]*|[ \t>*_-]*)"
+    r"(?:\[[\w -]{1,12}\][ \t]*)?plan\b[ \t*_]*(?::|$)"
+    r"(?(h).*?(?=^##[ \t]|\Z)|.*?(?=\n[ \t]*\n|^##[ \t]|\Z))", re.S)
+PLAN_HEAD = re.compile(
+    r"(?i)^[ \t>*_#-]*(?:\[[\w -]{1,12}\][ \t]*)?plan\b[ \t*_]*:?")
+PLAN_HIDE_LINE = re.compile(
+    r"(?i)^[ \t>*_-]*(done when|tests?\s*:|acceptance\s*:)")
+RESULT_WORD = re.compile(
+    r"(?i)^(fixed|merged|pass(es|ed|ing)?|works|done|green)$")
+MODALS = {"will", "must", "should", "to_be", "when", "if", "once",
+          "until", "after"}
+QUOTED = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|`[^`\n]*`")
+COUNT = re.compile(
+    r"\b\d+\s*(%|tests?|files?|lines?|PRs?|cards?|min(utes?)?|s|sec|"
+    r"seconds?|hours?|failures?|errors?|commits?)\b", re.I)
+
+
+def plan_residue(m):
+    """#4124: the text of a Plan block that is still a result claim."""
+    keep = []
+    for n, line in enumerate(m.group(0).split("\n")):
+        if n == 0:
+            line = PLAN_HEAD.sub("", line)
+        if PLAN_HIDE_LINE.match(line):
+            continue
+        for sent in re.split(r"(?<=[.!?])\s+", line):
+            sent = COUNT.sub(" ", QUOTED.sub(" ", sent))
+            words = re.sub(r"(?i)\bto be\b", "to_be", sent).split()
+            words = [re.sub(r"^\W+|\W+$", "", w).lower() for w in words]
+            for i, w in enumerate(words):
+                if RESULT_WORD.match(w) and not any(
+                        x in MODALS for x in words[max(0, i - 2):i + 3]):
+                    keep.append(sent)
+                    break
+    return " " + " ".join(keep) + " "
+
+
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
 # #3564: a time promise in a manager post. Needs a fu- record (follow-up).
 TIME_PROMISE = re.compile(
@@ -282,6 +327,7 @@ def check(text, poster):
     body, entries = split(text)
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
+    body = PLAN.sub(plan_residue, body)  # #4084/#4124: keep Plan results
     if not TRIGGERS.search(body):
         # #2707: no trigger word, but listed entries are still checked.
         # Only the model hook and the trigger rules are skipped.

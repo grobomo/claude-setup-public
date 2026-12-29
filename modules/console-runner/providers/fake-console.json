@@ -2,8 +2,16 @@
   "provider": "fake-console",
   "server_url": "{base}/servers/{server_id}",
   "allow_pages": ["{base}/servers/{server_id}$"],
-  "net_allow": ["{base}/servers/{server_id}"],
+  "net_allow": ["{base}/servers/{server_id}", "{base}/signin"],
   "deny_labels": ["Delete server", "Reset password"],
   "target_keys": ["server_id", "ip", "hostname"],
-  "add_ssh_key": {"label": "Add SSH key", "field": "ssh_key"}
+  "add_ssh_key": {"label": "Add SSH key", "field": "ssh_key"},
+  "sign_in": {
+    "page": "{base}/signin",
+    "user_field": "user",
+    "password_field": "password",
+    "label": "Sign in",
+    "deny_labels": ["Forgot password", "Sign up", "Sign in with SSO"],
+    "mfa_wait_s": 120
+  }
 }

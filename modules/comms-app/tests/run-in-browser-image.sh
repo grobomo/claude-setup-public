@@ -27,7 +27,11 @@ cat > "$P/fonts.conf" <<EOF
 </fontconfig>
 EOF
 export FONTCONFIG_FILE="$P/fonts.conf"
-${CHROME:-/usr/lib64/chromium-browser/headless_shell} \
+# CHROME_ARGS (#4094): extra flags; the no-exec fallback of
+# tools/check-comms-app-browser runs as root in a user namespace,
+# where Chromium refuses to start without --no-sandbox.
+# shellcheck disable=SC2086  # a flag list on purpose
+${CHROME:-/usr/lib64/chromium-browser/headless_shell} ${CHROME_ARGS:-} \
   --remote-debugging-port=9222 --user-data-dir="$P" \
   --no-first-run about:blank >/dev/null 2>&1 &
 c=$!

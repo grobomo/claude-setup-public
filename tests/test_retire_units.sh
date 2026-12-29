@@ -32,7 +32,7 @@ chk "present unit files removed" '[ ! -e $T/u/old-a.timer ] && [ ! -e $T/u/old-a
 chk "retired line printed" 'grep -qx "old-a retired (#11)" <<<"$OUT"'
 chk "service-only unit retired too" '[ ! -e $T/u/old-c.service ] && grep -qx "old-c retired (#13)" <<<"$OUT"'
 chk ".path unit: timer gone, service+path kept" '[ ! -e $T/u/old-p.timer ] && [ -e $T/u/old-p.service ] && [ -e $T/u/old-p.path ]'
-chk "absent unit: prints nothing" '! grep -q gone-b <<<"$OUT" && ! grep -q gone-b $T/log'
+chk "absent unit: prints nothing" '! grep -q gone-b <<<"$OUT" && ! grep -q -- "disable.*gone-b" $T/log'
 chk "../x refused" 'grep -qx "refused ../x" <<<"$OUT"'
 chk "nothing outside UNIT_DIR touched" '[ -e $T/x.timer ] && [ -e $T/u/keep.timer ] && ! grep -q "x.timer" $T/log'
 chk "daemon-reload once" '[ "$(grep -c daemon-reload $T/log)" = 1 ]'

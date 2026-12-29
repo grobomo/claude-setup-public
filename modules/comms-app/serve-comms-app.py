@@ -3240,6 +3240,17 @@ FREE_WHY = dict(IDLE_WHY, cap="PRs wait for review", stopped="paused",
                    "login-missing": "not logged in"})  # #854, #927
 
 
+def busy_text(v):
+    """#1619: host-busy has two causes (host_busy() in the router): low
+    MemAvailable or high load. The row said "waiting for RAM" for both,
+    so a worker held by load showed RAM with RAM under 50%. v["why"]
+    (the router's text) picks the label; no "why" keeps the old one."""
+    why = str(v.get("why") or "")
+    if why.startswith("local busy: load"):
+        return "waiting for CPU (load high)"
+    return IDLE_WHY["host-busy"]
+
+
 def free_workers(now):
     """#854: {worker: reason} for workers the fresh (10 min) router
     heartbeat calls free: verdict no-cards, host-busy, cap, stopped,
@@ -3254,7 +3265,8 @@ def free_workers(now):
             return {}
         run = {str(r.get("worker")) for r in hb.get("routes") or []
                if isinstance(r, dict) and r.get("state") == "running"}
-        return {str(w): FREE_WHY[v["state"]] for w, v in hb["workers"].items()
+        return {str(w): (busy_text(v) if v["state"] == "host-busy" else FREE_WHY[v["state"]])
+                for w, v in hb["workers"].items()
                 if isinstance(v, dict) and v.get("state") in FREE_WHY and str(w) not in run}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
@@ -3318,7 +3330,8 @@ def idle_reasons(now=None):
         if (now or time.time()) - t > 600:
             q = "router quiet since " + time.strftime("%H:%M", time.localtime(t))
             return {str(w)[:20]: q for w in ws}
-        return {str(w)[:20]: IDLE_WHY[v["state"]] for w, v in ws.items()
+        return {str(w)[:20]: (busy_text(v) if v["state"] == "host-busy" else IDLE_WHY[v["state"]])
+                for w, v in ws.items()
                 if isinstance(v, dict) and v.get("state") in IDLE_WHY}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}

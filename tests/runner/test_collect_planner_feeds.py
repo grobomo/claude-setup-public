@@ -204,6 +204,25 @@ class T(unittest.TestCase):
         self.assertNotIn("dl-aaaa1111", k)
         self.assertIn("dl-bbbb2222", k)
 
+    def test_main_built_key_stays_out_next_run_4113(self):
+        self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
+                     {"key": "dl-bbbb2222", "text": "b"})
+        self.mainlog("dl-aaaa1111: built (#9001)\n")
+        self.assertNotIn("dl-aaaa1111", self.keys())
+        with open(os.path.join(self.pstate, "built-keys.txt")) as f:
+            self.assertEqual(f.read(), "dl-aaaa1111 main\n")
+        self.mainlog("")  # the commit fell out of the 300 window
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+
+    def test_why_line_trailing_period_drops_key_4113(self):
+        self.dl_rows({"key": "dl-0000abcd", "text": "x"})
+        self.why_cards("Plan.\nWhy: planner draft dl-0000abcd.")
+        self.assertNotIn("dl-0000abcd", self.keys())
+        with open(os.path.join(self.pstate, "built-keys.txt")) as f:
+            self.assertEqual(f.read(), "dl-0000abcd why\n")
+
     def ticks(self, *rows):
         self.ticks_in(self.pstate, *rows)
 
