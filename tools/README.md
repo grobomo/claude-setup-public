@@ -241,6 +241,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `route-stop`: stop a worker started by route-start
 - `run-after-deploy`: run each merged PR's "After deploy:" lines and report on its card
 - `run-app-flow`: run the user steps of an app screen in a real browser at phone size (#3854)
+- `after-deploy`: manager follow-ups that wait for a PR to be live; `notify` (deploy-main) hands each to the manager once as a secretary item, `list` shows pending ones (#3945)
 - `run-capped`: run a command under a memory and time cap and report its peak
 - `run-deep-review`: deep review of a frozen rc tag, one subagent per module
 - `run-deep-review-agent`: one fresh read-only reviewer for one module
