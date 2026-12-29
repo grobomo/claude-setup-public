@@ -35,8 +35,11 @@ CSS = ("#apphdr{min-width:0;flex-wrap:wrap}"
        "#apphdr #theme{margin-left:auto;min-height:44px;font:inherit;"
        "font-size:var(--fs-s,.8em);flex:none;white-space:nowrap}"
        # The list header has no theme button and must stay one row,
-       # icons beside "?" (#217, #956): no wrap there.
-       "body.list #apphdr{flex-wrap:nowrap}")
+       # icons beside "?" (#217, #956): no wrap there. A shown P0 bar
+       # (flex-basis 100%) still needs its own row, or nowrap pushes it
+       # off-screen to the right (#384); this rule outranks the one above.
+       "body.list #apphdr{flex-wrap:nowrap}"
+       "body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}")
 
 
 def page_header(name="", home="./", back=None, icons="", wrap=None,

@@ -122,7 +122,14 @@ try:
     js = get("/help.js")
     check("help.js wires the theme button", 'getElementById("theme")' in js
           and 'localStorage.setItem("mode"' in js)
-    check("app.css has the header CSS", "#apphdr" in get("/app.css"))
+    css = get("/app.css")
+    check("app.css has the header CSS", "#apphdr" in css)
+    # #384: the list row is nowrap, but a shown P0 bar must wrap to its
+    # own row, or it sits off-screen (CI: Cancel "outside of the viewport").
+    nw = css.find("body.list #apphdr{flex-wrap:nowrap}")
+    pw = css.find("body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}")
+    check("app.css: a shown P0 bar wraps the list header (#384)",
+          nw >= 0 and pw > nw)
 finally:
     p.terminate()
     p.wait(10)
