@@ -8,7 +8,7 @@ Status: accepted 2026-12-29 (manager, on merge of PR 3698); was proposed 2026-12
 [RCA 0046](../rca/0046-claim-gate-wrong-entry.md): #4084 maps each `(evidence N)` tag to a fixed claim and entry in code, so a flip could only come from the verdict call. #4115 asked to measure it: 5 runs on each of 3 saved replies (verbatim quote, paraphrase, labelled opinion), yes-cache off.
 
 ## Options
-- A. Do nothing; record the measurement. 
+- A. Do nothing; record the measurement.
 - B. Majority of 3 verdict calls: 3x cost on the slow path.
 - C. Yes-cache keyed by claim plus entry file hash: a yes is already cached by claim and evidence text, so this adds little.
 
