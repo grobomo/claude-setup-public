@@ -124,7 +124,10 @@ Three roles; rsyslog over TLS (port 6514), set up with the
 - `vps_log_receiver`: the log host. Accepts only certs from the
   fleet CA whose name is in `vps_log_permitted_clients`
   (x509/name). Firewall: only `vps_log_sender_addrs` may connect.
-  Logs land in /var/log/remote.
+  Logs land in /var/log/remote. A daily cron rule deletes received
+  `console-runner*` files older than `vps_log_retention_days`
+  (default 30 = the smallest `retention_days` of the consent
+  profiles; `tests/test_log_receiver_retention.sh` keeps them equal).
 - `vps_log_sender`: sends to `vps_log_server` (checks its cert
   name `vps_log_server_name`); a disk queue
   (`vps_log_queue_max`) holds logs while the log host is down.
@@ -160,7 +163,7 @@ Run all from `modules/vps-builder`. Playbooks: `ansible-playbook NAME`.
 - `run-fleet-deploy.sh`: CI entry for the fleet deploy.
 - `make-log-request.sh`: run on a host to make a log cert request.
 - `sign-log-cert.sh`: sign a log cert request with the fleet CA.
-- `fetch-received-log.sh` `TARGET REMOTE_FILE OUT`: copy the console-runner lines of the received syslog (a file under /var/log/remote/ on the log host) to a new 0600 file, for `log_sender.py check --received OUT` (#3709).
+- `fetch-received-log.sh` `TARGET REMOTE_FILE OUT`: copy the console-runner lines of the received syslog (a file under /var/log/remote/ on the log host) to a new 0600 file (OUT must not resolve inside the repo tree, symlinks included: exit 2, #3883), for `log_sender.py check --received OUT` (#3709).
 - `install-log-sender-local.sh`: put a pre-signed cert in place on this host (root).
 - `validate-approval-requests.py`: check queued deploy requests before approval.
 - `apply-approval-requests.py`: apply the queued deploy requests in one gated job. Writes a master-log line per request (vps-builder.applied / vps-builder.failed, #2980).

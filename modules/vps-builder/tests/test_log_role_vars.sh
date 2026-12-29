@@ -2,7 +2,8 @@
 # Wiring test for vps_log_receiver/_sender (#68): the values the
 # logging role gets must not be empty. Stubs: vps_log_cert tasks
 # (its REAL defaults are kept) and the rhel-system-roles logging
-# role (asserts its inputs). No root, no changes to the host.
+# role (asserts its inputs); the root-only retention cron is off
+# (vps_log_retention_cron=false). No root, no changes to the host.
 # Catches wiki/rca/0002-log-role-ca-cert-empty.md (include_role
 # hid vps_log_cert defaults). Needs ansible-core.
 # shellcheck disable=SC2016,SC2034
@@ -35,7 +36,7 @@ play() {
   printf -- '- hosts: localhost\n  connection: local\n  gather_facts: false\n  roles: [%s]\n' "$1" > "$T/p.yml"
   shift
   out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
-    ansible-playbook -i localhost, "$T/p.yml" -e vps_log_manage_firewall=false "$@" 2>&1)
+    ansible-playbook -i localhost, "$T/p.yml" -e vps_log_manage_firewall=false -e '{"vps_log_retention_cron":false}' "$@" 2>&1)
   rc=$?
 }
 play vps_log_receiver -e '{"vps_log_permitted_clients":["web1.example.org"]}'
@@ -57,7 +58,7 @@ cat > "$T/p.yml" <<'Y'
   roles: [vps_log_sender]
 Y
 out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
-  ansible-playbook -i "$T/inv" "$T/p.yml" -e vps_log_manage_firewall=false \
+  ansible-playbook -i "$T/inv" "$T/p.yml" -e vps_log_manage_firewall=false -e '{"vps_log_retention_cron":false}' \
   -e calls="$T/calls" -e vps_log_server=log1.example.org \
   -e vps_log_server_name=log1.example.org \
   -e '{"vps_log_permitted_clients":["web1.example.org"]}' 2>&1); rc=$?

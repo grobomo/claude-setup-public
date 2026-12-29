@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# #3826 (pin of #1199): run the step 3 to 7 command boxes of
+# wiki/howto/customer-quickstart.md against a throwaway local sshd container.
+# Usage: tools/run-quickstart-ssh-steps [--wrong-password] [MD_FILE]
+# S is set to root@127.0.0.1 (the port goes in a throwaway ~/.ssh/config).
+# The host key, password and passphrase prompts are answered by an
+# SSH_ASKPASS helper (no terminal). The box after the step 7 ssh is fed to
+# that ssh as its input, like the user pasting it after login.
+# Exit 0 only when the output has "Number of key(s) added: 1" and a
+# PRETTY_NAME line with QS_SSHD_EXPECT (default "AlmaLinux 10"); else 1
+# and a "FAIL step N" line.  UsePAM is off in the container: the password check then reads shadow only (#3826, the CI runner refused the password with PAM on). Exit 2: no podman or other setup problem.
+set -u
+wrong=0
+[ "${1:-}" = --wrong-password ] && { wrong=1; shift; }
+D=$(cd "$(dirname "$0")/.." && pwd)
+MD=${1:-$D/wiki/howto/customer-quickstart.md}
+IMG=${QS_SSHD_IMAGE:-quay.io/almalinuxorg/almalinux:10}
+EXPECT=${QS_SSHD_EXPECT:-AlmaLinux 10}
+[ -f "$MD" ] || { echo "no such file: $MD" >&2; exit 2; }
+podman info >/dev/null 2>&1 || { echo "podman: rootless podman does not work here" >&2; exit 2; }
+OHOME=$HOME  # HOME is changed below; podman must keep the real one
+W=$(mktemp -d) || exit 2
+C=qs-sshd-$$-$RANDOM
+cleanup() { HOME=$OHOME podman rm -f -t0 "$C" >/dev/null 2>&1; rm -rf "$W"; }
+trap cleanup EXIT
+PW=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+PP=pass$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
+ANS=$PW; [ $wrong = 1 ] && ANS=wrong-$PW
+
+# The container: sshd from the openssh-server dnf package, throwaway root password.
+podman run -d --log-driver k8s-file --name "$C" -p 127.0.0.1::22 "$IMG" bash -c "
+  dnf -y -q install openssh-server passwd >/tmp/qs-dnf.log 2>&1 || { cat /tmp/qs-dnf.log; exit 3; }
+  ssh-keygen -A >/dev/null
+  echo 'root:$PW' | chpasswd || { echo chpasswd failed; exit 3; }
+  grep -q '^root:[^!*:][^:]*:' /etc/shadow || { echo 'root has no password hash'; exit 3; }
+  printf 'PermitRootLogin yes\nPasswordAuthentication yes\nUsePAM no\nLogLevel VERBOSE\n' > /etc/ssh/sshd_config.d/00-qs.conf
+  echo SSHD-READY
+  exec /usr/sbin/sshd -D -e" >/dev/null || { echo "cannot start container" >&2; exit 2; }
+n=0
+until podman logs "$C" 2>&1 | grep -q SSHD-READY; do
+  n=$((n+1)); [ $n -gt 150 ] && { echo "sshd did not start" >&2; podman logs "$C" 2>&1 | tail -5 >&2; exit 2; }
+  podman inspect -f '{{.State.Running}}' "$C" 2>/dev/null | grep -q true || { echo "container died" >&2; podman logs "$C" 2>&1 | tail -5 >&2; exit 2; }
+  sleep 1
+done
+PORT=$(podman port "$C" 22 | head -1 | sed 's/.*://')
+[ -n "$PORT" ] || { echo "no sshd port" >&2; exit 2; }
+# SSHD-READY is echoed before sshd listens: wait until the port answers with an SSH banner.
+n=0
+# shellcheck disable=SC2016  # $0 is the port, expanded by the inner bash
+until timeout 3 bash -c 'read -r l < /dev/tcp/127.0.0.1/$0; case $l in SSH-*) exit 0;; *) exit 1;; esac' "$PORT" 2>/dev/null; do
+  n=$((n+1)); [ $n -gt 60 ] && { echo "sshd does not answer on port $PORT" >&2; exit 2; }
+  sleep 1
+done
+
+H=$W/home; mkdir -p "$H/.ssh"; chmod 700 "$H/.ssh"
+# ssh reads the config of the passwd home, not $HOME: a wrapper ssh gets -F.
+printf 'Host 127.0.0.1\n  Port %s\n  UserKnownHostsFile %s/.ssh/known_hosts\n' "$PORT" "$H" > "$W/ssh_config"
+mkdir "$W/bin"
+printf '#!/bin/sh\nexec /usr/bin/ssh -F %s "$@"\n' "$W/ssh_config" > "$W/bin/ssh"
+chmod 755 "$W/bin/ssh"
+export PATH=$W/bin:$PATH
+cat > "$W/askpass" <<EOA
+#!/bin/sh
+case "\$1" in
+  *"continue connecting"*) echo yes ;;
+  *assphrase*) echo '$PP' ;;
+  *assword*) echo '$ANS' ;;
+  *) echo yes ;;
+esac
+EOA
+chmod 700 "$W/askpass"
+
+# Boxes of steps 3 to 7 -> $W/box.N.STEP files.
+awk -v dir="$W" '
+  /^### Step [0-9]+:/ { split($0, a, /[ :]+/); step=a[3]; next }
+  /^```/ { if (!inb) { inb=1; if (step>=3 && step<=7) { n++; f=sprintf("%s/box.%02d.%d", dir, n, step) } else f=""; next } else { inb=0; f=""; next } }
+  inb && f!="" { print > f }
+' "$MD"
+set -- "$W"/box.*
+[ -f "$1" ] || { echo "no boxes for steps 3 to 7 in $MD" >&2; exit 2; }
+sed -i 's/^S=.*/S=root@127.0.0.1/' "$W"/box.*.5
+
+OUT=$W/out; : > "$OUT"
+export HOME=$H SSH_ASKPASS=$W/askpass SSH_ASKPASS_REQUIRE=force
+unset DISPLAY
+fail=0; feed=
+boxes=("$@"); i=-1
+for b in "${boxes[@]}"; do
+  i=$((i+1))
+  step=${b##*.}
+  [ -n "$feed" ] && { feed=; continue; }   # consumed as the ssh input
+  echo "== step $step: $(head -1 "$b")" >> "$OUT"
+  if head -1 "$b" | grep -q '^ssh '; then
+    next=${boxes[$((i+1))]:-/dev/null}
+    [ "$next" = /dev/null ] || feed=$next
+    ( cd "$H" && setsid -w bash -c "S=root@127.0.0.1; $(cat "$b")" < "$next" ) >> "$OUT" 2>&1 || { echo "FAIL step $step: $(head -1 "$b")"; fail=1; break; }
+  else
+    ( cd "$H" && setsid -w bash -c "S=root@127.0.0.1; $(cat "$b")" < /dev/null ) >> "$OUT" 2>&1 || { echo "FAIL step $step: $(head -1 "$b")"; fail=1; break; }
+  fi
+done
+if [ $fail = 1 ]; then tail -8 "$OUT"; tail -3 "$OUT" | sed 's/^/FAIL detail: /'
+  podman logs "$C" 2>&1 | tail -6 | sed 's/^/FAIL sshd log: /'; exit 1; fi
+sed "s/^ssh-ed25519 .*/ssh-ed25519 (key hidden)/" "$OUT"
+grep -q 'Number of key(s) added: 1' "$OUT" || { echo "FAIL step 6: no 'Number of key(s) added: 1'"; exit 1; }
+grep -q "PRETTY_NAME=.*$EXPECT" "$OUT" || { echo "FAIL step 7: no PRETTY_NAME line with $EXPECT"; exit 1; }
+echo "ok: steps 3 to 7 ran against the local sshd container"
