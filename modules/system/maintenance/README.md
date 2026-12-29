@@ -9,6 +9,7 @@ just starts a gsu run. Plan:
 
 - `install-claude-maintenance.sh`: installs root-owned copies of the scripts in `/usr/local/lib/claude-maint`.
 - `run-maintenance-while-claude-stopped.sh`: the runner (see Flow).
+- `start-maintenance-detached.sh`: root; starts the runner as a transient systemd timer unit (90 s) for the named jobs and returns, so a gsu batch ends first (#4087).
 - `check-root-free.sh`: read-only; exit 1 unless `/` has 1024 MB free (first step of `wiki/queue/3998.steps`, #4087).
 - `enable-kernel-psi.sh`: turns on kernel PSI (see its section).
 - `setup-earlyoom.sh`: installs earlyoom (see its section).
