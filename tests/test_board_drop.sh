@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests #4109: `board drop N REASON` closes a junk card as not planned
 # with REASON as the comment, archives its item, logs one line; refuses
-# a card with a person's comment or an open PR. Fake gh, no network.
+# a card a person filed or commented on, or with an open PR. Fake gh, no network.
 # Usage: bash tests/test_board_drop.sh
 # shellcheck disable=SC2016,SC2034  # checks are eval'd strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
@@ -47,7 +47,7 @@ else:
 STUB
 chmod +x "$T/gh"
 
-view() { printf '{"state":"OPEN","title":"junk","comments":%s}' "$1" > "$VIEW"; }
+view() { printf '{"state":"OPEN","title":"junk","body":"%s","comments":%s}' "${2:-[L4] junk}" "$1" > "$VIEW"; }
 run() { : > "$CALLS"; : > "$MLOG"; out=$($B drop "$@" 2>&1); rc=$?; }
 closed() { grep -q '"issue", "close"' "$CALLS"; }
 
@@ -69,6 +69,12 @@ echo '[{"number":56,"title":"#70 other","body":"","headRefName":"claude3/70-x"}]
 run 7 "junk"
 check "7 PR for #70 is not #7's" '[ $rc = 0 ] && closed'
 echo '[]' > "$PRS"
+view '[{"body":"[L4 router] routed"},{"body":"[L4 router] again"}]' '[user1] keep this'
+run 7 "junk"
+check "10 person filed it: refused, not closed" '[ $rc = 3 ] && ! closed && echo "$out" | grep -q "filed by a person"'
+view '[]' '[L4 claude] tagged body'
+run 7 "junk"
+check "11 TAG_RX body: dropped" '[ $rc = 0 ] && closed'
 run 7 ""
 check "8 no reason: usage, exit 2" '[ $rc = 2 ] && ! closed'
 printf '{"state":"CLOSED","title":"junk","comments":[]}' > "$VIEW"

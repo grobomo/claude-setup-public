@@ -2634,11 +2634,16 @@ def drop(b, number, reason):
     """#4109 (RCA 0040 F3): close a junk card as not planned with REASON as
     the closing comment, archive its board item (restorable: board move N
     STATUS) and log one line. Refused (exit 3) when a person commented
-    (a comment without a speaker tag, see ours()) or an open PR names it."""
+    (a comment without a speaker tag, see ours()), a person filed it (its
+    body does not start with a bare issue tag like "[L4]" or a TAG_RX tag)
+    or an open PR names it."""
     repo = card_repo(number, b.c["REPO"])
-    v = gh("issue", "view", number, "-R", repo, "--json", "state,title,comments", parse=True)
+    v = gh("issue", "view", number, "-R", repo, "--json", "state,title,body,comments", parse=True)
     if v.get("state") != "OPEN":
         die(f"#{number} is not open", 3)
+    body = v.get("body") or ""
+    if not (ours(body) or re.match(r"\[L[1-4]\]", body)):
+        die(f"#{number} was filed by a person: not dropped", 3)
     people = [c for c in v.get("comments") or [] if not ours(c.get("body"))]
     if people:
         who = (people[0].get("author") or {}).get("login") or "someone"
