@@ -1,6 +1,6 @@
 # 0271: Weekly file organizer: own small move-reference checker
 <!-- Index: 0271 Move-reference checker: own small script, not a refactoring tool || #3973 #1728 -->
-Topics: tooling
+Topics: shell-and-scripts wiki-and-docs
 
 Status: proposed 2026-12-28 (claude2, card #3973; manager accepts on merge).
 

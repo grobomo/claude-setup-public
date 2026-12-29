@@ -3,6 +3,7 @@
 # with one move; references fixed -> ok; one missed reference in a
 # test, a unit file and a wiki link -> FAIL with file:line; frozen
 # records refused; pinned gsu-file paths left out; archive index.
+# shellcheck disable=SC2016,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 C=${CHECK:-$D/tools/check-move-references}
