@@ -566,10 +566,14 @@ def with_evidence(starved_line, text, feed_path=""):
     """#4122: TEXT with its quoted repo lines tagged, then the
     Evidence part: the kept file, the How-to-read line if the text
     has its tag, then one PATH:LINE entry per quoted ref."""
+    # #4123: a revised or reposted body already carries quote tags;
+    # strip them first so only the How-to-read tag counts as base
+    text = QUOTE_REF.sub(
+        lambda m: f'{m.group(1)}:{m.group(2)} says: "{m.group(3)}"', text)
     base = 2 if "(evidence 2)" in text else 1
     refs = quote_refs(text)
-    part = evidence_part(starved_line, text, feed_path)  # untagged: its
-    text = tag_quotes(text, base, refs)  # "(evidence 2)" test is How only
+    part = evidence_part(starved_line, text, feed_path)
+    text = tag_quotes(text, base, refs)
     if part:
         part += "".join(f"{base + i + 1}. {r}\n" for i, r in enumerate(refs))
     return text + part
