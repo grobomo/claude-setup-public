@@ -1,5 +1,6 @@
 # 0281: receptionist reply-time target and fix
 <!-- Index: Decision 0281: receptionist reply time: median under 10 s, p90 under 20 s (#4026) -->
+Topics: comms-app
 Status: accepted (worker proposal, #4026). Date: 2026-12-29.
 
 ## Context

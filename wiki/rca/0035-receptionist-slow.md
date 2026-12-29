@@ -1,5 +1,6 @@
 # 0035: receptionist replies are slow
 <!-- Index: RCA 0035: receptionist replies take 10-54 s (#4026) -->
+Topics: comms-app
 Found: 2026-12-29 00:26 CST, by the user ("I would just like it to be faster"), card #4026 (part of #1728). Fix: a later card, see [decision 0281](../decisions/0281-receptionist-reply-time.md).
 
 ## Symptom
