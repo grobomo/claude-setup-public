@@ -22,6 +22,7 @@ Canary (#1896): `tools/canary setup OWNER/REPO` finds or creates the test issue 
 Every file or folder in tools/ whose name starts with a to g, one line each (#2386, part of #1728). Test: tests/test_tools_readme.sh.
 
 - `accept-merged-decisions`: flip "accepts on merge" decision records to accepted once their PR is merged
+- `after-deploy`: manager follow-ups that wait for a PR to be live; `notify` (deploy-main) hands each to the manager once as a secretary item, `list` shows pending ones (#3945)
 - `after-deploy-allowlist.txt`: the scripts a PR's "After deploy:" line may run
 - `alert-gh-limit`: raise one alarm per GitHub quota window from gh-limit-check
 - `answer-flag`: answer a worker's FLAG on a card and hand it back to the workers
@@ -38,6 +39,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `audit-manager-role`: weekly self-audit of the manager role
 - `block_refs.py`: the blocker references unblock-cards can read
 - `board`: the glanceable todo board (add, move and read cards)
+- `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
@@ -51,6 +53,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `check-card-repo-audit`: find tools that read cards without board_repo
+- `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
 - `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
 - `check-console-provider`: check a console provider profile JSON against every key the runner reads
@@ -82,6 +85,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-workflow-push-triggers`: fail if a workflow runs twice for one PR push
 - `ci-only-tests.txt`: test files that run in CI only
 - `ci-pick-jobs`: pick the test-modules jobs for a CI run
+- `ci_state.py`: one shared reader of gh's statusCheckRollup: the newest run of a check name wins (#3942)
 - `cl`: old path, forwards to modules/claude/lock/cl
 - `claim-gate`: the evidence gate for shell posters
 - `claim_gate.py`: the evidence gate on GitHub replies, for Python posters
@@ -141,12 +145,15 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `keep-output`: run a command and save its output as a file to cite as evidence
 - `lib/`: shared Python helpers for the tools (deadline hub, doing notes)
 - `link_paths.py`: turn bare repo paths in text into GitHub links
+- `lint-ci-state-helper`: refuse a raw loop over statusCheckRollup; gates read checks through ci_state.py (#3942)
 - `lint-env-files`: flag inline comments in systemd env files
 - `lint-gh-needs-repo`: a gh pr/issue/run call in tools/ must name its repo
 - `lint-gh-needs-repo.allow`: tools allowed to call gh without a repo, with the reason
 - `lint-processes`: check the process pages in wiki/processes
 - `list-inbound-attachments`: print inbound attachments and opened files as JSON (source for the unread-attachment producer)
+- `list-unenforced-memories`: print each feedback memory file with no 'Enforced by:' line (#4004)
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
+- `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `pin-worker`: pin one worker to one card on the user's word (#3384)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
@@ -222,6 +229,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `report-worker-signals`: the weekly signals line per worker
 - `rerun-network-flakes`: rerun CI runs that failed only on network errors
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
+- `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
 - `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
 - `route-start-park`: park a stale dirty checkout before route-start
@@ -233,6 +241,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `route-start`: start a worker on one card
 - `route-stop`: stop a worker started by route-start
 - `run-after-deploy`: run each merged PR's "After deploy:" lines and report on its card
+- `run-app-flow`: run the user steps of an app screen in a real browser at phone size (#3854)
 - `run-capped`: run a command under a memory and time cap and report its peak
 - `run-deep-review`: deep review of a frozen rc tag, one subagent per module
 - `run-deep-review-agent`: one fresh read-only reviewer for one module
@@ -245,6 +254,9 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-phase5-replies-new-tick`: one tick of replies under new (does nothing unless cut over)
 - `run-phase5-review-new-tick`: one tick of review under new (does nothing unless cut over)
 - `run-quickstart-blocks`: run every command block of a how-to page in one shell
+- `run-quickstart-ssh-steps`: run the customer quickstart ssh command boxes against a throwaway local sshd container (#3826)
+- `run-rca-review`: read each RCA and file cards for missing checks (#4025, decision 0280)
+- `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
 - `run-runner-tests`: run each runner test file in its own process
 - `run-worker-exam`: run one worker exam item

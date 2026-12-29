@@ -859,6 +859,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### retest-refused-done (clock job)
+- Does: every minute (fast lane), re-runs the check of a refused DONE ALREADY on a "P1 health: NAME failing" card once; passes go to verify, fails and missing checks go back to worker-ok with a note ...
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); a note on the card and a retested row in worker-flags.jsonl
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### follow-hub-events-to-master-log (clock job)
 - Does: every 2 min (fast lane) copies new hub events into the master log (tools/follow-hub-events-to-master-log; cursor keeps each event once). flock -n ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 2 tick(s)); a 10 s launcher where it starts a transient unit
@@ -1028,6 +1037,15 @@ How to read it:
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: tools/board (one worker-ok card per slow spot)
 - Channel: board cards in Queued
+- Level does: no level; it only files cards
+
+### weekly-rca-review (clock job)
+- Does: on Tuesdays reviews new or edited RCAs and files a Parked card per missing check (#4025)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:00 (timeout 60 s); it starts tools/run-rca-review as a transient unit and exits at once on other days
+- Restarts: not restarted: the next week's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (Parked cards)
+- Channel: board cards in Parked
 - Level does: no level; it only files cards
 
 ### weekly-refactor-review (clock job)

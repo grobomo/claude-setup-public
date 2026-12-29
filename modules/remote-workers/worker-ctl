@@ -10,7 +10,9 @@ script parses it strictly: one line, split on single spaces, no
 shell, no eval. Anything else is refused (exit 2).
 
 Verbs (USER must be in ALLOW, CARD is 1-9 digits):
-  start USER CARD    prompt on stdin (max 64 KB); prints "PID STARTTIME"
+  start USER CARD [EFFORT]  prompt on stdin (max 64 KB); prints
+                     "PID STARTTIME". EFFORT (#4011): one of EFFORTS,
+                     run as claude --effort EFFORT; else refused
   status [USER]      one JSON line per worker: routes + status file
   runs [USER]        one JSON line per worker: {"user", "runs": [[epoch,
                      card, "start"|"end", rc]]}, last 24 h (#1399)
@@ -26,6 +28,10 @@ Verbs (USER must be in ALLOW, CARD is 1-9 digits):
   notice-clear USER  remove that notice (#1227)
   sweep              "USER PID STARTTIME COMM" per process of a worker
                      that is in no live route (the router decides)
+  caps               one line per start form this copy takes (CAPS,
+                     #4036); the router sends EFFORT only to a host
+                     whose caps list it (an older copy answers "bad
+                     command" here and refuses a third start token)
 
 Each verb runs LAUNCH as the worker through sudo (rule:
   CTL ALL=(W1,W2) NOPASSWD: /usr/local/libexec/claude-setup/worker-launch
@@ -46,10 +52,16 @@ SUDO = "/usr/bin/sudo"
 CAP = 64 * 1024
 USER_RX = r"[a-z_][a-z0-9_-]{0,31}"
 CARD_RX = r"[0-9]{1,9}"
+# #4011: the one list on this side (tools/route-start has the local one;
+# tests/test_remote_worker_effort.sh fails if they differ).
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 VERBS = {  # verb: allowed token counts after the verb
-    "start": (2,), "status": (0, 1), "result": (2,), "stop": (1, 2), "sweep": (0,), "runs": (0, 1),
-    "save": (2,), "notice": (2,), "notice-clear": (1,),
+    "start": (2, 3), "status": (0, 1), "result": (2,), "stop": (1, 2), "sweep": (0,), "runs": (0, 1),
+    "save": (2,), "notice": (2,), "notice-clear": (1,), "caps": (0,),
 }
+# #4036: what `caps` prints. Keep in step with VERBS["start"] (a test
+# checks that each form parses).
+CAPS = ("start USER CARD", "start USER CARD [EFFORT]")
 
 
 # #2969: master-log lines (part=remote-workers), best effort. MLOG is the
@@ -114,8 +126,10 @@ def parse(cmd):
     if verb != "sweep" and args:
         names = allowed()
         check_user(args[0], names)
-    if len(args) == 2 and not re.fullmatch(CARD_RX, args[1]):
+    if len(args) >= 2 and not re.fullmatch(CARD_RX, args[1]):
         refuse("bad CARD")
+    if len(args) == 3 and args[2] not in EFFORTS:
+        refuse("bad EFFORT")
     return verb, args
 
 
@@ -139,13 +153,16 @@ def main():
     if os.getuid() == 0:
         refuse("not as root")
     verb, args = parse(os.environ.get("SSH_ORIGINAL_COMMAND"))
+    if verb == "caps":
+        print("\n".join(CAPS))
+        return 0
     if verb == "start":
         data = sys.stdin.buffer.read(CAP + 1)
         if len(data) > CAP:
             refuse("prompt over 64 KB")
         if not data.strip():
             refuse("empty prompt")
-        return logged(args[0], launch(args[0], ["start", args[1]], data), "start", args[1])
+        return logged(args[0], launch(args[0], ["start", args[1]] + args[2:], data), "start", args[1])
     if verb == "result":
         return launch(args[0], ["result", args[1]])
     if verb == "stop":

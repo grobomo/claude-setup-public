@@ -60,7 +60,7 @@ for p in "$STATE" "$ETC" "$ETC/image.conf" "$LIB" "$LIB/console_runner.py" \
   "$LIB/pw_driver.py" "$LIB/log_sender.py" "$LIB/survey_summary.py" \
   "$LIB/change_summary.py" "$LIB/credential_intake.py" "$LIB/export_session.py" "$LIB/check_run_done.py" \
   "$LIB/start-console-session.sh" "$LIB/providers" "$LIB/providers/fake-console.json" "$LIB/tools" \
-  "$LIB/tools/render-consent" "$LEGAL" \
+  "$LIB/tools/render-consent" "$LIB/tools/check-console-provider" "$LEGAL" \
   "$LEGAL/assisted-setup-consent.template.md" "$LEGAL/consent-profiles"; do
   nolink "$p"
 done
@@ -117,6 +117,7 @@ install -m 0755 "$HERE/start-console-session.sh" "$LIB/start-console-session.sh"
 # run_survey.py finds render-consent at $LIB/tools (ROOT = $LIB, so the
 # template and profiles sit under $LIB/wiki/legal).
 install -m 0755 "$REPO/tools/render-consent" "$LIB/tools/render-consent"
+install -m 0755 "$REPO/tools/check-console-provider" "$LIB/tools/check-console-provider"
 install -m 0644 "$REPO/wiki/legal/assisted-setup-consent.template.md" \
   "$LEGAL/assisted-setup-consent.template.md"
 for f in "$REPO"/wiki/legal/consent-profiles/*.json; do

@@ -52,6 +52,8 @@ Journal access: an account outside group `systemd-journal` cannot read the syste
 
 Options (for tests or another disk): `--path`, `--warn`, `--urgent`, `--critical`, `--rearm`, `--state`.
 
+Master log (#2908, #4027): a level rise writes `resource.disk` (level 1) or `resource.disk_full` (level 4) to `tools/master-log`. When use falls below `--rearm` and the old level was above 0, one `resource.disk_cleared` line at level 1 follows; none if the level was already 0. Best effort: a missing or failing master-log changes nothing.
+
 Note: on first install at 81% it posts one urgent card right away. That is intended.
 
 ## Cleanup: clean-claude-scratch.py

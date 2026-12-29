@@ -361,6 +361,138 @@ def note_hit(err, caller, args, attempt=0, gh=None):
     return True
 
 
+# RCA 0040 (#4080): a test that sets HOME, STATE_DIR or XDG_STATE_HOME to a
+# temp dir but still reaches the real gh must not write to GitHub. No env var
+# turns this off; a test fakes gh instead. A gh under a temp dir IS a fake
+# (tests write theirs to mktemp -d), so it runs.
+RC_GUARD = 78
+GUARD_VARS = ("HOME", "STATE_DIR", "XDG_STATE_HOME")
+WRITE_VERBS = {
+    "issue": {"create", "edit", "close", "comment", "reopen", "delete", "lock",
+              "unlock", "transfer", "pin", "unpin", "develop"},
+    "pr": {"create", "merge", "comment", "review", "edit", "close", "reopen",
+           "ready", "lock", "unlock", "update-branch"},
+    "label": {"create", "edit", "delete", "clone"},
+    "project": {"create", "edit", "delete", "close", "copy", "link", "unlink",
+                "mark-template", "field-create", "field-delete", "item-add",
+                "item-archive", "item-create", "item-delete", "item-edit"},
+    "repo": {"create", "delete", "edit", "fork", "archive", "unarchive", "rename"},
+    "release": {"create", "delete", "edit", "upload", "delete-asset"},
+    "secret": {"set", "delete"}, "variable": {"set", "delete"},
+    "workflow": {"run", "enable", "disable"},
+    "run": {"rerun", "cancel", "delete"},
+    "gist": {"create", "edit", "delete"}, "cache": {"delete"},
+}
+FIELD_FLAGS = ("-f", "--raw-field", "-F", "--field")
+
+
+def _api_write(args):
+    """gh api ARGS: a write if the method is not GET, or (no method given) a
+    field or --input makes gh send POST; graphql only for a mutation."""
+    method, fields, graphql, i = None, [], False, 0
+    while i < len(args):
+        a = args[i]
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        if a in ("-X", "--method"):
+            method, i = nxt, i + 2
+            continue
+        if a.startswith("--method="):
+            method = a.split("=", 1)[1]
+        elif a.startswith("-X") and len(a) > 2:
+            method = a[2:]
+        elif a in FIELD_FLAGS or a == "--input":
+            fields.append(nxt)
+            i += 2
+            continue
+        elif a.startswith(("--raw-field=", "--field=")):
+            fields.append(a.split("=", 1)[1])
+        elif a in API_VALUE_FLAGS:
+            i += 2
+            continue
+        elif not a.startswith("-") and a.strip("/") == "graphql":
+            graphql = True
+        i += 1
+    if graphql:
+        for f in fields:
+            v = f.split("=", 1)[-1]
+            if v.startswith("@"):
+                try:
+                    v = open(v[1:], encoding="utf-8", errors="replace").read()
+                except OSError:
+                    return True  # unreadable query: the safe side
+            if re.search(r"\bmutation\b", v):
+                return True
+        return False
+    if method:
+        return method.upper() != "GET"
+    return bool(fields)
+
+
+def write_verb(args):
+    """The write verb of gh ARGS ("issue create", "api -X POST"), or ""."""
+    if not args:
+        return ""
+    if args[0] == "api":
+        return "api " + " ".join(args[1:3]) if _api_write(args[1:]) else ""
+    if len(args) > 1 and args[1] in WRITE_VERBS.get(args[0], ()):
+        return f"{args[0]} {args[1]}"
+    return ""
+
+
+def _temp_roots():
+    import pwd
+    try:
+        home = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        home = ""
+    roots = {"/tmp", "/var/tmp"}
+    t = os.environ.get("TMPDIR")
+    if t:
+        t = os.path.realpath(t)
+        # a TMPDIR of / or the real home would refuse every write
+        if t != "/" and not (home + "/").startswith(t.rstrip("/") + "/"):
+            roots.add(t)
+    return [os.path.realpath(r) for r in roots]
+
+
+def _under(path, roots):
+    p = os.path.realpath(path)
+    return any(p == r or p.startswith(r.rstrip("/") + "/") for r in roots)
+
+
+def guard_refusal(args, gh, caller):
+    """RCA 0040: the refusal line if gh ARGS is a write to the real gh while
+    HOME, STATE_DIR or XDG_STATE_HOME is under a temp dir, else "". Also
+    writes one row to guard.tsv. gh: path or name of the gh to run."""
+    verb = write_verb(list(args))
+    if not verb:
+        return ""
+    roots = _temp_roots()
+    hit = [(v, os.environ[v]) for v in GUARD_VARS
+           if os.environ.get(v) and _under(os.environ[v], roots)]
+    if not hit:
+        return ""
+    import shutil
+    path = gh if os.sep in (gh or "") else shutil.which(gh or "gh")
+    # a fake gh lives in the test's temp dir; GH_GUARD_FAKE_IS_REAL=1 (tests
+    # of this guard) only makes it stricter
+    if path and _under(path, roots) and not os.environ.get("GH_GUARD_FAKE_IS_REAL"):
+        return ""
+    var, val = hit[0]
+    msg = (f"gh guard: refused '{verb}' from {caller}: {var}={val} is a temp dir "
+           f"(a test?); fake gh instead (RCA 0040)")
+    try:
+        import pwd
+        d = DIR if "GH_LIMIT_DIR" in os.environ else os.path.join(
+            pwd.getpwuid(os.getuid()).pw_dir, ".local/state/claude-setup/gh-limit")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "guard.tsv"), "a") as f:  # plain-write: one row
+            f.write(f"{int(time.time())}\t{caller}\t{verb}\t{var}={val}\n")
+    except Exception:
+        pass
+    return msg
+
+
 def run(argv, timeout=60, caller=None, out_path=None):
     """argv = [gh, ...]. Returns subprocess.CompletedProcess (text).
     out_path (#1624): stdout goes to that file (r.stdout is ""), so a big
@@ -370,6 +502,10 @@ def run(argv, timeout=60, caller=None, out_path=None):
     caller = caller or os.path.basename(sys.argv[0] or "?")
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
     retries = int(os.environ.get("GH_LIMIT_RETRIES", "2"))
+    g = guard_refusal(argv[1:], argv[0], caller)
+    if g:
+        print(g, file=sys.stderr)
+        return subprocess.CompletedProcess(argv, RC_GUARD, "", g)
     for attempt in range(retries + 1):
         pb = primary_block(argv[1:])
         if pb:

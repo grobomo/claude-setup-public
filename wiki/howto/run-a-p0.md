@@ -10,8 +10,8 @@ Status (2026-12-15): this page describes P0 v2. Auto-split (#556) and the grace 
 1. **Pending.** The user picks card N. Until N or an open `p0-of-N` card is startable (no `manager` or `blocked` label), nothing stops (#467) and the manager gets an urgent `p0` item to plan it.
 2. **Grace notice.** Each worker on another card gets one notice: commit and push your WIP, no PR, end your turn. It has about 1 minute (plus up to one router tick).
 3. **Stop.** After the grace the router stops the worker. Its card goes back to Queued and resumes later from its saved branch. No failure is counted.
-4. **Split.** The router auto-splits N into `p0-of-N` sub-cards (label `p0-of-N`, title "... (part of #N)"), at most one per worker, at most 3 splits per P0. Off switch: `ROUTE_P0_SPLIT=off`.
-5. **Standby.** Workers get only N and `p0-of-N` cards. A worker with nothing to do shows `p0-standby` in the app and heartbeat. It is NOT released to normal cards: no going back to other work while P0 is active.
+4. **Split.** The router auto-splits N into `p0-of-N` sub-cards (label `p0-of-N`, title "... (part of #N)"), at most one per worker, at most 3 splits per P0. Off switch: `ROUTE_P0_SPLIT=off`. Card N gets one note per sub-card event, each posted once: created, closed, needs you (decision 0262). Close and needs-you come only from the clock job `tools/post-p0-card-events`; the router posts worker-flag notes (decision 0267).
+5. **Standby.** Workers get only N and `p0-of-N` cards. A worker with nothing to do shows `p0-standby` in the app and heartbeat. Its start order (decision 0261): a startable P0 card first; then a spare `pin-of-N` card while the pinned worker is busy, keeping `PIN_OVERFLOW_KEEP` (1) Queued (#3747); then, after `P0_BORROW_AFTER_MIN` (8, decision 0265) minutes in standby, its own held red PR fix (#3764), else one borrowed `worker-ok` card (decision 0254). A borrowed run is never stopped for P0; it ends on its own. Off switch: `ROUTE_P0_BORROW=off`.
 6. **End.** N gets Priority P1 (the manager moves it to Verify), `STATE/P0` is removed, normal routing resumes on the next tick.
 
 ## What the manager does

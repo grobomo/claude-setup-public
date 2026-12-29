@@ -50,9 +50,31 @@ up[0] = True
 app.ISSUE_CACHE.clear()
 check("back online: fresh copy, no mark", "stale" not in app.issue_cached(7))
 
+# #1656: the same through the real HTTP route: GitHub down -> the page
+# gets the cached copy plus the warning data; never an empty reply.
+import http.server, json, threading, urllib.request, urllib.error
+app.record_recent = lambda *a, **k: None
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), app.H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = "http://127.0.0.1:%d/api/issue/" % srv.server_address[1]
+up[0] = True
+app.ISSUE_CACHE.clear()
+json.load(urllib.request.urlopen(url + "7"))  # a good read fills the copy
+app.ISSUE_CACHE.clear()
+up[0] = False
+r = json.load(urllib.request.urlopen(url + "7"))
+check("route, GitHub down: cached title and comments served", r.get("title") == "good title" and r.get("comments") == [{"body": "hi"}])
+check("route, GitHub down: stale warning data present", bool((r.get("stale") or {}).get("at")))
+try:
+    urllib.request.urlopen(url + "9")
+    check("route, no copy: 502 with error and GitHub link", False)
+except urllib.error.HTTPError as e:
+    j = json.load(e)
+    check("route, no copy: 502 with error and GitHub link", e.code == 502 and "rate limit" in j["error"] and j["url"].endswith("/issues/9"))
+
 src = open(os.path.join(H, "..", "serve-comms-app.py"), encoding="utf-8").read()
 i = src.index("function open_(n,t,st){")
-body = src[i:src.index("\n$(\"box\").addEventListener", i)]
+body = src[i:src.index("\n$(\"scr\").addEventListener", i)]
 g, t = body.find("if(!d.title||!Array.isArray(d.comments))"), body.find('"#"+d.n+" "+d.title')
 check("client: error reply guarded before the title is drawn", 0 <= g < t)
 check("client: stale warning text", "GitHub not reachable, showing copy from" in body)

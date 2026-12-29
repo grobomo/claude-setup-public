@@ -1,7 +1,7 @@
 # Job: sticky-note-case-watch
 <!-- Index: Job sticky-note-case-watch || answers a sticky note from its linked case, once (#4017) -->
 
-Status: built in PR #3618 (card #4017); check that PR is merged. Code: `modules/clock/user-jobs.d/sticky-note-case-watch` (calls `modules/comms-app/note_case_watch.py`).
+Status: built for card #4017 (merged). Code: `modules/clock/user-jobs.d/sticky-note-case-watch` (calls `modules/comms-app/note_case_watch.py`).
 
 - What it does: each open note linked to a case gets the first human comment on that case newer than the note as its answer, posted once. Unlinked notes wait; answered notes are never posted again.
 - When: every 15 min (every clock tick), clock user job, timeout 60 s, 15 s per `gh` call.

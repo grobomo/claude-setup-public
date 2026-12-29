@@ -22,6 +22,6 @@ One folder per component. `site.yml` runs them top to bottom, so order matters (
 
 ## Log forwarding (only hosts in these groups)
 
-- `vps_log_receiver`: the log host; takes logs over TLS.
+- `vps_log_receiver`: the log host; takes logs over TLS and prunes received console-runner logs older than `vps_log_retention_days` (default 30, the consent's retention, #3825).
 - `vps_log_sender`: forwards logs to the log host over TLS.
 - `vps_log_cert`: shared helper; issues the host cert from the fleet log CA. Used by the two roles above, not listed in `site.yml` itself.
