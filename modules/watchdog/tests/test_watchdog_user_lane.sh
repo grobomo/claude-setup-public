@@ -23,7 +23,7 @@ t "no answer: exit 1" 1 "$rc"
 t "no answer: says so" 1 "$(echo "$out" | head -1 | grep -c 'did not answer')"
 FAKE_OUT=n/a run
 t "never fired: exit 1" 1 "$rc"
-WATCHDOG_LANE_USER= run
+WATCHDOG_LANE_USER='' run
 t "unset: exit 0" 0 "$rc"
 t "unset: skipped, one line" 1 "$(echo "$out" | grep -c 'skipped')"
 exit $fail
