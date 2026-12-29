@@ -1,0 +1,24 @@
+#!/bin/bash
+# Clock user job (#3968, part of #1728): on Sunday, deep-review a frozen rc tag of origin/main (one card per finding).
+# jobs.py has no weekday option (an "at" job runs daily), so the job
+# checks the weekday itself. The review is slow, so it starts as a
+# transient user unit and this job returns at once. run-deep-review
+# files the Parked by-claude cards and the audit file itself.
+# Env (tests): WDR_DOW (weekday 1-7, 7 = Sunday), WDR_TAG (tag
+# name), SYSTEMD_RUN.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+[ "${WDR_DOW:-$(date +%u)}" = 7 ] || { echo "weekly-deep-review: not Sunday"; exit 0; }
+tag=${WDR_TAG:-v0.0.0-rc$(date +%Y%m%d)}
+cd "$r" || exit 1
+git fetch -q origin main || { echo "weekly-deep-review: fetch failed" >&2; exit 0; }
+# reuse today's tag (frozen), else freeze origin/main now
+git rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
+  git tag "$tag" origin/main || exit 0
+mkdir -p "$HOME/.cache"
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+  --no-block --unit=weekly-deep-review --setenv=PATH \
+  --working-directory="$r" \
+  /usr/bin/flock -n "$HOME/.cache/weekly-deep-review.lock" \
+  /bin/bash "$r/tools/run-deep-review" "$tag"
