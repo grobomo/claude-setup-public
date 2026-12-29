@@ -23,12 +23,12 @@ grep -q '#1 Hi' "$T/st/status/w1.task" 2>/dev/null \
 C=$D/tools/check-remote-worker-status
 printf 'h1.example w1 2\n' >"$T/roster"
 printf '#!/bin/sh\necho "$@" >>%s/pain.log\n' "$T" >"$T/pain"; chmod +x "$T/pain"
-printf '#!/bin/sh\n%s\n' 'echo "$REPLY"' >"$T/fakessh"; chmod +x "$T/fakessh"
+printf '#!/bin/sh\ncat %s/reply\n' "$T" >"$T/fakessh"; chmod +x "$T/fakessh"
 export ROUTE_ROSTER=$T/roster ROUTE_SSH=$T/fakessh PAIN_CMD=$T/pain
 now=$(date +%s)
 mk() { # $1 = status time, $2 = route state
-  REPLY="{\"user\":\"w1\",\"routes\":[{\"card\":7,\"state\":\"$2\"}],\"status\":\"{\\\"time\\\": $1}\"}"
-  export REPLY; : >"$T/pain.log"
+  printf '{"user":"w1","routes":[{"card":7,"state":"%s"}],"status":"{\\"time\\": %s}"}\n' "$2" "$1" >"$T/reply"
+  : >"$T/pain.log"
   out=$(python3 -I "$C" 2>&1); rc=$?; }
 mk $((now - 7200)) running
 [ $rc = 1 ] && echo "$out" | grep -q 'w1@h1.example status stale' \
@@ -36,6 +36,6 @@ mk $((now - 7200)) running
   && ok "stale + running -> 1, pain raised" || no "stale ($rc: $out)"
 mk $((now - 60)) running
 [ $rc = 0 ] && [ ! -s "$T/pain.log" ] && ok "fresh -> 0, no pain" || no "fresh ($rc: $out)"
-mk $((now - 7200)) done
+mk $((now - 7200)) 'done'
 [ $rc = 0 ] && ok "stale but idle -> 0" || no "idle ($rc: $out)"
 exit $fail
