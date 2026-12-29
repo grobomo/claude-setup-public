@@ -5,7 +5,8 @@
 # is not ^[a-z0-9][a-z0-9-]*$ is refused ("refused NAME"). An OLD
 # whose OLD.timer or OLD.service is in UNIT_DIR is disabled
 # (SYSTEMCTL --user disable --now OLD.timer), both files are removed
-# and "OLD retired (#CARD)" is printed. daemon-reload runs once if
+# and "OLD retired (#CARD)" is printed; reset-failed runs on both
+# unit names (#4088). daemon-reload runs once if
 # anything changed. Exit 1 only if a remove fails.
 # Env: SYSTEMCTL (default systemctl).
 set -u
@@ -20,6 +21,12 @@ for f in "$DIR"/*; do
     if ! [[ $old =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
       echo "refused $old"; continue
     fi
+    # #4088: a failed old unit stays "not-found failed" until reset
+    # (also when the files are long gone)
+    # (the .service of a unit with a .path is live: keep its state)
+    if [ -e "$UD/$old.path" ]; then u="$old.timer"; else u="$old.timer $old.service"; fi
+    # shellcheck disable=SC2086
+    $SC --user reset-failed $u >/dev/null 2>&1 || true
     # a unit with a .path still needs its .service (#2571)
     [ -e "$UD/$old.timer" ] ||
       { [ -e "$UD/$old.service" ] && ! [ -e "$UD/$old.path" ]; } ||
