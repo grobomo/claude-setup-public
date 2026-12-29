@@ -15,7 +15,7 @@ drive() { python3 -I -c '
 import importlib.machinery as m, importlib.util as u, sys, io
 l = m.SourceFileLoader("wl", sys.argv[1]); s = u.spec_from_loader("wl", l)
 wl = u.module_from_spec(s); l.exec_module(wl)
-wl.run_script = lambda adj: "sleep 30"
+wl.run_script = lambda adj, eff="": "sleep 30"
 wl.is_route = lambda *a: True
 '"$2" "$1" "$3"; }
 kinds() { python3 -I -c '
