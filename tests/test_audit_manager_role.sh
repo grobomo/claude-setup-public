@@ -18,7 +18,7 @@ STUB
 chmod +x "$T/board"
 # fake open-issue list (#617): prints $T/issues.json; none open by default
 echo '[]' > "$T/issues.json"
-export BOARD=$T/board FLAGS=$T/flags.jsonl ISSUES="cat $T/issues.json"
+export BOARD=$T/board FLAGS=$T/flags.jsonl ISSUES="cat $T/issues.json" MANAGER_DUTIES_LOG=$T/duties0.jsonl REFUSALS_LOG=$T/refusals0.jsonl REVIEW_DIR=$T/rv0
 run() { echo "$1" > "$T/cards.json"; out=$(python3 -I "$A" 2>&1); rc=$?; }
 : > "$FLAGS"
 card() { # N STATUS LABELS-JSON AGENT-JSON UPDATED
