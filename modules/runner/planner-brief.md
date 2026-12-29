@@ -59,6 +59,11 @@ a refused post is lost. In those fields:
   "tools/x:12 says: ...". Any other claim is dropped (#3641, decision
   0252): never hedge it. An unknown is written as
   "Not checked: X; test: Y".
+- Write each fact from a repo file as PATH:LINE says: "QUOTE": the
+  QUOTE is 20 or more characters, is on that line, has no inner
+  double quote, and carries no tag. The starter reads the line
+  itself, gives it an Evidence entry and adds the tag (#4122). A
+  quote that is short or not on its line gets no entry.
 - No bare claims about board state ("no card is startable", "the
   router is idle"): the gate cannot check them.
 - No "it" or "this" for a thing named in an earlier sentence.
