@@ -25,6 +25,10 @@
 # given once and not as --credential=PATH, else exit 2 before any podman
 # call. That one file is mounted read-only at /run/console-cred and the
 # script gets --credential /run/console-cred. The host deletes it.
+#
+# survey and change set --out /out themselves: a --out (or --out=...) in
+# the flags exits 2 and runs nothing, so the log always lands in the
+# session dir.
 # Test mode: CR_ROOT=/tmp/dir puts every path under that dir, needs no
 # root and skips chown. PODMAN and RUNUSER override the programs.
 set -eu
@@ -126,6 +130,7 @@ while [ "$n" -gt 0 ]; do
       esac
       [ ! -L "$CREDSRC" ] || bad_cred "$CREDSRC is a symlink"
       [ -f "$CREDSRC" ] || bad_cred "$CREDSRC is not a regular file" ;;
+    --out|--out=*|--ou|--ou=*|--o|--o=*) echo "$NAME: $MODE: --out is set by this script, do not pass it" >&2; exit 2 ;;
     *) set -- "$@" "$a" ;;
   esac
 done
