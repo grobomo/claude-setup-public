@@ -450,6 +450,8 @@ def host_stats():
         pass
     try:
         d = os.statvfs("/")
+        if d.f_files:  # #4126: inodes can run out while bytes are free
+            h["inodes"] = round(100 * (d.f_files - d.f_ffree) / d.f_files)
         used = d.f_blocks - d.f_bfree
         h["disk"] = round(100 * used / (used + d.f_bavail))
     except (OSError, ZeroDivisionError):

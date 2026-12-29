@@ -1,0 +1,2 @@
+# worker-launch inodes % (card #4126, part of #1728): install the repo worker-launch to its root-owned path (root 0755) so host_stats reports an inodes key. Check: worker-launch status shows inodes; cmp installed vs repo file. Undo: reinstall the previous commit's file.
+gsu-file modules/remote-workers/worker-launch /usr/local/libexec/claude-setup/worker-launch 2c5e9f07e8c0dee4450b699708460992b9f5b01177a9cb876a608586e62252a7
