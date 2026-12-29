@@ -77,6 +77,26 @@ def tail(name, actions):
     return copy(name, edit)
 
 
+def inject(name, action):
+    """Copy S with ACTION inserted before 'survey done', re-chained."""
+    def edit(ls):
+        out, prev = [], None
+        acts = [json.loads(x) for x in ls]
+        acts.insert(len(acts) - 2, dict(acts[1], action=action))
+        for i, rec in enumerate(acts, 1):
+            rec = {k: v for k, v in rec.items() if k != "hash"}
+            rec["seq"] = i
+            if prev is not None:
+                rec["prev"] = prev
+            rec["hash"] = hashlib.sha256(json.dumps(
+                {k: v for k, v in rec.items()},
+                sort_keys=True).encode()).hexdigest()
+            prev = rec["hash"]
+            out.append(json.dumps(rec, sort_keys=True))
+        return out
+    return copy(name, edit)
+
+
 try:
     last = json.loads(open(os.path.join(S, "actions.jsonl"))
                       .read().splitlines()[-1])["hash"]
@@ -141,6 +161,14 @@ try:
         t("session still open %s: exit 2, no ok line" % (extra or "plain"),
           r.returncode == 2 and "survey ok" not in r.stdout,
           (r.returncode, r.stdout))
+    for nm, act in (("click", "click Add SSH key"),
+                    ("type", "type into key (value masked)")):
+        r = summary(inject("inj_" + nm, act), "203.0.113.10")
+        t(nm + " line: exit 2", r.returncode == 2, (r.returncode, r.stderr))
+        t(nm + " line: stderr names it", act in r.stderr
+          and "read-only" in r.stderr, r.stderr)
+        t(nm + " line: no survey ok line", "survey ok" not in r.stdout,
+          r.stdout)
 finally:
     c.close()
 print("failures: %d" % fails)
