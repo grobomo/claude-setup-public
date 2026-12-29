@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests #4088: deploy-main restores a .service whose .path is
+# Tests #4088, #4127: deploy-main restores a .service whose .path is
 # installed, from the installer in the live tree, with one log line.
 # S=path overrides the script (mutation checks).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
@@ -35,7 +35,12 @@ LOG=$(cat "$T/state"/deploy-main.log 2>/dev/null; echo "$OUT")
 chk "missing service restored" 'grep -q "^\[Service\]" $T/units/demo.service'
 chk "one log line" '[ "$(echo "$LOG" | grep -c "restored missing demo.service")" = 1 ]'
 chk "daemon-reload ran" 'grep -q daemon-reload $T/sclog'
+chk "restored path reset-failed" 'grep -qx "reset-failed demo.path" $T/sclog'
+chk "restored path started" 'grep -qx "start demo.path" $T/sclog'
+chk "restart log line" 'echo "$LOG" | grep -q "restarted demo.path"'
+chk "untouched path not restarted" '! grep -q other.path $T/sclog'
 chk "path with service untouched" '[ "$(cat $T/units/other.service)" = x ]'
 : >"$T/sclog"; OUT=$("$S" 2>&1)
 chk "second run: no restore, no reload" '! grep -q daemon-reload $T/sclog'
+chk "second run: no restart" '! grep -q "start demo.path" $T/sclog'
 echo "$P passed, $F failed"; [ $F = 0 ]
