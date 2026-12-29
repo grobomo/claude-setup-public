@@ -796,6 +796,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### update-wiki-daily (clock job)
+- Does: once a day (22:30 Chicago) find the PRs merged that day, name the wiki pages they touch, and start one claude -p run that updates only those pages in one PR (#3967); nothing to change means no PR.
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 22:30)
+- Restarts: not restarted: the next due tick runs it again (timeout 60 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### verify-master-log-chain (clock job)
 - Does: daily check of the master log hash chain. master-log verify clean -> write nothing. Broken -> one guard.chain_broken line (level 3) naming the first ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 04:30)
@@ -1011,6 +1020,15 @@ How to read it:
 - Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### weekly-timing-review (clock job)
+- Does: on Wednesdays files one card per top slow spot (max 3) from the measure-* tools, with its numbers (#3969)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 04:15 (timeout 60 s); it exits at once on other days
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (one worker-ok card per slow spot)
+- Channel: board cards in Queued
+- Level does: no level; it only files cards
 
 ## Parts
 
