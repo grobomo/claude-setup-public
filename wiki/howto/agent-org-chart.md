@@ -679,6 +679,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### weekly-deep-review (clock job)
+- Does: on Sunday (03:30, the job checks the weekday itself) freeze a rc tag of origin/main and start tools/run-deep-review as a transient user unit; it files one Parked by-claude card per finding (#3968)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 03:30; it returns at once
+- Restarts: not restarted: the next Sunday runs it again (timeout 60 s for the launcher; flock -n stops a second review)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); run-deep-review writes its own cards and audit file
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### queue-ask (clock job)
 - Does: stage the gsu plan and keep ONE ask for the Pending approval cards. Was queue-ask.timer (10 min); now each cleanups run (15 min). Needs the claude ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
