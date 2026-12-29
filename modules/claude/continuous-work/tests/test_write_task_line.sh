@@ -45,9 +45,12 @@ n=$(calls); run
 [ "$(calls)" = "$n" ] && ok || bad "2 called again"
 case $out in *unchanged*) ok ;; *) bad "2 out: $out" ;; esac
 
-# 3 new step, same card, other words -> manager's line kept
+# 3 new step, same card, other words: the timer wrote the line (#4001),
+# so it may change it; words set by tools/doing are kept
 step b; answer "#77 Other words for it"; run
-[ "$(task)" = "#77 Fixing the parser tests" ] && ok || bad "3 task: $(task)"
+[ "$(task)" = "#77 Other words for it" ] && ok || bad "3 task: $(task)"
+setold "#77 My own words"; step b2; answer "#77 Third words"; run
+[ "$(task)" = "#77 My own words" ] && ok || bad "3b task: $(task)"
 
 # 4 model failure -> old line kept, exit 0
 step c; echo '{"type":"result","is_error":true,"subtype":"error_max_budget"}' > "$T/answer"; echo 1 > "$T/rc"

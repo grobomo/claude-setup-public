@@ -15,8 +15,10 @@ This runs as a clock user job (task-line-writer, fast lane, every 5 min, #2590):
    line "#N short phrase", or NONE.
 4. Writes it (record-claude-status.py set_task) only when the
    card NUMBER differs from the current line: same card keeps
-   the manager's own words. A secretary hand-off line ("...
-   reading your comment") is never replaced.
+   the manager's own words (tools/doing). #4001: a same-card
+   phrase the timer or the secretary wrote (the "by" mark in the
+   .task file) may be replaced by a different phrase. A secretary
+   hand-off line is never replaced.
 5. #626: a new card must be in Now or Queued in the board
    snapshot (require-task-line.py card_column; an unknown board
    passes), then it goes through tools/doing (open-issue check +
@@ -147,7 +149,8 @@ def write(line, runner=subprocess.run, cur=""):
     try:
         r = runner([os.path.join(TOOLS, "doing"), line],
                    capture_output=True, text=True, timeout=120,
-                   stdin=subprocess.DEVNULL)
+                   stdin=subprocess.DEVNULL,
+                   env=dict(os.environ, TASK_BY="timer"))  # #4001
     except (OSError, subprocess.SubprocessError) as e:
         return f"tools/doing failed ({str(e)[:60]}); kept"
     if r.returncode:
@@ -257,7 +260,7 @@ def run(runner=subprocess.run, now=None):
     if seen == {"file": path, "mtime": mtime}:
         return "transcript unchanged; no call" + note
     cur = status.load_task()
-    if cur.endswith(status.HAND_TAIL):
+    if status.is_hand(cur):
         return "secretary hand-off shown; kept" + note
     todo = steps(session.tail_lines(path, 400))
     if not todo:
@@ -271,7 +274,11 @@ def run(runner=subprocess.run, now=None):
     if not line:
         return "card unclear; kept" + note
     if number(line) == number(cur):
-        return f"same card #{number(cur)}; kept" + note
+        # #4001: words the timer or the secretary wrote may change when
+        # the steps show other work; tools/doing words never do
+        if status.load_by() not in ("timer", "secretary") or line == cur:
+            return f"same card #{number(cur)}; kept" + note
+        return write(line, cur=cur) + note
     if recently_cleared(number(line), now):
         return f"#{number(line)} was cleared < 30 min ago; kept" + note
     return write(line, cur=cur) + note
