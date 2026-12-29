@@ -1,6 +1,7 @@
 # Console runner install (#3512): files pinned by wiki/queue/3512.steps.
 file-prefix /opt/claude-setup/modules/console-runner/ 0755
 file-prefix /opt/claude-setup/modules/console-runner/providers/ 0755
+file-prefix /opt/claude-setup/modules/browsing/ 0755
 file-prefix /opt/claude-setup/tools/ 0755
 file-prefix /opt/claude-setup/wiki/legal/ 0755
 file-prefix /opt/claude-setup/wiki/legal/consent-profiles/ 0755
