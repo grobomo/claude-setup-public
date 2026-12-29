@@ -33,4 +33,13 @@ F=.rca-test-log rec; rc=$?
 [ $rc = 2 ] && [ ! -e .rca-test-log ] && ok "4 path in repo refused" || bad "4 in repo"
 P=nope F="$T/other" rec; rc=$?
 [ $rc = 2 ] && [ ! -e "$T/other" ] && ok "5 unknown profile exit 2" || bad "5 unknown profile"
+M="$T/m"; : >"$M"; chmod 600 "$M"
+F="$M" rec; rc=$?
+[ $rc = 0 ] && [ "$(wc -l <"$M")" = 1 ] && ok "6 existing 0600 log gets its line" || bad "6 existing 0600"
+for md in 644 640 602; do
+  W="$T/w$md"; : >"$W"; chmod $md "$W"
+  err=$($R --profile no-billing --issue REF-1 --log "$W" --line "$LINE" 2>&1 >/dev/null); rc=$?
+  [ $rc = 2 ] && [ ! -s "$W" ] && [ "$(stat -c %a "$W")" = $md ] && case $err in *0$md*) true;; *) false;; esac \
+    && ok "7 existing mode $md: exit 2, no line, mode on stderr" || bad "7 mode $md"
+done
 echo "$pass passed, $fail failed"; [ $fail = 0 ]
