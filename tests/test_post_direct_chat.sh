@@ -25,11 +25,11 @@ export STATUS_CMD=$T/st.py
 export TASKF=$T/task
 echo "#4000 Working" > "$TASKF"
 hook "hello manager"
-ck "T1 task-line card" 'grep -q "say --no-ask #4000" "$CALLS" && [ "$(grep -c "^say" "$CALLS")" = 1 ]'
+ck "T1 task-line card" 'grep -q "say --no-ask [^ ]*#4000 " "$CALLS" && [ "$(grep -c "^say" "$CALLS")" = 1 ]'
 ck "T2 header and quote" 'grep -q "Direct chat to the manager (Claude Code):" "$CALLS" && grep -q "^> hello manager" "$CALLS" && grep -q "CST" "$CALLS"'
 : > "$TASKF"
 hook "no task"
-ck "T3 fallback card" 'grep -q "say --no-ask #55" "$CALLS"'
+ck "T3 fallback card" 'grep -q "say --no-ask [^ ]*#55 " "$CALLS"'
 hook "<task-notification>done</task-notification>"
 ck "T4 notification gives none" '! grep -q "^say" "$CALLS"'
 H=1 hook "headless"

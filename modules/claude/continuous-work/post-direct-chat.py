@@ -70,7 +70,11 @@ def main():
         f.write(body)
     try:
         sec = os.environ.get("SECRETARY_CMD") or os.path.join(TOOLS, "secretary")
-        r = run([sec, "say", "--no-ask", "#" + card, "-F", f.name])
+        sys.path.insert(0, TOOLS)
+        import board_repo
+        repo = board_repo.board_repo()
+        ref = "%s#%s" % (repo, card) if repo else "%s%s" % (chr(35), card)
+        r = run([sec, "say", "--no-ask", ref, "-F", f.name])
         if r.returncode:
             log("say failed %d: %s" % (r.returncode, (r.stderr or r.stdout)[-300:]))
     except (OSError, subprocess.SubprocessError) as e:
