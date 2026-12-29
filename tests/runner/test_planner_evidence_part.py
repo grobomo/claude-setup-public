@@ -178,6 +178,18 @@ class QuoteEntries(unittest.TestCase):
         once = self.mod.tag_quotes(t, 1, [self.ref])
         self.assertEqual(self.mod.tag_quotes(once, 1, [self.ref]), once)
 
+    def test_6_tagged_body_keeps_entry_2(self):
+        """#4123: the revise path passes a body already tagged."""
+        first = self.post(self.ref, self.q)
+        body = first.split("\nEvidence:")[0] + "\n"
+        self.assertIn("(evidence 2)", body)
+        again = self.mod.with_evidence("starved: 0", body)
+        self.assertIn(f'"{self.q}" (evidence 2)', again)
+        self.assertNotIn("(evidence 3)", again)
+        self.assertTrue(again.rstrip().endswith("2. " + self.ref))
+        r = self.run_gate(again)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
