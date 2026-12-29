@@ -39,5 +39,14 @@ The one change the run may make. It needs a `label` (the button text) and a `fie
 ## `logout_url`
 Optional. The page the run opens to end the session. It must hold `{base}`, and after the fill it must match one `net_allow` entry (a full match, like the run), or the run could not reach it. The tool refuses a value that is not a string, has no `{base}`, or matches no `net_allow` entry. A profile without it stays valid.
 
+## `sign_in`
+Optional for now. The login step of the run (plan: wiki/plans/console-session-sign-in.md). An object with:
+- `user_field` and `password_field`: the names of the two login inputs. They must differ.
+- `label`: the one button text the run clicks to sign in.
+- `deny_labels`: the sign-in page texts the run never clicks. It must not be empty and must not hold `label`.
+- `mfa_wait_s`: seconds to wait for the customer to approve the sign-in, a whole number from 1 to 900.
+
+The tool refuses a block that breaks one rule, with one line that names `sign_in`. A profile without the block stays valid until the runner needs it.
+
 ## Keep the real profile private
 Write the real profile in the private wiki. Do not commit it here, and do not paste a provider name, host or address into a public page. Check it with the tool above before the first survey, and again after every edit.

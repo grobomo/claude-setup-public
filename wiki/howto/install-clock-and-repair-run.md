@@ -75,6 +75,8 @@ Undo: remove both directories (handoffs hold repair text: delete on purpose).
 
 ### 3. Deadman key (VPS and main host)
 
+Queued as one gsu run (#3791): wiki/queue/1970.steps writes the VPS target and repo path (pasted in the run) to `/etc/claude-deadman.conf` (root, 0600), appends the forced-command line for root's `~/.ssh/deadman-ping.pub` to the VPS `authorized_keys`, and sends the GitHub token and the VAPID key of step 4 over ssh stdin to `~/.config/claude-vps/` on the VPS (0600 each). Check and undo are in the steps file's first line. The steps below are the same work by hand; the `push-subs.json` copy key is not in it.
+
 One key for the ping, own forced command (decision 0161, key per job). On the main host, no passphrase:
 
 ```

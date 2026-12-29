@@ -53,4 +53,49 @@ echo $SEC | python3 -I "$S" intake --owner no-such-user-x \
   --timer local --path $F 2>/dev/null \
   && bad owner-fail-exit0 || ok owner-fail-nonzero
 [ ! -e $F ] && ok owner-fail-removed || bad owner-fail-kept
+
+# #1199 plan phase 4: with no --ttl the systemd timer fires at 2 h (7200 s)
+# and its command line names the delete job, never the value.
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/sdargs"\n' "$T" >$T/bin/systemd-run
+echo $SEC | PATH=$T/bin:$PATH python3 -I "$S" intake \
+  --owner none --timer systemd --path $F --log-file "$L"
+grep -qx -- '--on-active=7200s' $T/sdargs && ok default-ttl-2h || bad default-ttl-2h
+grep -qx delete $T/sdargs && ok timer-runs-delete || bad timer-runs-delete
+grep -qF -- "$SEC" $T/sdargs && bad value-in-timer-args || ok value-not-in-timer-args
+grep -q 'deletes in 7200s' "$L" && ok log-says-7200 || bad log-says-7200
+rm -f $F
+
+# --ttl outside 1..7200 is refused, nothing written (#3790)
+for t in 7201 0 -5; do
+  e=$(echo x | I --path $F --ttl=$t 2>&1 >/dev/null); rc=$?
+  [ $rc -ne 0 ] && ok ttl-$t-nonzero || bad ttl-$t-nonzero
+  case $e in refused:*) ok ttl-$t-refused;; *) bad ttl-$t-refused;; esac
+  [ ! -e $F ] && ok ttl-$t-nofile || bad ttl-$t-nofile
+done
+echo $SEC | I --path $F --ttl 7200
+[ "$(stat -c %a $F)" = 600 ] && ok ttl-7200-writes || bad ttl-7200-writes
+python3 -I "$S" delete --path $F --log-file "$L" --why stop
+# DEFAULT_TTL must match the consent profiles' time box
+D=$(python3 -I -c "import sys;sys.path.insert(0,sys.argv[1]);import credential_intake as c;print(c.DEFAULT_TTL)" "$(dirname "$S")")
+for j in $(dirname "$0")/../wiki/legal/consent-profiles/*.json; do
+  m=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['time_box_minutes'])" $j)
+  n=$(basename "$j")
+  [ $((m*60)) = "$D" ] && ok "ttl-matches-$n" || bad "ttl-matches-$n"
+done
+# an empty credential is refused and leaves no file
+: > $T/empty.in
+python3 -I "$S" intake --owner none --timer local --path $T/e --log-file "$L" \
+  < $T/empty.in 2>/dev/null \
+  && bad empty-allowed || ok empty-refused
+[ ! -e $T/e ] && ok empty-no-file || bad empty-file-made
+
+# delete never follows a symlink and never removes a non-regular file
+echo keep > $T/tgt; ln -s $T/tgt $T/dl
+python3 -I "$S" delete --path $T/dl --log-file "$L"
+[ -L $T/dl ] && [ "$(cat $T/tgt)" = keep ] && ok delete-symlink-kept || bad delete-symlink
+mkdir $T/dd
+python3 -I "$S" delete --path $T/dd --log-file "$L"
+[ -d $T/dd ] && ok delete-dir-kept || bad delete-dir
+grep -q "delete refused: not a regular file" "$L" && ok refused-logged || bad refused-logged
+
 exit $fail

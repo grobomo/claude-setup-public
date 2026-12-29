@@ -1,0 +1,8 @@
+{
+ "source": "rca.0035",
+ "kind": "session_overrun",
+ "severity": 2,
+ "subject": "receptionist",
+ "text": "receptionist reply took 54 s, tool rounds over a resumed session",
+ "evidence": "wiki/rca 0035: receptionist reply took 54 s, tool rounds over a resumed session"
+}

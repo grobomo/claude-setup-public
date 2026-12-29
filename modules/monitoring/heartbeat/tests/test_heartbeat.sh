@@ -234,6 +234,9 @@ CARDS='[{"number":1,"state":"OPEN","status":"In progress","labels":["manager"],"
 FL='{1: {"kind": "flag", "t": 777}, 3: {"kind": "flag", "t": 5}, 4: {"kind": "flag", "t": 5}, 5: {"kind": "done", "t": 9}}'
 out=$(dg "m.counts([], json.loads('$CARDS'), $FL)")
 check "51 flagged = open, manager-labelled, kind not done (card 1 only); Queued+manager excludes flagged (cards 2, 5); worker-ok and closed cards ignored" '[[ "$out" == *"5: (1, 777)"* && "$out" == *"12: (2, 1767229200)"* ]]'
+FL2='{1: {"kind": "retested", "t": 777}, 5: {"kind": "done", "t": 9}}'
+out=$(dg "m.counts([], json.loads('$CARDS'), $FL2)")
+check "51b #3886 a retested row is not an open flag (card 1 not counted)" '[[ "$out" == *"5: (0, None)"* ]]'
 out=$(dg "m.digest(m.counts(None, None, {}), 0)")
 check "52 unreadable sources say unknown for every duty, never 0" '[ "$(grep -c "unknown (source unreadable)" <<<"$out")" = 5 ]'
 out=$(dg "m.digest({1: (2, 0), 3: (0, None), 2: (1, 0), 5: (0, None), 12: (0, None)}, 7500)")

@@ -57,9 +57,10 @@ WRAP_ARG_OPTS = {"-u", "-g", "-n", "-c", "-s", "-i", "-I", "-L", "-P",
 INTERPRETERS = {"python", "python3", "bash", "sh"}
 GH_REPO = re.compile(r"-R|--repo")
 APPROVE = "tools/approve-pr"
-# approve-pr N REASON: a number, then a reason that is not an option
+# approve-pr N [--head HEX] REASON: a number, then a reason that is
+# not an option
 APPROVE_OK = re.compile(
-    r"approve-pr\s+\d+\s+(?:[\"'][^\"'\s]|[^\s\"'-])")
+    r"approve-pr\s+\d+\s+(?:--head\s+[0-9a-fA-F]{7,40}\s+)?(?:[\"'][^\"'\s]|[^\s\"'-])")
 REST_MERGE = re.compile(r"\bgh\b.*\bapi\b.*\bpulls?/[^\s/]+/merge")
 WORKER_OK = re.compile(r"--label[=\s]+[\"']?worker-ok\b")
 

@@ -74,4 +74,4 @@ It reads the volume from the host (`podman unshare` plus the volume directory), 
 - Click test against the real container (only fakes so far).
 - The "Browsing" board.
 
-- `live_session.py`: per-session folder with meta.json and an atomic live.jpg for the live browser view (#3918, plan: wiki/plans/live-view-all-agent-browsers.md).
+- `live_session.py`: per-session folder with meta.json and an atomic live.jpg for the live browser view (#3918, plan: wiki/plans/live-view-all-agent-browsers.md). Used by tools/run-app-flow (#3924, RAF_AGENT/RAF_CARD), tools/snap-live-app (#3926, LIVE_AGENT/LIVE_CARD) and the health checks take-app-page-shots.py and capture-pages-over-cdp.py (#3929, LIVE_AGENT/LIVE_CARD). Each caller guards every call: a live-view failure never changes its result.

@@ -37,7 +37,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from console_runner import AuditLog, Runner, Signalled, Stop, verify_chain  # noqa: E402
-from run_survey import fill_provider, make_sink  # noqa: E402
+from run_survey import fill_provider, make_driver, make_sink, provider_problem  # noqa: E402
 
 
 def change_line(server_id, key):
@@ -99,6 +99,10 @@ def main(argv):
             a.driver not in ("fake", "playwright"):
         print("missing or bad option", file=sys.stderr)
         return 2
+    bad = provider_problem(a.provider)
+    if bad:
+        print(bad, file=sys.stderr)
+        return 2
     try:
         last = check_survey(a.survey, a.server_id, a.ip, a.hostname)
         with open(a.provider, encoding="utf-8") as f:
@@ -118,12 +122,7 @@ def main(argv):
         return 2
     step = prov["add_ssh_key"]
     target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
-    if a.driver == "fake":
-        from fake_console import FakeDriver
-        driver = FakeDriver(a.base)
-    else:
-        from pw_driver import PlaywrightDriver
-        driver = PlaywrightDriver(prov["net_allow"], prov["target_keys"])
+    driver = make_driver(a.driver, a.base, prov)
     log = AuditLog(a.out, make_sink(a.sink_file))
     run = Runner(driver, log, target, prov["allow_pages"],
                  prov["deny_labels"])

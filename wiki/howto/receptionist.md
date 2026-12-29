@@ -14,7 +14,9 @@ receptionist itself (it reads this file) and for the user (#117).
   Claude: task and step or "idle since HH:MM" (#270), the latest
   comments on active cards, and the comments of up to 5 issues
   named as #N in the question or this chat's last 3 questions,
-  #135).
+  #135), and the requests routed from this chat with their state
+  (waiting, being worked on, answered on #N, card #N filed,
+  closed; #3888).
 - Before answering it greps these files for the issue number and
   key words. It never says "not checked"; if nothing is found it
   says what it searched and routes the question (#135).
@@ -29,11 +31,18 @@ receptionist itself (it reads this file) and for the user (#117).
   Anything said only in chat is gone later, unless it was routed.
 - It cannot do work itself. It passes requests to the secretary
   with a `ROUTE:` line; Claude then handles them on GitHub.
+  It opens with a short acknowledgment in its own words ("I sent
+  it", never "I filed") and says "I cannot" only when a request
+  is truly not possible, then what can be done (#3863).
+- A new request (`ROUTE: new`) is written as Title:, Details:,
+  Priority: P0-P4. An answer without Title: gets one follow-up
+  turn; the reply ends "I sent it as request ID." (#3880).
 - It knows only what the files say. If they do not say, it does
   not know.
 - It cannot browse. It never starts a fetch and cannot search
-  the web. Only a link the user typed or long-pressed is read
-  (#117, plan receptionist-web-lookup).
+  the web. Only a link the user typed, or tapped and chose
+  Summarize, is read (#117, plan receptionist-web-lookup). A long
+  press opens no menu (#3820).
 - A promise it makes in chat ("from now on I will...") does not
   last. Only a change to its standing instructions lasts.
 
@@ -49,7 +58,8 @@ receptionist itself (it reads this file) and for the user (#117).
   a failed run retried once,
   http and https only, public addresses only, 1 MB, 20 s fetch.
   On by default (#1276): a sent link is read in the same turn. A link that
-  cannot be read shows "failed: could not read that link: WHY". Run the app
+  cannot be read shows "failed: could not read that link: WHY"; the line
+  is saved in the chat log first, so it shows after a reload too (#3820). Run the app
   with `WEB_TURN=0` to turn it off.
 - To act on what the page said, say it again in a normal
   message; that one is routed as usual.

@@ -23,6 +23,7 @@
 #      worker-alarm idle line is due, #3535)
 #    PreToolUse (Bash, Edit, Write, NotebookEdit, Agent) ->
 #      require-task-line.py (no work before tools/doing, #571)
+#      require-memory-enforcer.py (feedback memory names its check, #4004)
 #    PreToolUse (main tools) -> record-claude-status.py (status line
 #      in the todo app, #132; no model call)
 #    Stop (agent, Haiku) -> judges the reply against stop-rules/*.yaml
@@ -104,6 +105,9 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"'),
                        # manager: no own work while an idle line is due (#3535)
                        dict(c(f'python3 -I "{rel}/deny-own-work-while-workers-idle.py"'),
                             _matcher="Bash|Edit|Write|NotebookEdit"),
+                       # feedback memory names its enforcer (#4004)
+                       dict(c(f'python3 -I "{rel}/require-memory-enforcer.py"'),
+                            _matcher="Write|Edit"),
                        # no work with no task line (tools/doing) (#571)
                        dict(c(f'python3 -I "{rel}/require-task-line.py"'),
                             _matcher="Bash|Edit|Write|NotebookEdit|Agent"),
