@@ -34,7 +34,7 @@ B. Raise the cap (6 -> 10). One-line change, but only moves the edge: the prompt
 C. Name the subtype in `chat_error` ("ran out of tool turns (error_max_turns)"). Tiny, makes logs and counts honest. Does not help the user by itself.
 D. Show the user a clear message ("I ran out of search steps; tap send again or ask one part at a time"). Cheap; user still pays a manual retry.
 
-Community opinion (not official docs; Reddit not checked, see PR): the web results above are blog and issue-tracker posts, which agree that a cap run exits non-zero without a result and that the usual recovery is `--resume` with a follow-up prompt. One source notes `is_error` was false on older versions (fixed in 2.1.88 per a changelog entry), so test on `subtype`, not `is_error`.
+Community opinion (not official docs; Reddit checked via the broker: r/ClaudeAI query "claude -p --max-turns reached error_max_turns no result, how do you recover or resume" found no threads): the web results above are blog and issue-tracker posts, which agree that a cap run exits non-zero without a result and that the usual recovery is `--resume` with a follow-up prompt. One source notes `is_error` was false on older versions (fixed in 2.1.88 per a changelog entry), so test on `subtype`, not `is_error`.
 Github search pass: no ready project found that wraps this; the repo's own run-task handling (#2787) is the closest pattern to copy.
 
 ## Recommendation
