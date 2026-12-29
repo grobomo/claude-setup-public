@@ -54,6 +54,21 @@ check "3 manager claude running: job still runs, exit 0" '[ $rc -eq 0 ] && ! gre
 check "3b manager claude ended, PAUSE set during the job and removed after" '! kill -0 $M 2>/dev/null && [ "$(cat $T/seen3)" = pause ] && [ ! -e $ST/PAUSE ]'
 wait $M 2>/dev/null
 
+# 5 TERM while it waits for a worker: the runner ends (143), runs no job, removes its switch
+rm -rf "$ST/STOP-ONE"; rm -f "$T/seen5"
+printf '#!/bin/sh\necho ran > "%s/seen5"\n' "$T" > "$T/jobs/apply-system-updates.sh"
+export WORKERS="$ME"
+"$T/fkclaude" -c 'sleep 60; true' & W=$!; sleep 0.5
+WORKER_GRACE=30 sh "$S" updates > "$T/out5" 2>&1 & R=$!
+i=0; while [ $i -lt 50 ] && [ ! -e "$ST/STOP-ONE/$ME" ]; do i=$((i+1)); sleep 0.1; done
+kill -TERM $R
+i=0; while [ $i -lt 50 ] && kill -0 $R 2>/dev/null; do i=$((i+1)); sleep 0.1; done
+kill -0 $R 2>/dev/null && kill -KILL $R   # still running after 5 s: the trap swallowed TERM
+wait $R; rc=$?; out=$(cat "$T/out5")
+check "5 TERM in the wait: runner ends within 5 s, exit 143, no job ran" '[ $rc -eq 143 ] && [ ! -e $T/seen5 ]'
+check "5b TERM: own switch removed" '[ ! -e $ST/STOP-ONE/$ME ]'
+kill $W 2>/dev/null; wait $W 2>/dev/null
+
 # 4 the detached start wrapper: refuses unknown jobs, starts the pinned runner through systemd-run
 W=$HERE/start-maintenance-detached.sh
 sed "s|/usr/bin/systemd-run|$T/bin/fake-sdrun|" "$W" > "$T/wrap.sh"

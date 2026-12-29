@@ -103,7 +103,11 @@ claude_running() {
   done
   return 1
 }
-trap 'resume_workers' EXIT INT TERM
+# EXIT resumes the workers; INT and TERM must end the run, because a
+# trap that only resumes lets the script carry on (#4087 review).
+trap 'resume_workers' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # The manager's own claude is a claude process too (#4087 review): keep the
 # watchdog from restarting it (PAUSE, expires after 60 min), then end it with
 # the same grace, TERM and KILL as the workers.
