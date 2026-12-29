@@ -4,8 +4,8 @@
 # "board promote N" runs first; the header names the timer.
 # Usage: bash tests/test_doing_sync_timeout.sh
 # shellcheck disable=SC2016,SC2034
-set -u
 . "$(dirname "$0")/lib/hermetic-header.sh"
+set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
