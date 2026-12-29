@@ -128,6 +128,37 @@ try:
            copy=syslog(os.path.join(T, "c4"), lines(sd)))
     broken("received file missing", "log copy",
            copy=os.path.join(T, "nofile"))
+
+    # change made from a second survey of the same target (other hash)
+    def survey_of(sid, out, ip="203.0.113.10", host="web1.example.test"):
+        a = ["--driver", "fake", "--provider", prov, "--server-id", sid,
+             "--ip", ip, "--hostname", host,
+             "--base", c.base]
+        r = run("run_survey.py", *a, "--profile", "no-billing",
+                "--accepted", consent, "--render-consent", RC,
+                "--sink-file", out + ".sink", "--out", out)
+        assert r.returncode == 0, r.stderr
+        return a
+
+    sd2 = os.path.join(T, "survey2")
+    survey_of("srv-1", sd2)
+    broken("change made from another survey of the same target", "change",
+           survey=sd2, copy=syslog(os.path.join(T, "c5"),
+                                   lines(sd2) + lines(cd)))
+    # change made from a survey of another server id
+    sd3, cd3 = os.path.join(T, "survey3"), os.path.join(T, "change3")
+    a3 = survey_of("srv-2", sd3, "203.0.113.20", "web2.example.test")
+    last3 = json.loads(lines(sd3)[-1])["hash"]
+    want3 = run("run_change.py", "--print-line", "--server-id", "srv-2",
+                "--pubkey-file", kf).stdout.strip()
+    r = run("run_change.py", *a3, "--pubkey-file", kf, "--survey", sd3,
+            "--survey-ok", "survey ok srv-2 " + last3[:12],
+            "--approved", want3, "--sink-file", os.path.join(T, "c3.sink"),
+            "--out", cd3)
+    assert r.returncode == 0, r.stderr
+    broken("change made from a survey of another server id", "change",
+           change=cd3, copy=syslog(os.path.join(T, "c6"),
+                                   lines(sd) + lines(cd3)))
 finally:
     c.close()
 sys.exit(1 if fails else 0)
