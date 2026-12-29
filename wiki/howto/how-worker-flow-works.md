@@ -35,3 +35,6 @@ The router, `tools/route-cards-to-workers`, owns it. Its header says an open rou
 
 ## Fix tool in one line
 Read `router-last.txt`, then `worker-alarm show`, then `reap-worker-orphans --dry-run`. None of the three changes anything.
+
+## Building a feature
+Rules for features, plans and PR checks: [feature-development-guidelines.md](feature-development-guidelines.md).
