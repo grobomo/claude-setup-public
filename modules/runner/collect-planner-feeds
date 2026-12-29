@@ -123,6 +123,7 @@ PAIN_BUDGET_S = 20     # run-pain-detectors PAIN_DETECT_BUDGET
 PAIN_INPUTS = "/run/pain-inputs"  # decision 0186
 START = time.monotonic()
 sys.path.insert(0, os.path.join(REPO, "tools"))
+from atomic_write import write_atomic  # noqa: E402
 import board_repo  # noqa: E402  the repo tools/board reads (#1689)
 DROP_LABELS = {"blocked", "manager"}
 # Card NQ (#3356, #1728): file-role-cards.py labels role cards manager;
@@ -693,8 +694,7 @@ def lookup_why(state, wanted):
     if dirty:
         try:
             os.makedirs(state, exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(cache, f)
+            write_atomic(path, json.dumps(cache))
         except OSError:
             pass
 
