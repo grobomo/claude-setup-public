@@ -73,12 +73,13 @@ except mod.Refuse:
     print("refuse")
 PY
 }
-L2='A is "x1" (evidence 1). B is "y2" (evidence 2).'
-check "two tags: x1 -> 1" '[ "$(TE "\"x1\"" "$L2")" = 1 ]'
-check "two tags: y2 -> 2" '[ "$(TE "\"y2\"" "$L2")" = 2 ]'
-L3='(evidence 1) (evidence 2) then "z3"'
-check "two tags, none after quote: refused" '[ "$(TE "\"z3\"" "$L3")" = refuse ]'
-L4='(evidence 1) then "z3"'
-export L2 L3 L4
-check "one tag before quote: kept (1)" '[ "$(TE "\"z3\"" "$L4")" = 1 ]'
+two='A is "x1" (evidence 1). B is "y2" (evidence 2).'
+r1=$(TE '"x1"' "$two"); r2=$(TE '"y2"' "$two")
+r3=$(TE '"z3"' '(evidence 1) (evidence 2) then "z3"')
+r4=$(TE '"z3"' '(evidence 1) then "z3"')
+export r1 r2 r3 r4
+check "two tags: x1 -> 1" '[ "$r1" = 1 ]'
+check "two tags: y2 -> 2" '[ "$r2" = 2 ]'
+check "two tags, none after quote: refused" '[ "$r3" = refuse ]'
+check "one tag before quote: kept (1)" '[ "$r4" = 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
