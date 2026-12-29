@@ -39,6 +39,13 @@ chk "full: one disk_full line" '[ "$(grep -c resource.disk_full "$L")" = 1 ]'
 chk "two lines total" '[ "$(wc -l < "$L")" = 2 ]'
 run 76 b   # same level again: no repeat
 chk "no repeat at same level" '[ "$(wc -l < "$L")" = 2 ]'
+run 50 b   # below --rearm from level 1: cleared
+chk "re-arm: one cleared line" '[ "$(grep -c resource.disk_cleared "$L")" = 1 ]'
+chk "cleared line at level 1" 'grep resource.disk_cleared "$L" | grep -q "\"level\": *1"'
+run 50 b   # repeat: old level is 0 now
+chk "no repeat of cleared" '[ "$(grep -c resource.disk_cleared "$L")" = 1 ]'
+run 50 e   # ok from level 0
+chk "ok from level 0: no line" '[ "$(wc -l < "$L")" = 3 ]'
 for m in "$T/missing" "$T/bad"; do
   run 95 "d$(basename "$m")" "$m"; rc=$?
   chk "exit 0 with $(basename "$m") master-log" '[ $rc = 0 ]'
