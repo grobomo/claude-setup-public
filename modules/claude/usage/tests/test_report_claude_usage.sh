@@ -101,7 +101,9 @@ u 2026-12-05T10:00:00Z f 4000000 | gzip > "$P/x/g.jsonl.gz"
 u 2026-12-03T11:00:00Z d 1000000 > "$P/x/dup.jsonl"
 run; cp "$C/o/usage.md" "$C/first.md"; T1=$(tab)
 check "21 cache file written, mode 0600" '[ $rc -eq 0 ] && [ "$(stat -c %a "$USAGE_CACHE")" = 600 ]'
-run; check "22 second run: same usage.md" 'cmp -s "$C/first.md" "$C/o/usage.md"'
+# Drop the "Generated HH:MM" line: a minute can roll over between runs.
+ng() { grep -v "^Generated " "$1"; }
+run; check "22 second run: same usage.md" '[ "$(ng "$C/first.md")" = "$(ng "$C/o/usage.md")" ]'
 check "23 id in two logs counts once (warm cache)" 'tab | grep -q "^| 12-03 | 1 | 1 |"'
 check "24 .gz log is in the cache" 'grep -q "g.jsonl.gz" "$USAGE_CACHE"'
 chmod 000 "$P"/x/*; run; chmod 600 "$P"/x/*
