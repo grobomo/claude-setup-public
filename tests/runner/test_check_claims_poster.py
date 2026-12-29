@@ -1,14 +1,17 @@
 """#4119 part 4: check-claims names the poster in flow-claims.jsonl
 only when CHECK_CLAIMS_POSTER is set, and the planner's post
 subprocess sets it."""
+import atexit
 import json
 import os
+import shutil
 import sys
 import tempfile
 from importlib.machinery import SourceFileLoader
 
 D = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 T = tempfile.mkdtemp(prefix="t-poster-")
+atexit.register(shutil.rmtree, T, True)
 os.environ["CHECK_CLAIMS_STATE"] = T
 os.environ.pop("CHECK_CLAIMS_POSTER", None)
 cc = SourceFileLoader(
