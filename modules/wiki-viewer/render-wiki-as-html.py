@@ -33,6 +33,9 @@ import time
 
 import markdown
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402  (#4138: nav.js is shared by every page)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "comms-app"))
 from page_header import page_header  # noqa: E402 #3913: one header for app and wiki
@@ -107,24 +110,24 @@ def rewrite_links(body, rel, known, source_url, broken):
     return LINK.sub(fix, body)
 
 
+def nav_data(all_pages, titles, private=()):
+    """#4138: the page list, written once as nav.js. Each page used to
+    carry the whole list (2142 lessons x 420K = 879M, growing with the
+    square of the page count); now a page is the same size at any count."""
+    rows = [[html_name(p), titles[p], "Private" if p in private else posixpath.dirname(p) or ""]
+            for p in all_pages]
+    return "window.WIKI_NAV = " + json.dumps(rows) + ";\n"
+
+
 def sidebar(all_pages, titles, current, private=()):
+    """Static part of the side menu; wiki.js fills the page list from nav.js."""
     here = posixpath.dirname(current)
-    groups = {}
-    for p in all_pages:
-        g = "Private" if p in private else posixpath.dirname(p) or ""
-        groups.setdefault(g, []).append(p)
-    out = ['<nav class="side"><a class="logo" href="%s">%s</a>' % (
-        posixpath.relpath("index.html", here or "."), html.escape(SITE))]
-    out.append('<a href="%s">Search</a>' % posixpath.relpath("search.html", here or "."))
-    for g in sorted(groups):
-        out.append("<h3>%s</h3><ul>" % html.escape(g or "Main"))
-        for p in groups[g]:
-            cls = ' class="here"' if p == current else ""
-            out.append('<li%s><a href="%s">%s</a></li>' % (
-                cls, posixpath.relpath(html_name(p), here or "."), html.escape(titles[p])))
-        out.append("</ul>")
-    out.append("</nav>")
-    return "\n".join(out)
+    up = posixpath.relpath(".", here or ".")
+    up = "" if up == "." else up + "/"
+    return ('<nav class="side" data-up="%s" data-here="%s"><a class="logo" href="%sindex.html">%s</a>\n'
+            '<a href="%ssearch.html">Search</a>\n</nav>') % (
+        html.escape(up, quote=True), html.escape(html_name(current), quote=True),
+        up, html.escape(SITE), up)
 
 
 KINDS = {   # #2881: what the top banner says; PRIVATE = pages from --private
@@ -162,7 +165,7 @@ def page(title, body, side, depth, footer, src="", kind="public"):
 <div class="from">From {html.escape(SITE)}</div>
 {body}
 <footer>{footer}</footer></main>
-<script src="{up}wiki.js"></script></body></html>
+<script src="{up}nav.js"></script><script src="{up}wiki.js"></script></body></html>
 """
 
 
@@ -229,6 +232,7 @@ def render(wiki, out, source_url="", private_dir=""):
         plain = re.sub(r"<[^>]+>", " ", body)
         index.append({"u": html_name(p), "t": titles[p], "x": html.unescape(" ".join(plain.split()))[:20000],
                       "p": p in private})
+    write_atomic(os.path.join(out, "nav.js"), nav_data(all_pages, titles, private))
     with open(os.path.join(out, "search.json"), "w", encoding="utf-8") as f:
         json.dump(index, f)
     search_body = ('<input id="q" type="search" placeholder="Search the wiki" autofocus>'

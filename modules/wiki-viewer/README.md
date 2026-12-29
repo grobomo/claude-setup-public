@@ -9,7 +9,7 @@ Parts:
 
 - `render-wiki-as-html.py`: the renderer. Run: `python3 -I render-wiki-as-html.py WIKI OUT`.
 - `wiki.css`: the Wikipedia-like look, copied next to the pages.
-- `wiki.js`: sidebar, Contents box, search and phone menu, copied next to the pages.
+- `wiki.js`: builds the sidebar page list from `nav.js` (one shared file, written by the renderer, #4138), Contents box, search and phone menu, copied next to the pages.
 - `theme.js`: light/dark toggle (saved in localStorage; default follows the system), loaded in the head.
 - `tests/`: `test_render_wiki_as_html.sh`.
 
