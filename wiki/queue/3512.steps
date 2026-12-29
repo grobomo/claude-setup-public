@@ -13,7 +13,7 @@ gsu-file modules/console-runner/change_summary.py /opt/claude-setup/modules/cons
 gsu-file modules/console-runner/credential_intake.py /opt/claude-setup/modules/console-runner/credential_intake.py 8c51470b80b74e0db73c334390cbab02ca46081f4e453f5e94d0f627cf402d21
 gsu-file modules/console-runner/start-console-session.sh /opt/claude-setup/modules/console-runner/start-console-session.sh c67868caa7fdf1f8da86c9da322714f94bf686a7480e5f308136b215fc3cd9e7
 gsu-file modules/console-runner/export_session.py /opt/claude-setup/modules/console-runner/export_session.py fb86af9737fb11b7cda82dfcbdc3f6dbbdacc53f9eaaa81e2c15211e1f62e90d
-gsu-file modules/console-runner/check_run_done.py /opt/claude-setup/modules/console-runner/check_run_done.py b695f6dc14638b39e35787c0c6aa7dca001b0a00b33aa2415f84fd7bbd362bdb
+gsu-file modules/console-runner/check_run_done.py /opt/claude-setup/modules/console-runner/check_run_done.py a5dcef086bafe1eb816cf9b9e0bbb6c8f440fa24088cf46c73cb3f74c9038387
 gsu-file modules/console-runner/providers/fake-console.json /opt/claude-setup/modules/console-runner/providers/fake-console.json 8b79d7122df36e87a41c0edcab268de18501867ad56a3c2fe2884b135a88ed5b
 gsu-file tools/render-consent /opt/claude-setup/tools/render-consent 73ff1c8363f0fdb10db9c479b06385b17d032c3b319160929868aaa962de4553
 gsu-file wiki/legal/assisted-setup-consent.template.md /opt/claude-setup/wiki/legal/assisted-setup-consent.template.md 9327ada02d8304c32ba8eb02551cc26a8639cda62ccf1b61877b3c9fc6a02b37
