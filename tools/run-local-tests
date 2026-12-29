@@ -5,6 +5,15 @@
   tools/run-local-tests FILE...    # or the given paths (from repo root)
   tools/run-local-tests --list ... # print the commands, run nothing
   tools/run-local-tests --pre-push FILE...  # the git hook's fast mode
+  tools/run-local-tests --test FILE [--test FILE]  # just these tests
+
+One test (#4089, RCA 0040 F5): --test FILE (repeatable) runs only that
+test file (bash for *.sh, python3 -I for *.py), in the same sandbox as
+a full run (temp HOME, XDG dirs, TMPDIR, leak check), with the same
+lock; no map, no pre-check, no shellcheck. tests/lib/hermetic-header.sh
+calls it, so `bash tests/X.sh` by hand never sees the real HOME or gh
+login. Each suite gets RUN_LOCAL_TESTS_SANDBOX=1 (the header's "already
+inside" sign).
 
 Pre-push (#2228, decision record 0102 superseded in part): the hook runs
 only the static checks (shellcheck of the changed shell files,
@@ -83,6 +92,7 @@ import fcntl
 import os
 import re
 import shutil
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -291,6 +301,7 @@ def suite_env(home, tmp):
         env.pop(k, None)
     env.setdefault("RUN_LOCAL_TESTS_REAL_HOME_DIR", env.get("HOME", ""))
     env["TMPDIR"] = tmp
+    env["RUN_LOCAL_TESTS_SANDBOX"] = "1"  # #4089: the header's sign
     # #1999: a test that reaches the real pain hub fails its suite.
     env.setdefault("PAIN_CMD", os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "fail-loud-pain-raise"))
@@ -505,7 +516,39 @@ def run_all(cmds, tlog):
     return bad
 
 
+def test_commands(files):
+    """--test FILE...: one command per file, run from the repo root."""
+    out = []
+    for f in files:
+        a = os.path.abspath(f)
+        if not os.path.isfile(a):
+            print(f"run-local-tests: --test {f}: no such file", file=sys.stderr)
+            return None
+        tool = "python3 -I" if a.endswith(".py") else "bash"
+        out.append(f"{tool} {shlex.quote(a)}")
+    return out
+
+
 def main(argv):
+    if "--test" in argv:
+        files, rest = [], list(argv)
+        while "--test" in rest:
+            i = rest.index("--test")
+            if i + 1 >= len(rest):
+                print(__doc__, file=sys.stderr)
+                return 2
+            files.append(rest.pop(i + 1))
+            rest.pop(i)
+        if rest:
+            print(__doc__, file=sys.stderr)
+            return 2
+        cmds = test_commands(files)
+        if cmds is None:
+            return 2
+        if not os.environ.get("RUN_LOCAL_TESTS_HELD"):
+            take_lock()
+            os.environ["RUN_LOCAL_TESTS_HELD"] = "1"
+        return 1 if run_all(cmds, "") else 0
     only_list = "--list" in argv
     pre_push = "--pre-push" in argv
     paths = [a for a in argv if a not in ("--list", "--pre-push")]

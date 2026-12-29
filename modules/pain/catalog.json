@@ -87,6 +87,7 @@
   "0041": {"kind": "resource_oom", "fixes_cause": "n"},
   "0042": {"kind": "bad_post", "fixes_cause": "n"},
   "0043": {"kind": "past_due", "fixes_cause": "n"},
+  "0045": {"kind": "producer_stale", "fixes_cause": "n"},
   "0044": {"kind": "resource_oom", "fixes_cause": "n"}
  }
 }

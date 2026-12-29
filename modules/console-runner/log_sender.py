@@ -8,6 +8,7 @@ lines_from_syslog() pulls the audit lines back out of the received
 file and console_runner.verify_chain() checks them.
 """
 import argparse
+import hashlib
 import json
 import sys
 import syslog
@@ -81,6 +82,26 @@ def compare(local, received):
     return None
 
 
+def chain_break(lines):
+    """None when every line's hash and prev link verify (same rule as
+    console_runner.verify_chain, which -I cannot import), else the seq
+    of the first broken line. A line that is not JSON or has no
+    hash/prev field raises ValueError naming its position."""
+    prev = "0" * 64
+    for n, ln in enumerate(lines, 1):
+        try:
+            rec = json.loads(ln)
+            h = rec.pop("hash")
+            p = rec["prev"]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ValueError("line %d has no usable hash or prev" % n)
+        body = json.dumps(rec, sort_keys=True)
+        if p != prev or hashlib.sha256(body.encode()).hexdigest() != h:
+            return rec.get("seq", n)
+        prev = h
+    return None
+
+
 def check(argv):
     ap = argparse.ArgumentParser(prog="log_sender.py check")
     ap.add_argument("--local", required=True)
@@ -106,10 +127,15 @@ def check(argv):
                            len(own_session(local, received))))
         return 1
     try:
-        last = json.loads(local[-1])["hash"]
-    except (ValueError, KeyError, TypeError):
-        print("check: local log last line has no hash", file=sys.stderr)
+        broken = chain_break(local)
+    except ValueError as e:
+        print("check: %s" % e, file=sys.stderr)
         return 2
+    if broken is not None:
+        print("MISMATCH: hash chain broken at seq %s (the received copy "
+              "matches the local log, so the log itself is broken)" % broken)
+        return 1
+    last = json.loads(local[-1])["hash"]
     if a.final and a.final != last:
         print("MISMATCH: final hash %s is not the last hash %s"
               % (a.final, last))

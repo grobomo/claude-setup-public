@@ -81,6 +81,17 @@ of each fd per pid with os.stat, and skips pids it cannot read.
 Read-only: stopping a process stays a manager step (the text says
 so). Env PROC_ROOT (default /proc) points tests at a fake tree.
 
+Closed card at critical (#4086, part of #3765): a card closed while
+the disk stays critical used to end the alarm (2026-12-16 to 12-29:
+91% and no card, RCA 0046). The state file keeps "card" (the number
+of the last card posted, parsed from the board's "Queued: #N ..."
+line). At level 3 with use still at or above --critical, each run
+asks `board is-open N`: exit 1 (closed) posts one new critical card;
+open (0) or a failed check (3) posts nothing. A state file with no
+"card" key (older runs) posts one card, which records its number;
+a card whose number could not be read (0) is never re-checked.
+Env DISK_OPEN_CMD replaces the check command (tests).
+
 Env (tests): DISK_NOW (epoch seconds), DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
 "du -xk -d 2"), DISK_CARD_CMD (default "ROOT/tools/board add Queued").
 Exit: 0 ok (also when a card could not be posted: the line says so),
@@ -441,6 +452,20 @@ def master_log(kind, level, path, msg):
         pass
 
 
+def card_open(n):
+    """True open, False closed, None unknown (check failed) (#4086)."""
+    cmd = os.environ.get("DISK_OPEN_CMD")
+    base = shlex.split(cmd) if cmd else [
+        os.path.join(ROOT, "tools", "board"), "is-open"]
+    try:
+        r = subprocess.run(base + [str(n)], capture_output=True,
+                           text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return {0: True, 1: False}.get(r.returncode)
+
+
 def run_card(title, body, level):
     cmd = os.environ.get("DISK_CARD_CMD")
     base = shlex.split(cmd) if cmd else [
@@ -457,7 +482,12 @@ def run_card(title, body, level):
         return f"card failed ({e})"
     if r.returncode != 0:
         return f"card failed ({r.stderr.strip()[:150]})"
+    m = re.search(r"#(\d+)", r.stdout)
+    LAST_CARD[0] = int(m.group(1)) if m else 0
     return "card posted"
+
+
+LAST_CARD = [0]  # number of the card run_card posted last (#4086)
 
 
 def main():
@@ -475,6 +505,7 @@ def main():
     pct, used, free = read_df(a.path)
     t = float(os.environ.get("DISK_NOW") or time.time())
     old, raw, cleaned = 0, None, False  # first run or bad file: armed
+    card = None  # number of the last card posted; None: not recorded
     scanned, full_card = None, 0.0
     try:
         with open(a.state) as f:
@@ -482,6 +513,8 @@ def main():
         old, raw = int(st.get("level", 0)), st.get("samples")
         cleaned = st.get("cleaned") is True
         scanned = st.get("scanned")
+        if isinstance(st.get("card"), int):
+            card = st["card"]
         full_card = float(st.get("full_card") or 0)
     except (OSError, ValueError, AttributeError, TypeError):
         pass
@@ -501,8 +534,10 @@ def main():
         if old:
             master_log("resource.disk_cleared", 1, a.path,
                        f"{a.path} {pct}% full, back below {a.rearm}%")
-        cleaned = False
-    elif now > old:
+        cleaned, card = False, None
+    elif now > old or (now == 3 and old == 3 and pct >= a.critical
+                       and (card is None or
+                            (card > 0 and card_open(card) is False))):
         if now == 3:
             master_log("resource.disk_full", 4, a.path,
                        f"{a.path} {pct}% full (critical at {a.critical}%)")
@@ -511,7 +546,7 @@ def main():
                        f"{a.path} {pct}% full (level {now})")
         note = post_card(now, pct, a, trend)
         if note == "card posted":
-            new = now
+            new, card = now, LAST_CARD[0]
     hits, jnote = scan_journal(scanned, t)
     full = ""
     if hits:
@@ -536,7 +571,7 @@ def main():
     with open(tmp, "w") as f:
         json.dump({"level": new, "pct": pct, "samples": samples,
                    "cleaned": cleaned, "scanned": scanned,
-                   "full_card": full_card}, f)
+                   "full_card": full_card, "card": card}, f)
     os.replace(tmp, a.state)
     held = holders_text(deleted_holders()) if pct >= a.warn else ""
     if held:

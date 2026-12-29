@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Tests tools/audit-manager-role (#482) with a fake board command
 # (env BOARD) and a fake flag log (env FLAGS). No network.
+# Hermetic (#4097): HOME and XDG_* point into the temp dir, so no
+# default path reaches this host's real state; a last check traces
+# every path the tool opens (python audit hook) and fails on one
+# under the real HOME outside the repo.
 # Usage: bash tests/test_audit_manager_role.sh
 # shellcheck disable=SC2016,SC2034
 set -u
@@ -8,6 +12,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 A=${AUDIT:-$ROOT/tools/audit-manager-role}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
+REALHOME=${HOME:-/nonexistent}
+mkdir -p "$T/home"
+export HOME=$T/home XDG_STATE_HOME=$T/state XDG_CONFIG_HOME=$T/config XDG_CACHE_HOME=$T/cache XDG_DATA_HOME=$T/data
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 # fake board: prints $T/cards.json for "cards-json"
@@ -119,7 +126,7 @@ check "#1134 a FAIL keeps exit 1 with the section after it" '[ $rc = 1 ] && echo
 export MANAGER_DUTIES_LOG=$T/none.jsonl
 run "[$(card 4 Now '[]' null $OLD)]"
 check "#1134 no ledger rows: no section" '[ "$out" = "ok: 1 cards checked" ]'
-unset MANAGER_DUTIES_LOG
+export MANAGER_DUTIES_LOG=$T/duties0.jsonl
 
 # ---- #1137: weekly refusal causes ----
 NOW=$(date +%s)
@@ -152,6 +159,28 @@ run "[$(card 4 Now '[]' null $OLD)]"
 check "#1137 no log: no section" '[ "$out" = "ok: 1 cards checked" ]'
 unset REFUSALS_LOG REVIEW_DIR
 
+# #4097: hermetic. Defaults only (no log envs): every opened path
+# must stay out of the real HOME, except this repo.
+cat > "$T/trace.py" <<'PY'
+import os, runpy, sys
+log = open(sys.argv[1], "a")
+def hook(ev, args):
+    if ev == "open" and isinstance(args[0], (str, bytes)):
+        log.write(os.path.abspath(os.fsdecode(args[0])) + "\n")
+        log.flush()
+sys.addaudithook(hook)
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+unset MANAGER_DUTIES_LOG
+: > "$T/opened"
+echo "[$(card 4 Now '[]' null $OLD)]" > "$T/cards.json"
+out=$(python3 -I "$T/trace.py" "$T/opened" "$A" 2>&1)
+leak=$(grep "^$REALHOME/" "$T/opened" | grep -v "^$ROOT/")
+check "#4097 tool opens no real-HOME path (traced $(wc -l < "$T/opened"))" '[ -s "$T/opened" ] && [ -z "$leak" ] && [ "$out" = "ok: 1 cards checked" ]'
+[ -n "$leak" ] && echo "      leak: $leak"
+export MANAGER_DUTIES_LOG=$T/duties0.jsonl
+
 if [ -z "${MUTANT:-}" ]; then
   mut() { # NAME SED-EXPR
     sed "$2" "$A" > "$T/mut.py"
@@ -167,6 +196,7 @@ if [ -z "${MUTANT:-}" ]; then
   mut "false = ok file" 's/-{head}.ok/-{head}.nope/'
   mut "keep security checks" 's/if chk in KEEP_CHECKS:/if False:/'
   mut "done rows count" 's/fl.get("kind") not in NOT_FLAGS/True/'
+  mut "#4097 real state path" 's|or os.path.expanduser("~/.local/state")|or os.path.expanduser("~" + __import__("getpass").getuser() + "/.local/state")|;s|os.environ.get("XDG_STATE_HOME")$|None|'
   mut "#3886 retested not a flag" 's/^NOT_FLAGS = ("done", "retested")/NOT_FLAGS = ("done",)/'
 fi
 echo "$pass passed, $fail failed"

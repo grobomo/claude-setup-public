@@ -5,6 +5,11 @@ description: Search and read Reddit for community opinion. Use for Reddit opinio
 # main chat. Docs: code.claude.com/docs/en/skills (model, context)
 model: sonnet
 context: fork
+# Tool limit (#4093). disallowed-tools denies in the fork;
+# allowed-tools only pre-approves, so Bash is limited to the
+# wrapper by prompt, not by a hard deny.
+allowed-tools: Bash(@RESEARCH_DIR@/reddit *) Read WebSearch
+disallowed-tools: Edit Write NotebookEdit Agent
 ---
 
 # Reddit research (decision 0007 in ~/claude-setup/wiki)
