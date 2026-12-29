@@ -1,0 +1,31 @@
+#!/bin/bash
+# Clock user job (#3973, part of #1728): on Saturday, file one worker card per project in wiki/inventory/projects.md (claude-setup first) to keep files in functional folders.
+# jobs.py has no weekday option (an "at" job runs daily), so the job
+# checks the weekday itself. Each card is one worker run; the run
+# writes a move plan, one folder per PR with git mv, and proves it
+# with tools/check-move-references (wiki/plans/weekly-file-organizer.md).
+# Env (tests): WFO_DOW (weekday 1-7, 6 = Saturday), WFO_BOARD
+# (board command), WFO_PROJECTS (inventory file).
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+[ "${WFO_DOW:-$(date +%u)}" = 6 ] || { echo "weekly-file-organizer: not Saturday"; exit 0; }
+board=${WFO_BOARD:-$r/tools/board}
+inv=${WFO_PROJECTS:-$r/wiki/inventory/projects.md}
+# first column of the table rows, minus header and rule
+names=$(awk -F'|' '/^\| / && $2 !~ /^ *(Project|-)/ {gsub(/^ +| +$/,"",$2); print $2}' "$inv")
+[ -n "$names" ] || { echo "weekly-file-organizer: no projects in $inv" >&2; exit 0; }
+# claude-setup* first, the others keep their order
+names=$(printf '%s\n' "$names" | awk '/^claude-setup-public$/ {f=$0; next} {o[++k]=$0} END {if (f!="") print f; for (i=1;i<=k;i++) print o[i]}')
+body=$(mktemp); trap 'rm -f "$body"' EXIT
+rc=0
+while read -r p; do
+  [ -n "$p" ] || continue
+  cat > "$body" <<B
+Weekly file organizer for project $p (plan: wiki/plans/weekly-file-organizer.md).
+Keep files in functional folders and archive stale ones. Write a move plan (lines "OLD NEW"), then git mv ONE folder per PR, update every reference, and run tools/check-move-references PLAN. Never move accepted wiki/decisions or wiki/lessons files, never delete (archive to archive/ with one index line each: what, why, last change). Nothing worth moving: say so and stop.
+B
+  "$board" add Queued "Weekly file organizer: $p" -F "$body" --label worker-ok \
+    || { echo "weekly-file-organizer: card for $p failed" >&2; rc=1; }
+done <<< "$names"
+exit $rc
