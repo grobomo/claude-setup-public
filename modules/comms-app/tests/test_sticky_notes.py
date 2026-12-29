@@ -86,6 +86,22 @@ try:
     check("secret answer refused", False)
 except ValueError:
     check("secret answer refused", True)
+# --- #3919 (step 4 of #3900): archive 48 h after ack, or after the answer if ignored
+D = 48 * 3600
+na = nc.notes(S2)[0]["answered_at"]
+check("answered note kept before 48 h", [x["id"] for x in nc.notes(S2, na + D - 60)] == [q])
+check("ignored answer archived 48 h after the answer", nc.notes(S2, na + D + 60) == [])
+real_time = nc.time.time
+nc.time.time = lambda: na + D  # ack seen just before the 48 h run out
+nc.ack(S2, q)
+nc.time.time = real_time
+ka = nc.notes(S2, na)[0]["acked_at"]
+check("ack restarts the 48 h", ka == na + D and [x["id"] for x in nc.notes(S2, ka + D - 60)] == [q])
+check("acked note archived 48 h after ack", nc.notes(S2, ka + D + 60) == [])
+S3 = os.path.join(T, "archive")
+os.makedirs(S3)
+o = nc.add(S3, "Still waiting")
+check("open note never archived", [x["id"] for x in nc.notes(S3, time.time() + 10 * D)] == [o])
 f1 = nc.add(S2, "And for prod?", follows=q)
 f2 = nc.add(S2, "Which host then?", follows=f1)
 check("follow-up links to the old note", nc.notes(S2)[1]["follows"] == q)
