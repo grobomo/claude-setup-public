@@ -1039,6 +1039,15 @@ How to read it:
 - Channel: board cards in Queued
 - Level does: no level; it only files cards
 
+### weekly-rca-review (clock job)
+- Does: on Tuesdays reviews new or edited RCAs and files a Parked card per missing check (#4025)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:00 (timeout 60 s); it starts tools/run-rca-review as a transient unit and exits at once on other days
+- Restarts: not restarted: the next week's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (Parked cards)
+- Channel: board cards in Parked
+- Level does: no level; it only files cards
+
 ### weekly-refactor-review (clock job)
 - Does: on Fridays files one card per repeated-code spot (max 3) found in tools/ and modules/, naming every copy (#3982)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 04:30 (timeout 60 s); it exits at once on other days
