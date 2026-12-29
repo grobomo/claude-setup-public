@@ -6,6 +6,7 @@
 # right after, before anything waits or runs.
 # Usage: bash tests/test_maintenance_plan_user.sh [SCRIPT]
 # shellcheck disable=SC2016  # checks and fake scripts are strings run later
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/modules/system/maintenance/run-maintenance-while-claude-stopped.sh}
