@@ -17,12 +17,18 @@ HOME_TITLE = "Back to the todo list"
 # Settings switch does. The wiki viewer wires the same id in theme.js.
 THEME_JS = (
     'var tb=document.getElementById("theme");if(tb){'
+    'tb.title="Dark or light mode";tb.setAttribute("aria-label",tb.title);'
     'var sv=localStorage.getItem("mode");'
     'if(sv=="light")document.body.classList.remove("dark");'
-    'var lb=function(){tb.textContent=document.body.classList.contains("dark")'
-    '?"Light mode":"Dark mode"};lb();'
+    'var sh=document.body.classList.contains("list")?"":" mode";'
+    'var lb=function(){tb.textContent=(document.body.classList.contains("dark")'
+    '?"Light":"Dark")+sh};lb();'
     'tb.onclick=function(){var d=document.body.classList.toggle("dark");'
     'localStorage.setItem("mode",d?"dark":"light");lb()}}')
+
+# Dark-mode colour variables, the one palette for every comms-app page
+# (#3978): body.dark switches these; pages use var(--bg) etc.
+DARK_CSS = ('body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-gold:#3a3010;--w-gold-sh:#d9b43a;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8;--w-black:#0b0b0b;--w-black-sh:#9aa0a8}')
 
 # #3913: on a 375 px phone the row (home, name, theme, the chat icon
 # help.js adds) must stay left of the fixed "?" (#215, #217): the name
@@ -34,11 +40,32 @@ CSS = ("#apphdr{min-width:0;flex-wrap:wrap}"
        "flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
        "#apphdr #theme{margin-left:auto;min-height:44px;font:inherit;"
        "font-size:var(--fs-s,.8em);flex:none;white-space:nowrap}"
-       # The list header has no theme button and must stay one row,
-       # icons beside "?" (#217, #956): no wrap there. A shown P0 bar
+       # The list header must stay one row, icons beside "?" (#217,
+       # #956): no wrap there, so its theme button is compact (#3978:
+       # fits at 375 px with home, chat and the icons). A shown P0 bar
        # (flex-basis 100%) still needs its own row, or nowrap pushes it
        # off-screen to the right (#384); this rule outranks the one above.
        "body.list #apphdr{flex-wrap:nowrap}"
+       # Icon only (#3978, CI at 375: the 44.5 px text button left the
+       # row 100 px tall, wrapped): a 36 px half-dark disc, text hidden
+       # by a text-indent (still read by tests and screen readers). The
+       # home link keeps one line (nowrap), so the row cannot wrap.
+       "body.list #apphdr #theme{margin-left:.15em;padding:0;"
+       "width:36px;min-width:36px;overflow:hidden;text-indent:-99em;"
+       "position:relative}"
+       "body.list #apphdr #theme::before{content:'';position:absolute;"
+       "left:9px;top:50%;margin-top:-9px;width:14px;height:14px;"
+       "border:2px solid currentColor;border-radius:50%;"
+       "background:linear-gradient(90deg,currentColor 50%,transparent 50%)}"
+       # nowrap only, no overflow/ellipsis (CI at 375: that gave a 2-rect
+       # title, #1012; main notes it moves the header on CI fonts). The
+       # width comes from the icon-only theme button and the small font.
+       "body.list #apphdr #home{font-size:var(--fs-m);flex:none;"
+       "white-space:nowrap}"
+       # CI at 375 (#3978): #hicons (flex-wrap) shrank and wrapped its
+       # icons to a 2nd line while home kept its width. Icons keep their
+       # size on the list; home is nowrap, no ellipsis (#1012) so the row is 1 line.
+       "body.list #apphdr #hicons{flex:0 0 auto;flex-wrap:nowrap}"
        "body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}")
 
 
@@ -51,9 +78,7 @@ def page_header(name="", home="./", back=None, icons="", wrap=None,
     row, the list's #p0bar). wrap: id of a <header> around the h1 (chat
     uses "chathdr" for its sticky block); after: trusted HTML inside
     that <header>, after the h1. theme: False leaves out the theme
-    button (the list page: its Settings has the Dark mode switch, and
-    on a 390 px phone the button pushed the row past "?" and wrapped
-    it: #217 gap, #956 card at 331 px, a taller fixed h1)."""
+    button (no page does since #3978: the list's CSS makes it compact)."""
     h = (f'<h1 id="apphdr" class="hdr"><a id="home" href="{html.escape(home)}"'
          f' title="{HOME_TITLE}">Claude todo</a>')
     if name:

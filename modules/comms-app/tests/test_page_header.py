@@ -103,13 +103,13 @@ try:
         check(f"{path}: header equals page_header({name!r})",
               hdr in body and body.count("<h1") == 1)
     body = get("/")
-    hdr = page_header(icons=_srv.LIST_ICONS, theme=False)
-    check("/ (list): header equals page_header(icons=LIST_ICONS, "
-          "theme=False)", hdr in body and body.count("<h1") == 1)
-    # #3913: the list row is home, icons, "?" as before; a theme button
-    # there wrapped the row on a 390 px phone (#217, #956 in CI).
-    check("/ (list): no theme button in the header",
-          'id="theme"' not in body)
+    hdr = page_header(icons=_srv.LIST_ICONS)
+    check("/ (list): header equals page_header(icons=LIST_ICONS)",
+          hdr in body and body.count("<h1") == 1)
+    # #3978: the list has the theme button like every page; its CSS
+    # keeps it compact so the row fits (the browser check measures it).
+    check("/ (list): theme button in the header",
+          'id="theme"' in hdr and 'id="theme"' in body)
     i = body.find('id="modal"')
     check("case: #modal on / sits after the shared header",
           i > body.find(hdr) >= 0 and 'id="p0bar"' in hdr)
@@ -130,6 +130,18 @@ try:
     pw = css.find("body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}")
     check("app.css: a shown P0 bar wraps the list header (#384)",
           nw >= 0 and pw > nw)
+    # #3978: one dark palette, from page_header.DARK_CSS
+    import page_header as _ph
+    check("app.css: dark palette is page_header.DARK_CSS, once",
+          css.count(_ph.DARK_CSS) == 1 and "@DARKVARS@" not in css
+          and _ph.DARK_CSS.startswith("body.dark{--bg:"))
+    check("app.css: compact list theme button",
+          "body.list #apphdr #theme{" in css)
+    check("app.css: list icons never wrap",
+          "body.list #apphdr #hicons{flex:0 0 auto;flex-wrap:nowrap}" in css)
+    check("app.css: list home is nowrap only, no ellipsis (#1012)",
+          "body.list #apphdr #home{font-size:var(--fs-m);flex:none;"
+          "white-space:nowrap}" in css)
 finally:
     p.terminate()
     p.wait(10)
