@@ -1,0 +1,8 @@
+{
+ "source": "rca.0037",
+ "kind": "past_due",
+ "severity": 2,
+ "subject": "worker PRs",
+ "text": "62 worker PRs waited on the manager, 205 h in total",
+ "evidence": "wiki/rca 0037: 62 worker PRs waited on the manager, 205 h in total"
+}
