@@ -6,7 +6,9 @@
 Reads DIR/actions.jsonl (run_change.py) and checks it the way
 survey_summary.py does: the hash chain is intact, line 2 is the target
 line for the given ID, IP and hostname, a click line carries the
-approved change line for this ID, the log ends in "change done" then
+approved change line for this ID, the log holds exactly one click and
+exactly one "type into" record (an allow rule: any extra click or typed
+field, on any label, is refused, #4010), the log ends in "change done" then
 "session closed" (#3805; "session still open" and a STOP line are refused). Then prints
   target ID IP HOST
   approved change add-ssh-key ID KEYHASH12
@@ -44,11 +46,16 @@ def summarize(d, sid, ip, host):
         raise ValueError("change did not end in 'change done' then "
                          "'session closed'")
     prefix = "change add-ssh-key %s " % sid
-    appr = [r["approval"] for r in recs
-            if r["action"].startswith("click ")
-            and r["approval"].startswith(prefix)]
-    if not appr:
-        raise ValueError("no click carries an approved change line")
+    clicks = [r for r in recs if r["action"].startswith("click")]
+    types = [r for r in recs if r["action"].startswith("type")]
+    if len(clicks) != 1 or len(types) != 1:
+        raise ValueError("change log must hold exactly one click and one "
+                         "type record (found %d and %d)"
+                         % (len(clicks), len(types)))
+    if not all(r["approval"].startswith(prefix) for r in clicks + types):
+        raise ValueError("the click and the type record must both carry "
+                         "the approved change line")
+    appr = [clicks[0]["approval"]]
     return [want, "approved " + appr[0],
             "change done %s %s" % (sid, recs[-1]["hash"][:12])]
 
