@@ -1012,6 +1012,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### weekly-timing-review (clock job)
+- Does: on Wednesdays files one card per top slow spot (max 3) from the measure-* tools, with its numbers (#3969)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 04:15 (timeout 60 s); it exits at once on other days
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (one worker-ok card per slow spot)
+- Channel: board cards in Queued
+- Level does: no level; it only files cards
+
 ## Parts
 
 ### hub (part)
