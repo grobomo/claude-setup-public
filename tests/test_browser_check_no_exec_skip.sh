@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4094: when the exec preflight fails (#694), check-comms-app-browser
 # must try the plain-file fallback (lesson 726), not exit 3. Fake
 # podman (preflight fails) and fake unshare: no container, no browser.
