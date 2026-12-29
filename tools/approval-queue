@@ -559,12 +559,12 @@ def needs_of(n):
 
 def needs_input_of(n):
     """#3485: the text of the steps file's '# needs-input: TEXT' line
-    (cut to 60 chars; '' if empty), or None. #3770: the ask quotes
+    (whole text, #4104; '' if empty), or None. #3770: the ask quotes
     this TEXT (see input_lines)."""
     for x in (from_ref(f"wiki/queue/{n}.steps") or "").splitlines():
         m = re.match(r"# needs-input:\s*(.*)$", x.rstrip())
         if m:
-            return m.group(1)[:60]
+            return m.group(1)
     return None
 
 
