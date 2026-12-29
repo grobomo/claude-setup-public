@@ -5506,9 +5506,9 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}#newbox label[hidden]{display:none}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--chat)}/* #216: popup comments = chat bubbles (#137); conv keeps --claude */
-body.conv #modal{background:var(--bg)}#setmodal{z-index:21}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */#newmodal{z-index:21}/* #269: same for the new issue form (help.js adds it before ?) */
+body.conv #modal{background:var(--bg)}#modal{z-index:21}#setmodal{z-index:21}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */#newmodal{z-index:21}/* #269: same for the new issue form (help.js adds it before ?) */
 body:has(#newmodal:not([hidden])) #help,body:has(#setmodal:not([hidden])) #help{display:none}/* #972: a form dialog owns the screen: no ? over its x */
-body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
+body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:22}
 body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
 .drop{animation:drop .4s ease-in backwards}
@@ -6262,8 +6262,8 @@ var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hid
 nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option selected>Auto</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture or file"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture or file</span></button><input id="npicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
 [nm,q,menu,pan,sent].forEach(function(e){B.appendChild(e)});
 /* #1639: the panel opened or tapped last goes in front: counter from 21, below ? (9000+) */
-var ZF=21;function front(e){e.style.zIndex=++ZF}
-[nm,pan,g("setmodal")].forEach(function(e){if(!e)return;
+var ZF=21;function front(e){e.style.zIndex=++ZF;if(e.id=="modal"){var h=document.querySelector("h1");if(h)h.style.zIndex=++ZF}}/* #1639: the issue title bar stays one above #modal */
+[nm,pan,g("setmodal"),g("modal")].forEach(function(e){if(!e)return;
  new MutationObserver(function(){if(!e.hidden)front(e)}).observe(e,{attributes:true,attributeFilter:["hidden"]});
  e.addEventListener("pointerdown",function(){front(e)},true)})/* #269: nm first: ? and chat stay above it */;B.classList.add("hashelp");
 if(hi&&!B.classList.contains("chat"))hi.appendChild(tab);

@@ -13,19 +13,21 @@ def check(name, ok):
 def z(sel):
     m = re.findall(re.escape(sel) + r"\{[^}]*?z-index:(\d+)", src)
     return int(m[-1]) if m else None  # the last rule wins
-band = [z("#chatpanel"), z("#setmodal"), z("#newmodal")]
-check("overlays start at 21", band == [21, 21, 21])
+band = [z("#chatpanel"), z("#setmodal"), z("#newmodal"), z("#modal")]
+check("overlays start at 21", band == [21, 21, 21, 21])
 check("? and picture views above the band",
       all((z(s) or 0) >= 9000 for s in ("#help", "#helpmenu", "#bigpic", "#mdview")))
 check("? menu above ?", z("#helpmenu") > z("#help"))
 check("banner and toast above ?", z("#lbanner") > z("#helpmenu"))
 check("front() sets a rising z-index",
-      "function front(e){e.style.zIndex=++ZF}" in src)
+      "function front(e){e.style.zIndex=++ZF;" in src)
 check("front() runs when an overlay is shown",
       'MutationObserver(function(){if(!e.hidden)front(e)})' in src)
 check("front() runs on tap inside an overlay",
       'addEventListener("pointerdown",function(){front(e)},true)' in src)
 check("it covers new issue, chat and settings",
-      '[nm,pan,g("setmodal")].forEach' in src)
+      '[nm,pan,g("setmodal"),g("modal")].forEach' in src)
+check("issue title bar sits above #modal",
+      (z("body.conv:has(#modal:not([hidden])) h1") or 0) > z("#modal"))
 print(f"failed {fails}")
 sys.exit(1 if fails else 0)
