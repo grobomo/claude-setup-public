@@ -20,6 +20,7 @@ case "$1 $2" in
 "pr list") [ "$LISTFAIL" = 1 ] && exit 1; cat "$T/prs" ;;
 "pr close") echo '[]' > "$T/prs" ;;
 "pr create") echo '[{"number":71,"headRefName":"'"$4"'"}]' > "$T/prs" ;;
+api*) echo '[]' ;;
 esac
 SH
 chmod +x "$T/gh"
@@ -70,4 +71,23 @@ ok "unchanged: no PR" '! grep -q "pr create" <<<"$calls"'
 setup 1; LISTFAIL=1 pass; LISTFAIL=0
 ok "gh fails: no close" '! grep -q "pr close" <<<"$calls"'
 ok "gh fails: no PR" '! grep -q "pr create" <<<"$calls"'
+# #4076: a queue-ask pass with no card still closes a stale retire PR
+printf '#!/bin/sh\nexit 0\n' > "$T/board"; chmod +x "$T/board"
+ask() {  # one queue_ask pass, empty board
+  out=$(BOARD_CMD=$T/board REPO_DIR=$R python3 -I - "$Q" 2>&1 <<'PY'
+import importlib.machinery, importlib.util, sys
+l = importlib.machinery.SourceFileLoader("aq", sys.argv[1])
+s = importlib.util.spec_from_loader("aq", l); m = importlib.util.module_from_spec(s)
+l.exec_module(m); m.queue_ask("")
+PY
+)
+  calls=$(cat "$T/calls" 2>/dev/null)
+}
+setup 1; ask
+ok "ask no card: one close" '[ "$(grep -c "pr close" <<<"$calls")" = 1 ]'
+ok "ask no card: one new PR" '[ "$(grep -c "pr create" <<<"$calls")" = 1 ]'
+ask
+ok "ask 2nd pass: no second close" '[ "$(grep -c "pr close" <<<"$calls")" = 1 ]'
+setup 1; LISTFAIL=1 ask; LISTFAIL=0
+ok "ask gh fails: one line, no close" '! grep -q "pr close" <<<"$calls" && grep -q "gh pr list failed" <<<"$out"'
 if [ $fails = 0 ]; then echo "PASS: test_approval_queue_retire_stale"; else echo "FAILED: $fails"; exit 1; fi

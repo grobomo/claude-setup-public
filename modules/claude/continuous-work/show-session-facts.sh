@@ -325,6 +325,10 @@ if old:
     print("- Manager steps waiting: %d (oldest %dd): %s" % (len(old),
           (now - old[0][0]) // 86400, " ".join("#%d" % n for _, n in old[:8])))
 ' "$CC" 2>/dev/null
+# Oldest open manager wait (#4067, RCA 0037): phase5 events file,
+# read only; no line when nothing waits.
+mw=$(timeout 5 python3 -I "$(dirname "$0")/../../pain/detect-manager-wait" --oldest 2>/dev/null)
+[ -n "$mw" ] && echo "- Oldest manager wait: ${mw##* } min (${mw% *})"
 # Planner line (card 3350, part of #1728): P0 cards, adopted, delegate
 # open, last tick; local files only, "unknown" for a missing one, never
 # fails. Env (tests): PLANNER_FACTS (empty = off).
