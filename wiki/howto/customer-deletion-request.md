@@ -12,16 +12,16 @@ When a customer asks us to delete their data, work through every item the terms 
   - Check: run `tools/forget-customer-records --issue REF --log TERMS_LOG --log CONSENT_LOG --dry-run` first to see the counts, then without `--dry-run`; run it again: it must print `removed 0 lines` for each log.
   - Undo: record the acceptance again with `tools/record-terms-acceptance` and `tools/record-consent-acceptance`, only if the customer accepts again.
 - **Action log**
-  - Check: grep the private action log place for the customer's page URLs and issue REF; nothing is found. Lines older than retention_days are already gone.
+  - Check: run `tools/forget-customer-records --find REF --in DIR` (DIR is the private action log place; also run it with the customer's page URLs as TEXT); it must print `found 0 files`. Any listed file is edited by hand, then run it again. Lines older than retention_days are already gone.
   - Undo: not possible; the log is not restored. Tell the customer.
 - **Masked screenshots**
-  - Check: list the private screenshot place for files of that issue; none are left.
+  - Check: run `tools/forget-customer-records --find REF --in DIR` (DIR is the private screenshot place); it must print `found 0 files`; a listed file is removed by hand, then run it again.
   - Undo: not possible; screenshots are not restored.
 - **Console session dirs**
   - Check: run `tools/forget-customer-records --sessions DIR --server-id ID --dry-run` (DIR holds the `session.*` dirs; ID is the customer's server id) to see the count, then without `--dry-run`; run it again: it must print `removed 0 session dirs`. It removes each `session.*` dir whose `actions.jsonl` has an action starting `target ID `.
   - Undo: not possible; session dirs are not restored.
 - **Server IPs**
-  - Check: grep the private place for the customer's server addresses; none are left.
+  - Check: run `tools/forget-customer-records --find ADDRESS --in DIR` (DIR is the private place; once per address); it must print `found 0 files`; a listed file is edited by hand, then run it again.
   - Undo: ask the customer to send the addresses again.
 
 ## Notes
