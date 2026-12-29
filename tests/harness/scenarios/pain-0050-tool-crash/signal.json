@@ -1,0 +1,8 @@
+{
+ "source": "rca.0050",
+ "kind": "tool_crash",
+ "severity": 2,
+ "subject": "tools/route-cards-to-workers",
+ "text": "bad-command alarm called board add with a label that does not exist, no card filed",
+ "evidence": "wiki/rca 0050: bad-command alarm called board add with a label that does not exist, no card filed"
+}

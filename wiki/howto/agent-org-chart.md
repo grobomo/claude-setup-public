@@ -1253,6 +1253,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; an answered note stops it
 
+### check-hot-append-files (clock job)
+- Does: raises one pain signal (kind hot_append_file) for a file that 8 or more commits on main changed in 48 h, all append-only (#4128)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:15 (timeout 120 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
+- Channel: pain signal to the hub, level 2
+- Level does: level 2 adds a pain signal; none at level 0
+
 ### weekly-token-budget-review (clock job)
 - Does: on Mondays prints top token spenders and the weekly-limit percent, and files one card per waste sign (max 3) with its measured saving (#4008)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:30 (timeout 120 s); it exits at once on other days

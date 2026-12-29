@@ -1,0 +1,8 @@
+{
+ "source": "rca.0052",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "needs-input ask",
+ "text": "needs-input ask cut mid-word at 60 chars",
+ "evidence": "wiki/rca 0052: needs-input ask cut mid-word at 60 chars"
+}

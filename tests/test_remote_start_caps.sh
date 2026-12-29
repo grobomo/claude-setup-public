@@ -72,7 +72,7 @@ s = sent()
 res("old worker-ctl: start W N, run starts", "start w5 7" in s and pid == [4242, 777], s)
 res("old worker-ctl: no EFFORT sent", not any(x.startswith("start w5 7 ") for x in s), s)
 b = board()
-res("bad command opens one P0 card", len(b) == 1 and "refuses caps" in b[0] and "--label P0" in b[0], b)
+res("bad command opens one manager card", len(b) == 1 and "refuses caps" in b[0] and "--manager" in b[0] and "P0" not in b[0].split("(bad command)")[-1], b)
 res("bad command writes a log line", "h1: worker-ctl answered bad command to caps" in q.getvalue())
 r.caps = {}  # ask again in the same run: second bad command answer
 with contextlib.redirect_stdout(q):

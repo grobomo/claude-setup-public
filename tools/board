@@ -2599,6 +2599,71 @@ def open_issue_rows(repo):
     return rows
 
 
+def norm_text(x):
+    """#4109: whitespace-normalized text for the exact twin compare."""
+    return " ".join((x or "").split())
+
+
+def exact_twin(repo, title, body):
+    """#4109 (RCA 0040 F3): (number, title) of an open card with the same
+    title and the same body after whitespace normalization, else None.
+    One search by title, so no list window misses the oldest cards. The
+    stored body starts with a speaker tag (Board.add): it is stripped. A
+    failed search only warns, like find_twin."""
+    phrase = norm_text(title).replace('"', " ").replace("\\", " ")
+    try:
+        rows = gh("issue", "list", "-R", repo, "--state", "open", "--limit", "100",
+                  "--search", f'in:title "{phrase}"', "--json", "number,title,body",
+                  parse=True)
+    except (SystemExit, ValueError):
+        rows = None
+    if not isinstance(rows, list):
+        print("board: exact twin check skipped (gh search failed)", file=sys.stderr)
+        return None
+    want = {norm_text(body or "(added by Claude)"), norm_text(linkify(body or "(added by Claude)"))}
+    for r in rows:
+        if not isinstance(r, dict) or norm_text(r.get("title")) != norm_text(title):
+            continue
+        got = norm_text(TAG_RX.sub("", r.get("body") or "", count=1))
+        if got in want:
+            return r.get("number"), r.get("title")
+    return None
+
+
+def drop(b, number, reason):
+    """#4109 (RCA 0040 F3): close a junk card as not planned with REASON as
+    the closing comment, archive its board item (restorable: board move N
+    STATUS) and log one line. Refused (exit 3) when a person commented
+    (a comment without a speaker tag, see ours()), a person filed it (its
+    body does not start with a bare issue tag like "[L4]" or a TAG_RX tag)
+    or an open PR names it."""
+    repo = card_repo(number, b.c["REPO"])
+    v = gh("issue", "view", number, "-R", repo, "--json", "state,title,body,comments", parse=True)
+    if v.get("state") != "OPEN":
+        die(f"#{number} is not open", 3)
+    body = v.get("body") or ""
+    if not (ours(body) or re.match(r"\[L[1-4]\]", body)):
+        die(f"#{number} was filed by a person: not dropped", 3)
+    people = [c for c in v.get("comments") or [] if not ours(c.get("body"))]
+    if people:
+        who = (people[0].get("author") or {}).get("login") or "someone"
+        die(f"#{number} has a comment from a person ({who}): not dropped", 3)
+    prs = gh("pr", "list", "-R", repo, "--state", "open", "--search", str(number),
+             "--json", "number,title,body,headRefName", parse=True)
+    for p in prs or []:
+        if names_card(number, p.get("title"), p.get("body")) \
+                or re.search(rf"/{number}-", p.get("headRefName") or ""):
+            die(f"#{number} has open PR {p.get('number')}: not dropped", 3)
+    why = " ".join(reason.split())
+    gh("issue", "close", number, "-R", repo, "--reason", "not planned",
+       "--comment", f"{issue_tag()} Dropped: {why}")
+    it = b.find(number, unarchive=False)
+    if it and not it.get("archived") and not b.archive_mutation("archive", it["id"]):
+        print(f"board: #{number} closed but its card was not archived", file=sys.stderr)
+    master_log("card.dropped", number, f"#{number} dropped: {why}")
+    print(f"dropped #{number}: {why}")
+
+
 def find_twin(repo, title, body):
     """#1641: (number, title) of the first open card that looks like a
     twin of the new one, else None. A failed read only warns: filing is
@@ -2802,7 +2867,7 @@ def duty(tool, ref=""):
 # stays: ingest may create. On switch "new" (only sync writes) they exit 0.
 COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "promote", "focus", "agent", "ensure-agent",
                        "adopt", "move", "qa-backfill", "qa-close", "verify", "block",
-                       "archive-done"}
+                       "archive-done", "drop"}
 
 
 def plan_key_title(title, body):
@@ -2872,11 +2937,19 @@ def main(a):
         if NOT_TWIN:  # #1641: the override and its reason stay on the card
             body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"
         else:
+            # #4109: exact title + body first; no window misses old cards
+            repo = board_card_repo.add_repo(ADD_MANAGER, b.c["REPO"])
+            tw = exact_twin(repo, pos[1], body)
+            if tw:
+                die(f"#{tw[0]} has the same title and body: {tw[1]} "
+                    f"(override: --not-twin \"#{tw[0]}: reason\")", 3)
             tw = find_twin(board_card_repo.add_repo(ADD_MANAGER, b.c["REPO"]), pos[1], body)
             if tw:
                 die(f"#{tw[0]} looks like a twin: {tw[1]} "
                     f"(override: --not-twin \"#{tw[0]}: reason\")", 3)
         b.add(pos[0], pos[1], body, labels, manager=ADD_MANAGER)
+    elif cmd == "drop" and len(a) == 3 and a[1].lstrip("#").isdigit() and a[2].strip():
+        drop(b, a[1].lstrip("#"), a[2])
     elif cmd == "admin-log" and len(a) == 3 and a[1].lstrip("#").isdigit() and a[2].strip():
         admin_log(a[1].lstrip("#"), a[2])
     elif cmd == "admin-close" and len(a) == 2 and a[1].lstrip("#").isdigit():
@@ -2932,7 +3005,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|log-issues|news|lint (board --help)", 2)
+        die("usage: board now|add|drop|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|log-issues|news|lint (board --help)", 2)
     return 0
 
 

@@ -3,11 +3,14 @@
 p0-standby with nothing startable for over PAIN_PLANNER_LIMIT_MIN minutes
 (default 30) without the planner posting in that time. Reads
 PAIN_PLANNER_FILE: JSON {"standby": [{"worker": "w1", "since": EPOCH}],
-"last_post": EPOCH or null}: only what is judged here, made by
+"last_post": EPOCH or null, optional "ticks": [RESULT, ...] newest
+12 last, optional "top_refusal": {"reason", "count"}, appended to the
+yield message}: only what is judged here, made by
 producers/planner-starved from the router's standby state and
 planner-ticks.jsonl. A worker is starved when it has waited longer than the
 limit and last_post is older than its since (a post inside the wait means
-the planner is working on it). Read only, no network. Missing or bad
+the planner is working on it). Also raises when fewer than 50% of the newest 12 ticks are "posted".
+Read only, no network. Missing or bad
 input -> exit 1 (decision 0232: the detector shows it as unknown). Arg 1 is ignored.
 Raise on pain (PAIN_RAISE=1 only): pain-raise --kind planner_starved"""
 import json, os, subprocess, sys, time
@@ -36,8 +39,26 @@ try:
             starved.append(str(s["worker"]))
 except (KeyError, OSError, ValueError, TypeError, AttributeError):
     sys.exit(1)
+# Yield (card 4121): optional "ticks" = results of the newest 12 planner
+# ticks, oldest first. Fewer than 12 (or absent): no yield judgement.
+msgs = []
 if starved:
-    msg = "planner starved: %s in p0-standby over %g min, no tick posted" % (" ".join(starved), limit)
+    msgs.append("planner starved: %s in p0-standby over %g min, no tick posted" % (" ".join(starved), limit))
+ticks = d.get("ticks")
+if isinstance(ticks, list) and len(ticks) >= 12:
+    last = [str(t) for t in ticks[-12:]]
+    if last.count("posted") * 2 < 12:
+        counts = {}
+        for t in last:
+            counts[t] = counts.get(t, 0) + 1
+        m = "planner yield low: %d of 12 ticks posted (%s)" % (
+            counts.get("posted", 0), " ".join("%s=%d" % kv for kv in sorted(counts.items())))
+        tr = d.get("top_refusal")
+        if isinstance(tr, dict) and isinstance(tr.get("reason"), str) and isinstance(tr.get("count"), int):
+            m += "; top refusal: %s (%d)" % (tr["reason"][:40], tr["count"])
+        msgs.append(m)
+if msgs:
+    msg = "; ".join(msgs)
     print(msg[:500])
     if os.environ.get("PAIN_RAISE") == "1":
         try:
