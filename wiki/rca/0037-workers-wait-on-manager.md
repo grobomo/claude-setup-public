@@ -34,8 +34,13 @@ Worker PRs wait for a hand review. The review agent logs each PR that needed the
    - auto-reviews that were refused
    - every console-runner PR, because each one re-pins wiki/queue/3512.steps
 
-   A refresh slot held by such a PR also blocks approved PRs queued behind it (3555 and 3491 behind 3567). When main is red, unrelated PRs fail too and spend their fix runs, up to the hard cap of 5 (PR 3583 hit it). Main goes red because README name tests are mapped only to the README file, so a PR that adds a tool or folder never runs them (local-tests.d/tools-readme-2394.conf:1, monitoring-readme-1728.conf:1).
-4. Why does it all fall back to the manager? Each gate was added one at a time, and each had "else the manager reviews by hand" as its safe default (decisions 0068, 0133, 0141). Nobody set a budget for how long anything may wait on the manager. The automation built to share the load (the review agent) was never switched on: 12 days in dry run, with no card to take it live.
+   A refresh slot held by such a PR also blocks approved PRs queued behind it (3555 and 3491 behind 3567). When main is red, unrelated PRs fail too and spend their fix runs, up to the hard cap of 5 (PR 3583 hit it). Main goes red because README name tests are mapped only to the README file, so a PR that adds a tool or folder never runs them (tools/local-tests.d/tools-readme-2394.conf:1, tools/local-tests.d/monitoring-readme-1728.conf:1).
+4. Why does it all fall back to the manager? The manager is the one writer for every case the machines cannot settle (decision 0124), and nothing bounds that path. Each gate was added one at a time, with "else the manager reviews by hand" as its safe default (decisions 0068, 0133, 0141). Nobody set a budget for how long anything may wait on the manager. The automation built to share the load, the review agent, never went live: 12 days in dry run, with no card to take it live. Even its briefs run only every 15 min (modules/clock/user-jobs.d/brief-manager-pr:4-5), though decision 0247 says anything others wait on gets the 1-minute lane or an event.
+
+   More wait paths of the same kind:
+   - A card whose PR got needs-main-review counts as waiting on the user, so the card waits too (tools/route-cards-to-workers:2661).
+   - Bot PRs have no owner loop. update-wiki-daily opens its PR and never rebases it. PR 3586 had one conflict and waited 4 h.
+   - Flag answers and secretary items also wait on the manager.
 5. Why did nothing catch it? No meter counts minutes spent waiting on the manager, and no alarm fires on it. measure-worker-busy names the idle label (p0-standby), not that the manager is the cause behind it. Each symptom got its own delegate (15+ in this session), so the class itself never got a card.
 
 ## Why tests missed it
@@ -46,15 +51,15 @@ The user noticed it, repeatedly ("ive seen this happen frequently"). The manager
 
 ## Options (research, rule 7)
 - A. Turn the review agent on in stages.
-  - Stage 1: briefs go live, so the manager decides from a brief instead of reading the whole diff.
-  - Stage 2: on refused auto-reviews and non-tier-S guarded PRs, a draft "ok" that matches green machine checks approves the PR. Tier S stays with the manager.
-  - Before stage 2, verdicts.jsonl must also record the manager's send-backs. Today a send-back shows as "superseded" (20 ok drafts), so the 62 matches cannot yet prove the agent is never wrong.
+  - Stage 1: briefs go live on the 1-minute lane, so the manager decides from a brief instead of reading the whole diff. This shortens each review, but the manager is still the reviewer.
+  - Stage 2 is new code, not a switch: the agent is read-only (modules/review-agent/README.md:5) and has no approve path. On refused auto-reviews and non-tier-S guarded PRs, an "ok" draft approves through tools/approve-pr --head SHA. Conditions: green CI at that head, no protected path, a diff-size cap, and a kill switch. Tier S stays with the manager.
+  - Before stage 2, verdicts.jsonl must also record the manager's send-backs. Today a send-back shows as "superseded" (20 ok drafts), so 62 matches is a floor on agreement, not an error rate. Gate stage 2 on at least 50 logged finals with no "ok" draft overruled.
 - B. Pin-only PRs get a machine check. When a steps-file diff changes only hashes and each hash equals the file at the PR head, no hand review is needed. This changes a tier S gate, so the user must say yes; nothing may wait on that yes.
 - C. Planner supply:
   - repost a kept draft on the next run
   - an item that overlaps an open PR becomes a card blocked "after PR M", instead of being skipped
   - the claim-gate refusal causes (dl-e4c4c9e1)
-- D. Manager-wait meter and alarm. Record when each card or PR starts waiting on the manager. When a worker is idle and the oldest manager wait is over 30 min, raise pain kind idle_with_work (runbook route-now). Show the oldest wait in SESSION FACTS.
+- D. Manager-wait meter and alarm. Record when each PR, card, flag or item starts and stops waiting on the manager. When a worker is idle and the oldest manager wait is over 30 min (a setting), raise pain kind idle_with_work (runbook route-now). Also alarm on any single wait over 2 h. Show the oldest wait in SESSION FACTS.
 - E. Keep main green. Map README name tests by folder and extend the guard to every README conf (dl-24ee87cb, dl-825089fb).
 - F. A second manager session that also reviews PRs. Rejected: two writers for one decision, and decision 0124 keeps one writer.
 
@@ -67,7 +72,16 @@ So: A and D together (risk-based review plus a cycle-time meter), and supply fix
 
 Existing projects (web search "github risk-based auto approve"): CodeRabbit, cubic, Greptile and Cursor all offer low-risk auto-approval. Vercel reports that 58% of the PRs in its largest monorepo merge with no human review (a vendor's own report). These are hosted products, and rule 6 would apply to any of them. The repo's own review agent already does the same job, so build on it.
 
-Choice: A (stage 1 now; stage 2 after the send-back logging fix), C, D and E as cards. B goes to the user for a yes.
+Choice, in card order (a fresh-subagent review at 04:15 CST changed the order and added cards 2, 6 and 7):
+1. D, the meter and alarm (depends on nothing; it measures every later card).
+2. A stage 1: briefs on the 1-minute lane, then live.
+3. The manager's final verdict, send-backs included, logged in verdicts.jsonl, with a test.
+4. E, keep main green (independent, early).
+5. C, planner supply (independent).
+6. Manager-label cards that already have a spec go to workers.
+7. Bot PRs get an owner loop: rebase or close (update-wiki-daily first).
+8. A stage 2, behind the kill switch and the sample gate (needs 2 and 3).
+9. B, pin-only check: an approval for the user, nothing waits on it.
 
 ## Fix
 None in this page. Each fix is a card, and its PR names this RCA.
