@@ -117,7 +117,7 @@ def gather_retro(out, day, hooklog, state=STATE):
                  os.path.join(state, "secretary.db"), day),
              "friction.txt": friction_lines(hooklog, day)}
     for n, ls in files.items():
-        with open(os.path.join(out, n), "w", encoding="utf-8") as f:
+        with open(os.path.join(out, n), "w", encoding="utf-8") as f:  # plain-write: one-shot day input, rewritten each run
             f.write("\n".join(ls) + "\n")
     return files
 
