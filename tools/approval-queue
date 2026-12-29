@@ -969,8 +969,23 @@ def retire_tests(wt, n):
     Returns (paths to git rm, paths to git add)."""
     t = f"tests/test_queue_{n}_steps.sh"
     rm, add = [], []
-    if os.path.isfile(os.path.join(wt, t)):
+    # #4145: a test another tracked file names (repin-queue-steps uses
+    # test_queue_3512_steps.sh as its pin test) stays, with its lines.
+    used = os.path.isfile(os.path.join(wt, t)) and test_used_elsewhere(wt, n, t)
+    if used:
+        print(f"#{n} keeps {t}: {used[0]} names it", file=sys.stderr)
+    elif os.path.isfile(os.path.join(wt, t)):
         rm.append(t)
+        al = os.path.join(wt, "tests", "hermetic-header-allowlist.txt")
+        if os.path.isfile(al):
+            with open(al, encoding="utf-8") as f:
+                lines = f.read().splitlines(True)
+            keep = [l for l in lines if l.strip() != t]
+            if len(keep) != len(lines):
+                # #4145: run-local-tests fails on a line for a gone test.
+                with open(al, "w", encoding="utf-8") as f:  # plain-write: one-shot edit of a throwaway worktree file
+                    f.writelines(keep)
+                add.append("tests/hermetic-header-allowlist.txt")
     d = os.path.join(wt, "tools", "local-tests.d")
     for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if not name.endswith(".conf"):
@@ -980,7 +995,8 @@ def retire_tests(wt, n):
             lines = f.read().splitlines(True)
         keep = [l for l in lines
                 if l.split("\t")[0] != f"wiki/queue/{n}.steps"
-                and not (len(l.split("\t", 1)) > 1 and t in l.split("\t", 1)[1])]
+                and not (not used and len(l.split("\t", 1)) > 1
+                         and t in l.split("\t", 1)[1])]
         if len(keep) == len(lines):
             continue
         if any(l.strip() and not l.lstrip().startswith("#") for l in keep):
@@ -990,6 +1006,57 @@ def retire_tests(wt, n):
         else:
             rm.append(rel)
     return rm, add
+
+
+def test_used_elsewhere(wt, n, t):
+    """#4145: tracked files (git grep in worktree wt) that name test t,
+    other than t itself, the steps file, the local-tests.d confs and
+    the hermetic allow-list (retire_tests edits those). [] = unused."""
+    p = git("-C", wt, "grep", "-l", "-F", "-e", t, "--", ".",
+            f":!{t}", f":!wiki/queue/{n}.steps", ":!tools/local-tests.d",
+            ":!tests/hermetic-header-allowlist.txt")
+    return [l for l in p.stdout.splitlines() if l.strip()]
+
+
+DETACHED = "start-maintenance-detached.sh"
+
+
+def detached_job_pending(n):
+    """#4145: wiki/queue/N.steps that starts a detached job (a run line
+    with start-maintenance-detached.sh JOB...) is applied only when the
+    job ends. None when no such job or the runner's result
+    (MAINT_RESULT_DIR, default STATE_DIR: maintenance-result.md or its
+    .shown copy, newest) names every job and ends in a success line;
+    else the reason to wait (dl-b3aec77b: the 3998 updates job aborted)."""
+    text = from_ref(f"wiki/queue/{n}.steps") or ""
+    jobs = []
+    for line in text.splitlines():
+        w = line.split()
+        if line.startswith("#") or not w or not w[0].endswith("/" + DETACHED):
+            continue
+        jobs += w[1:]
+    if not jobs:
+        return None
+    d = os.environ.get("MAINT_RESULT_DIR") or os.environ.get("STATE_DIR") \
+        or os.path.expanduser("~/.local/state/claude-setup")
+    files = [os.path.join(d, f) for f in ("maintenance-result.md",
+                                          "maintenance-result.md.shown")]
+    files = sorted((f for f in files if os.path.isfile(f)),
+                   key=os.path.getmtime, reverse=True)
+    if not files:
+        return f"detached job {' '.join(jobs)}: no result yet"
+    with open(files[0], encoding="utf-8", errors="replace") as f:
+        res = f.read()
+    head = res.splitlines()[0] if res.strip() else ""
+    names = head.rsplit(":", 1)[-1].split() if ":" in head else []
+    missing = [j for j in jobs if j not in names]
+    if missing:
+        return f"detached job {' '.join(missing)}: newest result is another run"
+    if "ABORTED" in res or "FAILED" in res:
+        return "detached job did not finish: result says ABORTED or FAILED"
+    if not re.search(r"^(Done \(exit 0\)|Newer kernel installed)", res, re.M):
+        return "detached job still running: result has no done line"
+    return None
 
 
 def stray_steps_refs(wt, n, rm):
@@ -1108,6 +1175,14 @@ def close_stale_retire_prs():
     return freed
 
 
+def wait_detached(n):
+    """True (and says why) when card n waits for its detached job."""
+    why = detached_job_pending(n)
+    if why:
+        print(f"#{n} not retired yet: {why}", file=sys.stderr)
+    return bool(why)
+
+
 def retire_steps(cards, freed=False):
     """#760: a card whose steps all passed no longer needs its
     wiki/queue/N.steps. git rm them on a branch cut from REF (a
@@ -1116,6 +1191,7 @@ def retire_steps(cards, freed=False):
     freed: the result of close_stale_retire_prs() the caller already ran
     this pass (#4076); False means run it here."""
     cards = [n for n in cards if from_ref(f"wiki/queue/{n}.steps")]
+    cards = [n for n in cards if not wait_detached(n)]
     if freed is False:
         if not cards:
             return
@@ -1125,7 +1201,8 @@ def retire_steps(cards, freed=False):
     if not cards and not freed:
         return
     cards += [int(n) for n in freed
-              if int(n) not in cards and from_ref(f"wiki/queue/{n}.steps")]
+              if int(n) not in cards and from_ref(f"wiki/queue/{n}.steps")
+              and not wait_detached(int(n))]
     open_prs = open_retire_prs()
     if open_prs is None:
         return
