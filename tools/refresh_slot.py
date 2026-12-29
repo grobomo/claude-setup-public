@@ -23,6 +23,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from atomic_write import write_atomic  # noqa: E402
+import ci_state  # noqa: E402  #3942: shared CI-state reader
 
 KEY = "refresh"
 
@@ -52,7 +53,7 @@ def read():
 
 
 def pending(pr):
-    for c in pr.get("statusCheckRollup") or []:
+    for c in ci_state.runs(pr):
         if "status" in c or c.get("__typename") == "CheckRun":
             if c.get("status") not in (None, "COMPLETED"):
                 return True

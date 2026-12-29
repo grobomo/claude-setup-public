@@ -150,6 +150,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import merge_lock  # #1363: one lock shared by every merger
 import refresh_slot  # #1563: the refresh slot, shared with hand-merge-pr
+import ci_state as ci_state_mod  # #3942: shared CI-state reader (ci_state() is a gate here)
 import merge_batch_tokens  # #1462: PRs a live batch token names
 import merge_batch_sweep  # #1496: batch step of the sweep
 import merge_priority  # #1549: priority hold of a starved batch
@@ -473,24 +474,7 @@ HM_RETRY_RX = re.compile(r"CI still running|merge lock busy|unreadable"
                          r"|cannot tell if main moved|main moved|refresh slot")
 
 
-def newest_runs(rows):
-    """#1781: one check run per name, the newest (startedAt), so an
-    older failed run on the same head (another check suite) does not
-    count. A run not completed yet (queued: no or a 0001 start time)
-    is the newest of its name, so the name waits. Status contexts
-    pass through: one per context already."""
-    def rank(c):
-        return ((c.get("status") or "COMPLETED").upper() != "COMPLETED",
-                c.get("startedAt") or "")
-    keep = {}
-    for i, c in enumerate(rows or []):
-        if "name" not in c:
-            keep[("s", i)] = c
-            continue
-        k = ("r", c.get("name"))
-        if k not in keep or rank(c) >= rank(keep[k]):
-            keep[k] = c
-    return list(keep.values())
+newest_runs = ci_state_mod.newest_runs  # #3942: tools/ci_state.py
 
 
 def ci_state(pr):
