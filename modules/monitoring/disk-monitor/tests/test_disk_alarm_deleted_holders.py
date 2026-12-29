@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests: the disk alarm names processes holding deleted files (#4074)."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,7 @@ def run(proc_root, tmp, pct=85):
 class T(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
         self.proc = os.path.join(self.t, "proc")
         os.mkdir(self.proc)
 
