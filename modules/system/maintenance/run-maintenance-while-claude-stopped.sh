@@ -52,7 +52,39 @@ finish() {  # copy result to the user (no symlink tricks: written as the user), 
   # shellcheck disable=SC2016  # $1 expands in the user's shell
   as_user sh -c 'cat > "$1.tmp" && mv -f "$1.tmp" "$1"' _ "$ST/maintenance-result.md" < "$RES"
   as_user rm -f "$ST/PAUSE"
+  resume_workers
   logger -t claude-maint "done: $(tail -n 1 "$RES")" 2>/dev/null || true
+}
+WORKERS=${WORKERS:-claude2 claude3 claude4}
+SW=$ST/STOP-ONE; paused=""
+pause_workers() {  # stop-one switch per worker; remember the ones we wrote
+  for w in $WORKERS; do
+    [ -e "$SW/$w" ] && continue
+    # shellcheck disable=SC2016  # $1 $2 expand in the user's shell
+    as_user sh -c 'mkdir -p "$1" && echo "maintenance $(date -u +%FT%TZ)" > "$2"' _ "$SW" "$SW/$w" 2>/dev/null \
+      && paused="$paused $w"
+  done
+  [ -z "$paused" ] || say "Paused workers:$paused"
+}
+resume_workers() { for w in $paused; do as_user rm -f "$SW/$w"; done; paused=""; }
+worker_pids() {  # pids of claude processes owned by a worker user
+  for p in /proc/[0-9]*; do
+    [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
+    o=$(stat -c %U "$p" 2>/dev/null) || continue
+    for w in $WORKERS; do [ "$o" = "$w" ] && echo "${p#/proc/}"; done
+  done
+}
+end_workers() {  # grace, then TERM, then KILL
+  g=0
+  while [ "$g" -lt "${WORKER_GRACE:-120}" ] && [ -n "$(worker_pids)" ]; do g=$((g + 1)); sleep 1; done
+  pids=$(worker_pids)
+  [ -z "$pids" ] || { say "Ending worker claude after ${WORKER_GRACE:-120}s: $pids"
+    # shellcheck disable=SC2086
+    kill -TERM $pids 2>/dev/null
+    g=0; while [ "$g" -lt "${WORKER_KILL_WAIT:-15}" ] && [ -n "$(worker_pids)" ]; do g=$((g + 1)); sleep 1; done
+    pids=$(worker_pids)
+    # shellcheck disable=SC2086
+    [ -z "$pids" ] || kill -KILL $pids 2>/dev/null; }
 }
 say "# Maintenance $TS $(date +%Z): $*"
 
@@ -69,6 +101,8 @@ claude_running() {
   done
   return 1
 }
+trap 'resume_workers' EXIT INT TERM
+pause_workers; end_workers
 w=0
 until flock -n "$LOCK" true 2>/dev/null && ! claude_running; do
   w=$((w + 1))

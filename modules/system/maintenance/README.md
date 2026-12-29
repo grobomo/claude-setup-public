@@ -32,7 +32,7 @@ just starts a gsu run. Plan:
    `sudo systemd-run --unit=claude-maint --on-active=90s /usr/local/lib/claude-maint/run-maintenance-while-claude-stopped.sh updates dev-tools openscap`
 3. Claude writes a handoff, touches `~/.local/state/claude-setup/PAUSE`
    and exits.
-4. The runner waits (max 10 min) until no Claude holds the lock, runs
+4. The runner first pauses the local workers (`STOP-ONE/claude2..4`, #4087): a running worker gets 120 s, then TERM, then KILL; the switches it wrote are removed at the end, also on abort. Then it waits (max 10 min) until no Claude holds the lock, runs
    the jobs, writes `~/.local/state/claude-setup/maintenance-result.md`,
    removes PAUSE, and reboots if a newer kernel was installed.
 5. The watchdog starts Claude again; it reads the result.
@@ -41,7 +41,7 @@ Logs: `/var/log/claude-maint/<time>/`.
 
 ## Test
 Root in a throwaway container only (CI does this):
-`sh tests/test_run_maintenance.sh`
+`sh tests/test_run_maintenance.sh`. As a normal user: `bash tests/test_maintenance_pauses_workers.sh` (fake id/runuser) and `sh tests/test_check_root_free.sh` (the 1 GB check of `wiki/queue/3998.steps`).
 
 ## enable-kernel-psi.sh (#649)
 Turns on kernel pressure stall information (PSI), which the #636
