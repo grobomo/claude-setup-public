@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+# Clock user job (#4128, part of #1728, RCA 0056): hot append files.
+# A file that many merged PRs (commits on origin/main, last 48 h) changed,
+# where every change only adds lines at the end of the file (or, for a
+# *.map file, only adds rows), is a merge-conflict magnet: it should be one
+# file per entry (lesson 489). One pain alarm per such file, once ever.
+# Files no longer a plain file on the ref (split into a directory) are skipped.
+# Without PAIN_RAISE=1 it prints "would raise" lines and keeps no state.
+# Env: REPO (git repo, default this clone), REF (default origin/main),
+# STATE_DIR, PAIN_RAISE, PAIN_RAISE_CMD (tests), HOURS (48), MIN_PRS (8).
+# Exit: 0 ok, 1 git failed.
+import os, re, subprocess, sys
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+repo = os.environ.get("REPO") or ROOT
+ref = os.environ.get("REF") or "origin/main"
+hours = int(os.environ.get("HOURS") or 48)
+min_prs = int(os.environ.get("MIN_PRS") or 8)
+state = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+stamp = os.path.join(state, "hot-append-files.alarmed")
+raise_cmd = os.environ.get("PAIN_RAISE_CMD") or os.path.join(ROOT, "tools", "pain-raise")
+
+
+def git(*a):
+    r = subprocess.run(["git", "-C", repo] + list(a), capture_output=True, text=True,
+                       errors="replace")
+    if r.returncode:
+        print("check-hot-append-files: git %s: %s" % (a[0], r.stderr.strip()), file=sys.stderr)
+        sys.exit(1)
+    return r.stdout
+
+
+def scan(log):
+    """{path: [n_commits, n_commits_append_only]} from git log -p -U0."""
+    stats, path, cur_ok, hunks = {}, None, True, []
+
+    def close():
+        if path is not None:
+            s = stats.setdefault(path, [0, 0])
+            s[0] += 1
+            s[1] += 1 if cur_ok else 0
+    for line in log.splitlines():
+        if line.startswith("\x01") or line.startswith("diff --git "):
+            close()
+            path, cur_ok = None, True
+            if line.startswith("diff --git "):
+                path = line.split(" b/", 1)[-1]
+            continue
+        if path is None:
+            continue
+        m = re.match(r"@@ -(\d+)(?:,(\d+))? \+", line)
+        if m:
+            start, n = int(m.group(1)), int(m.group(2) or 1)
+            if n:
+                cur_ok = False  # lines removed or changed
+            elif path.endswith(".map"):
+                pass  # map rows: an insert anywhere is a new row
+            else:
+                hunks.append((path, start))  # insert after old line `start`
+        elif line.startswith("-") and not line.startswith("---"):
+            cur_ok = False
+    close()
+    return stats, hunks
+
+
+def main():
+    log = git("log", "--since=%d hours ago" % hours, "--no-renames", "--no-merges",
+              "--format=%x01%H", "-p", "-U0", ref)
+    # Per commit: append-only needs each insert hunk at the old end of file.
+    # Check that with the blob before the commit.
+    stats, hot = {}, []
+    commits = [c for c in log.split("\x01") if c.strip()]
+    for c in commits:
+        sha, _, body = c.partition("\n")
+        per, hk = scan("\x01" + body)
+        for p, (n, ok) in per.items():
+            s = stats.setdefault(p, [0, 0])
+            s[0] += n
+            if ok and all(_at_end(sha.strip(), p, st) for (q, st) in hk if q == p):
+                s[1] += 1
+    for p, (n, ok) in sorted(stats.items()):
+        if n >= min_prs and ok == n and _is_file(p):
+            hot.append((p, n))
+    done = set()
+    if os.path.exists(stamp):
+        with open(stamp) as f:
+            done = set(f.read().split("\n"))
+    new = [(p, n) for p, n in hot if p not in done]
+    for p, n in new:
+        if os.environ.get("PAIN_RAISE") != "1":
+            print("would raise: %s changed by %d PRs in %d h, all appends" % (p, n, hours))
+            continue
+        subprocess.run([raise_cmd, "--kind", "hot_append_file", "--source",
+                        "check-hot-append-files", "--subject", p, "--severity", "2",
+                        "--key", "hot-append-file-" + p,
+                        "--evidence", "%s changed by %d merged PRs in %d h, each only "
+                        "appends; split it to one file per entry (lesson 489)" % (p, n, hours)],
+                       check=False)
+        os.makedirs(state, exist_ok=True)
+        with open(stamp, "a") as f:
+            f.write(p + "\n")
+
+
+def _is_file(p):
+    r = subprocess.run(["git", "-C", repo, "cat-file", "-t", "%s:%s" % (ref, p)],
+                       capture_output=True, text=True)
+    return r.stdout.strip() == "blob"
+
+
+def _at_end(sha, p, after):
+    """True if inserting after old line `after` of p is at the old end."""
+    r = subprocess.run(["git", "-C", repo, "show", "%s^:%s" % (sha, p)],
+                       capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        return True  # new file: all lines are additions
+    return after >= len(r.stdout.splitlines())
+
+
+main()
