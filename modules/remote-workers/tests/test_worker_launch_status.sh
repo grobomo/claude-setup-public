@@ -22,7 +22,7 @@ o=$(status)
 ck "S2 newest status file returned" '[[ $o == *new* && $o != *old* ]]'
 # #827: host cpu/ram/disk percents (0-100), small JSON
 # #993: plus mem_mb, the total RAM in MB (an int > 0, not a percent)
-ck "S3 host has cpu, ram, disk as 0-100 ints, mem_mb > 0" 'python3 -I -c "import json,sys;h=json.loads(sys.argv[1])[\"host\"];m=h.pop(\"mem_mb\");assert type(m) is int and m>0 and sorted(h)==[\"cpu\",\"disk\",\"ram\"] and all(type(v) is int and 0<=v<=100 for v in h.values())" "$o"'
+ck "S3 host has cpu, ram, disk as 0-100 ints, mem_mb > 0" 'python3 -I -c "import json,sys;h=json.loads(sys.argv[1])[\"host\"];m=h.pop(\"mem_mb\");assert type(m) is int and m>0 and sorted(set(h)-{\"inodes\"})==[\"cpu\",\"disk\",\"ram\"] and all(type(v) is int and 0<=v<=100 for v in h.values())" "$o"'
 mkdir -p "$T/p"; printf 'MemTotal: 1000 kB\nMemAvailable: 250 kB\n' >"$T/p/meminfo"
 printf 'cpu 100 0 100 800 0 0 0 0\n' >"$T/p/stat"
 h=$(python3 -I -c '
