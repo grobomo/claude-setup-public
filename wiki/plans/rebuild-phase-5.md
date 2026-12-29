@@ -15,6 +15,7 @@ Exit tests (each runs on the harness first, then live):
 - X0: the imported cards match the board.
 - X1, X2, X3: for each pair, the shadow gate passes; the cut-over switch works and switches back at once; the retired parts are gone; 3 clean days.
 - X4: the four targets hold on the last day.
+- E5 (parity, #3991): no cut-over of a pair while a gap row is open in [wiki/reference/router-features.md](../reference/router-features.md). A row says `gap NAME` until the dispatcher part exists (path:line). `bash tests/test_router_features_page.sh` lists the open gaps; its exit is the check. Before step 5-16 the gaps for builds (PR-FIX-RUNS, STOP-ALL, FLAGS, P0-MODE, P0-SPLIT, REDDIT-BROKER, CARD-HINTS, ROUTER-ALERTS, BOARD-EFFECTS, PR-FACTS, ORPHAN-PRS, REMOTE-WORKERS, CHECKOUT-PARK) are closed or each has a decision record that retires the feature, and MERGE-SWEEP closes at steps 5-11 and 5-12.
 
 ## Design
 

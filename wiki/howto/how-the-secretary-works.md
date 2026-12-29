@@ -1,7 +1,7 @@
 # How the GitHub "secretary" works
 <!-- Index: How the GitHub secretary works || #73 -->
 
-How your GitHub messages reach Claude, and how replies get back.
+How your GitHub messages reach the manager, and how replies get back.
 Code: tools/secretary. Design: [plans/github-secretary.md](../plans/github-secretary.md).
 Asked on claude-comms#73.
 
@@ -13,12 +13,12 @@ you comment on GitHub
 collect: new issues + comments
   -> local queue (SQLite, private)
   |
-  |  Claude working: the Stop hook
+  |  manager working: the Stop hook
   |  hands over items between tasks
-  |  Claude idle: claude-wake.timer
+  |  manager idle: claude-wake.timer
   |  (every 2 min, no AI) types
   v  "run tools/secretary next"
-next: Claude gets ONE item
+next: the manager gets ONE item
   ... works, replies:
 done N "reply" -> outbox
   |  secretary.timer: relay
@@ -29,15 +29,15 @@ done N "reply" -> outbox
 ## Rules
 - Only the repo OWNER's text is queued. Bots, other people and
   Claude's own `[claude]` comments are skipped (public repos: anyone
-  can comment; their text never reaches Claude).
+  can comment; their text never reaches the manager).
 - One item at a time, highest priority first (labels P0..P4,
   unlabelled = P2), then oldest.
 - Same issue, several comments in a row: since 2026-12-08 (#73)
   `next` merges all waiting comments on that issue into ONE item,
-  so Claude reads them all and answers once.
+  so the manager reads them all and answers once.
 - A pure worker status note (ends with `<!-- worker-note -->`; no question, FLAG, ask marker or send-back) is closed at collect with note "status note: auto-closed (#3940)", so it costs no manager turn. `secretary status-digest` lists the last 24 h of them.
 - `say` refuses a new ask while `SECRETARY_MAX_OPEN_ASKS` (15) asks are open. It counts from the local queue first and checks GitHub only at the cap, with at most `SECRETARY_ASK_GH_CALLS` (40) gh calls; an unchecked ask counts as open (#3846).
-- An item stays "given" until Claude closes it: `done N "reply"`
+- An item stays "given" until the manager closes it: `done N "reply"`
   (posts the reply) or `defer N "why"`.
 - GitHub is the source of truth: if replies cannot be posted for
   over 10 min, `next` refuses until GitHub works again.
@@ -49,9 +49,9 @@ done N "reply" -> outbox
 
 ## Delays you can expect
 - Collect: up to 2 min after your comment.
-- Claude idle: woken after an item waited 5 min (+ up to 2 min).
-- Claude working: at the end of the current step.
-- Your reply on GitHub: up to 2 min after Claude closes the item.
+- manager idle: woken after an item waited 5 min (+ up to 2 min).
+- manager working: at the end of the current step.
+- Your reply on GitHub: up to 2 min after the manager closes the item.
 
 ## Where things live
 - Queue: ~/.local/state/claude-setup/secretary.db (mode 600).

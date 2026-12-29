@@ -1,0 +1,45 @@
+#!/bin/bash
+# Clock user job (#3973, part of #1728): Saturday file organizer: files one worker-ok card per project in wiki/inventory/projects.md (claude-setup-public first); the router starts one worker run per card.
+# Each run writes an OLD NEW plan, passes tools/check-move-references, and opens one PR per folder with git mv. Never deletes; stale files go to archive/ with a line in archive/INDEX.md.
+# jobs.py has no weekday option, so the job runs daily and exits 0 unless it is Saturday. Env (tests): FO_DOW (date +%u), FO_PROJECTS (inventory file), FO_BOARD (card command: TITLE FILE).
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+dow=${FO_DOW:-$(date +%u)}
+[ "$dow" = 6 ] || exit 0
+inv=${FO_PROJECTS:-$root/wiki/inventory/projects.md}
+board=${FO_BOARD:-}
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
+# Project names: first column of the table rows, header and rule rows left out.
+python3 -I - "$inv" <<'PY' >"$T/projects" || exit 1
+import re, sys
+names = []
+for ln in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    m = re.match(r"\|\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*\|", ln)
+    if not m or m.group(1) == "Project" or m.group(1) in names:
+        continue
+    names.append(m.group(1))
+first = "claude-setup-public"
+names.sort(key=lambda n: n != first)
+if names:
+    print("\n".join(names))
+PY
+[ -s "$T/projects" ] || { echo "no projects in $inv" >&2; exit 1; }
+wk=$(date +%G-W%V)
+while read -r p; do
+  [ -n "$p" ] || continue
+  cat >"$T/body" <<B
+Weekly file organizer (#3973, $wk) for project $p.
+
+1. List files that sit in the wrong functional folder, or are stale (no change in 90 days, not referenced).
+2. Write a plan of OLD NEW lines; stale files go under archive/ with a line in archive/INDEX.md (what, why, last change). Never delete.
+3. Run tools/check-move-references PLAN; fix every reference it names until it exits 0.
+4. Open one PR per folder, moves done with git mv.
+Leave out wiki/decisions, wiki/lessons and files pinned by wiki/queue/*.steps.
+B
+  title="Organize files: $p ($wk)"
+  if [ -n "$board" ]; then $board "$title" "$T/body" || exit 1
+  else "$root/tools/board" add Queued "$title" -F "$T/body" --label worker-ok || exit 1; fi
+done <"$T/projects"
+exit 0

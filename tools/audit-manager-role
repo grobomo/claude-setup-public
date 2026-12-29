@@ -53,6 +53,9 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# #3886: row kinds that are not an open flag (retested = handled by
+# tools/retest-refused-done)
+NOT_FLAGS = ("done", "retested")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME")
                      or os.path.expanduser("~/.local/state"), "claude-setup")
 HELD, BLOCKED, MANAGER = "manager", "blocked", "claude"
@@ -141,7 +144,7 @@ def audit(cards, flags, issues=()):
             fails.append(f"FAIL #{n}: manager's Queued card has no manager"
                          " label; the router gives it to a worker")
         fl = flags.get(n)
-        if (fl and fl.get("kind") != "done"
+        if (fl and fl.get("kind") not in NOT_FLAGS
                 and epoch(c.get("updated")) <= fl.get("t", 0)):
             fails.append(f"FAIL #{n}: still routable after router result"
                          f" {fl.get('kind')}; not back in triage (add manager)")

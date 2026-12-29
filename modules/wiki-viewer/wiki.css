@@ -107,3 +107,6 @@ mark.cm { background: #fef6d0; border-bottom: 2px solid #e0b000; color: inherit;
   :root:not([data-theme=light]) .kind.mixed { background: #3a2f08; color: #ffeaa0; border-color: #eab308; }
 }
 #hits small.priv { color: #c2410c; font-weight: bold; }
+#topbar h1.hdr { font-size: 1em; margin: 0; display: flex; align-items: center; }
+#topbar .hdr .pname { margin-left: .5em; }
+#topbar .hdr #theme { margin-left: auto; }

@@ -61,6 +61,17 @@ bad_case "logout_url not in net_allow" "logout_url" "$LO"
 bad_case "logout_url not a string" "logout_url" 'p["logout_url"] = 5'
 ok_case "no logout_url" 'pass'
 
+SI='p["sign_in"] = {"user_field": "u", "password_field": "pw", "label": "Sign in", "deny_labels": ["Forgot"], "mfa_wait_s": 120}'
+ok_case "full sign_in" "$SI"
+bad_case "sign_in not an object" "sign_in" 'p["sign_in"] = "yes"'
+bad_case "sign_in no label" "sign_in" "$SI"'; del p["sign_in"]["label"]'
+bad_case "sign_in label in deny" "sign_in" "$SI"'; p["sign_in"]["deny_labels"].append("sign IN")'
+bad_case "sign_in empty deny" "sign_in" "$SI"'; p["sign_in"]["deny_labels"] = []'
+bad_case "sign_in same fields" "sign_in" "$SI"'; p["sign_in"]["user_field"] = "pw"'
+bad_case "sign_in mfa 0" "sign_in" "$SI"'; p["sign_in"]["mfa_wait_s"] = 0'
+bad_case "sign_in mfa 901" "sign_in" "$SI"'; p["sign_in"]["mfa_wait_s"] = 901'
+bad_case "sign_in mfa bool" "sign_in" "$SI"'; p["sign_in"]["mfa_wait_s"] = True'
+
 o=$(python3 -I "$TOOL" "$T/none.json"); rc=$?
 chk "unreadable file exits 2" test $rc = 2
 after=$(find "$T" "$D/modules/console-runner/providers" | wc -l)
@@ -71,6 +82,7 @@ for k in provider server_url allow_pages net_allow deny_labels target_keys add_s
   chk "part $k" grep -q "^## \`$k\`$" "$PAGE"
 done
 chk "part logout_url" grep -q "^## \`logout_url\`" "$PAGE"
+chk "part sign_in" grep -q "^## \`sign_in\`" "$PAGE"
 chk "private wiki part" bash -c 'grep -A3 "^## Keep the real profile private" "$1" | grep -q "private wiki"' _ "$PAGE"
 chk "code lines <= 38" bash -c '! awk "/^\`\`\`/{f=!f;next} f && length>38{bad=1} END{exit !bad}" "$1"' _ "$PAGE"
 chk "no IP" bash -c '! grep -Eq "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$1"' _ "$PAGE"

@@ -455,6 +455,10 @@ def new_flags(peek=False):
             rows = [x for x in rows if not (x.get("kind") == "flag"
                                             and x.get("card") == r.get("card"))]
             continue
+        if r.get("kind") == "retested":  # #3886: tools/retest-refused-done handled the card
+            rows = [x for x in rows if not (x.get("kind") == "done"
+                                            and x.get("card") == r.get("card"))]
+            continue
         if r.get("kind") != "done" or r.get("refused"):  # #2076: a refused done needs me
             rows.append(r)
     if last and not peek:

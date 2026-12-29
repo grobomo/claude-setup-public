@@ -89,6 +89,7 @@ modules/monitoring/security-guard/README.md	top	modules/monitoring/security-guar
 modules/monitoring/ssh-login-alert/README.md	top	modules/monitoring/ssh-login-alert
 modules/monitoring/cleanups/README.md	top	modules/monitoring/cleanups
 modules/monitoring/disk-monitor/README.md	top	modules/monitoring/disk-monitor
+modules/monitoring/janitor/README.md	top	modules/monitoring/janitor
 modules/monitoring/master-log-part-silent/README.md	top	modules/monitoring/master-log-part-silent
 modules/monitoring/health-checks/README.md	top	modules/monitoring/health-checks
 modules/monitoring/heartbeat/README.md	top	modules/monitoring/heartbeat
@@ -97,6 +98,7 @@ modules/monitoring/repo-fingerprints/README.md	top	modules/monitoring/repo-finge
 modules/monitoring/review-rcas/README.md	top	modules/monitoring/review-rcas
 modules/monitoring/scheduled-jobs/README.md	top	modules/monitoring/scheduled-jobs
 modules/monitoring/security-checks/README.md	top	modules/monitoring/security-checks
+modules/monitoring/sysadmin-scan/README.md	gtop	modules/monitoring/sysadmin-scan
 modules/monitoring/security-digest/README.md	top	modules/monitoring/security-digest
 modules/monitoring/token-inventory/README.md	top	modules/monitoring/token-inventory
 modules/monitoring/vpn-login-alert/README.md	top	modules/monitoring/vpn-login-alert

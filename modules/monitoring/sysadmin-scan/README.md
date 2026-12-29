@@ -5,4 +5,20 @@ Scan and report only (#3972, part of #1728). `run-sysadmin-scan.sh` runs every `
 
 Exit: 0 clean, 1 findings (cards opened), 2 a check or the board failed (the others still ran). The security runner counts 1 as a finding, not a failure.
 
-Checks: world-writable, home-modes, sshd-settings (skips if `sshd -T` needs root), logrotate, unrotated-logs, journald-size, failed-units, time-sync, selinux-mode, security-updates. Each reads env overrides (see its header) for tests. Test: `bash modules/monitoring/sysadmin-scan/tests/test_sysadmin_scan.sh`. Why own checks: wiki/decisions/0269-sysadmin-scan-own-checks.md.
+Each check reads env overrides (see its header) for tests. Why own checks: wiki/decisions/0269-sysadmin-scan-own-checks.md.
+
+## Files
+
+- `run-sysadmin-scan.sh`: the runner (above).
+- `lib.sh`: shared helper; `finding` prints the `HOST: CHECK: DETAIL` line.
+- `check-world-writable.sh`: world-writable files in the watched dirs.
+- `check-home-modes.sh`: home dir not group/other writable; `~/.ssh` 700; keys 600.
+- `check-sshd-settings.sh`: risky sshd settings (skips if `sshd -T` needs root).
+- `check-logrotate.sh`: logrotate config errors.
+- `check-unrotated-logs.sh`: big logs with no rotated copy.
+- `check-journald-size.sh`: journal disk use over the limit.
+- `check-failed-units.sh`: failed systemd units.
+- `check-time-sync.sh`: clock not synchronised.
+- `check-selinux-mode.sh`: SELinux not enforcing.
+- `check-security-updates.sh`: pending security updates.
+- `tests/`: `bash modules/monitoring/sysadmin-scan/tests/test_sysadmin_scan.sh`.

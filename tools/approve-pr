@@ -2,7 +2,7 @@
 """approve-pr: the manager approves PR N's current head for the merge
 sweep, when its saved auto-review says needs-main-review (#606).
 
-  tools/approve-pr N [REASON] [--over-changes "reason"]
+  tools/approve-pr N [--head SHA] [REASON] [--over-changes "reason"]
 
 Reads PR N's head commit with gh, then writes REVIEW_DIR/pr-N-HEAD12.ok
 (mode 0600, first line "manager-ok #N HEAD40"). tools/self-merge-pr
@@ -12,6 +12,12 @@ group/world-writable. That is the trust boundary: workers and the
 manager post on GitHub as the same login, so comment text can be
 forged; a file in the manager's own folder cannot. A push after this
 changes the head, and the file no longer matches: approve again.
+
+--head SHA (hex, 7-40 chars, right after N): the head the manager
+reviewed. If the PR head read from gh does not start with SHA, it
+prints "head moved: reviewed X, now Y", exits 7, writes no .ok and
+posts nothing: a push after the review is never approved unseen.
+Without --head the first output line names the approved head.
 
 Then it posts "[L4 claude] Manager: OK (head HEAD7)" on the PR through
 tools/secretary say, as a trail for humans only (never read back).
@@ -44,7 +50,8 @@ Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
 written or the PR title has no card number (nothing written, no
 comment), 3 approved but the trail comment failed, 4 usage, 5 the
 head's auto-review says changes (no --over-changes), 6 approved but
-the protected-path check or the review post failed (run again).
+the protected-path check or the review post failed (run again),
+7 --head given and the PR head moved (nothing written).
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews), SECRETARY (default
@@ -168,6 +175,13 @@ def protected_hits(repo, n):
 def main(a):
     over = None
     reason = ""
+    want = None
+    if len(a) >= 3 and a[1] == "--head":
+        want = a[2].lower()
+        if not re.fullmatch(r"[0-9a-f]{7,40}", want):
+            print("--head needs 7-40 hex chars", file=sys.stderr)
+            return 4
+        a = a[:1] + a[3:]
     if len(a) == 3 and a[1] == "--over-changes":
         over = " ".join(a[2].split())[:200]
         a = a[:1]
@@ -210,6 +224,11 @@ def main(a):
     if pr.get("state") != "OPEN":
         print(f"not approved: PR {n} is not open")
         return 1
+    if want and not head.startswith(want):
+        print(f"head moved: reviewed {want[:12]}, now {head[:12]}")
+        return 7
+    if not want:
+        print(f"approving head {head[:12]} (no --head given)")
     sys.path.insert(0, HERE)
     from card_blocked import card_of
     if not card_of(pr.get("title")):
