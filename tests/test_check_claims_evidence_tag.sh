@@ -62,4 +62,22 @@ printf '%s\n' 'Plan:' '- it will be fixed' '- Done when tests pass' | "$G" t >"$
 check "bare Plan: with its list only: allowed" '[ $? -eq 0 ]'
 printf '%s\n' 'The bug is fixed.' | "$G" t >"$T/out" 2>&1
 check "plain result without evidence: refused" '[ $? -eq 2 ]'
+# #4114: a line with two tags maps each quote to the tag after it
+TE() { python3 -I - "$ROOT/tools/check-claims" "$1" "$2" <<'PY' 2>&1
+import importlib.machinery as m, importlib.util as u, sys
+ld = m.SourceFileLoader("cc", sys.argv[1])
+mod = u.module_from_spec(u.spec_from_loader("cc", ld)); ld.exec_module(mod)
+try:
+    print(mod.tagged_entry(sys.argv[2], sys.argv[3]))
+except mod.Refuse:
+    print("refuse")
+PY
+}
+L2='A is "x1" (evidence 1). B is "y2" (evidence 2).'
+check "two tags: x1 -> 1" '[ "$(TE "\"x1\"" "$L2")" = 1 ]'
+check "two tags: y2 -> 2" '[ "$(TE "\"y2\"" "$L2")" = 2 ]'
+L3='(evidence 1) (evidence 2) then "z3"'
+check "two tags, none after quote: refused" '[ "$(TE "\"z3\"" "$L3")" = refuse ]'
+L4='(evidence 1) then "z3"'
+check "one tag before quote: kept (1)" '[ "$(TE "\"z3\"" "$L4")" = 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
