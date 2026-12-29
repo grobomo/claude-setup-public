@@ -1027,9 +1027,24 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     if not dry:
         text += evidence_part(starved_line, text, feed)
     if has_private_data(text):
-        res.update(result="pii", why=res["why"] + "scanner hit; not posted")
-        print("pii: scanner hit, nothing posted")
-        return 0
+        # #3963: scan per item; drop only the items whose lines hit
+        hit = [i for i, it in enumerate(items)
+               if has_private_data(render([it], p0))]
+        keep = [it for i, it in enumerate(items) if i not in hit]
+        if hit and keep:
+            text = render(keep, p0)
+            if not dry:
+                text += evidence_part(starved_line, text, feed)
+        if not hit or not keep or has_private_data(text):
+            res.update(result="pii", why=res["why"] + "scanner hit; not posted")
+            print("pii: scanner hit, nothing posted")
+            return 0
+        drop = [res["keys"][i] for i in hit]
+        items = keep
+        res["keys"] = [k for i, k in enumerate(res["keys"]) if i not in hit]
+        res["adopted"] = [it["adopt"] for it in items if it.get("adopt")]
+        res["why"] += "dropped pii " + ", ".join(map(str, drop)) + "; "
+        print(f"scanner hit item(s) {drop}; posting the other {len(items)}")
     if dry:
         print(f"[{SPEAKER}] {text}", end="")
         return 0
