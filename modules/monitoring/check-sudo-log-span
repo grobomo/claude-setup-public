@@ -19,7 +19,7 @@ if [ ${#files[@]} -eq 0 ]; then
   "$ML" add guard check.skip 1 sudo-log-span "skip: no sudo.log copies readable" >/dev/null 2>&1
   exit 0
 fi
-min= max=
+min='' max=''
 while IFS= read -r t; do
   [ -z "$min" ] || [ "$t" -lt "$min" ] && min=$t
   [ -z "$max" ] || [ "$t" -gt "$max" ] && max=$t
