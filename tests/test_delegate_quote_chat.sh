@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests for --quote-chat in tools/delegate (#4142).
 # Run: bash tests/test_delegate_quote_chat.sh [DELEGATE]
 cd "$(dirname "$0")/.." || exit 1
