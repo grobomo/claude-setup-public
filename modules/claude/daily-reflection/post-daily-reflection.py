@@ -98,7 +98,9 @@ def cost(d):
     return lines[-1].split(" ", 2)[2].strip() if lines else ""
 
 
-NOT_FACTS = {"comment.md", "posted", "cards.txt", "parts-posted"}
+FACTS_DONE = "facts-chunks-posted"  # one chunk number per line (#4077)
+NOT_FACTS = {"comment.md", "posted", "cards.txt", "parts-posted",
+             FACTS_DONE}
 
 
 def fact_names(d, comment):
@@ -344,6 +346,15 @@ def retry_open_ask(r, target, path, runner):
     return runner([SECRETARY, "say", target, "-F", path])
 
 
+def claim_limit():
+    """#4077: MAX_CLAIMS of tools/check-claims (one source)."""
+    import importlib.machinery
+    return importlib.machinery.SourceFileLoader(
+        "check_claims_limit",
+        os.path.join(ROOT, "tools", "check-claims")).load_module(
+        ).MAX_CLAIMS
+
+
 def facts_only(d, day, target, key, path, refused, st, runner):
     """#2120: a part the gate still refuses for its claims is posted as
     facts only: facts.md as whole lines (the gate checks those without
@@ -365,22 +376,41 @@ def facts_only(d, day, target, key, path, refused, st, runner):
     # its intro line, not the same facts again.
     if st.get("facts_posted"):
         lines = []
-    body = (head + "\n\n" + intro + " (evidence 1)\n\n"
-            + "".join(f"- {x} (evidence 1)\n" for x in lines)
-            + evidence_part(kept))
-    fb = comment_path(d, key + "-facts" if key else "facts-only")
-    write_atomic(fb, body)
-    r = retry_open_ask(runner([SECRETARY, "say", target, "-F", fb]),
-                       target, fb, runner)
-    if r.returncode != 0:
-        # #2127: was `return refused`; the fallback's reason was lost.
-        why = r.stderr.strip()
-        print(f"error: facts-only fallback refused too: {why[-300:]}",
-              file=sys.stderr)
-        return subprocess.CompletedProcess(
-            r.args if hasattr(r, "args") else [], r.returncode, "",
-            f"prose: {refused.stderr.strip()[-300:]}\n"
-            f"facts-only fallback ({fb}): {why[-300:]}")
+    # #4077: the gate allows MAX_CLAIMS claims a post and the intro is
+    # one, so a long list goes out in chunks. The limit is read from
+    # tools/check-claims, never copied. Chunks already posted are in
+    # FACTS_DONE, so a re-run after a refused chunk posts only the rest.
+    per = max(1, claim_limit() - 1)
+    chunks = [lines[i:i + per] for i in range(0, len(lines), per)] or [[]]
+    total = len(chunks)
+    done_path = os.path.join(d, FACTS_DONE)
+    done = set(open(done_path).read().split()) if os.path.exists(
+        done_path) else set()
+    r = None
+    for n, chunk in enumerate(chunks, 1):
+        if str(n) in done and not st.get("facts_posted"):
+            continue
+        h = head if n == 1 else f"{head} (facts part {n} of {total})"
+        body = (h + "\n\n" + intro + " (evidence 1)\n\n"
+                + "".join(f"- {x} (evidence 1)\n" for x in chunk)
+                + evidence_part(kept))
+        sfx = "" if total == 1 else f"-{n}"
+        fb = comment_path(d, (key + "-facts" if key else "facts-only")
+                          + sfx)
+        write_atomic(fb, body)
+        r = retry_open_ask(runner([SECRETARY, "say", target, "-F", fb]),
+                           target, fb, runner)
+        if r.returncode != 0:
+            # #2127: was `return refused`; the fallback's reason was lost.
+            why = r.stderr.strip()
+            print(f"error: facts-only fallback refused too: "
+                  f"{why[-300:]}", file=sys.stderr)
+            return subprocess.CompletedProcess(
+                r.args if hasattr(r, "args") else [], r.returncode, "",
+                f"prose: {refused.stderr.strip()[-300:]}\n"
+                f"facts-only fallback ({fb}): {why[-300:]}")
+        with open(done_path, "a") as f:
+            f.write(f"{n}\n")
     st["facts_posted"] = True
     runner([SECRETARY, "add-local", "alert",
             f"daily reflection {day}: posted facts only"[:200],

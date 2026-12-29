@@ -480,6 +480,59 @@ check("#2453 two refused parts post one facts list",
               if "Facts only" in x) == 1
       and sum("Facts only" in x for _, x in sent54) == 2
       and os.path.exists(os.path.join(d54, "posted")))
+# #4077: facts-only fallback posts chunks under the claim limit
+def chunk_day(name, n):
+    dd = os.path.join(t, name); os.makedirs(dd)
+    open(os.path.join(dd, "facts.md"), "w").write(
+        "".join(f"- Fact number {i:02d} is long enough here\n"
+                for i in range(n)))
+    open(os.path.join(dd, "patterns.md"), "w").write("Pattern A.")
+    open(os.path.join(dd, "proposals.md"), "w").write("No changes.")
+    return dd
+def chunk_runner(sent, fail_on=None):
+    inner = cites_gate(sent, True)
+    def runner(cmd, **kw):
+        if cmd[1] == "say" and fail_on and fail_on[0] and \
+                "facts part 2 of" in open(cmd[4]).read():
+            fail_on[0] -= 1
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="evidence gate: refused: boom")
+        if cmd[1] == "add-local":
+            sent.append(("ALERT", cmd[3]))
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return inner(cmd, **kw)
+    return runner
+limit = p.claim_limit()
+d30 = chunk_day("2026-12-60", 30)
+s30 = []
+rc30 = p.main([d30, T], chunk_runner(s30))
+fx30 = [x for b, x in s30 if "Facts only" in x]
+check("#4077 30 lines: chunks of at most the claim limit, each line once, "
+      "one facts-only alert, no refused-post alert",
+      rc30 == 0 and len(fx30) == 3
+      and all(x.count("(evidence 1)") <= limit for x in fx30)
+      and all(sum(x.count(f"Fact number {i:02d} ") for x in fx30) == 1
+              for i in range(30))
+      and "facts part 2 of 3" in fx30[1]
+      and [x for b, x in s30 if b == "ALERT"]
+      == ["daily reflection 2026-12-60: posted facts only"]
+      and os.path.exists(os.path.join(d30, "posted")))
+d10 = chunk_day("2026-12-61", 10)
+s10 = []
+check("#4077 10 lines: one facts post",
+      p.main([d10, T], chunk_runner(s10)) == 0
+      and sum("Facts only" in x for _, x in s10) == 1)
+d31 = chunk_day("2026-12-62", 30)
+s31 = []
+fo = [1]
+rc = p.main([d31, T], chunk_runner(s31, fo))
+check("#4077 refused chunk 2: rc non-zero, not posted",
+      rc != 0 and not os.path.exists(os.path.join(d31, "posted")))
+s31b = []
+rc = p.main([d31, T], chunk_runner(s31b, fo))
+fx = [x for b, x in s31b if "Facts only" in x]
+check("#4077 re-run posts only the chunks left",
+      rc == 0 and len(fx) == 2 and "facts part 2 of 3" in fx[0])
 # #2127 tests: the real check-claims refusal lines (card #2127)
 import importlib.machinery
 cc = importlib.machinery.SourceFileLoader("cc", os.path.join(
