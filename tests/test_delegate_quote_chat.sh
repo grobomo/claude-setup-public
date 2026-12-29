@@ -12,7 +12,7 @@ rows() { cat "$STATE_DIR/delegate.jsonl" 2>/dev/null | wc -l; }
 AT='2026-12-29 15:43:25 CST'
 python3 -c '
 import json,sys
-q="Always use my “exact” words — it’s a rule – ok"
+q="Always use my \u201cexact\u201d words \u2014 it\u2019s a rule \u2013 ok"
 open(sys.argv[1],"w").write(json.dumps({"at":sys.argv[2],"q":q})+"\n")
 ' "$STATE_DIR/receptionist-chats.jsonl" "$AT"
 "$X" "Enforce the quote rule" --priority user 2>"$D/e"; rc=$?
