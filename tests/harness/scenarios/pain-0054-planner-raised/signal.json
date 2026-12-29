@@ -1,0 +1,8 @@
+{
+ "source": "rca.0054",
+ "kind": "planner_raised",
+ "severity": 2,
+ "subject": "planner feed",
+ "text": "2 dropped-key alerts for keys held by open PRs: the split log read failed and the exemption fell back to the old rule",
+ "evidence": "wiki/rca 0054: 2 dropped-key alerts for keys held by open PRs: the split log read failed and the exemption fell back to the old rule"
+}
