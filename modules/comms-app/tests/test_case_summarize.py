@@ -113,6 +113,15 @@ os.remove(os.path.join(T, "haiku-in"))
 code, res = app.case_sum(5, "last")
 check("route since last summary right after one: nothing new, no Haiku run",
       code == 200 and res.get("items") == 0 and not os.path.exists(os.path.join(T, "haiku-in")), res)
+# #3912: no account login or email in the output, even if the model writes one
+code, res = cs.summarize([{"kind": "comment", "at": "", "text": "x"}], "t")
+check("prompt tells the model to say only 'the user'", "never write an account login" in cs.PROMPT)
+check("scrub removes email and @login", cs.scrub("ask a.b@ex.com and @octo-cat now") == "ask the user and the user now", cs.scrub("ask a.b@ex.com and @octo-cat now"))
+check("scrub keeps plain text", cs.scrub("PR #5 fixed in a/b@v1") != "" and "#5" in cs.scrub("PR #5"))
+open(fake, "w").write("#!/bin/sh\ncat >/dev/null\necho '{\"result\":\"- ask me@ex.com or @octocat\"}'\n")
+code, res = cs.summarize([{"kind": "comment", "at": "", "text": "x"}], "t")
+check("summarize output has no email or @login", code == 200 and "@" not in res["text"], res)
+open(fake, "w").write("#!/bin/sh\ncat > \"%s/haiku-in\"\necho '{\"result\":\"- did X today\"}'\n" % T)
 check("route: bad range 400", app.case_sum(5, "x")[0] == 400)
 os.environ["SUMMARIZE_LINKS"] = "0"
 check("route: SUMMARIZE_LINKS=0 -> 404", app.case_sum(5, "all")[0] == 404)
