@@ -2,7 +2,7 @@
 <!-- Index: 0280: weekly RCA review || proposed (#4025) -->
 Topics: clock
 
-Status: proposed 2026-12-29 (claude4, card #4025; manager accepts on merge).
+Status: accepted 2026-12-29 (manager, on merge of PR 3627); was proposed 2026-12-29 (claude4, card #4025; manager accepts on merge).
 
 ## Context
 The user asked for a weekly job that reads every RCA and suggests principles, monitors or checks, filed as cards (part of #1728).
