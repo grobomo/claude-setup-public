@@ -1698,6 +1698,7 @@ import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
 import wiki_comments  # noqa: E402  #1616: comment on selected wiki text
 import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case
 import queue_order  # noqa: E402  #542: saved order of Queued cards
+import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
@@ -2074,7 +2075,7 @@ AUDIT_PAGE = 50
 # #1011: the log keeps the raw action word; the page shows plain words.
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
-    "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
+    "comment": "Wrote a comment", "comment queued": "Queued a comment (GitHub not reachable)", "react": "Reacted", "unreact": "Removed a reaction",
     "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
@@ -5453,7 +5454,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, theme=False) + """<nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
-<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="comments"></div><div id="ask"></div>
+<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="scr"><div id="comments"></div></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div><button id="jump" type="button" hidden aria-label="Jump to newest message"><i></i><b id="jumpn" hidden></b></button></div><button id="lbanner" type="button" role="status" hidden></button><button id="lbanner" type="button" role="status" hidden></button><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="push.js"></script><script src="top.js"></script></body></html>"""
@@ -5527,7 +5528,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:var(--r-pill
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}#close,#back{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#close.held,#back.held{opacity:.5}
-#box{padding-bottom:0;display:flex;flex-direction:column}#box>*{flex-shrink:0}#jump{position:fixed;right:1em;bottom:8em;z-index:6;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#jump[hidden],#jumpn[hidden]{display:none}#jump i{width:.6em;height:.6em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-.25em}#jumpn{position:absolute;top:-.4em;left:-.4em;min-width:1.4em;height:1.4em;padding:0 .3em;box-sizing:border-box;border-radius:var(--r-pill);background:var(--danger);color:var(--on-accent);font-size:var(--fs-xs);line-height:1.4em;text-align:center}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:var(--r-s)}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:30vh;overflow-y:auto;resize:vertical}#box>#head h2{max-height:30vh;overflow-y:auto}#box>#foot{max-height:45vh;overflow-y:auto}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s)}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:var(--r-m);color:var(--fg)}
+#box{padding-bottom:0;display:flex;flex-direction:column;overflow:hidden}#box>*{flex-shrink:0}#box>#scr{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}#box>#ask{max-height:30vh;overflow-y:auto}/* #3993: only the conversation scrolls; head, answer buttons and foot stay pinned */#jump{position:fixed;right:1em;bottom:8em;z-index:6;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#jump[hidden],#jumpn[hidden]{display:none}#jump i{width:.6em;height:.6em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-.25em}#jumpn{position:absolute;top:-.4em;left:-.4em;min-width:1.4em;height:1.4em;padding:0 .3em;box-sizing:border-box;border-radius:var(--r-pill);background:var(--danger);color:var(--on-accent);font-size:var(--fs-xs);line-height:1.4em;text-align:center}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:var(--r-s)}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:30vh;overflow-y:auto;resize:vertical}#box>#head h2{max-height:30vh;overflow-y:auto}#box>#foot{max-height:45vh;overflow-y:auto}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s)}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:var(--r-m);color:var(--fg)}
 body.conv #back{display:block;width:100%;box-sizing:border-box;margin:.2em 0 .3em;padding:.5em;font-size:1em;border:1px solid var(--on-accent);border-radius:var(--r-m);background:var(--gray);color:var(--on-accent)}
 #setbox label{display:block;margin:1em 0}#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}/* #217: one link per row */
 small{color:var(--muted);display:block}
@@ -5832,19 +5833,19 @@ function unreadAt(cs,mark,more){var k=-1,i;for(i=0;i<cs.length;i++)if(String(cs[
 // (#368): nothing unread, hold the bottom the same way. Also again
 // when the box resizes: top.js sets the header height (--hh) after
 // app.js, sometimes after the issue is drawn.
-function pin(){var B=$("box");if(PIN=="end")B.scrollTop=B.scrollHeight;else if(PIN&&PIN.isConnected)B.scrollTop+=PIN.getBoundingClientRect().top-$("head").getBoundingClientRect().bottom}
-if(window.ResizeObserver)new ResizeObserver(pin).observe($("box"));
-["touchstart","wheel","pointerdown","keydown"].forEach(function(e){$("box").addEventListener(e,function(){PIN=null},{passive:true})});
+function pin(){var B=$("scr");if(PIN=="end")B.scrollTop=B.scrollHeight;else if(PIN&&PIN.isConnected)B.scrollTop+=PIN.getBoundingClientRect().top-$("scr").getBoundingClientRect().top}
+if(window.ResizeObserver)new ResizeObserver(pin).observe($("scr"));
+["touchstart","wheel","pointerdown","keydown"].forEach(function(e){$("scr").addEventListener(e,function(){PIN=null},{passive:true})});
 $("comments").addEventListener("load",pin,true);
 // #3415: scrolled up, a new message keeps the place (open_ gets st),
 // a round button jumps to the end, its badge counts the new ones
 var JUMPN=0;
-function jupd(){var B=$("box"),J=$("jump"),N=$("jumpn"),up=!$("modal").hidden&&B.scrollHeight-B.scrollTop-B.clientHeight>=40;if(!up)JUMPN=0;
+function jupd(){var B=$("scr"),J=$("jump"),N=$("jumpn"),up=!$("modal").hidden&&B.scrollHeight-B.scrollTop-B.clientHeight>=40;if(!up)JUMPN=0;
  J.hidden=!up;N.hidden=!JUMPN;N.textContent=JUMPN>99?"99+":JUMPN;
  if(up){var f=$("foot").getBoundingClientRect();J.style.bottom=Math.round(innerHeight-f.top+12)+"px"}}
-$("jump").onclick=function(){var B=$("box");B.scrollTop=B.scrollHeight;jupd()};
-$("box").addEventListener("scroll",jupd,{passive:true});
-function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
+$("jump").onclick=function(){var B=$("scr");B.scrollTop=B.scrollHeight;jupd()};
+$("scr").addEventListener("scroll",jupd,{passive:true});
+function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("scr");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
 // #1632: what an issue that could not be read shows (never "undefined")
 function offMsg(e){return "Could not load from GitHub"+(/rate limit/i.test(e||"")?" (rate limit)":"")+". Retrying; View in GitHub works."}
 function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){JUMPN=0;SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur){LT=1e9;sumclear()}cur=n;
@@ -5867,6 +5868,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  // buttons stay hidden. An entry ends when a new user comment holds
  // its text, or after 60 s.
  var W=PEND[n]=(PEND[n]||[]).filter(function(e){var k=d.total-e.tot;return Date.now()-e.at<60000&&!(k>0&&d.comments.slice(-k).some(function(c){return c.who=="user"&&c.body.indexOf(e.text)>=0}))});
+ (d.queued||[]).forEach(function(t){var Q=pend(t);Q.firstChild.textContent="user queued, sends when GitHub is back";C.appendChild(Q)});
  W.forEach(function(e){C.appendChild(e.P=pend(e.show))});if(st!=null&&LT<1e9&&d.total>LT)JUMPN+=d.total-LT;LT=d.total;
  var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK)||W.length)d.ask=[];
  if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
@@ -5874,10 +5876,10 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","Hide");x.title="Hide these answer buttons";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
- var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else if(st!=null)B.scrollTop=st;else{PIN="end";pin()}jupd();
+ var B=$("scr");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else if(st!=null)B.scrollTop=st;else{PIN="end";pin()}jupd();
  if(UNR!=null&&st==null){var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);LOADING=true;open_(n);return}
  UNR=null;if(u>=0){PIN=X[u];pin()}}}).catch(function(){LOADING=false;KEEPB=null})}
-$("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
+$("scr").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
 // #126: live updates while visible (and on return to the tab):
 // list, usage, approve buttons every 20 s; the open issue every 5 s,
 // redrawn only if changed. Typing is safe: open_ leaves the text box
@@ -5890,7 +5892,7 @@ function live(){if(document.hidden)return;active();usage();approve();
 fetch(lq()).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);if(r.headers.get("X-Warming"))return null;return r.json()}).then(function(d){if(!Array.isArray(d))return;var j=JSON.stringify(d);
  if(j!=cl()){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
 function liveIssue(){if(document.hidden)return;
- var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||$("comments").querySelector(".menu"))return;
+ var n=cur,B=$("scr");if($("modal").hidden||!n||LOADING||$("comments").querySelector(".menu"))return;
  fetch("api/issue/"+n+"?watch=1"+(SHOW>5?"&show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  if(JSON.stringify(d)==LASTJ||$("modal").hidden||cur!=n||LOADING||$("comments").querySelector(".menu"))return;
  var end=B.scrollHeight-B.scrollTop-B.clientHeight<40;open_(n,undefined,end?null:B.scrollTop)}).catch(function(){})}
@@ -5925,7 +5927,7 @@ var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
  ["confused","\u{1F615}"],["heart","\u{2764}\u{FE0F}"],["rocket","\u{1F680}"],["eyes","\u{1F440}"]];
-function react(id,what,b,e){var st=$("box").scrollTop,o=b.textContent,w=b.className;
+function react(id,what,b,e){var st=$("scr").scrollTop,o=b.textContent,w=b.className;
   // #184: show the count at once, undo it if the post fails
   if(w!="on"){b.className="on";b.textContent=e+" "+((+o.split(" ")[1]||0)+1)}$("msg").textContent="";
   fetch("api/react",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -5967,11 +5969,11 @@ function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null,fl=EDIT==
  // GitHub does not bring the buttons back; on failure the redraw does.
  var sh=text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):"")+(fl.length?"\n["+fl.length+" file"+(fl.length>1?"s]":"]"):""),e={text:text.trim(),show:sh,tot:LT,at:Date.now()};
  $("ask").textContent="";e.P=pend(sh);(PEND[n]=PEND[n]||[]).push(e);
- $("comments").appendChild(e.P);$("text").value="";grow();$("box").scrollTop=$("box").scrollHeight;
- function gone(){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e});keep(n,text);if(!$("modal").hidden&&cur==n)open_(n,undefined,$("box").scrollTop)}
+ $("comments").appendChild(e.P);$("text").value="";grow();$("scr").scrollTop=$("scr").scrollHeight;
+ var KEY=Date.now().toString(36)+Math.random().toString(36).slice(2,8);function gone(){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e});keep(n,text);if(!$("modal").hidden&&cur==n)open_(n,undefined,$("scr").scrollTop)}
  fetch(pic||fl.length?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify(pic||fl.length?{n:n,text:text,pngs:pic||undefined,files:fl.length?fl:undefined,token:T}:{n:n,text:text,token:T})}).then(function(r){
- if(r.ok){answered(n);FILES=FILES.filter(function(x){return fl.indexOf(x.up)<0});showpics();if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent="sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
+ body:JSON.stringify(pic||fl.length?{n:n,text:text,pngs:pic||undefined,files:fl.length?fl:undefined,token:T}:{n:n,text:text,key:KEY,token:T})}).then(function(r){
+ if(r.ok){answered(n);if(r.status==202){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e})}FILES=FILES.filter(function(x){return fl.indexOf(x.up)<0});showpics();if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent=r.status==202?"queued: GitHub not reachable, will send when it is back":"sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{gone();$("msg").textContent=r.status==413?"too long (max 60000 characters): text kept, shorten it":"failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
@@ -6153,11 +6155,11 @@ $("home").onclick=home;
 ["modal","newmodal","setmodal"].forEach(function(i){$(i).addEventListener("click",function(e){if(e.target!==this)return;
  var r=$("home").getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)home(e)})});
 // #91: pull a sheet down from its top to close it.
-function swipe(b,c){var B=$(b),y0=null,dy=0;
- B.addEventListener("touchstart",function(e){y0=B.scrollTop>0?null:e.touches[0].clientY;dy=0},{passive:true});
+function swipe(b,c,sc){var B=$(b),S=$(sc||b),y0=null,dy=0;
+ B.addEventListener("touchstart",function(e){y0=S.scrollTop>0?null:e.touches[0].clientY;dy=0},{passive:true});
  B.addEventListener("touchmove",function(e){if(y0==null)return;dy=e.touches[0].clientY-y0;if(dy>0)B.style.transform="translateY("+dy+"px)"},{passive:true});
  B.addEventListener("touchend",function(){if(y0==null)return;y0=null;B.style.transform="";if(dy>138)$(c).click()})}
-swipe("box","close");swipe("newbox","newclose");swipe("setbox","setclose");
+swipe("box","close","scr");swipe("newbox","newclose");swipe("setbox","setclose");
 var Y=0;
 // #133: pull-down refresh reloads the page; treat it like the
 // refresh button (fresh list, cards drop in).
@@ -7054,7 +7056,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 if re.search(r"[?&]watch=1(&|$)", self.path):  # #1324: only the live poll
                     record_watching(int(m.group(1)))
                 record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
-                return self.out(200, json.dumps(d))
+                q = [untag(e["body"]) for e in comment_queue.pending(STATE, int(m.group(1)))]
+                return self.out(200, json.dumps(dict(d, queued=q) if q else d))  # #1656
             if p == "/api/recent":  # #234: ?page=K, 10 a page
                 k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)
                 return self.out(200, json.dumps(recent_page(int(k.group(1)) if k else 0)))
@@ -7467,13 +7470,17 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"empty"}')
         if len(text) > REPLY_MAX:
             return self.out(413, '{"error":"too long"}')
+        key = str(d.get("key", ""))[:64]
         try:
-            gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments",
-               data={"body": tagged(self.client_address[0], text)})  # #190
+            how = send_comment(num, tagged(self.client_address[0], text), key)  # #190
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
-        mark_answered(num)
-        self.audit("comment", num)
+        if how == "queued":  # #1656: GitHub not reachable: saved, sent later
+            self.audit("comment queued", num)
+            return self.out(202, '{"ok":true,"queued":true}')
+        if how == "sent":
+            mark_answered(num)
+            self.audit("comment", num)
         self.out(200, '{"ok":true}')
 
     def audit(self, action, n=None):
@@ -7529,6 +7536,52 @@ def tls_server():
     return srv
 
 
+def post_comment(num, body):
+    gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", data={"body": body})
+
+
+def post_queued(num, body):
+    post_comment(num, body)
+    mark_answered(num)  # same as a comment sent at once (#128)
+
+
+def flush_comments():
+    """#1656: post the queued comments, oldest first; the number sent."""
+    return comment_queue.flush(STATE, post_queued)
+
+
+def send_comment(num, body, key=""):
+    """#1656: post a comment, or queue it when GitHub is not reachable.
+    Returns "sent", "queued" or "dup" (this key was sent or queued
+    before: nothing to do). A comment is never posted ahead of an older
+    queued one. Other errors (bad request) raise RuntimeError."""
+    if comment_queue.seen(STATE, key):
+        return "dup"
+    if comment_queue.pending(STATE):
+        flush_comments()
+    if not comment_queue.pending(STATE):
+        try:
+            post_comment(num, body)
+        except RuntimeError as e:
+            if not comment_queue.is_transient(e):
+                raise
+        else:
+            comment_queue.note_posted(STATE, key)
+            return "sent"
+    comment_queue.add(STATE, num, body, key)
+    return "queued"
+
+
+def flush_loop(every=30):
+    while True:
+        time.sleep(every)
+        try:
+            if comment_queue.pending(STATE):
+                flush_comments()
+        except Exception as e:  # the timer must not die
+            print(f"comms-app: comment queue flush: {e}", file=sys.stderr, flush=True)
+
+
 def main():
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", REPO):
         print("serve-comms-app: set COMMS_REPO=OWNER/REPO", file=sys.stderr)
@@ -7547,6 +7600,7 @@ def main():
         print(f"serve-comms-app: names log: {e}", file=sys.stderr)
     print(f"serve-comms-app: http://{BIND}:{PORT}/", flush=True)
     warm_caches()  # #1130
+    threading.Thread(target=flush_loop, daemon=True).start()  # #1656
     tls = tls_server()
     if tls:
         threading.Thread(target=tls.serve_forever, daemon=True).start()

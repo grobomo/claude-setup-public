@@ -11,7 +11,7 @@ router here --ssh--> ctl@SERVER
       claude -p (one run per worker)
 ```
 
-- `worker-ctl`: the only program the control key can run. It reads `SSH_ORIGINAL_COMMAND` (sshd puts the client's command there when the key line has `command=`; see `man sshd`, AUTHORIZED_KEYS FILE FORMAT), checks it strictly and refuses anything else. Verbs: `start USER CARD` (prompt on stdin, max 64 KB), `status [USER]`, `result USER CARD`, `stop USER [CARD]`, `sweep`. Usage and exit codes: the docstring at the top of the file.
+- `worker-ctl`: the only program the control key can run. It reads `SSH_ORIGINAL_COMMAND` (sshd puts the client's command there when the key line has `command=`; see `man sshd`, AUTHORIZED_KEYS FILE FORMAT), checks it strictly and refuses anything else. Verbs: `start USER CARD [EFFORT]` (prompt on stdin, max 64 KB), `status [USER]`, `result USER CARD`, `stop USER [CARD]`, `sweep`, `caps` (one line per start form this copy takes; the router sends EFFORT only to a host whose `caps` lists it, so an older copy that refuses a third start token still gets runs, #4036). Usage and exit codes: the docstring at the top of the file.
 - Verb `runs [USER]`: last 24 h
   (#1399) of start/end events.
   `measure-worker-busy` reads it. It counts run steps only (not du or rules-sync), ends a crash-open run at the next start, and `--causes` prints idle minutes per router state from `router-worker-ticks.jsonl` (one row per worker per tick, bounded to 1 MB).

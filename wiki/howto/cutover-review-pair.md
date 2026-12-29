@@ -32,7 +32,8 @@ shadow review: 0 items
   match    0
   ...
 gate: FAIL (only 0 of 20 items;
-  less than 24 h of shadow)
+  less than 72 h of shadow, floor
+  from the runbook)
 ```
 
 Flip only when all are true:
@@ -44,7 +45,7 @@ Flip only when all are true:
 - 0 `missing` and 0 `invalid` over the last 24 h.
 - The manager has read the report on #1728.
 
-The printed gate line is the generic one (20 items or 24 h) and does not check the 85% or 72 h: read the counts yourself. Also run `tools/route-merge-green-prs --dry-run` (LIVE); it only prints decisions.
+The printed gate line checks the 85% bar and the 72 h floor (the pair's runbook defaults, #3856); the `differs` items and the #1728 read are still yours. Also run `tools/route-merge-green-prs --dry-run` (LIVE); it only prints decisions.
 
 ## 3. Flip to new
 

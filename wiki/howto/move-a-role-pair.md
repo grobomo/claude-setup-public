@@ -46,7 +46,7 @@ tools/phase5-ready replies
 tools/shadow-report replies
 ```
 
-It prints the counts and the gate result. Reading old outcomes is read-only.
+It prints the counts and the gate result; the gate checks the pair's match bar and floor below by default (#3856). Reading old outcomes is read-only.
 
 ### The gate (all must hold)
 - 0 `unsafe`.

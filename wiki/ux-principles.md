@@ -289,3 +289,10 @@ Test: [test_render_wiki_as_html.sh](../modules/wiki-viewer/tests/test_render_wik
 The user sees a word in the app, then the same word in a file name, a log line, a label, a function and a wiki page; when two words mean one thing, or one word means two things ("pin" was both a worker kept on a card and a card kept on top), they cannot tell what a message is about. A worker kept on a card is "assigned" everywhere (button, bar, log, label `assign-of-N`, state dir `ASSIGN`, tool `assign-worker`). "Pin" keeps its other two meanings only: a hash pin (steps files, gsu-file) and the app's card pin (api/pin, #145). A word that changes names a migration, so the old name is read until a one-time step moved the data, then removed.
 
 Test: [test_no_retired_assign_words.sh](../tests/test_no_retired_assign_words.sh) fails when a retired worker-pin word is in a tracked file outside the allow list (lessons, plans, decisions, the migration files, lines marked `retired-ok`); [test_migrate_assign_names.sh](../tests/test_migrate_assign_names.sh) checks the old names still read and move. Mutation: planting `pin-of-` in a new file FAILS the lint.
+
+## In the details view only the conversation scrolls (#3993)
+<!-- Index: UX principle: details view scrolls only the chat, buttons stay pinned -->
+
+The card details sheet is a flex column: header, then the conversation (`#scr`, `min-height:0; overflow-y:auto`), then the answer buttons and the text box (`flex:none`). The sheet and the page do not scroll, so the scroll bar ends where the buttons begin and never runs beside them (a bar next to buttons is hard to tap and looks like it belongs to them). Gotcha: a flex child needs `min-height:0` or it grows to its content and the parent scrolls instead.
+
+Test: [test_details_scroll_pinned.py](../modules/comms-app/tests/test_details_scroll_pinned.py): at 390x844 with 30 comments the scroller's bottom is at or above the button bar's top and the document does not scroll. Mutation: removing `overflow:hidden` from `#box` FAILS it; the old layout fails all three static checks.

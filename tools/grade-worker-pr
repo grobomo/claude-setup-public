@@ -263,7 +263,31 @@ def fence_open_before(src, start):
     return sum(1 for x in lines if x.lstrip().startswith("```")) % 2 == 1
 
 
-def grade(diff, body, files, show=None):
+# #4005, decision 0276: the RCA gate of decision 0038 (it lived in the
+# retired tools/ship). Same rule text as 0038.
+BUGWORD = re.compile(r"\b(fix|fixes|fixed|bug|bugfix)\b", re.I)
+RCA_LINE = re.compile(r"\bRCA: *(wiki/rca/[0-9]{4}-[a-z0-9-]+\.md|none\b(.*))", re.I)
+RCA_SKIP = re.compile(r"^review follow-up:|gsu-steps.*\bretire|\bretire.*gsu-steps", re.I)
+
+
+def rca_problem(title, body, files):
+    """'' if fine. A fix title needs 'RCA: wiki/rca/NNNN-x.md' (on main
+    or in the PR files) or 'RCA: none WHY' (3+ words)."""
+    if not title or RCA_SKIP.search(title.strip()) or not BUGWORD.search(title):
+        return ""
+    m = RCA_LINE.search(body)
+    if not m:
+        return 'title says fix/bug but the body has no "RCA: wiki/rca/NNNN-name.md" (or "RCA: none WHY")'
+    if m.group(1).lower().startswith("none"):
+        return "" if len((m.group(2) or "").split()) >= 3 else '"RCA: none" needs a reason (3+ words)'
+    path = m.group(1)
+    here = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", path)
+    if path in files or os.path.isfile(here):
+        return ""
+    return f"RCA file {path} is not on main or in this PR"
+
+
+def grade(diff, body, files, show=None, title=None):
     added, fence, wide, nonascii = 0, False, [], []
     blank, in_list, icode = False, False, False
     removed, cur = 0, ""
@@ -318,6 +342,7 @@ def grade(diff, body, files, show=None):
     checks = [
         ("stat", not sp, sp),
         ("counts", not cp, cp),
+        ("rca", not rca_problem(title, body, files), rca_problem(title, body, files)),
         ("tests", docs_only or any("test" in f for f in files), "no test file changed"),
         ("mutation", bool(re.search(r"mutation|mutant|break\w* .{0,20}on purpose", body, re.I)),
          "PR body reports no mutation test"),
@@ -354,6 +379,7 @@ def grade(diff, body, files, show=None):
 
 
 def main(a):
+    title = os.environ.get("GRADE_TITLE")  # offline tests only
     if len(a) == 1 and a[0].isdigit():
         if not REPO:
             die("no REPO (set REPO or PUBLIC_REPO= in board.env)")
@@ -361,6 +387,7 @@ def main(a):
         diff = pr_diff(n, REPO)
         body = gh("pr", "view", n, "-R", REPO, "--json", "body", "--jq", ".body")
         files = pr_diff(n, REPO, name_only=True).split()
+        title = gh("pr", "view", n, "-R", REPO, "--json", "title", "--jq", ".title")
     elif len(a) in (2, 3) and a[0] == "--fix-stat":
         base = a[2] if len(a) == 3 else "origin/main"
         try:
@@ -408,7 +435,7 @@ def main(a):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     show = git_show_head if a[0] == "--diff" else pr_show(a[0], REPO)
-    good, text, _ = grade(diff, body, files, show)
+    good, text, _ = grade(diff, body, files, show, title)
     print(text)
     return 0 if good else 1
 
