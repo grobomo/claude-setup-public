@@ -1,7 +1,7 @@
 # 0057: a user's worker pin was dropped by the manager, and two answers called the idle worker fine
-<!-- Index: RCA 0057: user pin dropped, answers called it fine || a temporary re-pin cleared the user's #1199 pin; manager and receptionist answers missed it (#3498, part of #1728) -->
+<!-- Index: RCA 0057: user pin dropped, answers called it fine || a temporary re-pin cleared the user's #1199 pin; manager and receptionist answers missed it; the router stopped every remote pin-step run (#3498, part of #1728) -->
 
-Found: 2026-12-29, manager, from the user's chat corrections (secretary items 8831, 8832, 8838, 8839, 8840). Case #3498. Part of #1728.
+Found: 2026-12-29, manager, from the user's chat corrections (secretary items 8831, 8832, 8838, 8839, 8840). Case #3498. Part of #1728. Extended 15:10 CST, when the restored pin's first run was stopped.
 
 ## Symptom
 - 2026-12-27 13:05Z, the user on #3498: "make a new issue for pinning Claude 6 to work on this one. Dont let me come back to Claude 6 not working on this again in the future".
@@ -13,8 +13,10 @@ Found: 2026-12-29, manager, from the user's chat corrections (secretary items 88
 - 14:32 CST, the user: "Claude 6 shows idle since yesterday, and no work on 1199 appears done".
 - 14:43 CST, the manager's reply on #3498 explained the idle state with the general P0 rule. Decision 0236 says a pinned worker is exempt from that rule.
 - 14:47:48 CST, stopgap: `tools/pin-worker claude6 1199`. The router then logged "claude6: pinned to #1199, nothing to start: pinned" and a pin-step run due in 10 minutes.
+- 15:01 CST, the pin-step run started on the second host. The router's next two ticks logged "#1199: leftover claude6 run on HOST with no row -> stop", and at 15:06 it logged "pin-step #1199 claude6: ended, stuck".
+- routes.db, table pin_steps: 13 pin-step runs of claude6 on #1199 since 2026-12-28 03:35 CST. Each ended 2 to 9 minutes after it started (10 "stuck", 3 "done"). The router log has the "leftover ... -> stop" line 14 times for #1199.
 
-Cost: the user's explicit "dont let me come back to Claude 6 not working" was broken. Three wrong or stale answers reached the user, and 4 corrections followed in 16 minutes.
+Cost: the user's explicit "dont let me come back to Claude 6 not working" was broken. Three wrong or stale answers reached the user, and 4 corrections followed in 16 minutes. Even with the pin in place, no pin-step run lasted more than 9 minutes in 36 hours.
 
 ## Cause chain: the pin was lost
 1. Why was claude6 idle? It had no pin, so the P0 rule held it in p0-standby.
@@ -37,10 +39,19 @@ Cost: the user's explicit "dont let me come back to Claude 6 not working" was br
 3. Why did the "Claude on #3498" words in the quote not help? RECEPTION_PROMPT has no rule for a question that starts with a "> " quote: answer about the quoted message, and its author's claims.
 4. Why did nothing catch this? No test sends a quoted update as the question.
 
+## Cause chain: the router stopped its own pin-step runs
+1. Why did each pin-step run end within minutes? The router stopped it. sweep_remote() in tools/route-cards-to-workers stops "a run the host reports as running that no row knows".
+2. Why did no row know it? Pin-step runs are kept in their own table, pin_steps (#3580: "own table like splits: card N stays free"). sweep_remote reads only the routes table.
+3. Why does the host report it like a normal route? Since #3639 a remote pin-step "runs under the plain card number (worker-ctl takes digits only)". So the host lists "claude6 1199 running", the same as a normal route. sweep_remote was not changed to match.
+4. Why did it look like the worker's fault? pin_step_check sees the run gone and no "waiting" line, so it records "stuck". A "stuck" run holds the next try for PIN_STEP_RETRY_MIN (60 minutes). Nothing records that the router stopped it.
+5. Why did nothing catch it? No test runs sweep_remote with a running pin_steps row. Nothing counts the "leftover ... -> stop" line, or 10 "stuck" ends in a row.
+- Not checked yet: the same line also stopped normal cards, for example #4087 (claude5, 8 times) and #1656 (6 times). They may be runs whose route row had already ended.
+
 ## Research
 Skipped: the usage pace is lean (weekly limit 90% used), and the rule then says no research runs. The options below come from this system's own decisions and code. Revisit them when usage allows.
 
 ## Options
+- H. sweep_remote also counts running pin_steps rows as known, so it never stops them. pin_step_check records "stopped" (not "stuck") when the router stopped the run, and "stopped" does not hold the next try. A test runs the sweep with a fake host status and a pin_steps row, and the mutant without the change must fail. The same card checks the normal-card stops above. (chosen, first: it blocks all #1199 pin work)
 - A. pin-worker keeps what it replaces: a new pin over a different card saves the old one, and `--clear` restores it ("claude6: restored pin #1199"). `--clear --drop` removes all pins. Each call logs the old and the new card. (chosen)
 - B. User pins become a tracked wish: a small file (worker, card, case) written when the user asks for a pin. A router check compares it with the PIN files. A wished pin that is missing raises a pain signal (kind from this RCA's catalog row) with both values. (chosen)
 - C. The router's standby line names a pin removed in the last 24 h, for example "pin #1199 removed 08:01 by pin-worker", so any answer that quotes the router sees it. recent.md gets each worker's pin and its last pin-worker line, so the receptionist can check too. (chosen)
@@ -51,5 +62,5 @@ Skipped: the usage pace is lean (weekly limit 90% used), and the rule then says 
 
 ## Fix
 - Stopgap, done: the #1199 pin was restored at 14:47:48 CST, and the correction was posted on #3498.
-- A, B and C, then D and G, are delegated as worker cards (part of #1728). Each comes with a test that fails without it (tools/run-mutation).
+- H first, then A, B and C, then D and G, are delegated as worker cards (part of #1728). Each comes with a test that fails without it (tools/run-mutation).
 - The user also asked that a correction should become a rule the receptionist reads on later turns (item 8843). That is a new feature, filed as its own card.
