@@ -31,7 +31,7 @@ check "3 -x exits 2, no side effects" '[ $rc -eq 2 ] && [[ "$out" == *"unknown o
 run "--help me"
 check "4 option-like first arg with text is refused" '[ $rc -eq 2 ] && nocall'
 run "#5 work"
-check "5 numbered line works, syncs board" '[ $rc -eq 0 ] && [ "$(printf "%s," $(cat "$CALLS"))" = "is-open,5,--manager,sync-now," ] && grep -rq "#5 work" "$STATE_DIR"'
+check "5 numbered line works, syncs board" '[ $rc -eq 0 ] && [ "$(printf "%s," $(cat "$CALLS"))" = "is-open,5,--manager,promote,5,sync-now," ] && grep -rq "#5 work" "$STATE_DIR"'
 run "Self-review"
 check "6 no number still goes to ensure (#417)" '[ $rc -eq 0 ] && grep -q "^ensure Self-review" "$CALLS"'
 run "P0 #450: gsu ask waits"
@@ -85,7 +85,7 @@ printf '#!/bin/sh\ncase $1 in is-open) exit 0;; esac\nsleep 30\n' > "$T/board-sl
 chmod +x "$T/board-slow"
 t0=$SECONDS
 BOARD_CMD=$T/board-slow DOING_SYNC_TIMEOUT=1 run "#1633 slow"
-check "27 #1633 sync-now over the cap: killed, deferred message, rc 0" '[ $((SECONDS-t0)) -lt 8 ] && [ $rc -eq 0 ] && [[ "$out" == *"sync deferred"* ]] && grep -rq "#1633 slow" "$STATE_DIR"'
+check "27 #1633 sync-now over the cap: killed, timed-out message, rc 0" '[ $((SECONDS-t0)) -lt 8 ] && [ $rc -eq 0 ] && [[ "$out" == *"sync timed out after 1 s"* ]] && grep -rq "#1633 slow" "$STATE_DIR"'
 # #2276: hub journal note (fake hub on a unix socket; it logs requests)
 cat > "$T/fakehub.py" <<'PY'
 import http.server, json, os, socketserver, sys
