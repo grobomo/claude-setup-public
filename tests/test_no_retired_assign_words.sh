@@ -14,6 +14,6 @@ WORDS='pin-worker|pin-of-|pin_of|PIN_SPARE|PIN_OVERFLOW|read_pins|pin_card|pinne
 ALLOW='^(wiki/(decisions/|lessons/|lessons\.md|lessons-archive\.md|plans/|rca/|reviews/|reports/|research/|queue/|todo\.md|ideas\.md|releases/)|tests/test_no_retired_assign_words\.sh|tests/test_migrate_assign_names\.sh|tools/migrate-assign-names)'
 cd "$ROOT" || exit 2
 if git rev-parse --git-dir >/dev/null 2>&1 && [ -z "${NOGIT:-}" ]; then files=$(git ls-files --cached --others --exclude-standard); else files=$(find . -type f -not -path './.git/*' | sed 's|^\./||'); fi
-hits=$(grep -nIE "$WORDS" $(printf '%s\n' "$files" | grep -Ev "$ALLOW" | grep -Ev '^\.wt-') 2>/dev/null | grep -v 'retired-ok')
+hits=$(printf '%s\n' "$files" | grep -Ev "$ALLOW" | grep -Ev '^\.wt-' | tr '\n' '\0' | xargs -0 grep -nIE "$WORDS" 2>/dev/null | grep -v 'retired-ok')
 if [ -n "$hits" ]; then echo "FAIL retired worker-pin words (say assign, #3950; or mark the line retired-ok):"; printf '%s\n' "$hits" | head -40; exit 1; fi
 echo "PASS no retired worker-pin words"
