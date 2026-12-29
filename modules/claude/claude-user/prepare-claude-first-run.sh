@@ -21,6 +21,7 @@
 #   only for an account with no sudo rights (#107, plan 70).
 # Also sets git user.name = USER and user.email =
 # USER@users.noreply.example (global), only when unset (#425).
+# Also sets cleanupPeriodDays (7) via set-transcript-retention.sh (#4150).
 # The login itself (OAuth in a browser) stays with the user.
 # Runs the write as USER (file stays theirs, mode 600).
 # Exit: 0 ok, 1 failed, 2 usage.
@@ -85,6 +86,7 @@ asuser() {
     fi
 }
 asuser python3 -c "$PY" "$H" "$V" "$B"
+asuser sh "$(dirname "$0")/set-transcript-retention.sh" "$H" || true
 # Git identity, so the account can commit (#425). Only when unset:
 # an identity the owner chose is kept.
 if command -v git >/dev/null; then
