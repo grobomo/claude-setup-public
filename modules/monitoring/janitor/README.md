@@ -12,7 +12,7 @@ What it does, per root in `janitor-roots.conf` (the only dirs it may touch):
 ## Parts
 - `run-janitor.py`: the sweep (dry run unless `--apply`) and `restore PATH`.
 - `janitor-roots.conf`: the allow-list, one `NAME PATH` per line.
-- `tests/test_janitor.sh`: fixture tree with old, new, referenced, unbacked, symlinked files and a fake restic.
+- `tests/`: `test_janitor.sh`, fixture tree with old, new, referenced, unbacked, symlinked files and a fake restic.
 
 ## First-time steps
 1. See what it would do: `python3 -I run-janitor.py` (dry run, prints a report, logs nothing).
