@@ -82,4 +82,20 @@ for j in $(dirname "$0")/../wiki/legal/consent-profiles/*.json; do
   n=$(basename "$j")
   [ $((m*60)) = "$D" ] && ok "ttl-matches-$n" || bad "ttl-matches-$n"
 done
+# an empty credential is refused and leaves no file
+: > $T/empty.in
+python3 -I "$S" intake --owner none --timer local --path $T/e --log-file "$L" \
+  < $T/empty.in 2>/dev/null \
+  && bad empty-allowed || ok empty-refused
+[ ! -e $T/e ] && ok empty-no-file || bad empty-file-made
+
+# delete never follows a symlink and never removes a non-regular file
+echo keep > $T/tgt; ln -s $T/tgt $T/dl
+python3 -I "$S" delete --path $T/dl --log-file "$L"
+[ -L $T/dl ] && [ "$(cat $T/tgt)" = keep ] && ok delete-symlink-kept || bad delete-symlink
+mkdir $T/dd
+python3 -I "$S" delete --path $T/dd --log-file "$L"
+[ -d $T/dd ] && ok delete-dir-kept || bad delete-dir
+grep -q "delete refused: not a regular file" "$L" && ok refused-logged || bad refused-logged
+
 exit $fail
