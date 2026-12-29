@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One harness scenario per RCA, checked against the pain catalog (#1911).
 usage: python3 -I tests/pain/test_rca_cases.py
-PAIN_E2E=1 also runs all 38 scenarios (about a minute); PAIN_E2E_TARGET=hub runs
+PAIN_E2E=1 also runs all 39 scenarios (about a minute); PAIN_E2E_TARGET=hub runs
 them on the real hub; PAIN_E2E_CONTAINER=1 runs them in podman.
 Default: the generated directories are current, plus one scenario and a mutation.
 """

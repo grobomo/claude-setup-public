@@ -2596,6 +2596,8 @@ class Router:
         else:
             self.workers, self.host, self.maxc = env("ROUTE_WORKERS", "claude2").split(), {}, {}
         self.rs = {}  # HOST -> {worker: {card: route}} or None (down), once per run
+        self.caps = {}  # #4036: HOST -> worker-ctl caps lines, once per run
+        self.bad_cmd = set()  # #4036: (HOST, verb) refused as bad command, this run
         self.rcs = {}  # card -> exit code of a remote run that ended
         self.down = set()  # hosts reported unreachable (stop-all exit code)
         self.freed = set()  # not re-routed in the same run
@@ -2793,7 +2795,46 @@ class Router:
         return None if h == "local" else h
 
     def ssh(self, host, cmd, data=None, tmo=None):
-        return ssh(host, cmd, data, tmo)
+        r = ssh(host, cmd, data, tmo)
+        if r.returncode == 2 and "worker-ctl: bad command" in (r.stderr or ""):
+            self.bad_command(host, cmd.split(" ")[0])
+        return r
+
+    def bad_command(self, host, verb):
+        """#4036: worker-ctl on host refused a verb as "bad command": the
+        copy there is older than this router. One log line and one P0
+        card per host+verb: this run's set, then a title check on the
+        board's open cards (and tools/board's own twin check)."""
+        if (host, verb) in self.bad_cmd:
+            return
+        self.bad_cmd.add((host, verb))
+        print(f"{host}: worker-ctl answered bad command to {verb}")
+        title = f"worker-ctl on {host} refuses {verb} (bad command)"
+        if self.dry or any(isinstance(c, dict) and c.get("state", "OPEN") == "OPEN"
+                           and twin_key(c.get("title")) == twin_key(title)
+                           for c in self.card_by_num.values()):
+            return
+        body = (f"Plan: the router sent `{verb}` to {host} and its worker-ctl answered "
+                "bad command (#4036): the installed copy is older than "
+                "modules/remote-workers/worker-ctl on main. File the deploy-fleet "
+                "request for remote_workers, then check the answer with the verb again.")
+        try:
+            run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
+                title, body, "--label", "P0")
+        except RuntimeError as e:
+            print(f"  WARNING: bad-command card not created: {str(e)[:160]}")
+
+    def host_caps(self, host):
+        """#4036: the lines of worker-ctl caps on host, asked once per run.
+        A copy without caps (rc != 0, e.g. "bad command") has none. Host
+        down: [] and not kept, so the next start asks again."""
+        if host not in self.caps:
+            try:
+                r = self.ssh(host, "caps")
+            except HostDown:
+                return []
+            self.caps[host] = r.stdout.splitlines() if r.returncode == 0 else []
+        return self.caps[host]
 
     def rstatus(self, host):
         """{worker: {card: route}} from worker-ctl status, or None if the
@@ -2881,6 +2922,10 @@ class Router:
             return map(int, run(cmd, w, *args).split()[-2:])
         prompt = run(cmd, w, *args, extra_env={"ROUTE_PROMPT_ONLY": "1"})
         eff = route_start_mod().effort()  # #4011: same rule as a local run
+        if eff and not any(l.split()[:1] == ["start"] and "[EFFORT]" in l.split()
+                           for l in self.host_caps(h)):
+            print(f"{h}: worker-ctl caps list no EFFORT: start {w} {n} without {eff} (#4036)")
+            eff = ""  # an older worker-ctl refuses a third token
         r = self.ssh(h, f"start {w} {n}" + (f" {eff}" if eff else ""), data=prompt)
         if r.returncode:
             raise RuntimeError(f"remote start rc={r.returncode} {error_tail(r.stderr, r.stdout)}")

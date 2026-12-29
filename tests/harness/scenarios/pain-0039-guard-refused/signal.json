@@ -1,0 +1,8 @@
+{
+ "source": "rca.0039",
+ "kind": "guard_refused",
+ "severity": 1,
+ "subject": "remote worker",
+ "text": "worker-ctl refused remote start as bad command",
+ "evidence": "wiki/rca 0039: worker-ctl refused remote start as bad command"
+}
