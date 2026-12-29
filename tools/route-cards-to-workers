@@ -481,8 +481,16 @@ def run(cmd, *args, extra_env=None, stdin=None):
         c[0] += 1
         c[1] += time.monotonic() - t0
     if r.returncode:
-        raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
+        err = RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
+        # #4102: a warning cut to 160 chars lost rc and stderr behind a long body
+        err.short = f"rc={r.returncode} {error_tail(r.stderr, r.stdout)} ({os.path.basename(shlex.split(cmd)[0])} {args[0] if args else ''})"
+        raise err
     return r.stdout
+
+
+def warn_text(e, n=160):
+    """#4102: rc and the stderr tail first, then the short command name."""
+    return getattr(e, "short", str(e))[:n]
 
 
 CARDS_CACHE_NAME = "cards-json-cache.json"
@@ -2762,7 +2770,7 @@ class Router:
                 j = json.loads(line)
                 self.prs_cache[(j["worker"], j["card"])] = j["prs"]
         except (RuntimeError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
-            print(f"  WARNING: batch PR lookup failed, single calls instead: {str(e)[:160]}")
+            print(f"  WARNING: batch PR lookup failed, single calls instead: {warn_text(e)}")
             self.prs_cache = {}
 
     def prs(self, worker, card, since=None, fresh=False):
@@ -2782,7 +2790,7 @@ class Router:
                     or (since is not None and p.get("state") == "MERGED"
                         and merged_at(p) >= since)]
         except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
-            print(f"  WARNING: #{card} {worker}: PR lookup failed, card skipped this tick: {str(e)[:160]}")
+            print(f"  WARNING: #{card} {worker}: PR lookup failed, card skipped this tick: {warn_text(e)}")
             return None
 
     def limits(self, worker, now):
@@ -2802,7 +2810,7 @@ class Router:
 
     def bad_command(self, host, verb):
         """#4036: worker-ctl on host refused a verb as "bad command": the
-        copy there is older than this router. One log line and one P0
+        copy there is older than this router. One log line and one manager
         card per host+verb: this run's set, then a title check on the
         board's open cards (and tools/board's own twin check)."""
         if (host, verb) in self.bad_cmd:
@@ -2820,9 +2828,9 @@ class Router:
                 "request for remote_workers, then check the answer with the verb again.")
         try:
             run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
-                title, body, "--label", "P0")
+                title, body, "--manager")  # #4102: P0 is no label; --manager makes its own
         except RuntimeError as e:
-            print(f"  WARNING: bad-command card not created: {str(e)[:160]}")
+            print(f"  WARNING: bad-command card not created: {warn_text(e)}")
 
     def host_caps(self, host):
         """#4036: the lines of worker-ctl caps on host, asked once per run.
@@ -3445,7 +3453,7 @@ class Router:
                          " links and mentions removed):\n\n" + body)
                 self.c.execute("INSERT OR IGNORE INTO reddit VALUES(?,?)", (p["url"], q))
         except Exception as e:  # noqa: BLE001 - a broker fault must not stop routing
-            print(f"  WARNING: #{card}: Reddit broker failed: {str(e)[:160]}")
+            print(f"  WARNING: #{card}: Reddit broker failed: {warn_text(e)}")
 
     def reddit_seen(self):
         return set(self.c.execute("SELECT pr, q FROM reddit"))
