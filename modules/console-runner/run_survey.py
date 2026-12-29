@@ -27,6 +27,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,25 @@ from log_sender import SyslogSink  # noqa: E402
 CONSENT = os.path.join(HERE, "tools", "render-consent")
 if not os.path.exists(CONSENT):  # repo checkout
     CONSENT = os.path.join(HERE, "..", "..", "tools", "render-consent")
+
+# Installed copy: check-console-provider sits in tools/ too (#3845).
+CHECKER = os.path.join(HERE, "tools", "check-console-provider")
+if not os.path.exists(CHECKER):  # repo checkout
+    CHECKER = os.path.join(HERE, "..", "..", "tools",
+                           "check-console-provider")
+
+
+def provider_problem(path):
+    """None if tools/check-console-provider accepts the profile, else
+    the line it prints (or why it could not run). Refuse on any doubt."""
+    try:
+        r = subprocess.run([sys.executable, "-I", CHECKER, path],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "check-console-provider did not run: %s" % e
+    if r.returncode == 0:
+        return None
+    return r.stdout.strip() or "check-console-provider failed"
 
 
 def load_consent(path):
@@ -86,6 +106,18 @@ def make_sink(path):
     return SyslogSink(write)
 
 
+def make_driver(kind, base, prov):
+    """The one place a driver is built (#3983). Playwright gets the
+    profile's logout_url, so a real run logs out and its log ends in
+    "session closed"; without one the run says "session check skipped"."""
+    if kind == "fake":
+        from fake_console import FakeDriver
+        return FakeDriver(base)
+    from pw_driver import PlaywrightDriver
+    return PlaywrightDriver(prov["net_allow"], prov["target_keys"],
+                            logout_url=prov.get("logout_url"))
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for a in ("driver", "provider", "profile", "accepted", "server-id",
@@ -102,6 +134,10 @@ def main(argv):
     if a.driver not in ("fake", "playwright"):
         print("bad --driver: " + a.driver, file=sys.stderr)
         return 2
+    bad = provider_problem(a.provider)
+    if bad:
+        print(bad, file=sys.stderr)
+        return 2
     try:
         prof, want = expected_line(a.render_consent, a.profile)
         with open(a.provider, encoding="utf-8") as f:
@@ -116,12 +152,7 @@ def main(argv):
               file=sys.stderr)
         return 2
     target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
-    if a.driver == "fake":
-        from fake_console import FakeDriver
-        driver = FakeDriver(a.base)
-    else:
-        from pw_driver import PlaywrightDriver
-        driver = PlaywrightDriver(prov["net_allow"], prov["target_keys"])
+    driver = make_driver(a.driver, a.base, prov)
     log = AuditLog(a.out, make_sink(a.sink_file))
     run = Runner(driver, log, target, prov["allow_pages"],
                  prov["deny_labels"])

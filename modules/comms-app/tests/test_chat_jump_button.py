@@ -84,13 +84,13 @@ with sync_playwright() as p:
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments .c")
     route_issue(page, base, 2, edit)
-    state = ("(()=>{const b=document.getElementById('box'),j=document.getElementById('jump'),"
+    state = ("(()=>{const b=document.getElementById('scr'),j=document.getElementById('jump'),"
              "n=document.getElementById('jumpn'),r=j.getBoundingClientRect(),q=n.getBoundingClientRect();"
              "return {top:Math.round(b.scrollTop),end:b.scrollHeight-b.clientHeight,"
              "jv:!j.hidden&&r.height>0,nv:!n.hidden&&q.height>0,nt:n.textContent,"
              "w:r.width,h:r.height,dx:q.left-r.left,dy:q.top-r.top,cnt:document.querySelectorAll('#comments .c').length}})()")
     wait_js(page, "document.querySelectorAll('#comments .c').length>=14")
-    wait_js(page, "(()=>{const b=document.getElementById('box');return b.scrollHeight>b.clientHeight+200})()")
+    wait_js(page, "(()=>{const b=document.getElementById('scr');return b.scrollHeight>b.clientHeight+200})()")
     page.wait_for_timeout(500)
     s = page.evaluate(state)
     check("at the bottom: no jump button", not s["jv"], s)
@@ -101,7 +101,9 @@ with sync_playwright() as p:
     check("new message at the bottom: stays at the end, no button, no badge",
           abs(s["top"] - s["end"]) < 5 and not s["jv"] and not s["nv"], s)
     # scroll up with the wheel (a real reader touch)
-    page.mouse.move(W / 2, H / 2)
+    # wheel over the conversation (#scr): answer buttons below it scroll on their own (#3993)
+    r = page.evaluate("(()=>{const q=document.getElementById('scr').getBoundingClientRect();return [q.left+q.width/2,q.top+q.height/2]})()")
+    page.mouse.move(r[0], r[1])
     page.mouse.wheel(0, -700)
     page.wait_for_timeout(500)
     s0 = page.evaluate(state)

@@ -1,8 +1,9 @@
 #!/bin/bash
 # Clock user job (#3967): once a day (22:30 Chicago) find the PRs merged today, name the wiki pages they touch, and hand one claude -p run (via systemd-run --user) the job of updating only those pages in one PR.
-# Usage: update-wiki-daily            (clock: pick pages, launch the run)
+# Usage: update-wiki-daily            (clock: own old PRs, pick pages, launch the run)
 #        update-wiki-daily --run DIR  (inside the unit: edit, commit, PR)
-# Env (tests): UPDATE_WIKI_DAILY_DATE, _REPO, _LAUNCH, _CLAUDE, GH.
+# Owner loop first (#3957 card 7, RCA 0037): an open wiki-daily-* PR older than UPDATE_WIKI_DAILY_MAX_AGE_H (default 24) h is closed with a reason; a younger one that conflicts is rebased onto origin/main once and force-pushed with lease, or closed if the rebase stops.
+# Env (tests): UPDATE_WIKI_DAILY_DATE, _REPO, _LAUNCH, _CLAUDE, _MAX_AGE_H, GH.
 # No merges or no page to change: no PR, log "wiki-daily: nothing to update".
 # Never edits code: any changed file outside the page list is reverted.
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
@@ -14,9 +15,53 @@ day=${UPDATE_WIKI_DAILY_DATE:-$(TZ=America/Chicago date +%F)}
 branch=wiki-daily-$day
 none() { echo "wiki-daily: nothing to update"; exit 0; }
 
+# Owner loop (#3957 card 7, RCA 0037): nobody looked after an old
+# bot PR, so PR 3586 sat 4 h on one conflict and blocked two splits.
+# Every failure here logs one line and the daily run goes on.
+close_pr() {  # N REASON
+  $GH pr close "$1" --delete-branch --comment "wiki-daily: closed by its owner loop: $2 (RCA 0037, #3957)" >/dev/null 2>&1 \
+    && echo "wiki-daily: closed #$1: $2" || echo "wiki-daily: gh pr close #$1 failed" >&2
+}
+own_old_prs() {
+  local list acts n head why wt sha
+  list=$($GH pr list --state open --limit 50 --json number,headRefName,createdAt,mergeable 2>/dev/null) \
+    || { echo "wiki-daily: gh pr list (open) failed" >&2; return 0; }
+  acts=$(printf '%s' "$list" | python3 -I -c '
+import datetime, json, sys
+max_h = float(sys.argv[1])
+now = datetime.datetime.now(datetime.timezone.utc)
+for p in json.load(sys.stdin):
+    head = p.get("headRefName", "")
+    if not head.startswith("wiki-daily-"):
+        continue
+    t = datetime.datetime.fromisoformat(p["createdAt"].replace("Z", "+00:00"))
+    if (now - t).total_seconds() > max_h * 3600:
+        print("close", p["number"], head)
+    elif p.get("mergeable") == "CONFLICTING":
+        print("rebase", p["number"], head)
+' "${UPDATE_WIKI_DAILY_MAX_AGE_H:-24}") || { echo "wiki-daily: bad open PR list" >&2; return 0; }
+  while read -r why n head; do
+    [ -n "$why" ] || continue
+    if [ "$why" = close ]; then close_pr "$n" "open more than ${UPDATE_WIKI_DAILY_MAX_AGE_H:-24} h"; continue; fi
+    git fetch -q origin main "$head" 2>/dev/null || { echo "wiki-daily: fetch of $head failed" >&2; continue; }
+    sha=$(git rev-parse "origin/$head") || continue
+    wt=$work/rebase-$n
+    git worktree add -q --detach "$wt" "$sha" 2>/dev/null || { echo "wiki-daily: worktree for #$n failed" >&2; continue; }
+    if git -C "$wt" -c core.commentChar=';' rebase -q origin/main >/dev/null 2>&1; then
+      git -C "$wt" push -q --force-with-lease="refs/heads/$head:$sha" origin "HEAD:refs/heads/$head" 2>/dev/null \
+        && echo "wiki-daily: rebased #$n onto main" || echo "wiki-daily: push of rebased #$n failed" >&2
+    else
+      git -C "$wt" rebase --abort >/dev/null 2>&1
+      close_pr "$n" "conflict the rebase cannot fix"
+    fi
+    git worktree remove --force "$wt" >/dev/null 2>&1
+  done <<< "$acts"
+}
+
 if [ "${1:-}" != "--run" ]; then
   work=$(mktemp -d "${TMPDIR:-/tmp}/wiki-daily.XXXXXX") || exit 1
   cd "$repo" || exit 1
+  own_old_prs
   prev=$(date -d "$day -1 day" +%F)
   # one day earlier than needed: GitHub dates are UTC, filtered below
   $GH pr list --state merged --base main --limit 200 --search "merged:>=$prev" \

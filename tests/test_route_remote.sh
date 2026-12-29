@@ -99,6 +99,8 @@ elif t[0] == "save":  # #630
     if os.path.exists(rt + "/ssh-save-fail"):
         print("failed: push"); sys.exit(1)
     print("saved: committed, pushed 1 commit(s) to claude5/5-x")
+elif t[0] == "caps":  # #4036
+    print("start USER CARD\nstart USER CARD [EFFORT]")
 elif t[0] == "sweep":
     if os.path.exists(rt + "/sweep.txt"):
         sys.stdout.write(open(rt + "/sweep.txt").read())
@@ -115,6 +117,9 @@ export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out STATE_DIR=$T/state
 export ROUTE_FLAGS=$T/state/flags.jsonl ROUTE_SSH=$T/bin/fakessh
 export ROUTE_HEARTBEAT=$T/hb.json ROUTE_ROSTER=$T/roster ROUTE_REMOTE=1
 export ROUTE_SSH_TIMEOUT=2 ROUTE_CTL_USER=ctl
+# #4036: a bad command answer files a card; never the real board
+printf '#!/bin/bash\necho "$*" >>"$RT/board.log"\n' >"$T/bin/board"; chmod +x "$T/bin/board"
+export ROUTE_BOARD_CMD=$T/bin/board
 # #779: fake secretary, one line per item; sec-fail makes it fail
 printf '#!/bin/bash\n[ -e "$RT/sec-fail" ] && exit 3\necho "$*" >>"$RT/sec.log"\n' >"$T/bin/sec"
 chmod +x "$T/bin/sec"; export ROUTE_SECRETARY_CMD=$T/bin/sec
@@ -171,6 +176,7 @@ chk "A3 bad and duplicate roster lines skipped" '[[ $OUT == *"roster: line skipp
 # B: remote start
 reset; cards "$(card 5 Queued)"; r
 chk "B1 remote start over ssh as ctl, prompt piped" '[[ $SSH == *"vps2 start claude5 5"* ]] && [ "$(cat "$T/prompt-5")" = "PROMPT for claude5 card 5" ] && [[ $LOG == *"start claude5 5 only=1"* ]]'
+chk "B1e remote start carries the effort level (#4011)" '[[ $SSH == *"vps2 start claude5 5 low"* ]]'
 chk "B2 row holds the remote pid and start time" '[ "$(rows)" = "5:claude5:running:5005:111" ]'
 chk "B3 card to Now" '[[ $LOG == *"act now 5 claude5"* ]]'
 cards "$(card 5 Now)"; r

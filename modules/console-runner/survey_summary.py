@@ -10,7 +10,10 @@ ID, IP and hostname, the log ends in "survey done" then "session closed"
 (the logout check passed). A log that ends in "survey done" or in
 "session check skipped..." has no logout check: it is refused (#3768)
 unless --allow-unchecked-session is given; then one line says the logout
-check was not done. "session still open" is always refused. Then prints
+check was not done. "session still open" is always refused.
+A survey is read-only: a log that holds a "click ..." or "type into ..."
+line is refused (#3961), even when the chain verifies and the log ends
+in "survey done" then "session closed". Then prints
   target ID IP HOST
   pages opened N
   logout check not done    (only with --allow-unchecked-session)
@@ -44,6 +47,11 @@ def summarize(d, sid, ip, host, allow_unchecked=False):
     if recs[1]["action"] != want:
         raise ValueError("survey target line is not: " + want)
     acts = [r["action"] for r in recs]
+    for n, x in enumerate(acts, 1):
+        if x.startswith(("click ", "type into ")):
+            raise ValueError("survey log line %d is a %s action, a survey "
+                             "must be read-only: %s"
+                             % (n, x.split()[0], x))
     # "survey done", then (#3654) the session check line; "session
     # still open" is never accepted
     last = acts[-1]

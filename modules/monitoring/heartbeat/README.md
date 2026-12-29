@@ -28,7 +28,10 @@ on GitHub.
   the runner is back. Missing or `none` (old sender, runner not
   installed): no alarm.
 - On the server (#304, decision 0054): `check-manager-session.py`
-  (timer retired in #2619) tests the Claude lock, like the watchdog. No
+  (timer retired in #2619) asks the watchdog's own test,
+  modules/claude/continuous-work/manager-running (#3922): a manager
+  runs while the Claude lock is held or a lockless claude of this
+  user runs. No
   manager session for more than 15 min (`DOWN_MAX_MIN`): one
   `claude-stuck` issue, closed when the session is back. GitHub's
   cron runs too rarely for this (twice a day in RCA #303). STOP-ALL

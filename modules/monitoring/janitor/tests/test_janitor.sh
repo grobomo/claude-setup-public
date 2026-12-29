@@ -79,4 +79,7 @@ XDG_STATE_HOME=$T/xdg JANITOR_STATE=$T/st2 JANITOR_REPO=$T/repo \
 for d in claims-raw disk-snapshots; do
   t "real conf: old file under $d moved" '[ ! -e "$X/$d/a.json" ] && [ -f "$T/st2/purgatory/$d/a.json" ]'
 done
+# Map guard (#4014): run-cleanups.sh starts the janitor, so a change
+# to it must run this test (line in tools/local-tests.d/janitor-1728.conf).
+t "cleanups change runs this test" '(cd "$H/../../.." && tools/run-local-tests --list modules/monitoring/cleanups/run-cleanups.sh) | grep -qx "bash modules/monitoring/janitor/tests/test_janitor.sh"'
 exit $fail

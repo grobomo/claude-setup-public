@@ -70,3 +70,9 @@ Each row of `calls.tsv` now also has the tool's subcommand (`list`, `cards-json`
 ## REST core quota alarm and hourly report (#1581)
 
 The REST core quota (5000/h) is shared by the manager, workers and timers on the one gh login; it ran out on 2026-12-19 13:54-14:03. The plain `tools/gh-limit-check` now also WARNs when core remaining is under 10% before its reset, and names the top caller of the last hour from calls.tsv. `tools/gh-limit-check --hourly [HOURS]` prints the top 3 callers per clock hour (default 24 h). The call log is cut by size (1 MB), not by age; on 2026-12-19 it held 87 h in 126 KB, so 2 days are kept. Gap: that is far fewer rows than a 5000/h burst, so most callers (workers, timers) do not run through the shim yet; the alarm then names only the logged ones. Test: `bash tests/test_gh_limit.sh` (GL23-GL26).
+
+## A rate limit is a skip for periodic jobs (#3835, #3959)
+
+A rate limit clears by itself, so a job that runs every tick skips the pass instead of failing ([lesson](../lessons/3835-rate-limit-is-a-skip.md)). Other errors still fail.
+- Board follower (`modules/ingest/follow.py`, follow mode): gh exit 75 or "rate limit exceeded" prints "SKIP follow.py: rate limited, state file kept, next tick retries" and exits 0. Catchup and import still exit 1: they have no next tick. Test: `python3 -I tests/ingest/test_follow_rate_limit.py`.
+- Needs-you sweep (`sweep-needs-you.py`): "rate limit" in a read error prints one `SKIP sweep-needs-you: rate limited: ...` line, writes no row, moves nothing, exits 0.

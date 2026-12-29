@@ -57,6 +57,12 @@ How a window works:
    - `gsu-limit N`: next step's time limit, N min (1-120; default 10, gsu-ask 5: #231).
    A failing check is not a failure. One level, no nesting. Over its
    limit a step is killed and the rest skipped (exit 4).
+   v16 (#3815): `$ gsu-ask-check CMD` is a check that reads your
+   terminal like gsu-ask, with echo off: a pasted login code reaches
+   CMD but is never shown or saved to run.log. The approval queue
+   uses it as the gate of a "# needs-input" card, and holds that card
+   ("held until the gsu window script update") while the installed
+   window script lacks this kind.
    Approval queue (#2216): a steps file may hold "# needs switch
    NAME=VALUE" (a-z, 0-9, -). Until `cutover get NAME` prints VALUE the
    card is held: left out of plan, count and the queue ask, one stderr
@@ -110,6 +116,10 @@ How a window works:
    markers (a printed fake header can no longer make an
    /etc/passwd change look planned). Test:
    test_gsu_output_prefix.sh
+   #3781: a child that left its session (setsid) and still holds
+   stdout cannot block the "== step N exit" line: the prefix filter
+   gets 3 s after the step ends, then it is stopped. Test:
+   tests/test_gsu_run_one_own_session.sh
    v15 (#558): on a terminal the plan opens in less, at the
    top, so you page down instead of scrolling up. The tip
    shows before it and as the less prompt:
@@ -241,8 +251,8 @@ the three in parallel once the workflow has the part axis (#346).
 `watch-gsu-runs.py` reads the run logs every 15 min (a clock user
 job, `modules/clock/user-jobs.d/claude-watch-gsu-runs`, decision 0196;
 no root) and queues a failed run as a secretary item: a run step
-that exits non-zero, or a STOPPED run (a failed gsu-check is a
-normal gate). Claude then writes a fix plan and asks you for a
+that exits non-zero, or a STOPPED run (a failed gsu-check or
+gsu-ask-check is a normal gate, #3815). Claude then writes a fix plan and asks you for a
 new yes. It never runs anything itself.
 
 Runs that end without a step result count as failed too (#231):

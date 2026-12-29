@@ -8,7 +8,7 @@ processes. State: ~/.local/state/claude-setup/routes/ (0700):
 CARD.prompt (0600), CARD.out, CARD.err, CARD.pid ("PID STARTTIME"),
 CARD.rc (exit code, written by the run leader when claude ends).
 
-usage: worker-launch start CARD     (prompt on stdin)
+usage: worker-launch start CARD [EFFORT]  (prompt on stdin)
        worker-launch result CARD
        worker-launch stop [CARD]
        worker-launch save CARD
@@ -71,16 +71,17 @@ def oom_adj():
     return "", f"worker-launch: ROUTE_OOM_ADJ={v!r} is not 0..1000: no choom wrap\n"
 
 
-def run_script(adj):
+def run_script(adj, eff=""):
     """The bash -lc script that starts claude. With adj it runs through
     `choom -n ADJ --` (util-linux). No choom on PATH: start as before
     and write one line to stderr (CARD.err); no failure."""
+    run = RUN + (f" --effort {eff}" if eff else "")  # #4011
     if not adj:
-        return f"{HEAD}exec {RUN}"
+        return f"{HEAD}exec {run}"
     return (f"{HEAD}if command -v choom >/dev/null 2>&1; "
-            f"then exec choom -n {adj} -- {RUN}; "
+            f"then exec choom -n {adj} -- {run}; "
             f"else echo 'worker-launch: choom missing, no OOM adjust' >&2; "
-            f"exec {RUN}; fi")
+            f"exec {run}; fi")
 
 
 RUNS_KEEP = 2000
@@ -254,7 +255,20 @@ def dfl_signals():
     signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
-def start(card):
+def write_effort(eff):
+    """#4011: STATE/status/NAME.effort = {"time","level"} (as route-start,
+    #2796); status() hands it to the router. Never fails the run."""
+    d = os.path.join(STATE, "status")
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(os.path.join(d, PW.pw_name + ".effort.tmp"), "w") as f:
+            json.dump({"time": time.time(), "level": eff or "default"}, f)
+        os.replace(os.path.join(d, PW.pw_name + ".effort.tmp"), os.path.join(d, PW.pw_name + ".effort"))
+    except OSError:
+        pass
+
+
+def start(card, eff=""):
     data = sys.stdin.buffer.read()
     os.umask(0o077)  # every route file is the worker's alone
     os.makedirs(ROUTES, mode=0o700, exist_ok=True)
@@ -290,6 +304,7 @@ def start(card):
                "SHELL": "/bin/bash", "PATH": "/usr/local/bin:/usr/bin:/bin",
                "LANG": "C.UTF-8"}
         adj, note = oom_adj()
+        write_effort(eff)
         log_run(card, "start")
         try:
             with open(path(card, "prompt"), "rb") as i, \
@@ -297,7 +312,7 @@ def start(card):
                 if note:
                     e.write(note.encode())
                     e.flush()
-                p = subprocess.Popen(["/bin/bash", "-lc", run_script(adj)], stdin=i, stdout=o, stderr=e,
+                p = subprocess.Popen(["/bin/bash", "-lc", run_script(adj, eff)], stdin=i, stdout=o, stderr=e,
                                      cwd=PW.pw_dir, env=env, close_fds=True,
                                      preexec_fn=dfl_signals)
             rc = p.wait()
@@ -460,8 +475,14 @@ def status():
             text = f.read(STATUS_CAP).decode("utf-8", "replace")
     except (OSError, IndexError):
         pass
+    eff = None  # #4011
+    try:
+        with open(os.path.join(sd, PW.pw_name + ".effort"), "rb") as f:
+            eff = json.loads(f.read(1024))
+    except (OSError, ValueError):
+        pass
     print(json.dumps({"user": PW.pw_name, "routes": routes, "status": text,
-                      "host": host_stats()}))
+                      "effort": eff, "host": host_stats()}))
     return 0
 
 
@@ -541,6 +562,9 @@ def notice_clear():
 def main(a):
     if os.getuid() == 0:
         die("not as root")
+    if len(a) == 3 and a[0] == "start" and re.fullmatch(CARD_RX, a[1]) \
+            and re.fullmatch(r"[a-z]{3,6}", a[2]):  # #4011: worker-ctl checked the list
+        return start(a[1], a[2])
     if len(a) == 2 and a[0] in ("start", "result", "stop") and re.fullmatch(CARD_RX, a[1]):
         return {"start": start, "result": result, "stop": stop}[a[0]](a[1])
     if len(a) == 2 and a[0] == "save" and re.fullmatch(CARD_RX, a[1]):
