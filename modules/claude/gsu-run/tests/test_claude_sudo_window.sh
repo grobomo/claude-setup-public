@@ -39,7 +39,8 @@ as() { sudo -u $U -H "$@"; }
 LD() { ls -td /var/log/claude-sudo-window/2*/ | head -n 1; }
 # shellcheck disable=SC2059  # the format holds the test escapes on purpose
 plan() { printf "$1" > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"; rm -f "$S/sudo-audit-latest.md"; }
-AUD() { for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done; }
+# #4137: gsu returns before its audit is written; wait for it
+AUD() { for _ in $(seq 120); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done; }
 # install through the real installer, as the user would
 mkdir -p "$H/.bashrc.d"; chown $U: "$H/.bashrc.d"
 cp -r "$HERE" /tmp/csw-src; chmod -R a+rX /tmp/csw-src
@@ -163,7 +164,7 @@ out=$(echo yes | $B grant 1 2>&1); rc=$?
 for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done
 check "20 failing step: rest skipped, no window, exit 4, audited" '[ $rc -eq 4 ] && [ ! -e /etc/cswtest-skipped ] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ] && grep -q "gsu-run step failed" "$S/sudo-audit-latest.md"'
 plan '$ gsu-run echo A\033[2JB-only\n'
-out=$(echo yes | $B grant 1 2>&1); rc=$?; L=$(LD)
+out=$(echo yes | $B grant 1 2>&1); rc=$?; L=$(LD); AUD
 check "21 gsu-run only: runs, no window, audit written" '[ $rc -eq 0 ] && [[ "$out" == *"no window"* ]] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ] && [ ! -e /run/claude-sudo-window ] && grep -q "gsu-run only" "$S/sudo-audit-latest.md"'
 check "21b control codes stripped before running: what ran = what was shown" 'grep -q "A\[2JB-only" "$L/run.log" && ! grep -q $'"'"'\033'"'"' "$L/run.log"'
 # #1241: a boundary step needs a gsu-totp line; no TOTP install = refused
@@ -352,7 +353,9 @@ printf '$ sudo true\n' > "$CS/sudo-plan.md"; chown $C: "$CS/sudo-plan.md"
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "38 Claude user: sudo-line plan refused, no window" '[ $rc -eq 1 ] && [[ "$out" == *"0030"* ]] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ]'
 printf '$ gsu-run echo from-claude-user\n' > "$CS/sudo-plan.md"; chown $C: "$CS/sudo-plan.md"
+rm -f "$CS/sudo-audit-latest.md"
 out=$(echo yes | $B grant 1 2>&1); rc=$?
+for _ in $(seq 120); do [ -s "$CS/sudo-audit-latest.md" ] && break; sleep 1; done
 check "39 Claude user: its plan runs, audit in its home, log group is its group" '[ $rc -eq 0 ] && [[ "$out" == *from-claude-user* ]] && [ "$(stat -c %U "$CS/sudo-audit-latest.md")" = $C ] && [ "$(stat -c %G "$(LD)")" = "$(id -gn $C)" ]'
 # #344: the manager lists the log root (monitors need it); a worker cannot
 out=$(sudo -u $C ls /var/log/claude-sudo-window 2>&1); rc=$?; W=$(sudo -u claude2 ls /var/log/claude-sudo-window 2>&1); wrc=$?
