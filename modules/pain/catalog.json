@@ -77,6 +77,8 @@
   "0031": {"kind": "resource_oom", "fixes_cause": "n"},
   "0032": {"kind": "past_due", "fixes_cause": "n"},
   "0033": {"kind": "session_overrun", "fixes_cause": "n"},
-  "0034": {"kind": "session_overrun", "fixes_cause": "y"}
+  "0034": {"kind": "session_overrun", "fixes_cause": "y"},
+  "0037": {"kind": "past_due", "fixes_cause": "n"},
+  "0038": {"kind": "tool_crash", "fixes_cause": "n"}
  }
 }
