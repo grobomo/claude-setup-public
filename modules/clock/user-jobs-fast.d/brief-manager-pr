@@ -1,0 +1,40 @@
+#!/bin/bash
+# Clock user job (#4073, part of #1728): the review agent
+# briefs PRs that wait on the manager (#1183). Was the slow
+# lane (every cleanups run, 15 min); decision 0247 puts a job
+# others wait on (review) in the 1-min lane, so it now runs
+# every 5 min from here. A 10 s launcher (#3052): the pass runs
+# as a transient user unit (300 s, 2G cap from the old manifest)
+# and this job returns at once. Unit still running, starting or
+# stopping: skip the tick. The flock stays: a pass still going
+# makes the next one exit at once.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+# SYSTEMCTL: tests only
+sc=${SYSTEMCTL:-/usr/bin/systemctl}
+u=brief-manager-pr-run.service
+st=$("$sc" --user is-active "$u" 2>/dev/null) && {
+  echo "brief-manager-pr: skipped, still running"
+  exit 0
+}
+case $st in
+activating)
+  echo "brief-manager-pr: skipped, still running"
+  exit 0 ;;
+deactivating)
+  echo "brief-manager-pr: skipped, still stopping"
+  exit 0 ;;
+failed) "$sc" --user reset-failed "$u" ;;
+esac
+# SYSTEMD_RUN: tests only
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+  --no-block --unit=brief-manager-pr-run \
+  --property=RuntimeMaxSec=300 --property=MemoryMax=2G \
+  -p "ExecStopPost=$here/../log-detached-result brief-manager-pr" \
+  --setenv=PATH \
+  --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" \
+  --working-directory="$r" \
+  /usr/bin/flock -n "$HOME/.cache/brief-manager-pr.lock" \
+  /usr/bin/python3 -I "$r/modules/review-agent/brief-manager-pr"
