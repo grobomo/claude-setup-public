@@ -2074,7 +2074,7 @@ AUDIT_PAGE = 50
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
-    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
+    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
