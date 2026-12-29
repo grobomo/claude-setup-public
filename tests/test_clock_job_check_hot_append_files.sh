@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4128: check-hot-append-files alarms on a file that 8 merged commits
 # only appended to, not on a mixed-edit file, and only once.
 J="$(cd "$(dirname "$0")/.." && pwd)/modules/clock/user-jobs.d/check-hot-append-files"
