@@ -10,7 +10,7 @@ gsu-file modules/browsing/live_session.py /opt/claude-setup/modules/browsing/liv
 gsu-file modules/console-runner/log_sender.py /opt/claude-setup/modules/console-runner/log_sender.py 44c42f629f582398f59cbf2a76390ad70c198e81e2cffa93c5ccce64490e1b46
 gsu-file modules/console-runner/survey_summary.py /opt/claude-setup/modules/console-runner/survey_summary.py ea085a8b09c1bd342d76e9c567e0f48b93fba08e61c60cac0066b2ebe730138e
 gsu-file modules/console-runner/change_summary.py /opt/claude-setup/modules/console-runner/change_summary.py d65a17712a431d421ef10d745c133b9c114cb6bbf103966740bb6d0797dc9a9a
-gsu-file modules/console-runner/credential_intake.py /opt/claude-setup/modules/console-runner/credential_intake.py 8c51470b80b74e0db73c334390cbab02ca46081f4e453f5e94d0f627cf402d21
+gsu-file modules/console-runner/credential_intake.py /opt/claude-setup/modules/console-runner/credential_intake.py 660bcc2fc0949e54e075bab49d5e514104f29346806d1483bfbc366cfe855761
 gsu-file modules/console-runner/start-console-session.sh /opt/claude-setup/modules/console-runner/start-console-session.sh c67868caa7fdf1f8da86c9da322714f94bf686a7480e5f308136b215fc3cd9e7
 gsu-file modules/console-runner/export_session.py /opt/claude-setup/modules/console-runner/export_session.py fb86af9737fb11b7cda82dfcbdc3f6dbbdacc53f9eaaa81e2c15211e1f62e90d
 gsu-file modules/console-runner/check_run_done.py /opt/claude-setup/modules/console-runner/check_run_done.py a5dcef086bafe1eb816cf9b9e0bbb6c8f440fa24088cf46c73cb3f74c9038387
