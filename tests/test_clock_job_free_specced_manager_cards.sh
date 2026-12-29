@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2034
 # Test for the clock user job free-specced-manager-cards (#4110): a fake
 # board of cards, a fake route-act; only the clean specced card is relabelled.
