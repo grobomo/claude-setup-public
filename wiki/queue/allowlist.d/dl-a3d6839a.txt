@@ -1,3 +1,0 @@
-# worker-launch inodes (#4126): run by wiki/queue/dl-a3d6839a.steps.
-file-prefix /usr/local/libexec/claude-setup/ 0755
-/usr/local/libexec/claude-setup/worker-launch
