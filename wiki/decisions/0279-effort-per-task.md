@@ -2,7 +2,7 @@
 <!-- Index: 0279: effort per task || proposed (#4012) -->
 Topics: workers
 
-Status: proposed 2026-12-29 (claude4, card #4012; manager accepts on merge). Keeps 0101: default stays low.
+Status: accepted 2026-12-29 (manager, on merge of PR 3615); was proposed 2026-12-29 (claude4, card #4012; manager accepts on merge). Keeps 0101: default stays low.
 
 ## Context
 Request (item 8465): choose effort per task; can a running worker change its own? Today one ROUTE_EFFORT (0101).
