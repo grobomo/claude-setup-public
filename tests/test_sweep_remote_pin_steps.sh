@@ -5,6 +5,7 @@
 # holds the next one for PIN_STEP_RETRY_MIN. Plus the route-start prompt.
 # S=path overrides the router, RS= route-start (mutations).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 RS=${RS:-"$D/tools/route-start"}
