@@ -349,10 +349,13 @@ def retry_open_ask(r, target, path, runner):
 def claim_limit():
     """#4077: MAX_CLAIMS of tools/check-claims (one source)."""
     import importlib.machinery
-    return importlib.machinery.SourceFileLoader(
-        "check_claims_limit",
-        os.path.join(ROOT, "tools", "check-claims")).load_module(
-        ).MAX_CLAIMS
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader(
+        "check_claims_limit", os.path.join(ROOT, "tools", "check-claims"))
+    mod = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(mod)
+    return mod.MAX_CLAIMS
 
 
 def facts_only(d, day, target, key, path, refused, st, runner):

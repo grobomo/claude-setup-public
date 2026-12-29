@@ -13,11 +13,11 @@ When the gate refuses the prose of a daily reflection, facts_only() in modules/c
 4. Why was the limit not in the test? It is a constant inside tools/check-claims, and nothing tied the poster to it.
 5. Why does a refused fallback matter? It is the last path: the day's facts are lost for the log issue.
 
-## Prose cite of a line in the bundle: "evidence not found" (not reproduced)
-The model-checked prose path cites an Evidence entry for a claim; a cite of a single line inside the kept bundle came back as "evidence not found". I could not run the model gate here, so the exact mechanism is unproven. #2406 already moved the fallback to whole-line copies, which the gate proves without a model (#2101), and that is why the fallback is the safe path.
+## Prose cite of a line in the bundle: "evidence not found"
+Cause, from tools/check-claims (load_evidence, read_file; run on this machine in #4085): an Evidence entry resolves only as a file under the repo root or state dir (optionally `:LINE`), a URL, `OWNER/REPO#N`, a run URL or a commit sha. Anything else, a missing file, or an EMPTY file (`if not raw`) raises "evidence not found". A cite of a single line inside the kept bundle is none of those, and the bundle sits outside both roots. Repro: load_evidence of a file in /tmp and of the empty tests/pain/uncovered.d/0042 both refuse; wiki/README.md:3 resolves. The fallback avoids it because each bullet is `(evidence 1)`, a path that resolves, with a whole-line copy (#2101).
 
 ## Choice
 facts_only() splits the lines into chunks of MAX_CLAIMS-1, read from tools/check-claims by claim_limit() (one source, no copy). Each chunk is one secretary say with the same kept bundle; later chunks are headed "facts part N of M". Chunks already posted are written to DIR/facts-chunks-posted, so a refused chunk leaves only the rest for the next run. The alert and facts_posted come after the last chunk. Tests: tests/test_post_daily_reflection.sh, four #4077 cases; a mutation to one chunk fails three.
 
-## Unknown
-Whether the gate counts one claim per bullet was not run (needs the model). The chunk size assumes it does; the intro line is counted as one.
+## Unknown, now checked (#4085)
+The claim list comes from the model (parse_claims over call_model), so claims per bullet is model output and cannot be proven without it; the model is unavailable on this host ("model unavailable"). What was run: check() with a stand-in model giving one claim per bullet: 15 claims pass, 16 are refused ("16 claims, the limit is 15: split the reply"). Chunks of 14 bullets plus the intro are 15, so the limit logic is right if the model keeps one claim per bullet; a model that splits a bullet in two is not covered. Chunking per 14 leaves no margin for that.
