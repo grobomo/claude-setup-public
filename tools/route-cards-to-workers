@@ -3547,11 +3547,14 @@ class Router:
                   and rb < rb_max)
         if n >= MAX_FIXES and not extra and not rebase:
             if ((self.has_ok(url, head) or p.get("ok_head"))
-                    and not str(p.get("fix") or "").startswith("ci:")):  # #2656
+                    and not str(p.get("fix") or "").startswith("ci:")  # #2656
+                    and not p.get("changes")):  # #3980
                 # #1584: a Manager OK on this head (or carried over clean
                 # main merges, #1317): no fix and no cap alert, it merges.
                 # #2656: not with red CI (a 'ci:' fix): merge-sweep refuses
                 # a red PR, so the cap alert must still come, once per head
+                # #3980: not with a send-back newer than the OK ('changes',
+                # route-prs): the OK is stale, so the cap alert must come
                 say(card, worker, f"past the fix cap but approved; no alert (#1584)")
                 self.wait(card, worker, p, x, now)
                 return
