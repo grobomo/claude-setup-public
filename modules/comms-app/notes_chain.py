@@ -6,8 +6,10 @@ the app server. A line is JSON with `prev` (hash of the line before) and `h`
 line count and last hash, so cutting the last line is caught too. Reading
 verifies the whole chain and raises NotesError on any edit or cut.
 Events: op "add" (id, ask, waits, sid, follows), op "done" (id),
-op "case" (id, case) and op "answer" (id, text, case) (#3900).
+op "case" (id, case), op "answer" (id, text, case) and op "ack" (id) (#3900).
 A note is open until an answer is written on it; "done" drops it.
+An answered note is archived ARCHIVE_AFTER s after its ack, or after the
+answer if nobody acks it (ignored) (#3919, step 4 of #3900).
 """
 import hashlib, json, os, re, threading, time
 
@@ -82,6 +84,7 @@ def _append(state, rec):
 
 
 ANSWER_MAX = 1500
+ARCHIVE_AFTER = 48 * 3600
 
 
 def add(state, ask, waits="", sid="", follows=0):
@@ -116,6 +119,12 @@ def answer(state, nid, text, case=0):
                         "case": int(case or 0), "at": time.time()})
 
 
+def ack(state, nid):
+    """The user saw the answer on note nid; archive starts from now."""
+    with LOCK:
+        _append(state, {"op": "ack", "id": int(nid), "at": time.time()})
+
+
 def done(state, nid):
     with LOCK:
         _append(state, {"op": "done", "id": int(nid), "at": time.time()})
@@ -140,7 +149,7 @@ def _fold(state):
     for r in recs:
         if r["op"] == "add":
             notes[r["id"]] = dict(r, last=r["at"], status="open", case=0,
-                                  answer="", answered_at=0, follows=r.get("follows", 0))
+                                  answer="", answered_at=0, acked_at=0, follows=r.get("follows", 0))
             continue
         n = notes.get(r["id"])
         if n is None:
@@ -148,6 +157,8 @@ def _fold(state):
         n["last"] = r["at"]
         if r["op"] == "done":
             n["status"] = "done"
+        elif r["op"] == "ack":
+            n["acked_at"] = r["at"]
         elif r["op"] == "case":
             n["case"] = r["case"]
         elif r["op"] == "answer" and n["status"] != "done":
@@ -156,9 +167,16 @@ def _fold(state):
     return notes
 
 
-def notes(state):
-    """Open and answered notes in order added (done ones dropped)."""
-    return [n for _, n in sorted(_fold(state).items()) if n["status"] != "done"]
+def archived(n, now=None):
+    """Answered and 48 h past its ack (or its answer, if ignored)."""
+    t = n.get("acked_at") or n.get("answered_at") or 0
+    return n["status"] == "answered" and (now or time.time()) - t > ARCHIVE_AFTER
+
+
+def notes(state, now=None):
+    """Open and answered notes in order added (done and archived dropped)."""
+    return [n for _, n in sorted(_fold(state).items())
+            if n["status"] != "done" and not archived(n, now)]
 
 
 def open_notes(state):
