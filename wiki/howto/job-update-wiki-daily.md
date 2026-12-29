@@ -1,0 +1,12 @@
+# Job: update-wiki-daily
+<!-- Index: Job update-wiki-daily || daily wiki update from the PRs merged that day (#3967) -->
+
+Status: built (#3967). Source of truth is the code: `modules/clock/user-jobs.d/update-wiki-daily`.
+
+- What it does: finds the PRs merged today, names the wiki pages they touch, and has one `claude -p` run update only those pages in one PR (`wiki-daily-DATE`). It never edits code; any file outside the page list is reverted. Nothing to update: no PR, and the log line `wiki-daily: nothing to update`.
+- Which pages: the nearest module README of each changed file, and every `wiki/howto/` page whose text names the changed file. So a job page that names its job file is updated by the PR that changes the job. A job page must therefore not copy text from another page.
+- When: daily at 22:30 America/Chicago (`update-wiki-daily.json`), a clock user job (`modules/clock/user-jobs.d/README.md`).
+- Reads: merged PRs through `gh pr list`, the pages in the list. Writes: a worktree branch, one PR; a transient user unit does the long part.
+- Log: the cleanups journal (`journalctl --user -u cleanups.service`); a failed run is also logged by `cleanups-failed.service`.
+- Turn off: remove `NAME.json` from `modules/clock/user-jobs.d/` in a reviewed PR (the clock lists jobs by their json file); nothing else needs a stop.
+- Card: #3967 (part of #1728).
