@@ -217,5 +217,15 @@ pq "$H1" "ci: run-local-tests=fail"; r
 chk "A6 approved + ci fix past the cap: one item (#2656)" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
 rm -f "$T/sec.log"; r
 chk "A7 same head, 2nd pass: no 2nd item" '[ -z "$SEC" ]'
+# #3980: an OK with a newer changes send-back is stale: cap note
+pc() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"%s","fix":"red","changes":%s}]' "$1" "$2" >"$T/prs/5"; }
+rm -f "$REVIEW_DIR"/*.ok; setup "$W" 2; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"; sql "update fixes set head='$H1'"
+pc "$H1" true; r
+chk "A8 .ok + newer changes past the cap: one item, no approved line" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ] && [[ $OUT != *"approved; no alert"* ]]'
+rm -f "$T/sec.log"; r
+chk "A9 same head, 2nd pass: no 2nd item" '[ -z "$SEC" ]'
+rm -f "$REVIEW_DIR"/*.ok; setup "$W" 2; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"; sql "update fixes set head='$H1'"
+pc "$H1" false; r
+chk "A10 .ok + changes false past the cap: waits, no item" '[ -z "$SEC" ] && [[ $LOG != *start* && $OUT == *"approved; no alert"* ]]'
 rm -f "$REVIEW_DIR"/*.ok
 echo "passed $P failed $F"; [ "$F" = 0 ]
