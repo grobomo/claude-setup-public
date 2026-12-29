@@ -57,6 +57,8 @@ if [ "${1:-}" = --pass ]; then
   step /usr/bin/python3 -I "$tl/write-pain-readings" 2>"$we"
   cat "$we" >&2
   ws=$(sed -n 's/^write-pain-readings: //p' "$we" | paste -sd ';' | sed 's/;/; /g')
+  # #3952: no own lines (a crash): name the last non-empty stderr line.
+  [ -n "$ws" ] || ws=$(grep -v -e '^[[:space:]]*$' -e '^pain-restarts: step failed' "$we" | tail -n 1)
   rm -f "$we"
   if [ -n "$ws" ] && [[ ",$failed," = *,write-pain-readings,* ]]; then
     failed=${failed/write-pain-readings/write-pain-readings ($ws)}

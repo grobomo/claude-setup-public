@@ -237,6 +237,34 @@ class T(unittest.TestCase):
         with open(FEEDS) as f:
             self.assertIn("PLANNER_POSTED_HOLD_S", f.read().split('"""')[1])
 
+    def stub(self):
+        log = os.path.join(self.d, "sec.log")
+        sec = self.write("sec", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "
+                         + log + "\n")
+        os.chmod(sec, 0o755)
+        self.env["SECRETARY"] = sec
+        return lambda: ([c for c in open(log).read().split("add-local")[1:]]
+                        if os.path.exists(log) else [])
+
+    def test_dropped_key_tells_secretary_once_3947(self):
+        calls = self.stub()
+        self.dl_rows({"key": "dl-aaaa1111", "text": "full text here"},
+                     {"key": "dl-bbbb2222", "text": "one post"},
+                     {"key": "dl-cccc3333", "text": "named"})
+        cards = CARDS + [dict(card(32, "Verify"), title="dl-cccc3333: x")]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "C4", json.dumps(cards))
+        two = lambda k: {"result": "posted", "keys": [k]}
+        self.ticks(two("dl-aaaa1111"), two("dl-aaaa1111"), two("dl-bbbb2222"),
+                   two("dl-cccc3333"), two("dl-cccc3333"))
+        self.feed()
+        c = calls()
+        self.assertEqual(len(c), 1, c)
+        self.assertIn("dl-aaaa1111", c[0])
+        self.assertIn("full text here", c[0])
+        self.feed()
+        self.assertEqual(len(calls()), 1)
+
     def test_ticks_only_in_state_dir_do_not_count(self):
         self.two_dl()
         self.ticks_in(self.state, {"result": "posted",
