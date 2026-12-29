@@ -69,12 +69,12 @@ FB_DOWN=1 "$D" "no issue" 2>/dev/null && bad "board down: no #N accepted" || ok
 "$D" 2>/dev/null && bad "no args accepted" || ok
 [ -f "$TK" ] && ok || bad "bad call removed task"
 CLAUDE_AGENT=claude2 "$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
-[ "$(cat "$BL")" = "$(printf 'sync-now\nsync-now')" ] && ok || bad "doing sync: $(cat "$BL")"
+[ "$(cat "$BL")" = "$(printf 'promote 138\nsync-now\nsync-now')" ] && ok || bad "doing sync: $(cat "$BL")"
 # #417: no #N -> board ensure opens/reuses a card, line names it
 : > "$BL"; "$D" "  Self-review   of hooks" && ok || bad "no #N refused"
 [ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TK")" = "#42 Self-review of hooks" ] && ok || bad "no #N: task not #42"
-[ "$(cat "$BL")" = "$(printf 'ensure Self-review   of hooks\nsync-now')" ] && ok || bad "ensure then sync: $(cat "$BL")"
-: > "$BL"; "$D" "  #43 x" && [ "$(cat "$BL")" = sync-now ] && ok || bad "#N: ensure called"
+[ "$(cat "$BL")" = "$(printf 'ensure Self-review   of hooks\npromote 42\nsync-now')" ] && ok || bad "ensure then sync: $(cat "$BL")"
+: > "$BL"; "$D" "  #43 x" && [ "$(cat "$BL")" = "$(printf 'promote 43\nsync-now')" ] && ok || bad "#N: ensure called"
 CLAUDE_AGENT=claude2 "$D" "" && : > "$BL"
 BOARD_CMD="" "$D" "#139 x" && ok || bad "empty board"
 [ ! -s "$BL" ] && ok || bad "empty board called"
