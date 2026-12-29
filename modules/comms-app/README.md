@@ -300,6 +300,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
+- `comment_queue.py`: a comment typed while GitHub is down is kept on disk and posted once, in order, when it is back (#1656, decision 0259). Test: `tests/test_comment_queue.py`.
 - `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960).
 - `scores_view.py`: the scores page (four cards from report.json).
 - `ask_rules.py`: rules for answer buttons.

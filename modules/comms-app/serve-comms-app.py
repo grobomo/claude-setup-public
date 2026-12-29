@@ -1698,6 +1698,7 @@ import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
 import wiki_comments  # noqa: E402  #1616: comment on selected wiki text
 import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case
 import queue_order  # noqa: E402  #542: saved order of Queued cards
+import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
@@ -2074,7 +2075,7 @@ AUDIT_PAGE = 50
 # #1011: the log keeps the raw action word; the page shows plain words.
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
-    "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
+    "comment": "Wrote a comment", "comment queued": "Queued a comment (GitHub not reachable)", "react": "Reacted", "unreact": "Removed a reaction",
     "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
@@ -5861,6 +5862,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  // buttons stay hidden. An entry ends when a new user comment holds
  // its text, or after 60 s.
  var W=PEND[n]=(PEND[n]||[]).filter(function(e){var k=d.total-e.tot;return Date.now()-e.at<60000&&!(k>0&&d.comments.slice(-k).some(function(c){return c.who=="user"&&c.body.indexOf(e.text)>=0}))});
+ (d.queued||[]).forEach(function(t){var Q=pend(t);Q.firstChild.textContent="user queued, sends when GitHub is back";C.appendChild(Q)});
  W.forEach(function(e){C.appendChild(e.P=pend(e.show))});if(st!=null&&LT<1e9&&d.total>LT)JUMPN+=d.total-LT;LT=d.total;
  var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK)||W.length)d.ask=[];
  if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
@@ -5962,10 +5964,10 @@ function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null,fl=EDIT==
  var sh=text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):"")+(fl.length?"\n["+fl.length+" file"+(fl.length>1?"s]":"]"):""),e={text:text.trim(),show:sh,tot:LT,at:Date.now()};
  $("ask").textContent="";e.P=pend(sh);(PEND[n]=PEND[n]||[]).push(e);
  $("comments").appendChild(e.P);$("text").value="";grow();$("scr").scrollTop=$("scr").scrollHeight;
- function gone(){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e});keep(n,text);if(!$("modal").hidden&&cur==n)open_(n,undefined,$("scr").scrollTop)}
+ var KEY=Date.now().toString(36)+Math.random().toString(36).slice(2,8);function gone(){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e});keep(n,text);if(!$("modal").hidden&&cur==n)open_(n,undefined,$("scr").scrollTop)}
  fetch(pic||fl.length?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify(pic||fl.length?{n:n,text:text,pngs:pic||undefined,files:fl.length?fl:undefined,token:T}:{n:n,text:text,token:T})}).then(function(r){
- if(r.ok){answered(n);FILES=FILES.filter(function(x){return fl.indexOf(x.up)<0});showpics();if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent="sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
+ body:JSON.stringify(pic||fl.length?{n:n,text:text,pngs:pic||undefined,files:fl.length?fl:undefined,token:T}:{n:n,text:text,key:KEY,token:T})}).then(function(r){
+ if(r.ok){answered(n);if(r.status==202){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e})}FILES=FILES.filter(function(x){return fl.indexOf(x.up)<0});showpics();if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent=r.status==202?"queued: GitHub not reachable, will send when it is back":"sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{gone();$("msg").textContent=r.status==413?"too long (max 60000 characters): text kept, shorten it":"failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
@@ -7048,7 +7050,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 if re.search(r"[?&]watch=1(&|$)", self.path):  # #1324: only the live poll
                     record_watching(int(m.group(1)))
                 record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
-                return self.out(200, json.dumps(d))
+                q = [untag(e["body"]) for e in comment_queue.pending(STATE, int(m.group(1)))]
+                return self.out(200, json.dumps(dict(d, queued=q) if q else d))  # #1656
             if p == "/api/recent":  # #234: ?page=K, 10 a page
                 k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)
                 return self.out(200, json.dumps(recent_page(int(k.group(1)) if k else 0)))
@@ -7461,13 +7464,17 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"empty"}')
         if len(text) > REPLY_MAX:
             return self.out(413, '{"error":"too long"}')
+        key = str(d.get("key", ""))[:64]
         try:
-            gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments",
-               data={"body": tagged(self.client_address[0], text)})  # #190
+            how = send_comment(num, tagged(self.client_address[0], text), key)  # #190
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
-        mark_answered(num)
-        self.audit("comment", num)
+        if how == "queued":  # #1656: GitHub not reachable: saved, sent later
+            self.audit("comment queued", num)
+            return self.out(202, '{"ok":true,"queued":true}')
+        if how == "sent":
+            mark_answered(num)
+            self.audit("comment", num)
         self.out(200, '{"ok":true}')
 
     def audit(self, action, n=None):
@@ -7523,6 +7530,52 @@ def tls_server():
     return srv
 
 
+def post_comment(num, body):
+    gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", data={"body": body})
+
+
+def post_queued(num, body):
+    post_comment(num, body)
+    mark_answered(num)  # same as a comment sent at once (#128)
+
+
+def flush_comments():
+    """#1656: post the queued comments, oldest first; the number sent."""
+    return comment_queue.flush(STATE, post_queued)
+
+
+def send_comment(num, body, key=""):
+    """#1656: post a comment, or queue it when GitHub is not reachable.
+    Returns "sent", "queued" or "dup" (this key was sent or queued
+    before: nothing to do). A comment is never posted ahead of an older
+    queued one. Other errors (bad request) raise RuntimeError."""
+    if comment_queue.seen(STATE, key):
+        return "dup"
+    if comment_queue.pending(STATE):
+        flush_comments()
+    if not comment_queue.pending(STATE):
+        try:
+            post_comment(num, body)
+        except RuntimeError as e:
+            if not comment_queue.is_transient(e):
+                raise
+        else:
+            comment_queue.note_posted(STATE, key)
+            return "sent"
+    comment_queue.add(STATE, num, body, key)
+    return "queued"
+
+
+def flush_loop(every=30):
+    while True:
+        time.sleep(every)
+        try:
+            if comment_queue.pending(STATE):
+                flush_comments()
+        except Exception as e:  # the timer must not die
+            print(f"comms-app: comment queue flush: {e}", file=sys.stderr, flush=True)
+
+
 def main():
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", REPO):
         print("serve-comms-app: set COMMS_REPO=OWNER/REPO", file=sys.stderr)
@@ -7541,6 +7594,7 @@ def main():
         print(f"serve-comms-app: names log: {e}", file=sys.stderr)
     print(f"serve-comms-app: http://{BIND}:{PORT}/", flush=True)
     warm_caches()  # #1130
+    threading.Thread(target=flush_loop, daemon=True).start()  # #1656
     tls = tls_server()
     if tls:
         threading.Thread(target=tls.serve_forever, daemon=True).start()
