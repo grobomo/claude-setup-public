@@ -9,6 +9,7 @@
  "runbooks": ["retry-task", "restart-unit", "resync-from-hub", "requeue-review", "freeze-merges", "restore-handoff", "slow-down", "diagnose-only", "route-now"],
  "kinds": {
   "cursor_stuck": {"owner": "ingest", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": false},
+  "sticky_note_open": {"owner": "ingest", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": false},
   "ci_failing": {"owner": "tests", "runbook": "diagnose-only", "sensor": "ci-failing", "settle_s": 120, "deadline_min": 240, "severity": 2, "tag": "noise", "groupable": false},
   "scenario_red": {"owner": "tests", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "tag": "noise", "groupable": false},
   "data_wiped": {"owner": "log-role", "runbook": "diagnose-only", "sensor": "data-wiped", "settle_s": 120, "deadline_min": 60, "severity": 3, "tag": "safety", "groupable": false},

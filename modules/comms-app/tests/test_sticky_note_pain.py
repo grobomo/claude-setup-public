@@ -1,12 +1,13 @@
 """Test for the sticky-note-pain clock job (#3943)."""
-import os, subprocess, sys, tempfile, time
+import atexit, os, shutil, subprocess, sys, tempfile, time
 
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 sys.path.insert(0, os.path.join(R, "modules", "comms-app"))
 import notes_chain as nc  # noqa: E402
 
-JOB = os.path.join(R, "modules", "clock", "user-jobs.d", "sticky-note-pain")
+JOB = os.path.join(R, "modules", "clock", "user-jobs-fast.d", "sticky-note-pain")
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 fails = []
 
 

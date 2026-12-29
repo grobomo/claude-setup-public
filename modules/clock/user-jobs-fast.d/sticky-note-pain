@@ -31,7 +31,7 @@ for n in notes:
     if os.environ.get("PAIN_RAISE") != "1":
         print("would raise: sticky note %d open %d min" % (n["id"], mins))
         continue
-    subprocess.run([raise_cmd, "--kind", "sticky-note-open", "--source", "sticky-note-pain",
+    subprocess.run([raise_cmd, "--kind", "sticky_note_open", "--source", "sticky-note-pain",
                     "--subject", "note-%d" % n["id"], "--severity", "2",
                     "--evidence", "sticky note %d open %d min, no answer" % (n["id"], mins)],
                    check=False)
