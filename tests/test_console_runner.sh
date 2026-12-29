@@ -175,7 +175,7 @@ with open(os.path.join(ad, "actions.jsonl"), "rb") as f:
     a1 = f.read()
 with open(os.path.join(ad, "shots", "0001.txt"), "rb") as f:
     a2 = f.read()
-t("L1 second AuditLog on a dir with a log raises ValueError naming it",
+t("second AuditLog on a dir with a log raises ValueError naming it",
   m is not None and ad in m, m)
 t("L2 the log and the shot keep their bytes", (a1, a2) == (b1, b2))
 ld = os.path.join(T, "logonly")
