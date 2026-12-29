@@ -10,6 +10,7 @@ R=$T/claude-setup-public; mkdir -p "$R/tools" "$T/bin"
 for f in pain-raise silent-watch; do
   printf '#!/bin/sh\nexit 0\n' > "$R/tools/$f"
 done
+cp "$D/tools/run-worker-start-prep" "$R/tools/"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemd-run"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/claude"
 chmod +x "$R"/tools/* "$T"/bin/*

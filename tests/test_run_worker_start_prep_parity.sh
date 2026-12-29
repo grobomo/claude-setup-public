@@ -1,0 +1,53 @@
+#!/bin/bash
+# #4125: route-start's run head and the shared prep script stay in step, and
+# a fake remote run (the repo SessionStart hook) executes the prep.
+# ROOT overrides the repo root (mutation checks).
+set -u
+D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fails=0
+ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)); fi; }
+# Steps that must stay in route-start's head (path, reason).
+ALLOW='tools/gh-shim|#820 PATH shim, local only
+tools/route-start-park|#2647 park needs the head fetch
+tools/silent-watch|#1412 tracks the run pid
+tools/run-worker-start-prep|the shared script itself
+tools/pain-raise|default PAIN_CMD handed to the shared script'
+head=$(python3 -I - "$D/tools/route-start" <<'P'
+import sys, importlib.machinery, importlib.util
+l = importlib.machinery.SourceFileLoader("rs", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("rs", l))
+l.exec_module(m)
+print(m.run_script(0, ""))
+P
+)
+steps=$(printf '%s\n' "$head" | grep -oE '(tools|modules)/[A-Za-z0-9_./-]+' | sort -u)
+ok "head names some steps" '[ -n "$steps" ]'
+for s in $steps; do
+  if printf '%s\n' "$ALLOW" | grep -q "^$s|"; then continue; fi
+  ok "step $s is in the shared script" 'grep -qF "$s" "$D/tools/run-worker-start-prep"'
+done
+ok "head calls the shared script" 'printf "%s" "$head" | grep -q "om tools/run-worker-start-prep"'
+# fake remote run: the hook runs the prep when claude -p is the parent
+R=$T/repo; mkdir -p "$R/tools" "$R/modules/system/maintenance" "$R/modules/claude/continuous-work" "$R/modules/monitoring/disk-monitor" "$T/bin" "$T/home"
+cp "$D/tools/run-worker-start-prep" "$R/tools/"
+printf '#!/bin/sh\necho heal >> "$HOME/log"\n' > "$R/tools/heal-user-manager"
+printf 'echo units >> "$HOME/log"\n' > "$R/modules/claude/continuous-work/install-worker-user-units.sh"
+printf 'echo tmp >> "$HOME/log"\n' > "$R/modules/system/maintenance/clean-own-tmp.sh"
+printf 'import os\nopen(os.environ["HOME"]+"/log","a").write("gzip\\n")\n' > "$R/modules/monitoring/disk-monitor/clean-claude-scratch.py"
+# fake claude: a script named claude run with -p that runs the hook as its child
+printf '#!/bin/sh\n"$CLAUDE_PROJECT_DIR/tools/run-worker-start-prep" --hook\nexit 0\n' > "$T/bin/claude"
+chmod +x "$R"/tools/* "$T/bin/claude"
+run() { HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH timeout 60 bash -c "$1" </dev/null >"$T/out" 2>&1; w=0; while [ "$(cat "$T/home/log" 2>/dev/null | wc -l)" -lt "${2:-0}" ] && [ $w -lt 50 ]; do sleep 0.1; w=$((w+1)); done; sleep 0.3; }
+run 'claude -p x' 4
+ok "remote -p run executes all 4 steps" '[ "$(sort "$T/home/log" | tr "\n" " ")" = "gzip heal tmp units " ]'
+rm -f "$T/home/log" "$T/home/.local/state/claude-setup/scratch-gzip.stamp"
+run 'claude x'
+ok "interactive claude: no prep" '[ ! -e "$T/home/log" ]'
+run 'WORKER_PREP_DONE=1 claude -p x'
+ok "route-start already ran it: no second prep" '[ ! -e "$T/home/log" ]'
+printf 'exit 1\n' > "$R/modules/system/maintenance/clean-own-tmp.sh"
+HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH bash -c 'claude -p x'; rc=$?
+sleep 1
+ok "a failing step never fails the run" '[ $rc = 0 ]'
+if [ "$fails" = 0 ]; then echo PASS; else echo "$fails failed"; cat "$T/out"; exit 1; fi
