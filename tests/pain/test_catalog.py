@@ -34,6 +34,7 @@ OWNERS = {
     "0047": "dispatcher",
     "0051": "ingest",
     "0046": "ingest",
+    "0053": "planner",
 }
 
 
