@@ -6,6 +6,7 @@
 # label like the real one; only labels made by `gh label create` exist.
 # Also: the warning shows rc and the stderr tail first. Offline.
 set -u
+. "$(dirname "$0")/lib/hermetic-header.sh"
 D=${D:-$(cd "$(dirname "$0")/.." && pwd)}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
