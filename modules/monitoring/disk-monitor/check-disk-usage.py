@@ -66,8 +66,10 @@ counts. Env DISK_JOURNAL replaces "journalctl" (tests).
 Master log (#2908, part of #1728): when the level goes up, one line
 goes to tools/master-log (part resources): resource.disk at level 1
 (warn, urgent), resource.disk_full at level 4 (critical); subject = the
-path. Best effort: a missing or failing master-log changes nothing.
-Env MASTER_LOG_CMD replaces the command (tests).
+path. When the level drops back to 0 at re-arm (use below --rearm,
+old level above 0), one resource.disk_cleared line at level 1 follows
+(#4027); none when the old level was already 0. Best effort: a missing
+or failing master-log changes nothing. Env MASTER_LOG_CMD replaces the command (tests).
 
 Env (tests): DISK_NOW (epoch seconds), DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
 "du -xk -d 2"), DISK_CARD_CMD (default "ROOT/tools/board add Queued").
@@ -430,6 +432,9 @@ def main():
     if pct < a.rearm:
         new = 0
         note = "re-armed" if old else "ok"
+        if old:
+            master_log("resource.disk_cleared", 1, a.path,
+                       f"{a.path} {pct}% full, back below {a.rearm}%")
         cleaned = False
     elif now > old:
         if now == 3:
