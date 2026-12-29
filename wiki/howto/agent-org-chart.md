@@ -1162,3 +1162,12 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - check-silent-parts: the daily silent-part check is watched by nothing but itself (flock -n, no check that it ran).
 - run-health-checks: the health-check runner watches others; no named part checks that it ran.
 - claude-route-now: a pass cut at its cap exits 0 by design, so a router that never finishes is seen only by the health checks.
+
+### sticky-note-pain (clock job)
+- Does: raises a pain signal (kind sticky_note_open) for each sticky note open more than 1 h with no answer (#3943)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast runs this every minute (timeout 10 s)
+- Restarts: not restarted: the next tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
+- Channel: pain signal to the hub, level 2
+- Level does: level 2 adds a pain signal; an answered note stops it

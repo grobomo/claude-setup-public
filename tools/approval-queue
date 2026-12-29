@@ -761,8 +761,6 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
         sec = [f"## #{n} {title}"]
         if left:  # shown on the gsu screen; `after` keeps the card open
             sec.append(NOT_RUN + ", ".join(map(str, left)))
-        if limit:
-            sec.append(f"$ gsu-limit {limit}")
         # #2483: a needed card must have printed its ok earlier in this
         # run.log (step output has "| " in front, so only a step prints it)
         pre = [f'grep -qxF "| {RESULT} {m} ok" "${{GSU_FILES%/*}}/run.log"'
@@ -781,7 +779,12 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
                     f"SKIPPED (needs {' '.join(map(str, needs_of(n)))})\"")
         if triggers.search(check):  # boundary step: code first (#1241)
             sec.append(f"$ gsu-totp #{n} {title}")
-        sec += [*pins, check,
+        # #3935: the window resets lim after every step (totp too), so
+        # the limit goes last, right before the check
+        sec += pins
+        if limit:
+            sec.append(f"$ gsu-limit {limit}")
+        sec += [check,
                 f"$ gsu-if-ok echo {RESULT} {n} ok",
                 f"$ gsu-if-fail {fail}", ""]
         text = "\n".join(sec)

@@ -60,6 +60,26 @@ $F --sessions .fcr-test-sess --server-id ID1 >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && [ -d .fcr-test-sess/session.1 ] && ok "9 DIR in repo: exit 2, nothing removed" || bad "9 in repo"
 rm -rf .fcr-test-sess
 $F --sessions "$S" >/dev/null 2>&1; [ $? = 2 ] && ok "9 sessions without server-id exit 2" || bad "9 usage"
+# 10 --find TEXT --in DIR lists, changes nothing (#3807)
+FD="$T/find"; rm -rf "$FD"; mkdir -p "$FD/sub"
+printf 'visit https://cust.example/x now\n' >"$FD/one.txt"; printf 'a\nhttps://cust.example/x\n' >"$FD/sub/two.log"; printf 'nothing\n' >"$FD/none.txt"
+ln -s "$FD/one.txt" "$FD/link.txt"
+cp -r "$FD" "$T/find0"
+$F --find 'cust.example/x' --in "$FD" >"$T/out" 2>&1; rc=$?
+[ $rc = 1 ] && grep -qx "$FD/one.txt" "$T/out" && grep -qx "$FD/sub/two.log" "$T/out" && ! grep -q none.txt "$T/out" \
+  && grep -qx 'found 2 files' "$T/out" && diff -r "$FD" "$T/find0" >/dev/null && ok "10 find lists 2 files, exit 1, no change" || bad "10 find: $(cat "$T/out")"
+$F --find 'zzz-no-hit' --in "$FD" >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx 'found 0 files' "$T/out" && ok "10 no hit: found 0 files, exit 0" || bad "10 no hit"
+mkdir -p .fcr-test-sess; cp "$FD/one.txt" .fcr-test-sess/
+$F --find 'cust' --in .fcr-test-sess >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && ok "10 find DIR in repo: exit 2" || bad "10 find in repo"
+rm -rf .fcr-test-sess
+ln -s "$FD" "$T/flink"
+$F --find 'cust' --in "$T/flink" >/dev/null 2>&1; [ $? = 2 ] && ok "10 find symlink DIR: exit 2" || bad "10 find symlink"
+$F --find '' --in "$FD" >/dev/null 2>&1; [ $? = 2 ] && ok "10 find empty TEXT: exit 2" || bad "10 find empty"
+$F --find 'cust' >/dev/null 2>&1; [ $? = 2 ] && ok "10 find without --in: exit 2" || bad "10 find usage"
+$F --find 'cust' --in "$FD" --dry-run >/dev/null 2>&1; [ $? = 2 ] && ok "10 find with other options: exit 2" || bad "10 find mix"
+diff -r "$FD" "$T/find0" >/dev/null && ok "10 refusals changed nothing" || bad "10 changed"
 # how-to covers every bold item of "What we keep"
 items=$(awk '/^## What we keep/{f=1;next} /^## /{f=0} f' wiki/legal/terms-and-risks.md | sed -n 's/^- \*\*\([^*]*\)\*\*.*/\1/p')
 [ -n "$items" ] && ok "7 found items in terms page" || bad "7 no items"
@@ -71,4 +91,7 @@ while IFS= read -r it; do
 done <<<"$items"
 grep -q 'tools/forget-customer-records' wiki/legal/README.md && ok "8 legal README lists tool" || bad "8 README"
 grep -q 'tools/forget-customer-records.*tests/test_forget_customer_records.sh' tools/local-tests.d/forget-customer-records-1199.conf && ok "8 conf maps" || bad "8 conf"
+for k in 'Action log' 'Masked screenshots' 'Server IPs'; do
+  awk -v it="- **$k**" '$0==it{f=1;next} /^- \*\*|^## /{f=0} f' "$H" | grep -q 'forget-customer-records --find' && ok "10 how-to $k gives --find" || bad "10 how-to $k"
+done
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

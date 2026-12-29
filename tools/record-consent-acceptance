@@ -7,7 +7,8 @@ Runs tools/render-consent NAME, compares TEXT with the acceptance line it
 prints (exact match), and appends one JSON line to FILE: profile, version,
 full 64-hex sha256, issue REF. The same entry is never written twice.
 FILE is private: created at mode 0600, must not be a symlink and must not
-be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused.
+be inside this repo tree; an existing FILE
+with any group or other permission bit is refused (#3934). Exit: 0 recorded or already recorded, 2 refused.
 """
 import json
 import os
@@ -68,6 +69,10 @@ def main(argv):
     except OSError as e:
         return refuse("cannot open log: %s" % e)
     with os.fdopen(fd, "r+") as f:
+        mode = os.fstat(f.fileno()).st_mode & 0o777
+        if mode & 0o077:
+            return refuse("log mode %04o: group or others have access; "
+                          "use chmod 600" % mode)
         f.seek(0)
         for old in f:
             try:

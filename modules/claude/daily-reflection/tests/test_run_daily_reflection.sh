@@ -94,6 +94,8 @@ check("run: inputs written", read("facts.md") == "FACTS"
       and read("idle-causes.txt") == "IDLE"
       and read("stop-loops.txt").startswith("aa:")
       and os.path.exists(os.path.join(out, "rca", "0001-x.md")))
+check("#3936 run: retro.md has the four questions, no data without inputs",
+      read("retro.md").count("no data") >= 1 and "## 4. any changes" in read("retro.md"))
 check("#325 run: scorecard written, 24 h for 1 day",
       read("scorecard.md") == "SCORE" and any(
           c[-2:] == ["--hours", "24"] and c[-3] == "o/r"

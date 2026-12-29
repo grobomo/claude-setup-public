@@ -188,6 +188,16 @@ nc.answer(os.path.join(T, "st"), 2, "the second answer", 81)  # #3900: answered 
 x = [n for n in json.loads(get("/api/chat/notes")[1])["notes"] if n["id"] == 2]
 check("GET serves status, answer, case, follows",
       x and (x[0]["status"], x[0]["answer"], x[0]["case"], x[0]["follows"]) == ("answered", "the second answer", 81, 0), x)
+# #3930: opening an answered note acks it (the 48 h restart is reachable)
+check("ack without token refused", post("/api/chat/notes/ack", {"id": 2})[0] == 403)
+check("ack of an open note refused", post("/api/chat/notes/ack", {"id": 1, "token": TK})[0] == 404)
+check("ack with a bad id refused", post("/api/chat/notes/ack", {"id": "x", "token": TK})[0] == 400)
+check("ack of the answered note ok", post("/api/chat/notes/ack", {"id": 2, "token": TK})[0] == 200)
+ak = [n for n in nc.notes(os.path.join(T, "st")) if n["id"] == 2]
+check("ack lands in the chain", ak and ak[0]["acked_at"] > 0, ak)
+js = get("/chat.js")[1]
+check("chat.js acks when an answered note opens",
+      'fetch("api/chat/notes/ack"' in js and 'x.status!="answered"' in js and 'id="ndans"' in page)
 ns = json.loads(get("/api/chat/notes")[1])["notes"]
 check("2 open notes give 2 boxes in order", [n["ask"] for n in ns] == ["first ask", "second ask"], ns)
 check("details data: ask, last time, waits on", ns[0]["waits"] == "the user" and ns[0]["last"] > 0)

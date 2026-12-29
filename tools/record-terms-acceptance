@@ -7,7 +7,8 @@ Reads the terms page (env TERMS_PAGE, default wiki/legal/terms-and-risks.md),
 takes its "Version: vN" line, and requires TEXT to be exactly
 "I accept terms vN". Appends one JSON line to FILE: version, full 64-hex
 sha256 of the page, issue REF. The same entry is never written twice.
-FILE is private: created at mode 0600, must not be a symlink and must not
+FILE is private: created at mode 0600, an existing one with any
+group/other bit is refused, must not be a symlink and must not
 be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused.
 Modeled on tools/record-consent-acceptance (#3603).
 """
@@ -70,6 +71,11 @@ def main(argv):
                      0o600)
     except OSError as e:
         return refuse("cannot open log: %s" % e)
+    mode = os.fstat(fd).st_mode & 0o777
+    if mode & 0o077:
+        os.close(fd)
+        return refuse("log mode is %04o, group/other bits set; chmod 600 it"
+                      % mode)
     with os.fdopen(fd, "r+") as f:
         f.seek(0)
         for old in f:
