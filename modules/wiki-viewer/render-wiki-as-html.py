@@ -33,6 +33,9 @@ import time
 
 import markdown
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402  (#4138: nav.js is shared by every page)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "comms-app"))
 from page_header import page_header  # noqa: E402 #3913: one header for app and wiki
@@ -229,8 +232,7 @@ def render(wiki, out, source_url="", private_dir=""):
         plain = re.sub(r"<[^>]+>", " ", body)
         index.append({"u": html_name(p), "t": titles[p], "x": html.unescape(" ".join(plain.split()))[:20000],
                       "p": p in private})
-    with open(os.path.join(out, "nav.js"), "w", encoding="utf-8") as f:
-        f.write(nav_data(all_pages, titles, private))
+    write_atomic(os.path.join(out, "nav.js"), nav_data(all_pages, titles, private))
     with open(os.path.join(out, "search.json"), "w", encoding="utf-8") as f:
         json.dump(index, f)
     search_body = ('<input id="q" type="search" placeholder="Search the wiki" autofocus>'
