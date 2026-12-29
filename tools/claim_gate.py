@@ -35,6 +35,18 @@ TRIGGERS = re.compile(
 # instructions to the user ("Tap ok if it works"), not a claim. It runs
 # from its heading line to the next "## " heading or the end.
 HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
+# #4084: a "Plan:" spec (a line that starts with "Plan:" or "## Plan", after
+# an optional "[L4]" style tag) says what will be built ("fixed", "Done
+# when"): an instruction, not a result. A bare "## Plan" heading runs to the
+# next "## " heading or the end (like HOWTO); any other "Plan:" line (with or
+# without text after the colon) stops at the first blank line, so a result
+# paragraph after it is still seen.
+# Known gap: a result in the SAME paragraph ('Plan: x. The bug is fixed.') is
+# hidden with it; keep the plan and any result claim in separate paragraphs.
+PLAN = re.compile(
+    r"(?im)^(?:[ \t>*_-]*(?P<h>\#)[ \t#*_>-]*|[ \t>*_-]*)"
+    r"(?:\[[\w -]{1,12}\][ \t]*)?plan\b[ \t*_]*(?::|$)"
+    r"(?(h).*?(?=^##[ \t]|\Z)|.*?(?=\n[ \t]*\n|^##[ \t]|\Z))", re.S)
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
 # #3564: a time promise in a manager post. Needs a fu- record (follow-up).
 TIME_PROMISE = re.compile(
@@ -282,6 +294,7 @@ def check(text, poster):
     body, entries = split(text)
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
+    body = PLAN.sub(" ", body)  # #4084: a Plan: spec is an instruction
     if not TRIGGERS.search(body):
         # #2707: no trigger word, but listed entries are still checked.
         # Only the model hook and the trigger rules are skipped.
