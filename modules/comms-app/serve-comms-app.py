@@ -233,8 +233,24 @@ def local_stamp(v):
         return v
 
 
+def context_block(ctx, text):
+    """#3912: the case summary the Chat about this button shares comes
+    as a context block, not as the user's words. Returns the turn text."""
+    if not isinstance(ctx, dict) or not isinstance(ctx.get("case"), int):
+        return text
+    body = str(ctx.get("text", ""))[:1800]
+    q = text or "(no question yet: ask what they want to know)"
+    return (f"[context block: summary of case #{ctx['case']}, shared by the "
+            f"Chat about this button; the user did not type it]\n{body}\n"
+            f"[end context block]\nUser question: {q}")
+
+
 RECEPTION_PROMPT = (
-    "You are the receptionist for the user's claude-setup project. The user "
+    "You are the receptionist for the user's claude-setup project. If a turn "
+    "holds a context block (a case summary shared by a button) and no "
+    "question, reply only: What do you want to know about case #N? (N = "
+    "its case number). "
+    "The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
@@ -5476,7 +5492,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:20;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
-#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
+#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
@@ -6217,8 +6233,8 @@ if(cbx){cbx.checked=!tab.hidden;cbx.onchange=function(){tab.hidden=!this.checked
 var bdg=mk("span","chatbadge"),usid="";bdg.hidden=true;tab.appendChild(bdg);
 function unread(){fetch("api/chat-unread").then(function(r){return r.json()}).then(function(d){usid=d.sid||"";bdg.textContent=d.n>9?"9+":d.n;bdg.hidden=!d.n;tab.title=d.n?"Chat ("+d.n+" unread)":"Chat"}).catch(function(){})}
 unread();setInterval(function(){if(!document.hidden)unread()},30000);document.addEventListener("visibilitychange",function(){if(!document.hidden)unread()});
-// #1728 dl-50198f06: "Chat about this" opens the panel with text in the question box
-window.chatAbout=function(t){chat();function put(){var d=fr.contentDocument,x=d&&d.getElementById("q");if(!x)return false;x.value=t;x.focus();return true}if(!put())fr.addEventListener("load",put,{once:true})};
+// #3912: "Chat about this" sends the summary as a context block; the question box stays empty
+window.chatAbout=function(n,t){chat();function put(){var w=fr.contentWindow;if(!w||!w.ctxsend)return false;w.ctxsend(n,t);return true}if(!put())fr.addEventListener("load",put,{once:true})};
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
@@ -6577,6 +6593,11 @@ function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P
  qbusy(false);if(d.cancelled){ub.remove();$("q").value=d.text||q;PICS=P;DOCS=D;showpics();$("msg").textContent="stopped: question kept";return}
  if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
  else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();qbusy(false);$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+// #3912: "Chat about this": the summary is a context block, the box stays empty
+function ctxsend(n,t){if($("qsend").disabled)return;var b=add("context","Case #"+n+" summary (shared by the Chat about this button, not typed by you)\n"+t);b.id="ctxblock";qbusy(true);$("msg").textContent="thinking...";
+ fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:n,text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
+  if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){qbusy(false);$("msg").textContent="not sent (app restarting?)"})}
+window.ctxsend=ctxsend;
 $("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
@@ -6693,8 +6714,8 @@ CSS += "#mdview{position:fixed;top:calc(.4em + env(safe-area-inset-top));left:.4
 # At the end, inside each IIFE: the page's own start stays first.
 # #1728 dl-50198f06 (card #3568): Summarize in the case header. Four
 # ranges; the server reads comments, commits and changed files
-# (case_summary.py). Below the summary, "Chat about this" opens the
-# chat panel with it in the question box. SUMMARIZE_LINKS=0: no button.
+# (case_summary.py). Below the summary, "Chat about this" sends it to the
+# chat as a context block (#3912). SUMMARIZE_LINKS=0: no button.
 SUM_JS = r"""var SUMR=[["all","All time"],["today","Today"],["week","Last week"],["last","Since last summary"]];
 function sumclear(){var o=$("sumout");if(o)o.textContent=""}
 (function(){var b=$("sumb");if(!b)return;b.hidden=document.body.dataset.sum!="1";
@@ -6708,8 +6729,7 @@ function casesum(n,rg,lbl){var o=$("sumout"),bx=el("div","lookup","Summarizing "
   if(!r.ok){bx.textContent="No summary: "+(d.error||r.status);return}
   bx.textContent="Summary ("+lbl.toLowerCase()+")"+(d.warn?"\n"+d.warn:"")+"\n"+d.answer;
   var c=el("button","lkagain","Chat about this");c.id="sumchat";
-  c.onclick=function(){var t="Summary of #"+n+" ("+lbl.toLowerCase()+"):\n"+String(d.answer).slice(0,1700)+"\n\nWhat do you want to know about this?";
-   if(window.chatAbout)window.chatAbout(t)};bx.appendChild(c)})})
+  c.onclick=function(){if(window.chatAbout)window.chatAbout(n,"("+lbl.toLowerCase()+")\n"+String(d.answer).slice(0,1700))};bx.appendChild(c)})})
  .catch(function(e){if(cur==n)bx.textContent="No summary: "+(typeof e=="string"?e:"offline")})}
 """
 CSS += "#sumout{max-height:40vh;overflow:auto}#sumb{min-height:44px;font:inherit}.smenu{display:flex;flex-wrap:wrap;gap:.3em}.smenu button{min-height:44px;font:inherit}"
@@ -7105,6 +7125,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')
             text = str(d.get("text", "")).strip()[:2000]
+            text = context_block(d.get("context"), text)  # #3912
             b64s = d.get("pngs") or []
             if not isinstance(b64s, list) or len(b64s) > PICS_MAX:
                 return self.out(400, '{"error":"max %d pictures"}' % PICS_MAX)
