@@ -64,6 +64,8 @@ class T(unittest.TestCase):
             "CASES", json.dumps({"cases": []}))
         self.titles([])
         self.mainlog("")
+        # Never the real journal (#3958); tests set their own lookup.
+        self.env["PLANNER_FEED_UNITFAIL_CMD"] = "true"
         # Never the real master log (#3597).
         self.mlog = os.path.join(self.d, "mlog")
         self.env["MASTER_LOG_DIR"] = self.mlog
@@ -236,6 +238,34 @@ class T(unittest.TestCase):
         self.assertNotIn("dl-aaaa0002", self.keys())
         with open(FEEDS) as f:
             self.assertIn("PLANNER_POSTED_HOLD_S", f.read().split('"""')[1])
+
+    def stub(self):
+        log = os.path.join(self.d, "sec.log")
+        sec = self.write("sec", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "
+                         + log + "\n")
+        os.chmod(sec, 0o755)
+        self.env["SECRETARY"] = sec
+        return lambda: ([c for c in open(log).read().split("add-local")[1:]]
+                        if os.path.exists(log) else [])
+
+    def test_dropped_key_tells_secretary_once_3947(self):
+        calls = self.stub()
+        self.dl_rows({"key": "dl-aaaa1111", "text": "full text here"},
+                     {"key": "dl-bbbb2222", "text": "one post"},
+                     {"key": "dl-cccc3333", "text": "named"})
+        cards = CARDS + [dict(card(32, "Verify"), title="dl-cccc3333: x")]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "C4", json.dumps(cards))
+        two = lambda k: {"result": "posted", "keys": [k]}
+        self.ticks(two("dl-aaaa1111"), two("dl-aaaa1111"), two("dl-bbbb2222"),
+                   two("dl-cccc3333"), two("dl-cccc3333"))
+        self.feed()
+        c = calls()
+        self.assertEqual(len(c), 1, c)
+        self.assertIn("dl-aaaa1111", c[0])
+        self.assertIn("full text here", c[0])
+        self.feed()
+        self.assertEqual(len(calls()), 1)
 
     def test_ticks_only_in_state_dir_do_not_count(self):
         self.two_dl()
@@ -574,6 +604,35 @@ class T(unittest.TestCase):
         """#3541 (3): no 'Failed with result' line, no result part."""
         self.unitlog("echo 'pain-restarts: step failed: X'\n")
         self.assertNotIn("result:", self.facts()["unit-backup.service"])
+
+    NEWER_OK = ("echo 'Started x.service - X.'\n"
+                "echo 'Finished x.service - X.'\n")
+
+    def unitfail(self, body):
+        self.env["PLANNER_FEED_UNITFAIL_CMD"] = "sh " + self.write(
+            "unitfail.sh", body)
+
+    def test_lookup_reads_newest_failed_run_3958(self):
+        """Window has only newer ok runs: the lookup gives the reason."""
+        self.unitlog(self.NEWER_OK)
+        self.unitfail("echo 'ERROR: boom'\n"
+                      "echo \"x.service: Failed with result "
+                      "'exit-code'.\"\n")
+        f = self.facts()["unit-backup.service"]
+        self.assertTrue(f.endswith("; last: ERROR: boom; result: "
+                                   "exit-code"), f)
+
+    def test_lookup_finds_nothing_keeps_count_3958(self):
+        self.unitlog(self.NEWER_OK)
+        self.unitfail("exit 0\n")
+        self.assertEqual(self.facts()["unit-backup.service"],
+                         "backup.service failed 2 times in 24 h")
+
+    def test_systemd_lines_never_last_3958(self):
+        self.unitlog("echo 'Finished x.service - X.'\n"
+                     "echo 'x.service: Deactivated successfully.'\n")
+        self.unitfail("exit 1\n")
+        self.assertNotIn("last:", self.facts()["unit-backup.service"])
 
     def test_unit_without_error_line_keeps_fact(self):
         self.unitlog('echo "u: Failed with result y"\n')

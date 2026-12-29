@@ -3,7 +3,8 @@
 # fake console) into a tar.gz with actions.jsonl, every named shot and a
 # SHA256SUMS that sha256sum -c accepts; last stdout line is
 # `export ok SHA256`. An edited log line, a symlink in the session and an
-# existing --out each exit 2 with no new file.
+# existing --out each exit 2 with no new file. #3850: an --out inside
+# the repo tree exits 2 ('inside the repo') and writes nothing.
 # Usage: bash tests/test_console_export.sh
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -134,6 +135,17 @@ try:
     refuse("dangling symlink out", S, dl, "already exists")
     t("dangling symlink out: target not created",
       not os.path.exists(os.path.join(T, "target-not-made")))
+    rp = os.path.join(D, "export-3850-%d.tgz" % os.getpid())
+    r = export(S, rp)
+    t("in repo: exit 2", r.returncode == 2, (r.returncode, r.stderr))
+    t("in repo: says inside the repo", "inside the repo" in r.stderr,
+      r.stderr)
+    t("in repo: no file", not os.path.lexists(rp))
+    if os.path.lexists(rp):
+        os.unlink(rp)
+    r = export(S, os.path.join(T, "outside.tgz"))
+    t("outside repo: export ok", r.stdout.startswith("export ok"),
+      (r.stdout, r.stderr))
 finally:
     c.close()
 print("failures: %d" % fails)

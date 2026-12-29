@@ -6,11 +6,11 @@ How the manager plans, written for the planner (#3355, part of #1728). The plann
 Source note: the card asks for the steps of the 2-part planning digest on #1728. That digest is on the board repo, which worker accounts cannot read, so these steps come from the public parts that carry the same planning facts: the brief, the feed sources, the master plan and the project rules. The order is the one the manager uses in its Plan turns (#3366).
 
 ## Steps
-1. Read the newest user words and what was handed over. The chat file named in the feed and the newest comments of #1728 in the feed; feed rows from `tools/delegate` (STATE_DIR/delegate.jsonl). Then read what hurts now: feed rows `pain-NAME` and `case-NAME` (pain detectors), `unit-U` (units failed in the last 24 h, with a count), `ci-WORKFLOW` (failed main CI on the newest commit).
-2. Check main for each candidate step: Grep and Glob the files the step names; code already on main means skip the step. Quote the line you found.
-3. Read the plan step and the standing rules. Feed rows `plan-N` (kind plan); file `wiki/plans/rebuild-master-plan.md` and `wiki/plans/rebuild-phase-*.md`. Rules: MEMORY.md, both CLAUDE.md files, `wiki/worker-notes.md`, the lessons and decisions indexes.
-4. Read the open work. Open PRs and the files they touch (see Gaps: no feed row), then cards on the same files: feed rows `card-N`, the open Queued cards outside the P0 (blocked, manager, Waiting on user, Pending approval and Verify cards are already dropped).
-5. Pick and order the items (see Choosing work), then write each as a JSON item (see Card format).
+1. Find the goal: the newest user words and what was handed over (the chat file and the newest comments of #1728 in the feed; feed rows from `tools/delegate`). Say in one line what the user wants to be true.
+2. Find the cause, not the symptom: read what hurts now (feed rows `pain-NAME`, `case-NAME`, `unit-U`, `ci-WORKFLOW`), then the card history, the lessons and decisions that name the files, and the code. Quote the line that shows it (path:line). This is `problem` and `found`.
+3. List the options, at least two when there is a real choice: the plan step and standing rules (feed rows `plan-N`; `wiki/plans/rebuild-master-plan.md`, `wiki/plans/rebuild-phase-*.md`, MEMORY.md, both CLAUDE.md files, `wiki/worker-notes.md`). Check main for each option (Grep and Glob); code already on main means skip. Pick the simplest that fixes the cause and say why in `approach`.
+4. Cut the smallest step that proves the approach: one card, one worker, one PR, with a test and a mutation that the test must catch. Anything you could not check goes in `unknowns` as "Not checked: X; test: Y".
+5. Check the open work (open PRs and cards on the same files: feed rows `card-N`), order the items (see Choosing work), write each as a JSON item (see Card format).
 6. Run the checks before posting on the list, then print it.
 
 ## Gaps
@@ -31,6 +31,7 @@ Source note: the card asks for the steps of the 2-part planning digest on #1728.
 
 A Plan card maps to one JSON item of the list in [planner-brief.md](planner-brief.md):
 
+- problem, found, approach, unknowns: the reasoning of steps 2 to 4; the first three are required (an item without one is dropped).
 - title: short, ends with `(part of #1728)`.
 - files: the card's Files line, every file it changes.
 - accept: the card's Check line ("Done when ..."), naming a test and a mutation that the test must catch.

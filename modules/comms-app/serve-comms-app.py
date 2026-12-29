@@ -2074,7 +2074,7 @@ AUDIT_PAGE = 50
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
-    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
+    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
@@ -6536,7 +6536,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
-<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p></div></div>
+<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p></div></div>
 <div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
@@ -6551,7 +6551,8 @@ function $(i){return document.getElementById(i)}
 function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");n.textContent="";
  if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
  n.hidden=!j.notes.length;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
-  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");$("ndet").hidden=false};n.appendChild(b)})}).catch(function(){})}
+  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
+   if(!na.hidden)fetch("api/chat/notes/ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id,token:T})}).catch(function(){})};n.appendChild(b)})}).catch(function(){})}
 (function(){var d=$("ndet"),y0=null;function cl(){d.hidden=true}$("ndx").onclick=cl;d.addEventListener("click",function(e){if(e.target===d)cl()});
  d.addEventListener("touchstart",function(e){y0=e.touches[0].clientY});d.addEventListener("touchend",function(e){if(y0!==null&&e.changedTouches[0].clientY-y0>60)cl();y0=null})})();
 notesLoad();setInterval(notesLoad,15000);
@@ -7036,7 +7037,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.login_post()
             if not self.gate(self.path):
                 return
-        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes",
+        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes", "/api/chat/notes/ack",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
@@ -7121,6 +7122,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(500, json.dumps({"error": str(e)}))
             self.audit("chat-note")
             return self.out(200, json.dumps({"ok": True, "id": nid}))
+        if self.path == "/api/chat/notes/ack":  # #3930: the user opened an answered note
+            try:
+                nid = int(d.get("id", 0))
+                n = {x["id"]: x for x in notes_chain.notes(STATE)}.get(nid)
+                if not n or n["status"] != "answered":
+                    return self.out(404, '{"error":"no answered note with that id"}')
+                notes_chain.ack(STATE, nid)
+            except (TypeError, ValueError):
+                return self.out(400, '{"error":"bad id"}')
+            except notes_chain.NotesError as e:
+                return self.out(500, json.dumps({"error": str(e)}))
+            self.audit("chat-note-ack")
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/chat/cancel":  # #3728: the Stop x
             if not chat_cancel():
                 return self.out(409, '{"error":"nothing running"}')

@@ -18,8 +18,7 @@ BRIEF = os.path.join(D, "modules", "runner", "planner-brief.md")
 
 
 # a whole line of the draft: #3744 only_drops keeps no other line
-KEEP = ("Plan: no p0-of-1728 card is startable (evidence 1). Draft"
-        " cards:\n")
+KEEP = "Problem: p\n"  # #3828: the first item line, no header
 
 
 class T(unittest.TestCase):
@@ -41,7 +40,7 @@ class T(unittest.TestCase):
             "labels": ["P0"], "title": "P0"}]))
         items = w("items.json", json.dumps([{
             "step": "C1", "title": "first fix", "files": ["tools/a"],
-            "accept": accept}]))
+            "problem": "p", "found": "f", "approach": "a", "accept": accept}]))
         w("log", "")
         w("out.txt", reviser_out)
         post = w("say", "#!/bin/sh\n"
@@ -88,7 +87,7 @@ class T(unittest.TestCase):
         self.assertNotRegex(posted, r"(?i)\bI think\b")
         self.assertNotIn("router is idle", posted)
         self.assertNotIn("this is slow", posted)
-        self.assertIn("Plan: no p0-of-1728 card is startable", posted)
+        self.assertIn("Problem: p", posted)
 
     def test_brief_claim_gate_part(self):
         text = open(BRIEF).read()

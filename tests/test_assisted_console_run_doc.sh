@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # #3518: wiki/howto/assisted-console-run.md keeps its shape: an Index
-# line, 15 numbered steps in run order, each with one command block
+# line, 16 numbered steps in run order, each with one command block
 # (<= 38 columns), a Check: and an Undo: line; a step that needs root
 # or a real credential says "Needs the user and manager"; every
 # --flag in a block exists in the script it names; an Open part; the
 # steps 4, 6, 7, 11 have Send:, a quote block and Where: (#3708); the
-# the step 15 Undo names the survey and change step numbers (#3784); the
+# the step 16 Undo names the survey and change step numbers (#3784); the
 # module README links the page. PAGE overrides the page (mutations).
 # Usage: bash tests/test_assisted_console_run_doc.sh
 set -u
@@ -66,7 +66,7 @@ check_page() {
       echo "FAIL step $n: runs ansible-playbook but lacks 'Needs the user and manager'"; rc=1
     fi
     # steps that read the 0700 session dir need root (#3595)
-    if grep -qE '^python3 -I (survey_summary|change_summary|log_sender|export_session)\.py' "$step" &&
+    if grep -qE '^python3 -I (survey_summary|change_summary|log_sender|export_session|check_run_done)\.py' "$step" &&
        ! grep -q 'Needs the user and manager' "$step"; then
       echo "FAIL step $n: reads the session dir but lacks 'Needs the user and manager'"; rc=1
     fi
@@ -81,6 +81,7 @@ check_page() {
       *change_summary.py*) script=change_summary.py ;;
       *log_sender.py*) script=log_sender.py ;;
       *export_session.py*) script=export_session.py ;;
+      *check_run_done.py*) script=check_run_done.py ;;
       *run_change.py*) script=run_change.py ;;
       *survey_summary.py*) script=survey_summary.py ;;
       *ansible-playbook*) script= ;; # its flags are ansible's
@@ -115,27 +116,39 @@ check_page() {
   ro=$(sed -n 's/^  --received //p' "$dir/s10" 2>/dev/null | head -1)
   { [ -n "$fo" ] && [ "$fo" = "$ro" ]; } ||
     { echo "FAIL step 10: fetch output '$fo' is not the --received path '$ro'"; rc=1; }
-  # #3732: step 14 names consent-profiles/ and the NAME of step 5
+  # #3732: step 15 names consent-profiles/ and the NAME of step 5
   pn=$(sed -n 's/^  --profile \([a-z-]*\) .*/\1/p' "$dir/s05" 2>/dev/null | head -1)
-  { [ -n "$pn" ] && grep -q "consent-profiles/NAME.json" "$dir/s14" 2>/dev/null &&
-    grep -q -- "\`$pn\`" "$dir/s14"; } ||
-    { echo "FAIL step 14: does not name consent-profiles/NAME.json and step 5's NAME"; rc=1; }
-  # #3720: step 14 names the clock job that runs the prune daily
-  grep -q 'modules/clock/jobs.d/console-runner-prune' "$dir/s14" 2>/dev/null ||
-    { echo "FAIL step 14: does not name the console-runner-prune clock job"; rc=1; }
+  { [ -n "$pn" ] && grep -q "consent-profiles/NAME.json" "$dir/s15" 2>/dev/null &&
+    grep -q -- "\`$pn\`" "$dir/s15"; } ||
+    { echo "FAIL step 15: does not name consent-profiles/NAME.json and step 5's NAME"; rc=1; }
+  # #3720: step 15 names the clock job that runs the prune daily
+  grep -q 'modules/clock/jobs.d/console-runner-prune' "$dir/s15" 2>/dev/null ||
+    { echo "FAIL step 15: does not name the console-runner-prune clock job"; rc=1; }
   [ -f "$D/modules/clock/jobs.d/console-runner-prune" ] ||
     { echo "FAIL console-runner-prune clock job is missing"; rc=1; }
-  # #3784: the step 15 Undo line names the survey and change steps
+  # #3784: the step 16 Undo line names the survey and change steps
   # (computed from the blocks) and no other step number
   local want got sf
   want=$(for sf in "$dir"/s*; do
     sed -n "$FENCE" "$sf" | grep -qE 'start-console-session\.sh (survey|change)' &&
       echo $((10#$(basename "$sf" | tr -d 's')))
   done | sort -n | tr '\n' ' ')
-  got=$(grep '^Undo: ' "$dir/s15" 2>/dev/null | grep -oE '[0-9]+' | sort -nu | tr '\n' ' ')
+  got=$(grep '^Undo: ' "$dir/s16" 2>/dev/null | grep -oE '[0-9]+' | sort -nu | tr '\n' ' ')
   { [ -n "$want" ] && [ "$want" = "$got" ]; } ||
-    { echo "FAIL step 15: Undo names steps '$got', survey and change are '$want'"; rc=1; }
-  [ "$n" -eq 15 ] || { echo "FAIL expected 15 steps, found $n"; rc=1; }
+    { echo "FAIL step 16: Undo names steps '$got', survey and change are '$want'"; rc=1; }
+  # #3939: step 14 is the exit check: all five flags, and its --recap
+  # path is the file the step 13 real run tees the recap into
+  for fl in --survey --change --recap --credential --received; do
+    grep -q -- "^  $fl " "$dir/s14" 2>/dev/null ||
+      { echo "FAIL step 14: check_run_done block lacks $fl"; rc=1; }
+  done
+  grep -q '^python3 -I check_run_done.py' "$dir/s14" 2>/dev/null ||
+    { echo "FAIL step 14: no check_run_done.py line"; rc=1; }
+  local rp
+  rp=$(sed -n 's/^  --recap \(.*\) .*/\1/p' "$dir/s14" 2>/dev/null | head -1)
+  { [ -n "$rp" ] && grep -qF -- "| tee $rp" "$dir/s13" 2>/dev/null; } ||
+    { echo "FAIL step 13: real run does not tee the recap into '$rp'"; rc=1; }
+  [ "$n" -eq 16 ] || { echo "FAIL expected 16 steps, found $n"; rc=1; }
   return $rc
 }
 
@@ -147,13 +160,13 @@ PAGE_USED=${PAGE:-$PAGE_DEFAULT}
 if grep -q 'howto/assisted-console-run.md' "${README:-$M/README.md}"; then
   ok "README links the page"; else bad "README links the page"; fi
 
-# the order of the 15 commands
+# the order of the 16 commands
 order=$(awk '
   /^### [0-9]+\. /{blk=""; inb=0; n++}
   /^```$/ {inb=!inb; if (!inb) print n": "blk; next}
   inb {blk=blk" "$0}' "$PAGE_USED" | sed 's/ *[\\]//g' | tr -s ' ')
 i=0
-exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "export_session.py" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "start-console-session.sh prune" "start-console-session.sh stop")
+exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "export_session.py" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "check_run_done.py" "start-console-session.sh prune" "start-console-session.sh stop")
 for e in "${exp[@]}"; do
   i=$((i + 1))
   echo "$order" | grep -E "^$i: " | grep -qF -- "$e" ||
@@ -189,7 +202,13 @@ if [ -z "${PAGE:-}" ]; then
   neg "step 14 without consent-profiles" 's#consent-profiles/NAME#profiles/NAME#'
   neg "prune flag the script lacks" 's/--dry-run --profile/--dry-run --bogus-flag/'
   neg "flag the script lacks" 's/--dry-run/--bogus-flag/'
-  neg "step 15 Undo names steps 6 and 10" '/^### 15\./,/^## Open/s/(steps 5 and 8 give/(steps 6 and 10 give/'
+  neg "step 16 Undo names steps 6 and 10" '/^### 16\./,/^## Open/s/(steps 5 and 8 give/(steps 6 and 10 give/'
+  neg "no check_run_done step" '/^### 14\./,/^### 15\./{/^### 15\./!d}'
+  neg "check_run_done flag the script lacks" 's/--credential <tmpfs/--bogus-flag <tmpfs/'
+  neg "check_run_done without --received" '/^python3 -I check_run_done/,/^```$/{/--received/d}'
+  neg "check_run_done step without Needs line" '/^### 14\./,/^### 15\./s/^Needs the user and manager/Needs a person/'
+  neg "check_run_done step without Undo" '/^### 14\./,/^### 15\./s/^Undo: /Redo: /'
+  neg "step 13 recap not kept in the --recap file" 's#site.yml | tee <dir>/recap.txt#site.yml#'
   neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
 fi
 echo "failures: $fails"
