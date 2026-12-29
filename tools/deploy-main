@@ -167,6 +167,41 @@ br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
 [ "$br" = main ] \
   || { alarm "live tree is on $br, not main; not deploying"; exit 1; }
 
+# #4088: a .path whose .service is gone fails "Unit not found" and
+# nothing refreshed it (sync_units/rerender_units skip absent units:
+# RCA 0047). Each installed .path with no .service: render the
+# installers of unit-installers.list into a temp dir and copy back
+# the missing .service only. One log line per restored unit. Runs
+# every tick, before the "nothing new" exit.
+restore_orphan_paths() {
+  local idir=modules/claude/gsu-run p n i b rt='' hit=''
+  for p in "$UNIT_DIR"/*.path; do
+    [ -e "$p" ] || continue
+    n=${p##*/}; n=${n%.path}
+    [ -e "$UNIT_DIR/$n.service" ] && continue
+    if [ -z "$rt" ]; then
+      [ -f "$LIVE/$idir/unit-installers.list" ] || return 0
+      rt=$(mktemp -d) || return 0
+      trap 'rm -rf "$rt"' RETURN
+      while read -r i; do
+        case $i in ''|'#'*) continue ;; esac
+        [ -f "$LIVE/$idir/$i" ] || continue
+        PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin UNIT_DIR=$rt NO_SYSTEMCTL=1 \
+          sh "$LIVE/$idir/$i" >/dev/null 2>&1 || true
+      done <"$LIVE/$idir/unit-installers.list"
+    fi
+    b=$rt/$n.service
+    if [ -f "$b" ] && cp "$b" "$UNIT_DIR/$n.service.tmp" &&
+       mv "$UNIT_DIR/$n.service.tmp" "$UNIT_DIR/$n.service"; then
+      log "restored missing $n.service for $n.path"; hit=1
+    else log "WARN $n.path has no $n.service and no installer renders it"; fi
+  done
+  [ -z "$rt" ] || { rm -rf "$rt"; trap - RETURN; }
+  [ -z "$hit" ] || sc daemon-reload
+  return 0
+}
+restore_orphan_paths
+
 # #849: fetch into private refs, never read FETCH_HEAD: any other
 # fetch in this repo rewrites FETCH_HEAD between our two commands
 # (a PR branch once went live that way, #845).
