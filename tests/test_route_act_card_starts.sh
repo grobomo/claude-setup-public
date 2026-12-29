@@ -39,7 +39,6 @@ touch "$T/nobody"; : > "$T/board.log"
 bash "$RA" verify-merged 5 u/pull/60 >/dev/null 2>&1
 check "7 no How to test -> --no-test" 'grep -q "^verify 5 --no-test" "$T/board.log"'
 : > "$T/board.log"
-: > "$T/board.log"
 bash "$RA" verify 5 /x/5.out >/dev/null 2>&1
 check "8a verify N OUT names the output (#3886)" 'grep -q "^verify 5 .*worker output /x/5.out" "$T/board.log"'
 : > "$T/board.log"
