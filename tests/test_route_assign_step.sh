@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline tests for #3580 (plan 3498 Part C): a worker assigned to N whose
 # tick rows said "assigned" for ASSIGN_STEP_AFTER_MIN gets one assign-step run on
 # N, also during a P0; a run that ended with no PR and no ASSIGN-STEP line

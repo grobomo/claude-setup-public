@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline tests for #3950: tools/migrate-assign-names moves the retired PIN
 # state to ASSIGN and relabels open pin-of-N cards; the router, planner's
 # helpers and the app read both until then. Fake gh, throwaway STATE_DIR.

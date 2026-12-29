@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # tools/worker-alarm ASSIGN-IDLE (#3521): a worker assigned to an open card
 # with nothing to start for ALARM_ASSIGN_IDLE_MIN (10) min.
 # S=path overrides the tool (mutations).

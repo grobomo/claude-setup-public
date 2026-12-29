@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Lint for #3950: the worker-assignment sense has one word, "assign". A
 # retired worker-pin word in a tracked file fails, unless the file or line
 # is on the allow list: history (lessons, plans, reports...), the two

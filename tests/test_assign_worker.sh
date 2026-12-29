@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline tests for #3384: tools/assign-worker and the router pin (W only N or assign-of-N, never P0; no one else on N).
 # S=path overrides the router (mutations).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
