@@ -66,6 +66,10 @@ Sources, each one replaceable command (env, run without a shell):
             2+ posted rows stays out and gives one row
             "feed-dropped KEY: posted 2x, no card"; rows with
             another result, bad lines or no file leave it in.
+            Each such key also makes one secretary add-local call
+            (SECRETARY, default ~/claude-setup/tools/secretary) with the
+            key and the full delegate text, once per key (STATE_DIR/
+            dropped-told.txt) (FD-tell, #3947).
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
 Planner unit (#3364): every command runs with cwd = this repo (gh needs
@@ -183,6 +187,7 @@ STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 
 
 CARD_TITLES = []       # every title src_cards saw, any state (#3581)
+DROPPED_TEXT = {}      # key -> full delegate text of a feed-dropped key (#3947)
 CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
 WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+(\S+)[ \t]*$",
                     re.I | re.M)
@@ -491,6 +496,7 @@ def src_delegate(state):
     for k, r in out.items():
         n, t = posted.get(k, (0, 0))
         if n >= 2:
+            DROPPED_TEXT[k] = r["fact"]
             res.append(row("feed-dropped-" + k, "feed-dropped",
                            "feed-dropped %s: posted %dx, no card" % (k, n),
                            "planner-ticks.jsonl"))
@@ -549,6 +555,45 @@ def collect(state, now):
                           or named(dkey(r), subjects)))]
 
 
+def tell_dropped(state, rows):
+    """FD-tell (#3947): one secretary add-local per newly dropped key.
+    SECRETARY (default ~/claude-setup/tools/secretary) is called as
+    add-local alert TITLE BODY; the key goes in STATE_DIR/dropped-told.txt
+    only after the call worked, so a failure is retried next run."""
+    path = os.path.join(state, "dropped-told.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            told = set(f.read().split())
+    except OSError:
+        told = set()
+    sec = os.environ.get("SECRETARY") or os.path.expanduser(
+        "~/claude-setup/tools/secretary")
+    for r in rows:
+        if r["kind"] != "feed-dropped":
+            continue
+        k = r["key"][len("feed-dropped-"):]
+        if k in told:
+            continue
+        body = "%s\n%s" % (r["fact"], DROPPED_TEXT.get(k, ""))
+        try:
+            q = subprocess.run([sec, "add-local", "alert",
+                                "Dropped delegate key " + k, body],
+                               capture_output=True, text=True, timeout=30)
+            ok = q.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if not ok:
+            print("collect-planner-feeds: secretary tell failed for " + k,
+                  file=sys.stderr)
+            continue
+        try:
+            os.makedirs(state, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:  # plain-write: append-only marker
+                f.write(k + "\n")
+        except OSError:
+            pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(usage=__doc__.split("\n\n")[1])
     ap.add_argument("--state-dir")
@@ -556,6 +601,7 @@ def main(argv=None):
     state = (a.state_dir or os.environ.get("STATE_DIR")
              or os.path.expanduser("~/.local/state/claude-setup"))
     rows = collect(state, time.time())
+    tell_dropped(state, rows)
     try:
         kd = os.path.join(state, "kept-output")
         os.makedirs(kd, exist_ok=True)
