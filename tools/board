@@ -2542,7 +2542,11 @@ def likely_twin(a, b, crowded=()):
     pa = area_prefix(a[0])
     if pa and pa == area_prefix(b[0]):  # #3499: one area says not one task
         shared -= twin_terms(pa)
-    return bool(twin_shared_paths(a[1], b[1]) - set(crowded)) and len(shared) >= 2
+    got = twin_shared_paths(a[1], b[1]) - set(crowded)
+    # #3941: one shared file out of many is a bystander, not a twin: the
+    # shared files must be half of the smaller card's file set.
+    small = min(len(s) for s in twin_path_sets(a[1], b[1]))
+    return bool(got) and len(got) * 2 >= small and len(shared) >= 2
 
 
 def planned_paths(body):
@@ -2552,6 +2556,15 @@ def planned_paths(body):
     block = _files_block(body or "")
     got = set(_paths(_keep_edits(block))) if block is not None else set()
     return got or None
+
+
+def twin_path_sets(x, y):
+    """#3941: the two path sets twin_shared_paths compares (README out)."""
+    px, py = planned_paths(x), planned_paths(y)
+    if px is None or py is None:
+        px, py = twin_paths(x), twin_paths(y)
+    return ({p for p in px if not p.endswith("README.md")},
+            {p for p in py if not p.endswith("README.md")})
 
 
 def twin_shared_paths(x, y):
