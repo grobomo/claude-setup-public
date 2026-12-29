@@ -1,21 +1,30 @@
 #!/bin/bash
-# #2615 (part of #1728): a tools/local-tests.d/*readme-parts*.conf maps
-# a module folder (trailing /), never a README.md path, so a change to
-# any file in the module runs the readme-parts test. RP_CONF_DIR
+# #2615, #4032 (part of #1728): a tools/local-tests.d conf whose command
+# runs a *_readme*.sh test maps a module folder (trailing /), never a
+# README.md path, so a change to any file in the folder runs the test. RP_CONF_DIR
 # overrides the dir (mutation tests).
 D=$(cd "$(dirname "$0")/.." && pwd)
 C=${RP_CONF_DIR:-$D/tools/local-tests.d}
+# Confs not yet moved to a folder prefix (#4032 follow-up cards); a new
+# conf must not be added here.
+SKIP=" backup-readme-init-1728.conf every-readme-checked-1728.conf
+ modules-readme-1728.conf readme-first-steps-1728.conf
+ tools-readme-2394.conf vps-builder-sub-readmes-2460.conf
+ wiki-readme-links-1492.conf "
 fail=0
 n=0
-for f in "$C"/*readme-parts*.conf; do
+for f in "$C"/*.conf; do
   [ -f "$f" ] || continue
+  case "$SKIP" in *[[:space:]]"$(basename "$f")"[[:space:]]*) continue ;; esac
+  bad=$(grep -v '^#' "$f" | awk -F'\t' '$2 ~ /_readme[^ \/]*\.sh/ {print $1}' |
+    grep -E '(^|/)README\.md$')
+  grep -v '^#' "$f" | cut -f2 | grep -qE '_readme[^ /]*\.sh' || continue
   n=$((n + 1))
-  bad=$(grep -v '^#' "$f" | cut -f1 | grep -E '(^|/)README\.md$')
   if [ -n "$bad" ]; then
     echo "FAIL: $(basename "$f") maps README.md, use the folder: $bad"
     fail=1
   fi
 done
-[ "$n" -gt 0 ] || { echo "FAIL: no readme-parts conf found"; fail=1; }
-[ $fail = 0 ] && echo "ok: $n readme-parts confs map folders"
+[ "$n" -gt 0 ] || { echo "FAIL: no readme test conf found"; fail=1; }
+[ $fail = 0 ] && echo "ok: $n readme test confs map folders"
 exit $fail
