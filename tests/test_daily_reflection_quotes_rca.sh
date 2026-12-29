@@ -1,5 +1,5 @@
 #!/bin/bash
-# #4101, RCA 0050: a daily reflection that quotes a wiki RCA line
+# #4101, RCA 0051: a daily reflection that quotes a wiki RCA line
 # lists that wiki/PATH.md:LINE as its own Evidence entry, and the
 # claim gate passes it (a fake check-claims hook stands in for the
 # model: it refuses unless the cite is an entry).

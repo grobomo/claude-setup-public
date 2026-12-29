@@ -149,7 +149,7 @@ def keep_facts(d, day, comment, head=()):
     return [(bundle_line(names), path)] + wiki_cites(comment)
 
 
-# #4101, RCA 0050: a quote from a wiki page (e.g. an RCA) is cited as
+# #4101, RCA 0051: a quote from a wiki page (e.g. an RCA) is cited as
 # its repo-relative path:line on main; the bundle holds only DIR files.
 WIKI_CITE = re.compile(r"(?<![\w./-])(wiki/[\w./-]+\.md:\d+)(?!\d)")
 

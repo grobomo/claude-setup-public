@@ -1,5 +1,5 @@
-# 0050: the daily reflection could not quote an RCA line
-<!-- Index: RCA 0050: reflection RCA quote refused || the evidence bundle held only DIR files; wiki path:line cites now become Evidence entries (#4101) -->
+# 0051: the daily reflection could not quote an RCA line
+<!-- Index: RCA 0051: reflection RCA quote refused || the evidence bundle held only DIR files; wiki path:line cites now become Evidence entries (#4101) -->
 
 Found: 2026-12-29, planner draft dl-12444867, card #4101 (part of #1728).
 
