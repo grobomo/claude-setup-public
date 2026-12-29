@@ -13,6 +13,7 @@ set -eu
 M=$(cd "$(dirname "$0")/../.." && pwd)
 D=${JOBDIR:-/usr/local/lib/claude-maint}
 FILES="system/maintenance/run-maintenance-while-claude-stopped.sh
+system/maintenance/start-maintenance-detached.sh
 system/updates/apply-system-updates.sh
 system/packages/install-dev-tools.sh
 system/packages/install-podman-and-man-pages.sh
