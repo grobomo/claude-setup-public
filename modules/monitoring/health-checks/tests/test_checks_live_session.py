@@ -1,5 +1,5 @@
 """#3929: both screenshot checks write live frames (stub browser)."""
-import glob, importlib.util, json, os, sys, tempfile, types, unittest
+import glob, importlib.util, json, os, shutil, sys, tempfile, types, unittest
 
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "checks")
 JPG = b"\xff\xd8stub\xff\xd9"
@@ -41,6 +41,7 @@ class Cdp:  # control-browser Page
 class T(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
         self.s = os.path.join(self.t, "sess")
         self.o = os.path.join(self.t, "out"); os.mkdir(self.o)
         os.environ["LIVE_SESSIONS_DIR"] = self.s
