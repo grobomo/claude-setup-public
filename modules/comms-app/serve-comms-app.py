@@ -2075,7 +2075,7 @@ AUDIT_PAGE = 50
 # #1011: the log keeps the raw action word; the page shows plain words.
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
-    "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
+    "comment": "Wrote a comment", "comment queued": "Queued a comment (GitHub not reachable)", "react": "Reacted", "unreact": "Removed a reaction",
     "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
@@ -5967,7 +5967,7 @@ function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null,fl=EDIT==
  var KEY=Date.now().toString(36)+Math.random().toString(36).slice(2,8);function gone(){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e});keep(n,text);if(!$("modal").hidden&&cur==n)open_(n,undefined,$("scr").scrollTop)}
  fetch(pic||fl.length?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify(pic||fl.length?{n:n,text:text,pngs:pic||undefined,files:fl.length?fl:undefined,token:T}:{n:n,text:text,key:KEY,token:T})}).then(function(r){
- if(r.ok){if(r.status==202){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e})}answered(n);FILES=FILES.filter(function(x){return fl.indexOf(x.up)<0});showpics();if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent=r.status==202?"queued: GitHub not reachable, will send when it is back":"sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
+ if(r.ok){answered(n);if(r.status==202){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e})}FILES=FILES.filter(function(x){return fl.indexOf(x.up)<0});showpics();if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent=r.status==202?"queued: GitHub not reachable, will send when it is back":"sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{gone();$("msg").textContent=r.status==413?"too long (max 60000 characters): text kept, shorten it":"failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};

@@ -6,9 +6,11 @@ gh (no network, no GitHub).
 Run: python3 -I test_comment_queue.py
 Prints PASS/FAIL and "failed N".
 """
-import http.server, importlib.util, json, os, tempfile, threading, urllib.request, urllib.error
+import atexit, shutil, http.server, importlib.util, json, os, tempfile, threading, urllib.request, urllib.error
 H = os.path.dirname(os.path.abspath(__file__))
-os.environ["STATE_DIR"] = tempfile.mkdtemp(prefix="cq-state-")
+STATE = tempfile.mkdtemp(prefix="cq-state-")
+atexit.register(shutil.rmtree, STATE, True)  # no temp left behind
+os.environ["STATE_DIR"] = STATE
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(app)
