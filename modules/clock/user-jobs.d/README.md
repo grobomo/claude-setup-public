@@ -21,4 +21,5 @@ Slow-lane jobs with a weekday: `weekly-deep-review` (#3968) runs daily at 03:30 
 
 - weekly-timing-review: Wednesday timing review (#3969): one card per top slow spot, with its numbers.
 - weekly-refactor-review: Friday refactor review (#3982): one card per repeated-function spot, proposing a shared helper; behavior stays the same.
+- weekly-token-budget-review: Monday token budget review (#4008): top spenders, weekly percent, one card per waste sign.
 - weekly-file-organizer: Saturday file organizer (#3973): one worker-ok card per project in the inventory; each run moves files with git mv after tools/check-move-references passes.
