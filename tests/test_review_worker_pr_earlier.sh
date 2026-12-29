@@ -1,5 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034,SC2012  # eval strings; names are fixed
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4030: tools/review-worker-pr carries the open findings of earlier
 # reviews of the same PR head. Fake gh, grade and claude, in the stub
 # style of tests/test_review_worker_pr.sh. Fixtures: the two reviews
