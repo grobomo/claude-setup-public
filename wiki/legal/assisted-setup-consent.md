@@ -4,7 +4,7 @@
 
 > **Draft. Not legal advice. Needs review by a lawyer before use with real customers.** Claude wrote this page; Claude is not a lawyer and this is not a final contract.
 
-Terms: `no-billing` v0.2 (draft, 2026-12-17). Plan: [new-customer-deploy](../plans/new-customer-deploy.md), phase 2.1. Decision: [0109 provider console access](../decisions/0109-provider-console-access.md).
+Terms: `no-billing` v0.3 (draft, 2026-12-28). Plan: [new-customer-deploy](../plans/new-customer-deploy.md), phase 2.1. Decision: [0109 provider console access](../decisions/0109-provider-console-access.md).
 
 ## In one line
 You let an automated browser, driven by Claude, work in your VPS provider's web console to set up one server. **Console access means root access to that server**: anything root can do there, a mistake in the console can do too.
@@ -12,7 +12,7 @@ You let an automated browser, driven by Claude, work in your VPS provider's web 
 ## What you agree to
 - Claude may open your provider console pages for the one server you name, read them, and make the changes you approve one by one.
 - You accept the risks on this page and in the [terms and risks](terms-and-risks.md) page. You keep your own backups; you own the server and the provider account.
-- To accept, comment on your private setup issue: `I accept terms no-billing v0.2 sha256:` followed by the first 12 characters of the hash we send with this page. The profile, version and full hash are logged in a private place.
+- To accept, comment on your private setup issue: `I accept terms no-billing v0.3 sha256:` followed by the first 12 characters of the hash we send with this page. The profile, version and full hash are logged in a private place.
 
 ## What Claude will see
 - The pages of the one named server: its ID, IP address, hostname, size, operating system and console host key.
@@ -58,7 +58,7 @@ These are enforced, not just promised:
 
 ## How to stop it at any time
 - Change your provider password, or revoke the token or sub-user. This works at once and does not need us.
-- A stop button on the session ends it within 5 seconds (planned: phase 2.3, tested before the first run).
+- Our operator (a person with root on our server, not Claude) stops a running session with the stop button: the browser ends within 5 seconds and its profile goes with the container; the credential is deleted in step 12 of the howto, and at the latest when its 7200 s timer ends. [How the stop works](../howto/assisted-console-run.md).
 - Any lock above (wrong server, wrong page, blocked button) also stops it by itself.
 
 ## How the record is kept
