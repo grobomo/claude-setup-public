@@ -311,6 +311,7 @@ def keep_timer_named(title):
 sys.path.insert(0, HERE)
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
+import ci_state  # noqa: E402  #3942: shared CI-state reader
 from tail_error import error_tail  # noqa: E402  (#2068)
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
@@ -1203,7 +1204,7 @@ def pr_meta(p):
     bad = ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE")
     red = bool(p.get("red")) or any(
         (c.get("conclusion") or c.get("state")) in bad
-        for c in p.get("statusCheckRollup") or [] if isinstance(c, dict))
+        for c in ci_state.runs(p))
     return card, red
 
 
