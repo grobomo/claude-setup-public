@@ -11,7 +11,7 @@ Goal: like Wikipedia, each wiki page has a History link listing who changed it a
 - Time: Central time. Title: commit subject. Card: first `#N` in the subject. Diff link: to the commit.
 - Comments: `wiki/comments/PAGE.jsonl` (decision 0272), shown under their edit.
 
-## PRs
+## Phases
 1. History data module: `modules/wiki-viewer/wiki_history.py` (git log parse, trailer parse, comment join) and `modules/wiki-viewer/tests/test_wiki_history.sh` (temp git repo, 2 commits, right worker and time, comment under its edit; mutation: dropping the trailer parse fails).
 2. Static viewer: History link and page in `modules/wiki-viewer/render-wiki-as-html.py`, `wiki.css`, `wiki.js`. Comments at 390 px, no sideways scroll (test with the CSS rules, ux-principles check).
 3. comms-app: `/wiki/PAGE/history` route in `modules/comms-app/serve-comms-app.py` (after #3978 merges), reusing PR 1.
