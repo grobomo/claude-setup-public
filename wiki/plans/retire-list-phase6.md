@@ -80,7 +80,7 @@ Order: manager session stop (step 5) -> remove hook lines -> delete `keep-workin
   - `dry-run-reminder`, `manager-reminders`
 - fold into watchdog: `run-health-checks` (`modules/monitoring/health-checks/`)
 - retire: `check-manager-session` (`modules/monitoring/heartbeat/`, plus `install-heartbeat.sh`)
-- retire: `brief-manager-pr` (`modules/review-agent/`)
+- keep: `brief-manager-pr` (`modules/review-agent/`): its draft is the hub verdict source (decision 0224); retire it only after a line here says "replacement: NAME" and NAME exists
 - retire: `alarm-agent` (`modules/claude/alarm-agent/`, `wiki/plans/alarm-agent.md`)
 - retire, per inventory column 3 (replaced by hub, on-demand app or cleanups):
   - `audit-manager-day`, `github-review`, `role-agent-planner`

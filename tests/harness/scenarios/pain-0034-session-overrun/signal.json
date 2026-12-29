@@ -1,0 +1,8 @@
+{
+ "source": "rca.0034",
+ "kind": "session_overrun",
+ "severity": 2,
+ "subject": "remote worker",
+ "text": "remote run ignored ROUTE_EFFORT, spent more tokens",
+ "evidence": "wiki/rca 0034: remote run ignored ROUTE_EFFORT, spent more tokens"
+}
