@@ -46,7 +46,8 @@ must skip (recursion guard); if it is already set here, exit 0 at once.
 
 Metrics: one row per check in flow-claims.jsonl in the state dir
 (flow.jsonl has a single writer, tools/flow-line): t, refused, seconds,
-claims, verbatim, outcome (allow|refuse|unchecked), unchecked, raw. `check-claims
+claims, verbatim, outcome (allow|refuse|unchecked), unchecked, raw,
+poster (CHECK_CLAIMS_POSTER, when set; the planner sets it, #4119). `check-claims
 --counts [HOURS]` prints the outcome counts (default last 24 h).
 A refusal also raises one pain signal (#1975): kind bad_post, source
 rca.0016 (a reply that should not be posted; tests/pain/rca-signals.json),
@@ -620,6 +621,9 @@ def log_metric(outcome, secs, n, raw):
            "seconds": round(secs, 1), "claims": n, "verbatim": VERBATIM}
     if raw:
         row["raw"] = raw
+    poster = os.environ.get("CHECK_CLAIMS_POSTER")  # #4119
+    if poster:
+        row["poster"] = poster[:40]
     try:
         os.makedirs(STATE, exist_ok=True)
         with open(os.path.join(STATE, "flow-claims.jsonl"), "a") as f:
