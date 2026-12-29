@@ -4,6 +4,7 @@
 # a card with a person's comment or an open PR. Fake gh, no network.
 # Usage: bash tests/test_board_drop.sh
 # shellcheck disable=SC2016,SC2034  # checks are eval'd strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B="python3 -I $ROOT/tools/board"
