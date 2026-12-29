@@ -40,6 +40,8 @@ Community and prior art (not official docs):
 
 Existing projects (web search "github bot auto rebase conflicted pull requests"): Renovate, Mergify (rebase action), GitHub merge queue. None runs on our board and router, and the repo's router already owns its PRs, so build on it. A git merge driver (R4 as `.gitattributes`) needs each clone's .git/config; the router can run the re-pin itself instead.
 
+In this repo: [decision 0145](../decisions/0145-p0-standby-adopts-unrouted-conflicts.md) rebases an approved, conflicting PR only when it has no route row (orphan); PR 3555 had one, so it took the capped path. [Lesson 1428](../lessons/1428-index-from-pages.md) says a committed generated file keeps conflicting; the steps pins cannot be generated at gsu time (the pin is what the user approves), so R4 re-pins at merge time instead.
+
 ## Choice
 1. R2 + R3, one card: no silent path (positive merge check, honest sweep log, STUCK APPROVED alarm), with the test that was missing.
 2. R4, one card: machine re-pin before a rebase run is spent on a pin-only conflict.
