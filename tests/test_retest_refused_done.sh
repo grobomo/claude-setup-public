@@ -72,7 +72,7 @@ check "6 handled row is not retested again" '[ ! -s $ACT_LOG ]'
 : > "$ACT_LOG"; row 4 > "$ROUTE_FLAGS"; rm -f "$T/retest-fails.txt"
 for _ in 1 2 3; do python3 -I tools/retest-refused-done 2> "$T/err"; done
 check "6b 3 failed ticks -> error row, stderr line, no act" \
-  '[ ! -s $ACT_LOG ] && grep -q "\"retested\".*\"error\"" $ROUTE_FLAGS && grep -q "left to the manager" $T/err'
+  '[ ! -s $ACT_LOG ] && grep -q "\"retest-error\".*\"error\"" $ROUTE_FLAGS && grep -q "left to the manager" $T/err'
 python3 -I tools/retest-refused-done 2> "$T/err"
 check "6c after the error row the card is not run again" '[ ! -s $T/err ]'
 
@@ -101,6 +101,20 @@ print(len(m.new_flags(peek=True)))
 PY
 )
 check "7b unmarked refused row still shown" '[ "$n" = 1 ]'
+now=$(date +%s)
+{ printf '{"t": %s, "card": 1, "kind": "done", "refused": "bad"}\n' "$now"
+  printf '{"t": %s, "card": 1, "kind": "retest-error", "worker": "retest", "text": "error"}\n' "$now"
+} > "$T/errored"
+export ROUTE_FLAGS=$T/errored
+# shellcheck disable=SC2034
+n=$(python3 -I - "$R" <<'PY'
+import importlib.util, sys
+s = importlib.util.spec_from_file_location("k", sys.argv[1] + "/modules/claude/continuous-work/keep-working-on-stop.py")
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print(sum(1 for r in m.new_flags(peek=True) if r.get("kind") == "done"))
+PY
+)
+check "7c after 3 failed ticks the stop hook still shows the refused row" '[ "$n" = 1 ]'
 
 check "8 job file starts the tool" 'grep -q "tools/retest-refused-done" modules/clock/user-jobs-fast.d/retest-refused-done && [ -x modules/clock/user-jobs-fast.d/retest-refused-done ]'
 exit $fail

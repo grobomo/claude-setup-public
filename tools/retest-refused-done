@@ -13,12 +13,13 @@ first: it runs the health check NAME once and decides.
                       (back to worker-ok: a worker fixes it)
   no such check       note asking for a runnable done-test, relabel N
   check crashes       nothing changes; one line on stderr; next tick retries
-                      (after 3 failed ticks of one card: a retested row with
-                      verdict "error", a line on stderr, left to the manager)
+                      (after 3 failed ticks of one card: a "retest-error"
+                      row, a line on stderr, left to the manager)
 
 Each handled row gets a later row {"kind": "retested"} in the same file;
 keep-working-on-stop.py then no longer shows the refused row, and this job
-skips it. A refused row of a card that is not a P1 health card is left to
+skips it. A "retest-error" row only stops this job: the manager still sees
+the refused row (a retested row would hide it, #3886 review). A refused row of a card that is not a P1 health card is left to
 the manager (remembered in retest-skip.txt, so no card lookup repeats).
 
 Env (tests): ROUTE_FLAGS, ROUTE_OUT, STATE_DIR, RETEST_ACT (route-act),
@@ -77,13 +78,13 @@ def pending(rows):
         c = r.get("card")
         if r.get("kind") == "done" and r.get("refused"):
             todo[c] = r
-        elif r.get("kind") == "retested":
+        elif r.get("kind") in ("retested", "retest-error"):
             todo.pop(c, None)
     return list(todo)
 
 
-def mark_handled(card, verdict):
-    row = json.dumps({"t": int(time.time()), "card": card, "kind": "retested",
+def mark_handled(card, verdict, kind="retested"):
+    row = json.dumps({"t": int(time.time()), "card": card, "kind": kind,
                       "worker": "retest", "text": verdict})
     with open(FLAGS, "a", encoding="utf-8") as f:
         f.write(row + "\n")
@@ -167,7 +168,7 @@ def main():
             say(f"#{card}: {e}")
             try:
                 if count_failure(card) >= MAX_FAILS:
-                    mark_handled(card, "error")
+                    mark_handled(card, "error", "retest-error")
                     say(f"#{card}: failed {MAX_FAILS} ticks, left to the manager")
             except OSError as e2:
                 say(f"#{card}: cannot record failure: {e2}")
