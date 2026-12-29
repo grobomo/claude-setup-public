@@ -2,10 +2,12 @@
 
 Reads only. Prints one line per part, "ok PART: ..." or "FAIL PART: why",
 and exits 0 when every part is ok, else 1 (2 for bad usage). Parts:
-  survey      the survey log chain verifies and ends in "survey done"
-              (a session check line may follow, as run_change.py allows)
-  change      the change log chain verifies and ends in "change done"
-              (a session check line may follow, as run_change.py logs it);
+  survey      the survey log chain verifies and its last two lines are
+              "survey done" then "session closed" (#3984: a log ending in
+              "survey done" alone, "session check skipped" or "session
+              still open" fails: the console session may still be open)
+  change      the change log chain verifies and its last two lines are
+              "change done" then "session closed" (same rule);
               its start line names the last hash of this --survey log
               (so the same survey and the same server)
   recap       an ansible recap file: at least one host, every host has
@@ -34,7 +36,7 @@ def read_log(d):
         return [x for x in f.read().splitlines() if x]
 
 
-def check_chain(d, final, tail_ok=()):
+def check_chain(d, final):
     try:
         lines = read_log(d)
         if not lines:
@@ -44,13 +46,14 @@ def check_chain(d, final, tail_ok=()):
         acts = [json.loads(x)["action"] for x in lines]
     except (OSError, ValueError, KeyError, TypeError) as e:
         return False, "cannot read log: %s" % e
-    ok = acts[-1] == final or (
-        len(acts) > 1 and acts[-2] == final and tail_ok
-        and (acts[-1] == "session closed"
-             or acts[-1].startswith("session check skipped")))
-    if not ok:
-        return False, "log does not end in %r" % final
-    return True, "%d lines, ends in %r" % (len(lines), final)
+    if len(acts) < 2 or acts[-2] != final or acts[-1] != "session closed":
+        if acts[-1] == final:
+            return False, "logout check missing (no session closed line)"
+        if acts[-2:-1] == [final]:
+            return False, ("logout check missing (log ends in %r, "
+                           "not 'session closed')" % acts[-1])
+        return False, "log does not end in %r then 'session closed'" % final
+    return True, "%d lines, ends in %r, 'session closed'" % (len(lines), final)
 
 
 def check_pair(change_dir, survey_dir):
@@ -117,12 +120,12 @@ def main(argv):
     for n in ("survey", "change", "recap", "credential", "received"):
         ap.add_argument("--" + n, required=True)
     a = ap.parse_args(argv)
-    change = check_chain(a.change, "change done", True)
-    if change[0] and check_chain(a.survey, "survey done", True)[0]:
+    change = check_chain(a.change, "change done")
+    if change[0] and check_chain(a.survey, "survey done")[0]:
         pair = check_pair(a.change, a.survey)
         change = (pair[0], change[1] + "; " + pair[1]) if pair[0] else pair
     results = [
-        ("survey", check_chain(a.survey, "survey done", True)),
+        ("survey", check_chain(a.survey, "survey done")),
         ("change", change),
         ("recap", check_recap(a.recap)),
         ("credential", check_credential(a.credential)),
