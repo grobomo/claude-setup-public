@@ -59,11 +59,22 @@ ok_case "logout_url matches net_allow" "$LO"'; p["net_allow"].append("{base}/log
 bad_case "logout_url no base" "logout_url" 'p["logout_url"] = "/logout"; p["net_allow"].append("/logout")'
 bad_case "logout_url not in net_allow" "logout_url" "$LO"
 bad_case "logout_url not a string" "logout_url" 'p["logout_url"] = 5'
+chk "shipped sign_in equals fake console" python3 -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[2] + "/modules/console-runner")
+import fake_console as f
+s = json.load(open(sys.argv[1]))["sign_in"]
+assert s["page"] == "{base}/signin"
+assert [s["label"]] + s["deny_labels"] == f.SIGNIN_BUTTONS, s' "$P" "$D"
 ok_case "no logout_url" 'pass'
 
-SI='p["sign_in"] = {"user_field": "u", "password_field": "pw", "label": "Sign in", "deny_labels": ["Forgot"], "mfa_wait_s": 120}'
+SI='p["net_allow"].append("{base}/si"); p["sign_in"] = {"page": "{base}/si", "user_field": "u", "password_field": "pw", "label": "Sign in", "deny_labels": ["Forgot"], "mfa_wait_s": 120}'
 ok_case "full sign_in" "$SI"
 bad_case "sign_in not an object" "sign_in" 'p["sign_in"] = "yes"'
+bad_case "sign_in no page" "sign_in" "$SI"'; del p["sign_in"]["page"]'
+bad_case "sign_in page no base" "sign_in" "$SI"'; p["sign_in"]["page"] = "/si"'
+bad_case "sign_in page not in net_allow" "sign_in" "$SI"'; p["sign_in"]["page"] = "{base}/other"'
+bad_case "sign_in page not a string" "sign_in" "$SI"'; p["sign_in"]["page"] = 5'
 bad_case "sign_in no label" "sign_in" "$SI"'; del p["sign_in"]["label"]'
 bad_case "sign_in label in deny" "sign_in" "$SI"'; p["sign_in"]["deny_labels"].append("sign IN")'
 bad_case "sign_in empty deny" "sign_in" "$SI"'; p["sign_in"]["deny_labels"] = []'
