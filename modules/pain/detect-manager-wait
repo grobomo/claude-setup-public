@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Manager-wait meter (#4067, RCA 0037, part of #1728).
+
+Reads the phase5 events file (PHASE5_EVENTS, else
+STATE/phase5-events.jsonl; lines {type, at, data}) for manager_wait and
+manager_done rows (data.item = what waits: a PR, a flag, an item). A wait
+is open until a manager_done with the same item at or after it.
+Idle workers: PAIN_IDLE_FILE, the idle-with-work sensor input
+({"idle": [{"slot": ...}, ...], ...}); a missing file = no idle worker.
+
+Signals (one JSON line each on stdout):
+- an idle worker and the oldest open wait over MANAGER_WAIT_MIN
+  (default 30) minutes: one idle_with_work signal, subject manager-wait;
+- each open wait over MANAGER_WAIT_LONG_MIN (default 120) minutes: its
+  own signal, subject manager-wait:ITEM (another fingerprint).
+PAIN_RAISE=1 also sends each with tools/pain-raise (PAIN_CMD overrides);
+a plain run is read only.
+--oldest: print "ITEM MINUTES" of the oldest open wait (nothing if none).
+Exit: 0 no signal, 2 signals, 1 bad input or setting.
+"""
+import json, os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "tools", "pain-raise")
+
+
+def events_path():
+    st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    return os.environ.get("PHASE5_EVENTS") or os.path.join(st, "phase5-events.jsonl")
+
+
+def open_waits(lines):
+    """{item: start at} of waits with no later manager_done."""
+    rows = []
+    for l in lines:
+        if not l.strip():
+            continue
+        e = json.loads(l)
+        if e.get("type") in ("manager_wait", "manager_done"):
+            rows.append((int(e["at"]), e["type"] == "manager_done", str(e["data"]["item"])))
+    waits = {}
+    for at, done, item in sorted(rows):
+        if done:
+            waits.pop(item, None)
+        else:
+            waits.setdefault(item, at)
+    return waits
+
+
+def idle_slots():
+    p = os.environ.get("PAIN_IDLE_FILE")
+    if not p or not os.path.exists(p):
+        return []
+    with open(p) as f:
+        idle = json.load(f)["idle"]
+    if not isinstance(idle, list):
+        raise TypeError
+    return [str(s["slot"]) for s in idle]
+
+
+def signals(waits, idle, now, limit, long_limit):
+    out = []
+    if waits:
+        item, at = min(waits.items(), key=lambda kv: (kv[1], kv[0]))
+        age = (now - at) / 60
+        if idle and age > limit:
+            out.append({"kind": "idle_with_work", "subject": "manager-wait",
+                        "evidence": "%s idle; oldest manager wait %s %d min > %d" % (
+                            " ".join(idle), item, age, limit)})
+    for item, at in sorted(waits.items(), key=lambda kv: (kv[1], kv[0])):
+        age = (now - at) / 60
+        if age > long_limit:
+            out.append({"kind": "idle_with_work", "subject": "manager-wait:" + item,
+                        "evidence": "manager wait %s %d min > %d" % (item, age, long_limit)})
+    return out
+
+
+def raise_pain(s):
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD, "--kind", "idle_with_work", "--source", "rca.0037",
+                        "--retry-s", "0", "--subject", s["subject"], "--severity", "2",
+                        "--evidence", s["evidence"]], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def main(argv):
+    try:
+        limit = float(os.environ.get("MANAGER_WAIT_MIN", "30"))
+        long_limit = float(os.environ.get("MANAGER_WAIT_LONG_MIN", "120"))
+        p = events_path()
+        lines = open(p, encoding="utf-8").read().splitlines() if os.path.exists(p) else []
+        waits = open_waits(lines)
+        now = float(os.environ.get("MANAGER_WAIT_NOW") or time.time())
+        if argv[1:2] == ["--oldest"]:
+            if waits:
+                item, at = min(waits.items(), key=lambda kv: (kv[1], kv[0]))
+                print("%s %d" % (item, (now - at) / 60))
+            return 0
+        idle = idle_slots()
+    except (KeyError, OSError, ValueError, TypeError, AttributeError):
+        return 1
+    out = signals(waits, idle, now, limit, long_limit)
+    for s in out:
+        print(json.dumps(s, sort_keys=True))
+        raise_pain(s)
+    return 2 if out else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
