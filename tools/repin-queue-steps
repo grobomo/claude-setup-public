@@ -1,0 +1,68 @@
+#!/bin/bash
+# repin-queue-steps BRANCH (#4108, RCA 0043 fix B, part of #1728)
+# Merge origin/main into a PR branch. If the only conflicted files are
+# wiki/queue/*.steps and every conflicted line is a pin line
+# ("gsu-file SRC DEST SHA256"), keep main's side of each conflict, then
+# re-pin every gsu-file line to the sha256 of SRC in the merged tree.
+# Run the pin test and the PR's mapped tests; push only if both pass.
+# Any other case: nothing pushed, exit 1 (the caller falls back to the
+# normal rebase run). Exit 0 = pushed. One log line per try.
+# Env: REPIN_REPO (clone URL; default origin of the cwd),
+#   REPIN_LOG (default ~/.local/state/repin-queue-steps.log),
+#   REPIN_PIN_TEST (default bash tests/test_queue_3512_steps.sh),
+#   REPIN_MAPPED_TEST (default tools/run-local-tests).
+set -u
+B=${1:-}
+[ -n "$B" ] || { echo "usage: repin-queue-steps BRANCH" >&2; exit 2; }
+URL=${REPIN_REPO:-$(git remote get-url origin)} || exit 2
+LOG=${REPIN_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/repin-queue-steps.log}
+PINT=${REPIN_PIN_TEST:-bash tests/test_queue_3512_steps.sh}
+MAPT=${REPIN_MAPPED_TEST:-tools/run-local-tests}
+mkdir -p "$(dirname "$LOG")"
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+FILES=-
+fin() { # fin RC RESULT
+  printf '%s branch=%s files=%s result=%s\n' "$(date -u +%FT%TZ)" "$B" "$FILES" "$2" >> "$LOG"
+  echo "repin-queue-steps: $2"; exit "$1"
+}
+export GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-repin} GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-repin@example.invalid}
+export GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-repin} GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-repin@example.invalid}
+git clone -q "$URL" "$W/r" 2>/dev/null || fin 1 "clone failed"
+cd "$W/r" || fin 1 "no clone"
+git checkout -q -b work "origin/$B" 2>/dev/null || fin 1 "no such branch"
+git merge --no-edit -q origin/main >/dev/null 2>&1 && fin 1 "no conflict, nothing to re-pin"
+CF=$(git diff --name-only --diff-filter=U)
+[ -n "$CF" ] || fin 1 "merge failed without conflicts"
+FILES=$(echo "$CF" | tr '\n' ,)
+PIN='^gsu-file [^ ]+ [^ ]+ [0-9a-f]{64}$'
+# Check: every line inside a conflict (either side) is a pin line.
+nonpin_check() { # exit 0 when all conflicted lines are pin lines
+  awk -v pin="$PIN" '/^<<<<<<< /{c=1;next} /^>>>>>>> /{c=0;next}
+    c&&/^=======$/{next} c&&/^\|\|\|\|\|\|\| /{next}
+    c&&$0!~pin{bad=1} END{exit bad}' "$1"
+}
+for f in $CF; do
+  case $f in wiki/queue/*.steps) [[ $f == */*/*/* ]] && fin 1 "not a steps file: $f";; *) fin 1 "conflict outside steps files: $f";; esac
+  nonpin_check "$f" || fin 1 "non-pin line in conflict: $f"
+done
+for f in $CF; do
+  # keep main's side ("theirs") of each conflict; other hunks stay as merged
+  awk '/^<<<<<<< /{s=1;next} s&&/^\|\|\|\|\|\|\| /{s=2;next} s&&/^=======$/{s=3;next}
+    /^>>>>>>> /{s=0;next} s==1||s==2{next} {print}' "$f" > "$f.new" && mv "$f.new" "$f"
+  while IFS= read -r l; do
+    if [[ $l =~ ^gsu-file\ ([^ ]+)\ ([^ ]+)\ [0-9a-f]{64}$ ]]; then
+      src=${BASH_REMATCH[1]}
+      [ -f "$src" ] || fin 1 "pinned file missing: $src"
+      sum=$(sha256sum "$src" | cut -d' ' -f1)
+      printf 'gsu-file %s %s %s\n' "$src" "${BASH_REMATCH[2]}" "$sum"
+    else printf '%s\n' "$l"; fi
+  done < "$f" > "$f.new"
+  mv "$f.new" "$f"
+  git add "$f"
+done
+[ -z "$(git diff --name-only --diff-filter=U)" ] || fin 1 "conflicts left"
+git commit -q --no-edit || fin 1 "commit failed"
+eval "$PINT" >"$W/pin.log" 2>&1 || { tail -5 "$W/pin.log"; fin 1 "pin test failed"; }
+BASE=origin/main eval "$MAPT" >"$W/map.log" 2>&1 || { tail -5 "$W/map.log"; fin 1 "mapped tests failed"; }
+git push -q origin "HEAD:refs/heads/$B" 2>"$W/push.log" || { tail -3 "$W/push.log"; fin 1 "push refused"; }
+fin 0 "re-pinned and pushed"
