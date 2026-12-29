@@ -30,6 +30,8 @@ OWNERS = {
     "0042": "ingest",
     "0043": "merger",
     "0045": "runner",
+    "0049": "tests",
+    "0051": "ingest",
     "0044": "limiter",
 }
 
