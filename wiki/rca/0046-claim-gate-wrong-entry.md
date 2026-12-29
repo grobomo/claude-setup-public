@@ -1,5 +1,5 @@
-# 0044: check-claims judged a true verbatim quote against the wrong evidence entry
-<!-- Index: RCA 0044: check-claims refuses true quotes (model picks the entry, "(evidence N)" unused); claim-gate counts a Plan: spec as a result || fixed by mapping the tag in code, Plan: exempt -->
+# 0046: check-claims judged a true verbatim quote against the wrong evidence entry
+<!-- Index: RCA 0046: check-claims refuses true quotes (model picks the entry, "(evidence N)" unused); claim-gate counts a Plan: spec as a result || fixed by mapping the tag in code, Plan: exempt -->
 
 Found: #4084 (part of #1728), from the #3765 reply draft. Evidence below is from the card text and the code in tools/check-claims and tools/claim_gate.py.
 
