@@ -132,6 +132,7 @@ Hooks (Claude Code):
 - `guard-protected-merge.py`: PreToolUse; a hand merge of a protected-path PR is denied.
 - `keep-working-on-stop.py`: Stop hook; tells Claude to go on.
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
+- `post-direct-chat.py`: UserPromptSubmit helper (#4000); posts a direct chat from the user as a card comment via `secretary say`.
 - `recall-notes.py`: auto-recall of lessons and decisions.
 - `record-claude-status.py`: PreToolUse; saves what Claude does now for the status line.
 - `status_log.py`: appends each status step and task change to a per-agent log, rotated by size.

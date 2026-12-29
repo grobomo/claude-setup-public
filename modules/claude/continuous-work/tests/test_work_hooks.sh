@@ -8,6 +8,7 @@ export SESSION_HEADLESS=0
 # $vars in single quotes expand (SC2016) or that vars are used (SC2034).
 # shellcheck disable=SC2016,SC2034
 set -u
+export DIRECT_CHAT=0  # #4000: tests never post
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/keep-working-on-stop.py}
 T=$(mktemp -d); export HOME=$T   # log goes to the fake home
