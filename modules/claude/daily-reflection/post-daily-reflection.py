@@ -468,7 +468,13 @@ def main(argv, runner=run):
         with open(made, "a") as f:
             f.write(cards[-1] + "\n")
     c = cost(d)
-    sections = [facts + (f"\n\n{score}" if score else ""), pat,
+    try:  # #3936: the four retro questions (optional file)
+        retro = read(d, "retro.md")
+    except OSError:
+        retro = ""
+    sections = [facts + (f"\n\n{score}" if score else ""), pat]
+    sections += [retro] if retro.strip() else []
+    sections += [
                 "## Cards (for the manager)\n\n"
                 + ("\n".join(cards) or "None today.")
                 + ("\n\nNot filed:\n" + "\n".join(not_filed)
