@@ -32,6 +32,7 @@ truncate -s 1536M "$T/log/a.log-1.xz"   # sparse: no real disk
 truncate -s 1536M "$T/log/b.log-1.xz"
 mkdir "$T/log/sub.xz"
 export DISK_LOGDIR="$T/log"
+mkdir "$T/noproc"; export PROC_ROOT="$T/noproc"  # real /proc may hold deleted files (#4074)
 chmod +x "$T/df" "$T/du" "$T/card"
 export PCT_FILE="$T/pct" CARD_LOG="$T/cards" CARD_FAIL="$T/fail"
 export DISK_DF="$T/df" DISK_DU="$T/du" DISK_CARD_CMD="$T/card"
