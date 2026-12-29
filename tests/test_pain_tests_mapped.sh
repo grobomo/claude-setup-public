@@ -14,11 +14,13 @@ KNOWN_UNMAPPED="
 KNOWN_FLAT=$(printf %s "$KNOWN_UNMAPPED" | tr '\n' ' ')
 
 scan() {  # scan ROOT: print a line per problem, return 1 if any
-  local root=$1 f b bad=0 k
+  local root=$1 f b bad=0 k c confs=""
+  # #4083: read the lists once with builtins; a grep per test put a 100 KB argv in sudo.log each time
+  for c in "$root"/tools/local-tests.d/*.conf; do [ -e "$c" ] && confs+=$(<"$c")$'\n'; done
   for f in "$root"/tests/pain/test_*.py; do
     [ -e "$f" ] || continue
     b=$(basename "$f")
-    if grep -qF -- "$b" "$root"/tools/local-tests.d/*.conf 2>/dev/null; then
+    if [[ $confs == *"$b"* ]]; then
       for k in $KNOWN_UNMAPPED; do
         [ "$k" = "$b" ] && { echo "STALE: $b is mapped; remove it from KNOWN_UNMAPPED"; bad=1; }
       done
