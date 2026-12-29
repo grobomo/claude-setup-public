@@ -67,6 +67,9 @@ what already exists and prints one actionable line per problem:
                waits with no PR merged for ALARM_QUEUE_STALL_MIN (90)
                min (#1425). Approved PRs waiting their turn are a
                state: no alarm
+  STUCK APPROVED  a PR with an OK on its head has conflicted for
+               ALARM_STUCK_APPROVED_MIN (60) min; one per PR + head
+               (#4117, RCA 0043)
 
 ROUTE_ENABLED, the roster settings and every other ROUTE_*,
 ALARM_*, STATE_DIR, WORKER_STATUS_DIR key are read from the
@@ -526,6 +529,14 @@ def old_prs(now):
             made = calendar.timegm(time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ"))
             age = now - int(made)
             ok = approved(p["number"], p.get("headRefOid"))
+            if ok and p.get("mergeable") == "CONFLICTING":
+                # #4117 (RCA 0043): approved but cannot merge; the threshold
+                # counts from first sight; key per PR + head (one alert each)
+                h12 = str(p.get("headRefOid") or "")[:12]
+                out[f"oldpr:stuckapproved:{p['number']}:{h12}"] = (
+                    mins("ALARM_STUCK_APPROVED_MIN", 60),
+                    f"STUCK APPROVED: PR {p['number']} approved at {h12[:7]} "
+                    "but has a conflict; it cannot merge (rebase it or close it)")
             if ok:
                 t = ok_since(p["number"])
                 if t is not None and ci_green(p):
