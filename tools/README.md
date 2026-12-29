@@ -21,6 +21,8 @@ Canary (#1896): `tools/canary setup OWNER/REPO` finds or creates the test issue 
 
 Every file or folder in tools/ whose name starts with a to g, one line each (#2386, part of #1728). Test: tests/test_tools_readme.sh.
 
+- `check-move-references`: check a file-move plan for references left to the old paths (#3973)
+- `ci_state.py`: the one shared reader of gh's statusCheckRollup for every CI gate (#3942)
 - `accept-merged-decisions`: flip "accepts on merge" decision records to accepted once their PR is merged
 - `after-deploy-allowlist.txt`: the scripts a PR's "After deploy:" line may run
 - `alert-gh-limit`: raise one alarm per GitHub quota window from gh-limit-check
@@ -136,6 +138,11 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 
 Every file or folder in tools/ whose name starts with h to z, one line each (#2387, #2394, part of #1728). Test: tests/test_tools_readme.sh.
 
+- `lint-ci-state-helper`: refuse a raw loop over statusCheckRollup (#3942)
+- `list-unenforced-memories`: print each feedback memory file with no 'Enforced by:' line (#4004)
+- `pick_effort.py`: pick a worker's --effort level per task (#4012)
+- `run-app-flow`: run an app screen's user steps in a real phone-size browser (#3854)
+- `run-quickstart-ssh-steps`: run the quickstart step 3 to 7 commands against a throwaway local sshd container (#3826)
 - `hand-merge-pr`: the manager's merge of a protected-path PR
 - `heal-user-manager`: probe the systemd user manager and repair its one known failure without sudo
 - `import-board-to-hub`: the day-1 board import into the hub, in one run
@@ -154,7 +161,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
-- `assign-worker`: assign one worker to one card on the user's word (#3384, #3950); `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
+- `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
+- `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
 - `list-lessons`: print the index of wiki/lessons
 - `list-status-block-cards`: print the card numbers that have a fresh status block (source for the state-mismatch pain producer, #3139).
