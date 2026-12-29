@@ -159,6 +159,40 @@ try:
     broken("change made from a survey of another server id", "change",
            change=cd3, copy=syslog(os.path.join(T, "c6"),
                                    lines(sd) + lines(cd3)))
+    # #3984: both logs must end "... done" then "session closed"
+    import hashlib
+
+    def tail_line(ls, action):
+        last = json.loads(ls[-1])
+        rec = {"seq": last["seq"] + 1, "ts": last["ts"], "url": last["url"],
+               "action": action, "approval": last["approval"],
+               "shot": last["shot"], "prev": last["hash"]}
+        # the hash covers every field but itself (verify_chain's rule)
+        rec["hash"] = hashlib.sha256(
+            json.dumps(rec, sort_keys=True).encode()).hexdigest()
+        return json.dumps(rec, sort_keys=True)
+
+    def mklog(name, ls):
+        d = os.path.join(T, name)
+        os.makedirs(d)
+        open(os.path.join(d, "actions.jsonl"), "w").write("\n".join(ls) + "\n")
+        return d
+
+    ls_s, ls_c = lines(sd), lines(cd)
+    assert json.loads(ls_s[-1])["action"] == "session closed"
+    assert json.loads(ls_c[-1])["action"] == "session closed"
+    d = mklog("s-nolast", ls_s[:-1])
+    broken("survey log ending in survey done", "survey", survey=d,
+           copy=syslog(os.path.join(T, "c7"), ls_s[:-1] + ls_c))
+    d = mklog("c-nolast", ls_c[:-1])
+    broken("change log ending in change done", "change", change=d,
+           copy=syslog(os.path.join(T, "c8"), ls_s + ls_c[:-1]))
+    for nm, act in (("skipped", "session check skipped: driver cannot check"),
+                    ("open", "session still open")):
+        alt = ls_c[:-1] + [tail_line(ls_c[:-1], act)]
+        d = mklog("c-" + nm, alt)
+        broken("change log ending in session " + nm, "change", change=d,
+               copy=syslog(os.path.join(T, "c9" + nm), ls_s + alt))
 finally:
     c.close()
 sys.exit(1 if fails else 0)

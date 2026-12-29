@@ -1,0 +1,178 @@
+#!/usr/bin/python3 -I
+"""Check a file-move plan for references left to the old paths (#3973).
+
+Usage: check-move-references PLAN [REPO]
+PLAN: one move per line, "OLD NEW" (repo-relative paths, a dir may
+end in /); blank lines and lines starting with # are skipped.
+REPO: the repo root (default: the current directory).
+
+It searches every tracked or new (not ignored) file in REPO for each
+OLD path, by kind: code, tests, configs, units (systemd), docs. A
+wiki path is also searched without its "wiki/" prefix (relative
+links like ../plans/x.md). Text that is a NEW path is ignored, so
+"archive/tools/x" is not a reference to "tools/x".
+
+Refused (exit 2): a plan that moves an accepted record
+(wiki/decisions/, wiki/lessons/, wiki/lessons.md), or a bad line.
+Left out (exit 1): an OLD path pinned in wiki/queue/*.steps
+(gsu-file lines: root copies and their hashes would break).
+An archive move (NEW under archive/) needs a line in
+archive/INDEX.md that names OLD (what, why, last change).
+
+Output: one line per hit, "FILE:LINE: KIND: OLD", then a summary.
+Exit: 0 no references left, 1 references, left-outs or a missing
+index line, 2 refused plan or usage error.
+"""
+import os
+import re
+import subprocess
+import sys
+
+FROZEN = ("wiki/decisions/", "wiki/lessons/", "wiki/lessons.md")
+UNIT_EXT = (".service", ".timer", ".path", ".socket", ".target")
+CONF_EXT = (".json", ".conf", ".toml", ".yml", ".yaml", ".ini", ".cfg")
+DOC_EXT = (".md", ".txt", ".html")
+ARCHIVE_INDEX = "archive/INDEX.md"
+KINDS = ("units", "tests", "configs", "docs", "code")
+
+
+def die(msg):
+    print("check-move-references: " + msg, file=sys.stderr)
+    sys.exit(2)
+
+
+def kind_of(path):
+    base = os.path.basename(path)
+    if base.endswith(UNIT_EXT):
+        return "units"
+    if path.startswith("tests/") or "/tests/" in path:
+        return "tests"
+    if base.endswith(CONF_EXT):
+        return "configs"
+    if base.endswith(DOC_EXT) or path.startswith("wiki/"):
+        return "docs"
+    return "code"
+
+
+def read_plan(path):
+    moves = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for n, line in enumerate(f, 1):
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            parts = s.split()
+            if len(parts) != 2:
+                die("%s:%d: want 'OLD NEW', got: %s" % (path, n, s))
+            old, new = parts
+            for p in parts:
+                if p.startswith("/") or ".." in p.split("/"):
+                    die("%s:%d: path must be repo-relative: %s"
+                        % (path, n, p))
+            o = old.rstrip("/")
+            if any(o == f.rstrip("/") or o.startswith(f.rstrip("/") + "/")
+                   or f.startswith(o + "/") for f in FROZEN):
+                die("%s:%d: refused: %s is an accepted record, never "
+                    "moved" % (path, n, old))
+            moves.append((old.rstrip("/"), new.rstrip("/")))
+    if not moves:
+        die("plan has no moves: " + path)
+    return moves
+
+
+def pinned_paths(repo):
+    pins = {}
+    qdir = os.path.join(repo, "wiki", "queue")
+    if not os.path.isdir(qdir):
+        return pins
+    for name in sorted(os.listdir(qdir)):
+        if not name.endswith(".steps"):
+            continue
+        with open(os.path.join(qdir, name), errors="replace") as f:
+            for line in f:
+                w = line.split()
+                if len(w) >= 2 and w[0] == "gsu-file":
+                    pins.setdefault(w[1], "wiki/queue/" + name)
+    return pins
+
+
+def pattern(text):
+    # Not inside a longer name: no name char before (a "/" is fine:
+    # %h/repo/tools/x, ../../tools/x), no name char or ".ext" after.
+    # A false hit is safer than a miss; NEW paths are blanked first.
+    return re.compile(r"(?<![\w.-])" + re.escape(text)
+                      + r"(?![\w-])(?!\.\w)")
+
+
+def main():
+    if len(sys.argv) not in (2, 3) or sys.argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        sys.exit(0 if len(sys.argv) == 2 else 2)
+    plan = sys.argv[1]
+    repo = sys.argv[2] if len(sys.argv) == 3 else "."
+    if not os.path.isfile(plan):
+        die("no such plan: " + plan)
+    moves = read_plan(plan)
+    try:
+        files = subprocess.run(
+            ["git", "-C", repo, "ls-files", "-co", "--exclude-standard",
+             "-z"], check=True, capture_output=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        die("not a git repo: " + repo)
+    files = [f for f in files.decode().split("\0") if f]
+    news = sorted({n for _, n in moves}, key=len, reverse=True)
+    plan_abs = os.path.abspath(plan)
+    pats = []
+    for old, _ in moves:
+        pats.append((old, pattern(old)))
+        if old.startswith("wiki/"):
+            pats.append((old, pattern(old[5:])))
+    bad = 0
+    pins = pinned_paths(repo)
+    for old, _ in moves:
+        for p, where in pins.items():
+            if p == old or p.startswith(old + "/"):
+                print("leave out: %s: pinned in %s" % (old, where))
+                bad += 1
+    if any(n.startswith("archive/") for _, n in moves):
+        idx = os.path.join(repo, ARCHIVE_INDEX)
+        text = open(idx, errors="replace").read() \
+            if os.path.isfile(idx) else ""
+        for old, new in moves:
+            if new.startswith("archive/") and \
+                    not pattern(old).search(text):
+                print("no index line: %s: add one to %s (what, why, "
+                      "last change)" % (old, ARCHIVE_INDEX))
+                bad += 1
+    hits = 0
+    for kind in KINDS:
+        for f in files:
+            if kind_of(f) != kind or f == ARCHIVE_INDEX:
+                continue
+            path = os.path.join(repo, f)
+            if os.path.abspath(path) == plan_abs or \
+                    not os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding="utf-8", errors="replace") as h:
+                    lines = h.readlines()
+            except OSError:
+                continue
+            for n, line in enumerate(lines, 1):
+                if "\0" in line:
+                    break
+                for new in news:
+                    line = line.replace(new, "\1")
+                for old, pat in pats:
+                    if pat.search(line):
+                        print("%s:%d: %s: %s" % (f, n, kind, old))
+                        hits += 1
+                        break
+    bad += hits
+    print("check-move-references: %d move(s), %d reference(s) left, "
+          "%s" % (len(moves), hits, "FAIL" if bad else "ok"))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

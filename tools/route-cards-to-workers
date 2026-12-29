@@ -2170,6 +2170,41 @@ def usage_high(now):
     return None
 
 
+_route_start = None
+
+
+def route_start_mod():
+    """#4011: route-start loaded as a module, so the effort rule (and its
+    EFFORTS list) has one home."""
+    global _route_start
+    if _route_start is None:
+        import importlib.machinery, importlib.util
+        ld = importlib.machinery.SourceFileLoader("route_start_mod", os.path.join(HERE, "route-start"))
+        _route_start = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+        ld.exec_module(_route_start)
+    return _route_start
+
+
+def save_remote_effort(name, eff):
+    """#4011: worker-ctl status "effort" ({"time","level"}) ->
+    remote-status/NAME.effort, the file the app reads (#2796). Bad input
+    is ignored; the level must be in EFFORTS or "default"."""
+    try:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", name):
+            return
+        level = str(eff["level"])
+        if level != "default" and level not in route_start_mod().EFFORTS:
+            return
+        d = env("ROUTE_REMOTE_STATUS_DIR", os.path.join(STATE, "remote-status"))
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        tmp = os.path.join(d, f".{name}.effort.tmp")
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"time": float(eff["time"]), "level": level}, f)
+        os.replace(tmp, os.path.join(d, name + ".effort"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+
+
 def save_remote_status(text):
     """#717: a remote worker's last status ({"name","time","text"}, as
     worker-ctl status returns it) -> STATE/remote-status/NAME.json, which
@@ -2773,6 +2808,8 @@ class Router:
                         j = json.loads(line)
                         out[j["user"]] = {x["card"]: x for x in j["routes"]}
                         save_remote_status(j.get("status"))  # #717
+                        if j.get("effort"):
+                            save_remote_effort(j["user"], j["effort"])  # #4011
                         mb = (j.get("host") or {}).get("mem_mb")  # #993
                         if type(mb) is int and mb > 0:
                             self.mem[host] = mb
@@ -2843,7 +2880,8 @@ class Router:
         if not h:
             return map(int, run(cmd, w, *args).split()[-2:])
         prompt = run(cmd, w, *args, extra_env={"ROUTE_PROMPT_ONLY": "1"})
-        r = self.ssh(h, f"start {w} {n}", data=prompt)
+        eff = route_start_mod().effort()  # #4011: same rule as a local run
+        r = self.ssh(h, f"start {w} {n}" + (f" {eff}" if eff else ""), data=prompt)
         if r.returncode:
             raise RuntimeError(f"remote start rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
         return map(int, r.stdout.split()[-2:])
@@ -3547,11 +3585,14 @@ class Router:
                   and rb < rb_max)
         if n >= MAX_FIXES and not extra and not rebase:
             if ((self.has_ok(url, head) or p.get("ok_head"))
-                    and not str(p.get("fix") or "").startswith("ci:")):  # #2656
+                    and not str(p.get("fix") or "").startswith("ci:")  # #2656
+                    and not p.get("changes")):  # #3980
                 # #1584: a Manager OK on this head (or carried over clean
                 # main merges, #1317): no fix and no cap alert, it merges.
                 # #2656: not with red CI (a 'ci:' fix): merge-sweep refuses
                 # a red PR, so the cap alert must still come, once per head
+                # #3980: not with a send-back newer than the OK ('changes',
+                # route-prs): the OK is stale, so the cap alert must come
                 say(card, worker, f"past the fix cap but approved; no alert (#1584)")
                 self.wait(card, worker, p, x, now)
                 return

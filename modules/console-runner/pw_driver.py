@@ -17,6 +17,31 @@ evaluated.
 """
 import os
 import re
+import sys
+
+# Live view (#3928, phase 2 of the live-view plan, #3854). OFF by default:
+# this is the customer-facing session, and a frame is a picture of the
+# customer's console page (a PNG/JPEG cannot be masked, 0109), so nothing
+# is streamed unless the operator sets CONSOLE_RUNNER_LIVE=1. Any failure
+# in the live helper is swallowed: it must never break a run.
+
+
+def _live_start(env=None):
+    """A live_session.Session when CONSOLE_RUNNER_LIVE=1, else None."""
+    env = os.environ if env is None else env
+    if env.get("CONSOLE_RUNNER_LIVE") != "1":
+        return None
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        sys.path.insert(0, os.path.join(here, "..", "browsing"))
+        try:
+            import live_session
+        finally:
+            sys.path.pop(0)
+        return live_session.start("console-runner",
+                                  env.get("CONSOLE_RUNNER_CARD") or "none")
+    except Exception:
+        return None
 
 
 def launch_options(env=None):
@@ -62,6 +87,16 @@ class PlaywrightDriver:
         self._ctx.on("page", self._popup)
         self._page = self._ctx.new_page()
         self._main = self._page
+        self._live = _live_start()
+
+    def _frame(self):
+        """Write the page as live.jpg; never raises."""
+        if self._live is None:
+            return
+        try:
+            self._live.write_frame(self._page.screenshot(type="jpeg"))
+        except Exception:
+            pass
 
     def _allowed(self, url):
         # fullmatch: a URL that merely contains an allowed one fails
@@ -96,6 +131,7 @@ class PlaywrightDriver:
             self._page.goto(url)
         except Exception:
             pass  # a blocked or failed load shows as an off-list url
+        self._frame()
 
     def target_info(self):
         out = {}
@@ -113,12 +149,14 @@ class PlaywrightDriver:
         if loc.count() != 1:
             raise BlockedRequest("not exactly one button: " + label)
         loc.click()
+        self._frame()
 
     def type_into(self, field, value):
         loc = self._page.locator('input[name="%s"]' % field)
         if loc.count() != 1:
             raise BlockedRequest("not exactly one field: " + field)
         loc.fill(value)
+        self._frame()
 
     def screenshot(self):
         """Text stand-in for the shot: visible text only (typed
@@ -156,7 +194,14 @@ class PlaywrightDriver:
             return False
 
     def close(self):
-        self._ctx.close()
-        self._browser.close()
-        if self._own:
-            self._pw.stop()
+        try:
+            self._ctx.close()
+            self._browser.close()
+            if self._own:
+                self._pw.stop()
+        finally:
+            if self._live is not None:
+                try:
+                    self._live.end()
+                except Exception:
+                    pass

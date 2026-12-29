@@ -121,7 +121,8 @@ def off_now(task):
     """#626: deny text when the task card is known not to be in Now
     or Queued, else None (no #N, hand-off, unknown board: allow)."""
     m = re.match(r"#(\d+)", task)
-    if not m or task.endswith(HAND_TAIL):
+    if not m or task.endswith(HAND_TAIL) or \
+            load("record-claude-status.py").load_by() == "hand":
         return None
     who = owner(m.group(1))
     if who:
