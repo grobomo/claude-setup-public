@@ -463,6 +463,15 @@ How to read it:
 - Channel: journal (logger, user.err) and the master log
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### free-specced-manager-cards (clock job)
+- Does: hourly, hands open manager-label cards that have a Plan: line and no gsu, deploy or secret step to a worker (route-act relabel), at most 10 a run (#4110)
+- Starts: clock.timer, every 15 min, then the user clock tick (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
+- Watched by: clock.service OnFailure= (clock-failed.service logs a journal error)
+- Reports to: the master log (a job.failed line on failure); route-act writes the card change
+- Channel: journal (logger, user.err) and the master log
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### send-push-subs (clock job)
 - Does: hourly retry of the push-subs.json copy to the VPS (was send-push-subs.timer). A run with no change sends nothing (modules/deadman/send-push-subs). ...
 - Starts: clock.timer, every 15 min, then the root clock tick (every 4 tick(s))
