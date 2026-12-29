@@ -30,6 +30,7 @@ if [ -z "$jobs" ]; then
   m=$repo/modules
   ec=$HOME/.config/claude-setup
   {
+    printf 'sysadmin-scan\t%s\n' "$m/monitoring/sysadmin-scan/run-sysadmin-scan.sh"
     printf 'cloud-cert\t%s\n' "$m/security/cloud-cert/check-cloud-cert-expiry.sh"
     printf 'repo-fingerprints\t/usr/bin/python3 -I %s ${REPO_OWNER} ${REPO_BASELINE} --exclude %s --card %s\t%s\n' \
       "$m/monitoring/repo-fingerprints/check-repo-fingerprints.py" \
