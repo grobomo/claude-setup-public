@@ -16,9 +16,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 START = os.path.join(HERE, "..", "..", "modules", "runner", "start-planner-run")
 mod = SourceFileLoader("spr_short", START).load_module()
 
-A = [{"step": "S1", "title": "one", "files": ["tools/a"], "accept": "a",
+A = [{"step": "S1", "title": "one", "files": ["tools/a"], "problem": "p", "found": "f", "approach": "a", "accept": "a",
       "bleed": True}]
-B = [{"step": "S2", "title": "two", "files": ["tools/b"], "accept": "b",
+B = [{"step": "S2", "title": "two", "files": ["tools/b"], "problem": "p", "found": "f", "approach": "a", "accept": "b",
       "bleed": True}]
 P0 = [{"number": 1728, "state": "OPEN", "status": "Now",
        "labels": ["P0"], "title": "P0 pipeline"}]

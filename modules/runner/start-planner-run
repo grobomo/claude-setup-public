@@ -294,8 +294,39 @@ def item_lines(it, i):
         tag += f" (pin-of-{it['pin_of']})"
     return [f"{i}. {it['step']}: {t}{tag}" if it.get("step")
             else f"{i}. {t}{tag}",
+            "Problem: " + one_line(it["problem"]),
+            "Found: " + one_line(it["found"]),
+            "Approach: " + one_line(it["approach"])
+            ] + (["Unknowns: " + one_line(it["unknowns"])]
+                 if has_text(it.get("unknowns")) else []) + [
             "Files: " + ", ".join(it["files"]),
             "Acceptance: " + it["accept"]]
+
+
+REASONING = ("problem", "found", "approach")
+
+
+def has_text(v):
+    return bool(str(v or "").strip())
+
+
+def one_line(v):
+    return " ".join(str(v).split())
+
+
+def drop_unreasoned(items):
+    """#3828: a new card item must say the problem, what was found and
+    the approach (unknowns are optional); an item without one is
+    dropped with one log line. An adopt item is an existing card."""
+    keep = []
+    for it in items:
+        miss = [k for k in REASONING if not has_text(it.get(k))]
+        if it.get("adopt") or not miss:
+            keep.append(it)
+        else:
+            print(f"dropped {it.get('step') or it.get('title')}: "
+                  f"no {', '.join(miss)}")
+    return keep
 
 
 def quotes_of(reasons):
@@ -470,11 +501,11 @@ def quotes_how(reason):
 def render(items, p0, how=True):
     # #3369: the header claims "starved"; entry 1 of evidence_part()
     # is the kept file holding that line, so cite it here.
-    out = [f"Plan: no p0-of-{p0} card is startable (evidence 1)."
-           " Draft cards:"]
-    # #3602: say what the numbered items are; #3627: unless refused
-    out += [how_line()] if how else []
-    out += [""]
+    # #3828: no claim header and no How-to-read line (p0 and how are
+    # kept so callers need no change): each item carries its own reasoning.
+    # The bare "Plan:" line stays: plan_comment(), route-cards-to-workers
+    # (adopt, #3349) and the Plan-comment readers find a plan by it.
+    out = ["Plan:", ""]
     for i, it in enumerate(items, 1):
         out += item_lines(it, i) + [""]
     return "\n".join(out).rstrip() + "\n"
@@ -979,7 +1010,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                         + "\n")
     log = run(env("PLANNER_MAIN_LOG_CMD",
                   f"git -C {REPO} log origin/main --format=%s -n 2000")).splitlines()
-    items = pick(items, cards, log)
+    items = drop_unreasoned(pick(items, cards, log))
     seen = set(last_posted_keys(state_dir))  # #3507: not twice in a row
     items = [it for it in items
              if str(it.get("step") or it.get("title")) not in seen]
@@ -996,9 +1027,24 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     if not dry:
         text += evidence_part(starved_line, text, feed)
     if has_private_data(text):
-        res.update(result="pii", why=res["why"] + "scanner hit; not posted")
-        print("pii: scanner hit, nothing posted")
-        return 0
+        # #3963: scan per item; drop only the items whose lines hit
+        hit = [i for i, it in enumerate(items)
+               if has_private_data(render([it], p0))]
+        keep = [it for i, it in enumerate(items) if i not in hit]
+        if hit and keep:
+            text = render(keep, p0)
+            if not dry:
+                text += evidence_part(starved_line, text, feed)
+        if not hit or not keep or has_private_data(text):
+            res.update(result="pii", why=res["why"] + "scanner hit; not posted")
+            print("pii: scanner hit, nothing posted")
+            return 0
+        drop = [res["keys"][i] for i in hit]
+        items = keep
+        res["keys"] = [k for i, k in enumerate(res["keys"]) if i not in hit]
+        res["adopted"] = [it["adopt"] for it in items if it.get("adopt")]
+        res["why"] += "dropped pii " + ", ".join(map(str, drop)) + "; "
+        print(f"scanner hit item(s) {drop}; posting the other {len(items)}")
     if dry:
         print(f"[{SPEAKER}] {text}", end="")
         return 0

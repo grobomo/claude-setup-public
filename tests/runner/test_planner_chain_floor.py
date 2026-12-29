@@ -19,9 +19,9 @@ START = os.path.join(REPO, "modules", "runner", "start-planner-run")
 mod = SourceFileLoader("spr_floor", START).load_module()
 
 ITEMS = [{"step": "B20", "title": "long-term fix", "files": ["tools/a"],
-          "accept": "a", "bleed": True}]
+          "problem": "p", "found": "f", "approach": "a", "accept": "a", "bleed": True}]
 ITEMS2 = [{"step": "B30", "title": "thirty", "files": ["tools/g"],
-           "accept": "g", "bleed": True}]
+           "problem": "p", "found": "f", "approach": "a", "accept": "g", "bleed": True}]
 CARDS = [{"number": 1728, "state": "OPEN", "status": "Now",
           "labels": ["P0"], "title": "P0 pipeline"}]
 # left = budget - 0 (frozen clock) - this

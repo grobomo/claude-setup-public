@@ -204,14 +204,31 @@ check-customer-inventory <inventory>
 ansible-playbook -i <inventory> \
   site.yml --check --diff
 ansible-playbook -i <inventory> \
-  site.yml
+  site.yml | tee <dir>/recap.txt
 ```
 
 Needs the user and manager: the SSH key that step 8 added, and the private inventory (`<inventory>`, in the private repo; never on this page). Run `check-customer-inventory` first (`modules/vps-builder/check-customer-inventory`): it refuses a customer inventory with fleet-only settings (`vps_remote_workers`, `vps_worker_ctl_pubkey_file`, `vps_claude_ro_pubkey_file`, `vps_heartbeat_repo`, or a host in `log_senders` or `log_receivers`); exit 2 names each host and setting, so fix the inventory and rerun. Then run the `--check --diff` line and read it.
-Check: `customer inventory ok N hosts`; the dry run changes nothing and lists what would change; the real run ends with `failed=0` in the recap.
+Check: `customer inventory ok N hosts`; the dry run changes nothing and lists what would change; the real run ends with `failed=0` in the recap. The `tee` keeps that recap in `<dir>/recap.txt`, the file step 14 reads with `--recap`; keep it until step 14 has run.
 Undo: the customer rebuilds the server at the provider (a fresh image); then redo from step 8.
 
-### 14. Prune old session dirs
+### 14. Check that the run is done
+
+Run from `modules/console-runner`.
+
+```
+python3 -I check_run_done.py \
+  --survey <survey-session> \
+  --change <change-session> \
+  --recap <dir>/recap.txt \
+  --credential <tmpfs-dir>/cred \
+  --received <dir>/received.log
+```
+
+Needs the user and manager: root reads the session dirs (the runner makes them mode 0700). It only reads. `<survey-session>` and `<change-session>` are the session dirs of steps 5 and 8; `--recap` is the file step 13 wrote with `tee`; `--credential` is the path step 3 took and step 12 deleted; `--received` is the copy step 10 fetched.
+Check: exit 0 and five lines, `ok survey`, `ok change`, `ok recap`, `ok credential`, `ok log copy`. Exit 1 prints `FAIL PART: why` for each part that is not done: fix that part (the step it names) and run this step again; exit 2 is a missing flag.
+Undo: read only; nothing to undo.
+
+### 15. Prune old session dirs
 
 ```
 start-console-session.sh prune \
@@ -225,7 +242,7 @@ Check: the dry run names the session dirs older than `retention_days`; after the
 Undo: none for a removed dir; the dry run is how you check first.
 Daily: the clock job [console-runner-prune](../../modules/clock/jobs.d/console-runner-prune) (`modules/clock/jobs.d/console-runner-prune`) runs this prune once a day for each installed profile, so run the lines above only to check by hand.
 
-### 15. Stop a running session
+### 16. Stop a running session
 
 ```
 start-console-session.sh stop

@@ -136,7 +136,16 @@ if inst "$T/dry" --dry-run && grep -q "export_session.py" "$T/out"
 then ok "dry-run text names export_session.py (#3686)"
 else bad "dry-run text names export_session.py (#3686)"; fi
 
-for n in export_session.py survey_summary.py change_summary.py credential_intake.py start-console-session.sh run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
+# check_run_done.py in the installed copy (#3832, pin of #1199).
+if [ -f "$L/check_run_done.py" ] && [ "$(stat -c %a "$L/check_run_done.py")" = 644 ] &&
+  [ "$(sha256sum < "$L/check_run_done.py")" = "$(sha256sum < "$D/check_run_done.py")" ]
+then ok "install copies check_run_done.py 0644, same sha256 (#3832)"
+else bad "install copies check_run_done.py 0644, same sha256 (#3832)"; fi
+if inst "$T/dry" --dry-run && grep -q "check_run_done.py" "$T/out"
+then ok "dry-run text names check_run_done.py (#3832)"
+else bad "dry-run text names check_run_done.py (#3832)"; fi
+
+for n in check_run_done.py export_session.py survey_summary.py change_summary.py credential_intake.py start-console-session.sh run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
   mkdir -p "$T/s_$n"; rm -rf "$T/s_$n"; mkdir -p "$T/s_$n/usr/local/lib/console-runner/$(dirname "$n")"
   ln -s "$T/victim" "$T/s_$n/usr/local/lib/console-runner/$n"
   if ! inst "$T/s_$n" && grep -q "refusing symlink" "$T/err" &&

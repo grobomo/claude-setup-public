@@ -44,4 +44,15 @@ sed -n 's/^Version: \(v[^ ]*\).*/\1/p' wiki/legal/terms-and-risks.md >"$T/v"
 F="$T/def" LN="I accept terms $(cat "$T/v")" rec; rc=$?
 [ $rc = 0 ] && grep -q "\"version\": \"$(cat "$T/v")\"" "$T/def" \
   && ok "7 default page is wiki/legal/terms-and-risks.md" || bad "7 default page"
+# #3948: an existing log with group/other bits is refused, bytes unchanged
+for m in 644 640 604; do
+  P="$T/m$m";
+  printf 'x\n' >"$P"; chmod $m "$P"; b=$(sha256sum <"$P")
+  F="$P" rec; rc=$?
+  [ $rc = 2 ] && grep -q "mode is 0$m" "$T/out" && [ "$b" = "$(sha256sum <"$P")" ] \
+    && ok "8 existing log mode $m refused, bytes unchanged" || bad "8 mode $m"
+done
+P="$T/m600"; : >"$P"; chmod 600 "$P"
+F="$P" rec; rc=$?
+[ $rc = 0 ] && [ "$(wc -l <"$P")" = 1 ] && ok "9 existing 0600 log records" || bad "9 0600"
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

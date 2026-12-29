@@ -26,8 +26,7 @@ manager, per duty number of that plan: 1 refused PRs, 2 protected PRs,
 Queued cards. Read-only sources: the secretary db, the flag log and
 `board cards-json` (all already used by other timers). A source that
 fails shows "unknown", never stops the alert. When ALERT-claude-work
-exists the first line says so; the owner is @mentioned in the opening
-body and once more when the cap shows up later.
+exists the first line says so; the body never @mentions anyone (#3922).
 Env: HEARTBEAT_REPO (OWNER/REPO, from heartbeat.env), GH (gh),
 CLAUDE_LOCK, STATE_DIR, DOWN_MAX_MIN, PAUSE_MINS, NOTIFY_LOGIN
 (default: the repo owner; @mentioned + assigned for a phone push),
@@ -62,18 +61,16 @@ def api(path, *args):
 
 
 def live():
-    """True while another process holds the lock (watchdog's test)."""
+    """True while a manager runs: lock held, or a lockless claude of my
+    user (same test as the watchdog: manager-running, #3922)."""
+    helper = os.path.join(HERE, "..", "..", "claude", "continuous-work", "manager-running")
+    env = dict(os.environ, CLAUDE_LOCK=LOCK)
     try:
-        fd = os.open(LOCK, os.O_RDONLY)
-    except FileNotFoundError:
-        return False  # never created: no Claude ever took it
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return False  # we got it, so nobody holds it
-    except BlockingIOError:
-        return True
-    finally:
-        os.close(fd)  # also releases our lock at once
+        out = subprocess.run([helper], env=env, capture_output=True, text=True,
+                             timeout=30).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(out) and out[0] in ("lock", "lockless")
 
 
 def boot_time():
@@ -264,7 +261,6 @@ def alert_body(mins, backoff, mention, now):
             "Look at the session (`w`) and the watchdog log "
             "(claude-work.log). This issue closes itself when the session "
             "is back. (Sent by check-manager-session on the server.)"
-            + (f" cc @{WHO}" if mention and WHO else "")
             + "\n\n" + gather(now) + "\n\nThe server edits this text hourly.")
 
 

@@ -54,7 +54,7 @@ import sys
 from importlib.machinery import SourceFileLoader
 m = SourceFileLoader("spr", sys.argv[1]).load_module()
 print(sys.argv[2] + " " + m.render([{"adopt": 20, "step": "Step two"},
-      {"step": "S", "title": "t", "files": ["f"], "accept": "a"}], 9))
+      {"step": "S", "title": "t", "files": ["f"], "accept": "a", "problem": "p", "found": "f", "approach": "ap"}], 9))
 PY
   printf 'Card #9: t\n\n[comment by u]\n%s' "$(cat "$T/rp.txt")" >"$T/card.txt"; }
 reset; rplan "[L4 planner]"; tick

@@ -28,6 +28,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from atomic_write import write_atomic  # noqa: E402
+import ci_state  # noqa: E402  #3942: shared CI-state reader
 
 
 def board_repo():
@@ -149,7 +150,7 @@ def gather(now):
             prs.append((p["number"], p["title"]))
     for p in json.loads(run(gh + ["pr", "list", "--state", "open", "--limit", "50",
                                   "--json", "number,title,statusCheckRollup"]) or "[]"):
-        if any(x.get("conclusion") == "FAILURE" for x in p.get("statusCheckRollup") or []):
+        if any(x.get("conclusion") == "FAILURE" for x in ci_state.runs(p)):
             red.append((p["number"], p["title"]))
     return cards, closed, prs, red
 

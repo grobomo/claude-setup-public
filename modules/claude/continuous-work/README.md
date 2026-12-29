@@ -44,6 +44,7 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
 ## Autostart and watchdog
 
 `claude-work.timer` (1 min after boot, then every 5 min) runs `start-claude-work.sh`:
+- `manager-running` (#3922): prints `lock`, `lockless PID` or `none` (same-user `claude`, not `daemon`, not `-p`/`--print`). The watchdog and the alarm `check-manager-session.py` both call it; the alarm issue no longer cc's the owner.
 - a Claude holds the lock (`modules/claude/lock/cl`): nothing happens; a running Claude is never touched;
 - lock free: starts `cl --continue` in tmux session `work` with a short "read the facts and
   handoff" prompt;

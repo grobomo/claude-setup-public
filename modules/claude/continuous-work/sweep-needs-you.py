@@ -48,6 +48,11 @@ Answer now (#1442): `--card N` runs the same check on one card at once
 reply without an ask marker, so the card leaves "Needs decision" in
 seconds. The 2-sighting rule stays for asks the outbox posts late.
 
+Rate limit (#3959): a read GitHub refused for its rate limit (error
+text has "rate limit", primary or secondary) is a skip, not a failure:
+print one "SKIP sweep-needs-you: rate limited: ..." line, write no row,
+move no card, exit 0. Any other read error (HTTP 502 ...) exits 1.
+
 Usage: sweep-needs-you.py [--dry-run | --list-strays | --card N]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
@@ -57,6 +62,7 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 
@@ -73,6 +79,7 @@ SECRETARY = os.path.join(HERE, "..", "..", "..", "tools", "secretary")
 NO_PENDING_SAY = ("No pending approval found (no steps, no waiting run, "
                   "no open ask); back to Queued")
 BOARD = os.path.join(HERE, "..", "..", "..", "tools", "board")
+RATE_LIMIT = re.compile(r"rate limit", re.I)
 GSU = re.compile(r"\bgsu\b", re.I)
 # #3264: max age of STATE/reception-board.txt before the sweep stops
 # moving cards. None = 2 * app.BOARD_MAX_AGE.
@@ -138,6 +145,29 @@ def needs_you(app):
     return out
 
 
+def open_reminders(app):
+    """Set of card numbers with an open secretary reminder for the board
+    repo (#3916): an items row of kind reminder, status waiting, repo
+    app.REPO. The DB is SECRETARY_DB (default as tools/secretary), read
+    only. A missing DB means none. Any other read error raises
+    RuntimeError: then nothing is moved."""
+    db = os.environ.get("SECRETARY_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/secretary.db")
+    if not os.path.exists(db):
+        return set()
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = c.execute("SELECT issue FROM items WHERE kind='reminder'"
+                             " AND status='waiting' AND repo=?",
+                             (app.REPO,)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error as e:
+        raise RuntimeError(f"secretary DB: {e}")
+    return {int(r[0]) for r in rows if r[0] is not None}
+
+
 def waiting_no_ask(app, issues, st):
     """{N: "Queued" or "Verify"} for open cards in "Waiting on user"
     with no open ask: Verify when an ok|problem test prompt is open.
@@ -146,12 +176,18 @@ def waiting_no_ask(app, issues, st):
     one unseen. The body counts as Claude's oldest message on a
     by-claude card, as in open_asks."""
     out = {}
+    held = None
     for i in issues:
         n = i["number"]
         if "pull_request" in i or app.norm_status(st.get(n, "")) != WAITING:
             continue
         bs = thread_bodies(app, i)
         if app.ask_kind(bs):
+            continue
+        if held is None:  # #3916: read once, only if a card needs it
+            held = open_reminders(app)
+        if n in held:  # waiting for the reminder: stays in Waiting on user
+            print(f"sweep-needs-you: #{n} stays Waiting (open reminder)")
             continue
         out[n] = "Verify" if test_prompt_open(app, bs) else "Queued"
     return out
@@ -506,6 +542,9 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
             print(f"sweep-needs-you: strays not checked: {e}", file=sys.stderr)
         cards = needs_you(app)
     except (RuntimeError, OSError, ValueError) as e:
+        if RATE_LIMIT.search(str(e)):  # #3959: a skip, not a failure
+            print(f"SKIP sweep-needs-you: rate limited: {e}")
+            return 0
         print(f"sweep-needs-you: cannot read the board: {e}", file=sys.stderr)
         return 1
     keep = {k: state[k] for k in ("noask", "nopend", "stray") if k in state}

@@ -54,7 +54,40 @@ def connect(page_fn, tries=30):
     return page_fn()
 
 
-def shoot(page, base, out, settle, flow_wait=5.0):
+# #3929: live frames for the live view (modules/browsing/
+# live_session.py). Every helper swallows its own errors: a live
+# view problem must never change the check result.
+def _live_start():
+    try:
+        import importlib.util
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "..", "..", "..", "browsing", "live_session.py")
+        spec = importlib.util.spec_from_file_location("live_session", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.start(os.environ.get("LIVE_AGENT", "health-check"),
+                         os.environ.get("LIVE_CARD", "app-pages"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _live_frame(sess, jpeg):
+    try:
+        if sess is not None:
+            sess.write_frame(jpeg)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _live_end(sess):
+    try:
+        if sess is not None:
+            sess.end()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def shoot(page, base, out, settle, flow_wait=5.0, live=None):
     page.call("Emulation.setDeviceMetricsOverride", width=390,
               height=844, deviceScaleFactor=1, mobile=True)
     for name, path in PAGES.items():
@@ -71,6 +104,11 @@ def shoot(page, base, out, settle, flow_wait=5.0):
         data = page.call("Page.captureScreenshot")["data"]
         with open(os.path.join(out, name + ".png"), "wb") as f:
             f.write(base64.b64decode(data))
+        try:
+            _live_frame(live, base64.b64decode(page.call(
+                "Page.captureScreenshot", format="jpeg")["data"]))
+        except Exception:  # noqa: BLE001
+            pass
     return len(PAGES)
 
 
@@ -88,6 +126,7 @@ def main(argv, page_fn=None, start=start_chrome):
     base, out = argv[1].rstrip("/"), argv[2]
     settle = float(os.environ.get("SETTLE", "1.5"))
     proc = None
+    live = _live_start()
     # Chromium profile dir: removed in finally (#1142; it leaked
     # one dir in /tmp per run before).
     profile = tempfile.mkdtemp(prefix="chrome-")
@@ -96,12 +135,13 @@ def main(argv, page_fn=None, start=start_chrome):
             page_fn = load_control().Page
         proc = start(profile)
         n = shoot(connect(page_fn), base, out, settle,
-                 float(os.environ.get("FLOW_WAIT", "5")))
+                 float(os.environ.get("FLOW_WAIT", "5")), live)
     except Exception as e:  # noqa: BLE001 -- one line for the card
         msg = (str(e).splitlines() or [type(e).__name__])[0]
         print("screenshot failed: %s" % msg[:120])
         return 2
     finally:
+        _live_end(live)
         if proc is not None:
             proc.terminate()
             try:

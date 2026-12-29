@@ -44,7 +44,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   nothing written) when any path it writes, or a parent, is a
   symlink. It also copies `run_survey.py` (#3454), `fake_console.py`,
   `pw_driver.py`, `log_sender.py` (#3475), `survey_summary.py`, `change_summary.py`,
-  `credential_intake.py`, `export_session.py` (#3686) (0644), `start-console-session.sh` (0755, #3592), `providers/`, `render-consent` and the consent profiles, so the
+  `credential_intake.py`, `export_session.py` (#3686), `check_run_done.py` (#3832) (0644), `start-console-session.sh` (0755, #3592), `providers/`, `render-consent` and the consent profiles, so the
   installed copy can run a survey (#3465).
 - `uninstall-console-runner.sh` (#3531): root uninstall, the undo of
   `install-console-runner.sh`. Removes `/var/lib/console-runner`,
@@ -95,6 +95,11 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   several sessions (each chain restarts at seq 1): the check starts at
   the first received line equal to the session's first line and stops
   at the next seq-1 line; no such first line names seq 1 (#3559). Test: `bash tests/test_console_log_check.sh`.
+- `check_run_done.py` (#3832): the exit check of an assisted run (phase 2.4 of
+  #1199). `python3 -I check_run_done.py --survey DIR --change DIR --recap FILE
+  --credential PATH --received FILE` prints one line per part (survey, change,
+  recap, credential, log copy), `ok PART: ...` or `FAIL PART: why`; exit 0 only
+  when all are ok, else 1. Reads only. Test: `bash tests/test_console_run_done.sh`.
 
 Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`) and `test_uninstall_console_runner.sh`. Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
 stand-in for Playwright and always runs. Part B runs the same checks

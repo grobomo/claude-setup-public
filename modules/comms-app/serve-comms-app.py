@@ -233,8 +233,29 @@ def local_stamp(v):
         return v
 
 
+def context_block(ctx, text):
+    """#3912: the case summary the Chat about this button shares comes
+    as a context block, not as the user's words. Returns the turn text."""
+    if not isinstance(ctx, dict):
+        return text
+    case = ctx.get("case")
+    if isinstance(case, str) and case.isascii() and case.isdigit():
+        case = int(case)  # #3923: the JS may pass "12" as text
+    if not isinstance(case, int) or isinstance(case, bool):
+        return text
+    body = str(ctx.get("text", ""))[:1800]
+    q = text or "(no question yet: ask what they want to know)"
+    return (f"[context block: summary of case #{case}, shared by the "
+            f"Chat about this button; the user did not type it]\n{body}\n"
+            f"[end context block]\nUser question: {q}")
+
+
 RECEPTION_PROMPT = (
-    "You are the receptionist for the user's claude-setup project. The user "
+    "You are the receptionist for the user's claude-setup project. If a turn "
+    "holds a context block (a case summary shared by a button) and no "
+    "question, reply only: What do you want to know about case #N? (N = "
+    "its case number). "
+    "The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
@@ -1851,6 +1872,7 @@ def updates(sid):
         if not e:
             return []
         last, new = e["last"], []
+        before = json.dumps(e, sort_keys=True)  # #3900: silent changes are saved too
         try:
             db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
             for i in e["items"]:
@@ -1860,19 +1882,13 @@ def updates(sid):
                     continue
                 last[f"item:{i}"] = r[0]
                 note = (r[1] or "").strip()
-                if r[0] == "given":
-                    # #80: say WHAT it works on, not "it"
-                    new.append((r[3], "The secretary is working on: "
-                                + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200]))
-                elif r[0] == "done":
-                    new.append((r[4], "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
-                elif r[0] == "deferred":
-                    # #3574: say where it went; a dl- key = the planner files it
-                    if re.search(r"\bdl-[0-9a-f]{8}\b", note):
-                        msg = "Handed to the planner, which files the card: " + note[:RELAY_MAX]
-                    else:
-                        msg = "The secretary noted it" + (": " + note[:RELAY_MAX] if note else ".")
-                    new.append((r[4], msg))
+                # #3900: only answers and major updates reach the chat; no
+                # "working on", "handled it" or "noted it" lines
+                if r[0] == "done" and note:
+                    new.append((r[4], "Claude: " + note[:RELAY_MAX]))
+                elif r[0] == "deferred" and re.search(r"\bdl-[0-9a-f]{8}\b", note):
+                    # #3574: a dl- key = the planner files it
+                    new.append((r[4], "Handed to the planner, which files the card: " + note[:RELAY_MAX]))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
@@ -1893,8 +1909,7 @@ def updates(sid):
         seen = None  # no real time: "seen HH:MM" at poll time
         for n in e["issues"]:
             if n in cols and last.get(f"board:{n}") != cols[n]:
-                last[f"board:{n}"] = cols[n]
-                new.append((seen, f"#{n} is in: {cols[n]}"))
+                last[f"board:{n}"] = cols[n]  # #3900: a column move is not relayed
             elif cols and n not in cols and last.get(f"board:{n}") not in (None, "-"):
                 # the snapshot keeps only active columns (#96); {} = no file: say nothing
                 last[f"board:{n}"] = "-"
@@ -1908,6 +1923,7 @@ def updates(sid):
             # updates between the chat turns where they happened
             e["events"] += [{"at": when(iso) if iso else "seen " + time.strftime("%H:%M %Z"),
                              "ts": iso_ts(iso) or now, "text": t} for iso, t in new]
+        if json.dumps(e, sort_keys=True) != before:
             watch_save(w)
         return e["events"]
 
@@ -2058,7 +2074,7 @@ AUDIT_PAGE = 50
 ACTION_WORDS = {
     "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
     "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
-    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note",
+    "feedread": "Read an update", "wiki-comment": "Commented on a wiki page", "pin": "Pinned", "unpin": "Unpinned", "chat-note": "Saved a chat note", "chat-note-ack": "Read an answered chat note",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link", "case-summary": "Summarized a case", "chat-cancel": "Stopped a chat answer",
     "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
@@ -5481,7 +5497,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:20;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
-#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
+#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
@@ -6222,8 +6238,8 @@ if(cbx){cbx.checked=!tab.hidden;cbx.onchange=function(){tab.hidden=!this.checked
 var bdg=mk("span","chatbadge"),usid="";bdg.hidden=true;tab.appendChild(bdg);
 function unread(){fetch("api/chat-unread").then(function(r){return r.json()}).then(function(d){usid=d.sid||"";bdg.textContent=d.n>9?"9+":d.n;bdg.hidden=!d.n;tab.title=d.n?"Chat ("+d.n+" unread)":"Chat"}).catch(function(){})}
 unread();setInterval(function(){if(!document.hidden)unread()},30000);document.addEventListener("visibilitychange",function(){if(!document.hidden)unread()});
-// #1728 dl-50198f06: "Chat about this" opens the panel with text in the question box
-window.chatAbout=function(t){chat();function put(){var d=fr.contentDocument,x=d&&d.getElementById("q");if(!x)return false;x.value=t;x.focus();return true}if(!put())fr.addEventListener("load",put,{once:true})};
+// #3912: "Chat about this" sends the summary as a context block; the question box stays empty
+window.chatAbout=function(n,t){chat();function put(){var w=fr.contentWindow;if(!w||!w.ctxsend)return false;w.ctxsend(n,t);return true}if(!put())fr.addEventListener("load",put,{once:true})};
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
@@ -6520,7 +6536,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
-<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p></div></div>
+<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p></div></div>
 <div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
@@ -6535,7 +6551,8 @@ function $(i){return document.getElementById(i)}
 function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");n.textContent="";
  if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
  n.hidden=!j.notes.length;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
-  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");$("ndet").hidden=false};n.appendChild(b)})}).catch(function(){})}
+  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
+   if(!na.hidden)fetch("api/chat/notes/ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id,token:T})}).catch(function(){})};n.appendChild(b)})}).catch(function(){})}
 (function(){var d=$("ndet"),y0=null;function cl(){d.hidden=true}$("ndx").onclick=cl;d.addEventListener("click",function(e){if(e.target===d)cl()});
  d.addEventListener("touchstart",function(e){y0=e.touches[0].clientY});d.addEventListener("touchend",function(e){if(y0!==null&&e.changedTouches[0].clientY-y0>60)cl();y0=null})})();
 notesLoad();setInterval(notesLoad,15000);
@@ -6582,6 +6599,11 @@ function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P
  qbusy(false);if(d.cancelled){ub.remove();$("q").value=d.text||q;PICS=P;DOCS=D;showpics();$("msg").textContent="stopped: question kept";return}
  if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
  else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();qbusy(false);$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+// #3912: "Chat about this": the summary is a context block, the box stays empty
+function ctxsend(n,t){if($("qsend").disabled)return;var b=add("context","Case #"+n+" summary (shared by the Chat about this button, not typed by you)\n"+t);b.id="ctxblock";qbusy(true);$("msg").textContent="thinking...";
+ fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:Number(n),text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
+  if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){qbusy(false);$("msg").textContent="not sent (app restarting?)"})}
+window.ctxsend=ctxsend;
 $("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
@@ -6698,8 +6720,8 @@ CSS += "#mdview{position:fixed;top:calc(.4em + env(safe-area-inset-top));left:.4
 # At the end, inside each IIFE: the page's own start stays first.
 # #1728 dl-50198f06 (card #3568): Summarize in the case header. Four
 # ranges; the server reads comments, commits and changed files
-# (case_summary.py). Below the summary, "Chat about this" opens the
-# chat panel with it in the question box. SUMMARIZE_LINKS=0: no button.
+# (case_summary.py). Below the summary, "Chat about this" sends it to the
+# chat as a context block (#3912). SUMMARIZE_LINKS=0: no button.
 SUM_JS = r"""var SUMR=[["all","All time"],["today","Today"],["week","Last week"],["last","Since last summary"]];
 function sumclear(){var o=$("sumout");if(o)o.textContent=""}
 (function(){var b=$("sumb");if(!b)return;b.hidden=document.body.dataset.sum!="1";
@@ -6713,8 +6735,7 @@ function casesum(n,rg,lbl){var o=$("sumout"),bx=el("div","lookup","Summarizing "
   if(!r.ok){bx.textContent="No summary: "+(d.error||r.status);return}
   bx.textContent="Summary ("+lbl.toLowerCase()+")"+(d.warn?"\n"+d.warn:"")+"\n"+d.answer;
   var c=el("button","lkagain","Chat about this");c.id="sumchat";
-  c.onclick=function(){var t="Summary of #"+n+" ("+lbl.toLowerCase()+"):\n"+String(d.answer).slice(0,1700)+"\n\nWhat do you want to know about this?";
-   if(window.chatAbout)window.chatAbout(t)};bx.appendChild(c)})})
+  c.onclick=function(){if(window.chatAbout)window.chatAbout(n,"("+lbl.toLowerCase()+")\n"+String(d.answer).slice(0,1700))};bx.appendChild(c)})})
  .catch(function(e){if(cur==n)bx.textContent="No summary: "+(typeof e=="string"?e:"offline")})}
 """
 CSS += "#sumout{max-height:40vh;overflow:auto}#sumb{min-height:44px;font:inherit}.smenu{display:flex;flex-wrap:wrap;gap:.3em}.smenu button{min-height:44px;font:inherit}"
@@ -6919,11 +6940,12 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
             if p == "/api/chat/notes":  # #3733: open notes; a broken chain is a loud 500
                 try:
-                    ns = notes_chain.open_notes(STATE)
+                    ns = notes_chain.notes(STATE)
                 except notes_chain.NotesError as e:
                     return self.out(500, json.dumps({"error": str(e)}))
-                return self.out(200, json.dumps({"notes": [
-                    {"id": n["id"], "ask": n["ask"], "waits": n["waits"], "last": n["last"]} for n in ns]}))
+                return self.out(200, json.dumps({"notes": [  # #3900: status, answer, case, follows
+                    {k: n[k] for k in ("id", "ask", "waits", "last", "status", "answer",
+                                       "answered_at", "case", "follows")} for n in ns]}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
@@ -7015,7 +7037,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.login_post()
             if not self.gate(self.path):
                 return
-        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes",
+        if self.path not in ("/api/reply", "/api/wiki-comment", "/api/react", "/api/new", "/api/sketch", "/api/chat", "/api/chat/cancel", "/api/chat/notes", "/api/chat/notes/ack",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
@@ -7100,6 +7122,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(500, json.dumps({"error": str(e)}))
             self.audit("chat-note")
             return self.out(200, json.dumps({"ok": True, "id": nid}))
+        if self.path == "/api/chat/notes/ack":  # #3930: the user opened an answered note
+            try:
+                nid = int(d.get("id", 0))
+                n = {x["id"]: x for x in notes_chain.notes(STATE)}.get(nid)
+                if not n or n["status"] != "answered":
+                    return self.out(404, '{"error":"no answered note with that id"}')
+                notes_chain.ack(STATE, nid)
+            except (TypeError, ValueError):
+                return self.out(400, '{"error":"bad id"}')
+            except notes_chain.NotesError as e:
+                return self.out(500, json.dumps({"error": str(e)}))
+            self.audit("chat-note-ack")
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/chat/cancel":  # #3728: the Stop x
             if not chat_cancel():
                 return self.out(409, '{"error":"nothing running"}')
@@ -7109,6 +7144,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')
             text = str(d.get("text", "")).strip()[:2000]
+            text = context_block(d.get("context"), text)  # #3912
             b64s = d.get("pngs") or []
             if not isinstance(b64s, list) or len(b64s) > PICS_MAX:
                 return self.out(400, '{"error":"max %d pictures"}' % PICS_MAX)

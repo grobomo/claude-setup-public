@@ -31,6 +31,13 @@ Sources, each one replaceable command (env, run without a shell):
             together, #3381): the row keeps its count only. The word of that
             newest "Failed with result WORD" line is added as
             "; result: WORD" (#3541).
+  unitfail  PLANNER_FEED_UNITFAIL_CMD  prints a unit's newest failed
+            run (unit name last argument), used when the unitlog
+            window has no "Failed with result" line, e.g. only newer
+            runs (#3958). Default: read-newest-failed-unit-run. Same
+            time budget; no output or a failure: as before. systemd
+            "Finished" and "Deactivated successfully" lines are never
+            the last: text.
             No "Failed with result" line in the window: the reason is
             the msg of the newest level 2+ job.failed line of the unit's
             subject in MASTER_LOG_DIR master.jsonl(.1) (#3597); subject:
@@ -66,6 +73,10 @@ Sources, each one replaceable command (env, run without a shell):
             2+ posted rows stays out and gives one row
             "feed-dropped KEY: posted 2x, no card"; rows with
             another result, bad lines or no file leave it in.
+            Each such key also makes one secretary add-local call
+            (SECRETARY, default ~/claude-setup/tools/secretary) with the
+            key and the full delegate text, once per key (STATE_DIR/
+            dropped-told.txt) (FD-tell, #3947).
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
 Planner unit (#3364): every command runs with cwd = this repo (gh needs
@@ -113,6 +124,8 @@ DEFAULTS = {
     # of the window (#3455; -n 50 lost it after 50 lines).
     "UNITLOG": "journalctl --user --since -24h -o cat --no-pager"
                " -n 500 -u",
+    "UNITFAIL": os.path.join(REPO, "modules/runner/"
+                              "read-newest-failed-unit-run"),
     "PAIN": os.path.join(REPO, "tools/run-pain-detectors"),
     "CASES": "",
     "CI": "gh run list --branch main --limit 50"
@@ -183,6 +196,7 @@ STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 
 
 CARD_TITLES = []       # every title src_cards saw, any state (#3581)
+DROPPED_TEXT = {}      # key -> full delegate text of a feed-dropped key (#3947)
 CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
 WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+(\S+)[ \t]*$",
                     re.I | re.M)
@@ -284,10 +298,31 @@ def last_error(unit, until):
     # are not its failure (#3429). No such line: read it all.
     ends = [i for i, ln in enumerate(lines) if "Failed with result" in ln]
     word = None
+    if not ends:
+        # The window holds only newer runs: read the newest failed
+        # run itself (#3958), inside the same budget.
+        cap = min(UNITLOG_S, until - time.monotonic())
+        try:
+            got = run("UNITFAIL", cap, [unit]).splitlines() if cap >= 1 \
+                else []
+        except Exception:
+            got = []
+        got = [ARGV_RE.sub("Command", ln.strip()) for ln in got
+               if ln.strip()]
+        got_ends = [i for i, ln in enumerate(got)
+                    if "Failed with result" in ln]
+        if got_ends:
+            lines, ends = got, got_ends
     if ends:
         m = re.search(r"Failed with result '?([\w-]+)", lines[ends[-1]])
         word = m.group(1) if m else None
         lines = lines[(ends[-2] + 1 if len(ends) > 1 else 0):ends[-1]]
+        # Only the failed run itself: from its newest "Starting" line
+        # on, so a good run before it is never quoted (#3966).
+        starts = [i for i, ln in enumerate(lines)
+                  if ln.startswith("Starting ")]
+        if starts:
+            lines = lines[starts[-1]:]
     else:
         # No failed run in the window: the master log has the job's
         # own reason (#3597); else read the lines as before.
@@ -297,7 +332,8 @@ def last_error(unit, until):
     # -p err keeps only systemd's generic lines, so read it all and
     # skip systemd's own (#3400); a lone "Failed to start" still counts.
     noise = ("Failed with result", "Main process exited", "Starting ",
-             "Started ", "Consumed ", "would raise ")
+             "Started ", "Consumed ", "would raise ", "Finished ",
+             "Deactivated successfully")
     # Quoted ">" lines and "filled NAME" info lines are not the
     # failure (#3502).
     own = [ln for ln in lines if not any(n in ln for n in noise)
@@ -311,7 +347,8 @@ def last_error(unit, until):
     for pick in (bad, job, own):
         if pick:
             return ARGV_RE.sub("Command", pick[-1])[:200], word
-    return None, word
+    # A failed run with no line of its own: the master log's reason.
+    return (master_log_reason(unit) if ends else None), word
 
 
 def src_units(_):
@@ -491,6 +528,7 @@ def src_delegate(state):
     for k, r in out.items():
         n, t = posted.get(k, (0, 0))
         if n >= 2:
+            DROPPED_TEXT[k] = r["fact"]
             res.append(row("feed-dropped-" + k, "feed-dropped",
                            "feed-dropped %s: posted %dx, no card" % (k, n),
                            "planner-ticks.jsonl"))
@@ -549,6 +587,45 @@ def collect(state, now):
                           or named(dkey(r), subjects)))]
 
 
+def tell_dropped(state, rows):
+    """FD-tell (#3947): one secretary add-local per newly dropped key.
+    SECRETARY (default ~/claude-setup/tools/secretary) is called as
+    add-local alert TITLE BODY; the key goes in STATE_DIR/dropped-told.txt
+    only after the call worked, so a failure is retried next run."""
+    path = os.path.join(state, "dropped-told.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            told = set(f.read().split())
+    except OSError:
+        told = set()
+    sec = os.environ.get("SECRETARY") or os.path.expanduser(
+        "~/claude-setup/tools/secretary")
+    for r in rows:
+        if r["kind"] != "feed-dropped":
+            continue
+        k = r["key"][len("feed-dropped-"):]
+        if k in told:
+            continue
+        body = "%s\n%s" % (r["fact"], DROPPED_TEXT.get(k, ""))
+        try:
+            q = subprocess.run([sec, "add-local", "alert",
+                                "Dropped delegate key " + k, body],
+                               capture_output=True, text=True, timeout=30)
+            ok = q.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if not ok:
+            print("collect-planner-feeds: secretary tell failed for " + k,
+                  file=sys.stderr)
+            continue
+        try:
+            os.makedirs(state, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:  # plain-write: append-only marker
+                f.write(k + "\n")
+        except OSError:
+            pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(usage=__doc__.split("\n\n")[1])
     ap.add_argument("--state-dir")
@@ -556,6 +633,7 @@ def main(argv=None):
     state = (a.state_dir or os.environ.get("STATE_DIR")
              or os.path.expanduser("~/.local/state/claude-setup"))
     rows = collect(state, time.time())
+    tell_dropped(state, rows)
     try:
         kd = os.path.join(state, "kept-output")
         os.makedirs(kd, exist_ok=True)

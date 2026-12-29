@@ -679,6 +679,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### weekly-deep-review (clock job)
+- Does: on Sunday (03:30, the job checks the weekday itself) freeze a rc tag of origin/main and start tools/run-deep-review as a transient user unit; it files one Parked by-claude card per finding (#3968)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 03:30; it returns at once
+- Restarts: not restarted: the next Sunday runs it again (timeout 60 s for the launcher; flock -n stops a second review)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); run-deep-review writes its own cards and audit file
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### queue-ask (clock job)
 - Does: stage the gsu plan and keep ONE ask for the Pending approval cards. Was queue-ask.timer (10 min); now each cleanups run (15 min). Needs the claude ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
@@ -1171,3 +1180,12 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - check-silent-parts: the daily silent-part check is watched by nothing but itself (flock -n, no check that it ran).
 - run-health-checks: the health-check runner watches others; no named part checks that it ran.
 - claude-route-now: a pass cut at its cap exits 0 by design, so a router that never finishes is seen only by the health checks.
+
+### sticky-note-pain (clock job)
+- Does: raises a pain signal (kind sticky_note_open) for each sticky note open more than 1 h with no answer (#3943)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 15 min (one tick, timeout 10 s)
+- Restarts: not restarted: the next tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
+- Channel: pain signal to the hub, level 2
+- Level does: level 2 adds a pain signal; an answered note stops it

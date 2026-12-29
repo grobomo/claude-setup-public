@@ -5,7 +5,9 @@
 # Exit 0 none, 1 at least one, 2 ps failed.
 # NO_LONG_CLAUDE_MAX_MIN=N changes the limit (default 35).
 # Exit 1 also raises one pain signal (#1975): kind session_overrun,
-# source rca.0033 (a session that never ends; owner runner; #1985).
+# source rca.0033 (a session that never ends; owner runner; #1985),
+# but only when PAIN_RAISE=1 (#3932). Unset or any other value: no
+# pain call, the exit code and pid lines are the same.
 # PAIN_CMD overrides tools/pain-raise (tests). A pain failure never
 # changes the exit code.
 max=${NO_LONG_CLAUDE_MAX_MIN:-35}
@@ -14,7 +16,9 @@ out=$(ps -eo pid=,etimes=,comm=) || { echo "ps failed" >&2; exit 2; }
 found=$(echo "$out" | awk -v max="$max" '$3 == "claude" && $2 > max * 60 { printf "pid=%d age=%dm\n", $1, $2 / 60 }')
 [ -z "$found" ] && exit 0
 echo "$found"
-"${PAIN_CMD:-$(dirname "$0")/pain-raise}" --kind session_overrun --source rca.0033 \
-  --subject "claude process" --severity 2 --evidence "$found" \
-  --retry-s 0 >/dev/null 2>&1 || true
+if [ "${PAIN_RAISE:-}" = 1 ]; then
+  "${PAIN_CMD:-$(dirname "$0")/pain-raise}" --kind session_overrun --source rca.0033 \
+    --subject "claude process" --severity 2 --evidence "$found" \
+    --retry-s 0 >/dev/null 2>&1 || true
+fi
 exit 1

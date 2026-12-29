@@ -291,6 +291,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
+- `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960).
 - `scores_view.py`: the scores page (four cards from report.json).
 - `ask_rules.py`: rules for answer buttons.
 - `chat_threads.py`: comment threads.
@@ -315,3 +316,5 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 `/scores` shows four cards in a fixed order: safety, flow, honesty, cost ([plan](../../wiki/plans/pain-report-scores.md), C6). It reads `report.json` (env `PAIN_REPORT_JSON`, default `/run/pain-report/report.json`), written by `modules/pain/scorer/report-reader.py`, and copies the values; it never computes. A missing or bad file shows "no data" four times, never 0; the reader's `stale` status shows as "stale" on the card. Keys named total, sum, overall or score are dropped, so no total can appear. Keys starting `week_ago` or `prev` are gray. Not built yet: the red-above-limit rule (the schema has no limit field) and the S2 spot check. Code: `scores_view.py`. Tests: SCR1a-f in `tests/test_serve_comms_app.sh`; the 390 px check is in `tests/take-screenshots.py`.
 
 Sticky notes (#3733, decision 0260): a row of small boxes at the top of the chat, one per open note (max 20% of the screen height, scrolls sideways, no space when empty). `GET /api/chat/notes` lists open notes; `POST /api/chat/notes {text, waits, sid}` adds one (token-like text refused, 400 chars max). An L4 chat answer on the note's thread closes it. Stored by `notes_chain.py` in `STATE_DIR/receptionist-notes` (0600, hash chain plus a `.head` file; a broken chain gives a 500 and the row says so). Test: `tests/test_sticky_notes.py`.
+
+Note status (#3900): `GET /api/chat/notes` lists open and answered notes with `status` (open or answered), `answer`, `answered_at`, `case` and `follows` (the note it follows up, 0 = none). `notes_chain.link_case` links a note to its case, `notes_chain.answer` writes the answer, `notes_chain.thread` reads a follow-up chain oldest first. The chat relay (`updates()`) now sends only answers and major updates: Claude's done note, a hand-over to the planner, a reply on a watched case and a card leaving the board. It no longer sends 'is working on', 'handled it', 'noted it' or '#N is in: COLUMN'.
