@@ -1,5 +1,5 @@
-<!-- Index: RCA 0051: needs-input ask cut mid-word -->
-# RCA 0051: the needs-input ask lost its last words (#4104)
+<!-- Index: RCA 0052: needs-input ask cut mid-word -->
+# RCA 0052: the needs-input ask lost its last words (#4104)
 
 ## Symptom
 The ask on #559 for #1970 read "...the repo path on the VPS, th" and dropped "then the deadman GitHub token". The user did not know to have the token ready. The TEXT is 87 chars.
