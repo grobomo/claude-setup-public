@@ -7,9 +7,10 @@ set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 python3 -I - "$D/modules/console-runner" "$T" <<'PY'
-import os, sys, re, urllib.request, urllib.parse, urllib.error
+import os, sys, re, threading, urllib.request, urllib.parse, urllib.error
 sys.path.insert(0, sys.argv[1])
-from console_runner import AuditLog, Runner, Stop, verify_chain
+from console_runner import AuditLog, Credential, Runner, Stop, verify_chain
+from sign_in import sign_in
 from fake_console import FakeConsole, _P, BUTTONS
 from pw_driver import PlaywrightDriver, BlockedRequest, launch_options
 from log_sender import SyslogSink, lines_from_syslog
@@ -41,12 +42,13 @@ class Route:
 
 
 class Loc:
-    def __init__(s, page, kind, name=None):
-        s.p, s.kind, s.name = page, kind, name
+    def __init__(s, page, kind, name=None, exact=True):
+        s.p, s.kind, s.name, s.exact = page, kind, name, exact
     def _items(s):
         P = s.p._parse()
         if s.kind == "k": return [P.info[s.name]] if s.name in P.info else []
-        if s.kind == "btn": return [b for b in P.buttons if s.name in (None, b)]
+        if s.kind == "btn": return [b for b in P.buttons if s.name is None or (
+            b == s.name if s.exact else s.name.lower() in b.lower())]
         return [s.name] if s.name in s.p.inputs else []
     def count(s): return len(s._items())
     @property
@@ -54,14 +56,23 @@ class Loc:
     def inner_text(s): return s._items()[0]
     def all_inner_texts(s): return list(s._items())
     def click(s):
-        urllib.request.urlopen(urllib.request.Request(
-            s.p.url, data=urllib.parse.urlencode({"do": s.name}).encode(),
-            method="POST"))
+        # a form submit: the typed fields go with the button, the answer
+        # (a 401 page too) becomes the page, the cookie is kept
+        ctx = s.p.ctx
+        r = urllib.request.Request(
+            s.p.url, headers=ctx.cookie(), method="POST",
+            data=urllib.parse.urlencode(
+                dict(s.p.filled, do=s.name)).encode())
+        try:
+            resp = urllib.request.urlopen(r, timeout=2)
+        except urllib.error.HTTPError as e:
+            resp = e
+        ctx.take(resp); s.p.body = resp.read().decode()
     def fill(s, v): s.p.filled[s.name] = v
 
 
 class Page:
-    def __init__(s, ctx): s.ctx, s.url, s.body = ctx, "", ""; s.filled = {}; s.inputs = ["password", "token"]
+    def __init__(s, ctx): s.ctx, s.url, s.body = ctx, "", ""; s.filled = {}; s.inputs = ["password", "token", "user"]
     def _parse(s):
         p = _P(); p.feed(s.body); return p
     def goto(s, url):
@@ -76,7 +87,7 @@ class Page:
         if m: return Loc(s, "k", m.group(1))
         if sel == "button": return Loc(s, "btn")
         return Loc(s, "in", re.search(r'name="(\w+)"', sel).group(1))
-    def get_by_role(s, role, name, exact): return Loc(s, "btn", name)
+    def get_by_role(s, role, name, exact): return Loc(s, "btn", name, exact)
     def inner_text(s, sel): return s.body
     def close(s): s.closed = True
 
@@ -322,6 +333,86 @@ t("A20 logout URL outside net_allow is not sent",
   c.sessions and drv.blocked == [c.base + "/logout"], drv.blocked)
 drv.close(); c.close()
 
+
+# ---- sign-in through the driver (#4079, pin of #1199): the same spec as
+# tests/test_console_sign_in.sh, typed and clicked by the driver itself.
+# Part B is the point: a real form submit, and exact=True on a label that
+# is also the start of a decoy ("Sign in" / "Sign in with SSO").
+FAKE_PW = "Fake-Sign1n-pw-77"
+SI_SPEC = {"user_field": "user", "password_field": "password",
+           "label": "Sign in", "mfa_wait_s": 1,
+           "deny_labels": ["Forgot password", "Sign up",
+                           "Sign in with SSO"]}
+SI_N = [0]
+
+
+def si_session(factory):
+    """-> console, runner, session dir, sink lines, pages, server url."""
+    SI_N[0] += 1
+    base = os.path.join(T, "si%d" % SI_N[0])
+    sess, cdir = os.path.join(base, "session"), os.path.join(base, "cred")
+    os.makedirs(cdir)
+    cp = os.path.join(cdir, "cred")
+    fd = os.open(cp, os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(FAKE_PW + "\n")
+    c = FakeConsole(password=FAKE_PW, require_login=True)
+    host = []
+    drv = factory(c)
+    log = AuditLog(sess, SyslogSink(host.append))
+    r = Runner(drv, log, TARGET, [re.escape(c.base) + "/servers/srv-1"],
+               DENY, Credential(cp, 7200))
+    drv.open(c.base + "/signin")
+    return (c, r, sess, host, [re.escape(c.base) + "/signin"],
+            c.base + "/servers/srv-1")
+
+
+def si_texts(sess):
+    out = ""
+    for root, _, fs in os.walk(sess):
+        for f in fs:
+            with open(os.path.join(root, f), errors="replace") as fh:
+                out += fh.read()
+    return out
+
+
+def si_go(r, spec, pages, url):
+    return raises(lambda: sign_in(r, spec, "alice", pages, url, poll_s=0.2))
+
+
+def signin_suite(tag, factory):
+    c, r, sess, host, pages, url = si_session(factory)
+    threading.Timer(1.0, c.approve_mfa).start()
+    msg = si_go(r, dict(SI_SPEC, mfa_wait_s=15), pages, url)
+    t(tag + " S1 signed in, log line written", msg is None
+      and "signed in (MFA approved)" in si_texts(sess), msg)
+    t(tag + " S2 no decoy was clicked", c.clicks == []
+      and len(c.sessions) == 1, (c.clicks, c.sessions))
+    t(tag + " S3 fake password in no file of the session dir, no sink line",
+      FAKE_PW not in si_texts(sess) and not any(FAKE_PW in h for h in host)
+      and any("type into password (value masked)" in h for h in host), host)
+    r.driver.close(); c.close()
+    c, r, sess, host, pages, url = si_session(factory)
+    msg = si_go(r, dict(SI_SPEC, label="Sign up"), pages, url)
+    t(tag + " S4 denied label stops before any field is typed",
+      msg == "deny-listed button: Sign up" and c.pending == {}
+      and c.clicks == [] and not any("type into" in h for h in host),
+      (msg, c.pending, c.clicks))
+    r.driver.close(); c.close()
+    c, r, sess, host, pages, url = si_session(factory)
+    msg = si_go(r, SI_SPEC, pages, url)
+    t(tag + " S5 no approval stops with the MFA timeout line",
+      msg == "sign-in: no MFA approval in 1 s" and not c.sessions, msg)
+    r.driver.close(); c.close()
+
+
+def si_driver(c, pw=None):
+    return PlaywrightDriver(
+        [re.escape(c.base) + r"/(signin|servers/srv-1)$"], pw=pw)
+
+
+signin_suite("A", lambda c: si_driver(c, PW()))
+
 # ---- part B: real Playwright, if installed
 try:
     from playwright.sync_api import sync_playwright
@@ -337,6 +428,7 @@ except Exception as e:
         fails += 1
 if have:
     suite("B", real_drv)
+    signin_suite("B", si_driver)
     for keep in (False, True):
         c = FakeConsole(); c.keep_open_after_stop = keep
         drv = PlaywrightDriver(
