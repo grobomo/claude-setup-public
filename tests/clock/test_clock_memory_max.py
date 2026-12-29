@@ -14,6 +14,9 @@ sys.path.insert(0, os.path.join(ROOT, "modules", "clock"))
 import jobs  # noqa: E402
 
 # fold commit -> (job in modules/clock/user-jobs.d, MemoryMax the commit removed)
+# A job later moved to the fast lane (FAST) keeps the cap as a
+# MemoryMax property of its 10 s launcher's systemd-run (#4073).
+FAST = {"brief-manager-pr"}
 FOLDS = {
     "44bfa5a2": ("brief-manager-pr", "2G"),
     "0203ed7b": ("snap-live-app", "600M"),
@@ -124,6 +127,10 @@ class T(unittest.TestCase):
 class Folds(unittest.TestCase):
     def test_each_fold_cap_is_in_its_manifest(self):
         for commit, (job, value) in FOLDS.items():
+            if job in FAST:
+                with open(os.path.join(ROOT, "modules/clock/user-jobs-fast.d", job)) as f:
+                    self.assertIn("MemoryMax=%s " % value, f.read(), "%s (%s)" % (job, commit))
+                continue
             with open(os.path.join(ROOT, "modules/clock/user-jobs.d", job + ".json")) as f:
                 self.assertEqual(json.load(f).get("memory_max"), value, "%s (%s)" % (job, commit))
             j = [x for x in jobs.list_jobs(os.path.join(ROOT, "modules/clock/user-jobs.d")) if x["name"] == job][0]
