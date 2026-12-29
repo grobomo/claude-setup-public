@@ -145,12 +145,25 @@ if inst "$T/dry" --dry-run && grep -q "check_run_done.py" "$T/out"
 then ok "dry-run text names check_run_done.py (#3832)"
 else bad "dry-run text names check_run_done.py (#3832)"; fi
 
+# sign_in.py in the installed copy (#4095, pin of #4079).
+if [ -f "$L/sign_in.py" ] && [ "$(stat -c %a "$L/sign_in.py")" = 644 ] &&
+  [ "$(sha256sum < "$L/sign_in.py")" = "$(sha256sum < "$D/sign_in.py")" ]
+then ok "install copies sign_in.py 0644, same sha256 (#4095)"
+else bad "install copies sign_in.py 0644, same sha256 (#4095)"; fi
+if inst "$T/dry" --dry-run && grep -q "sign_in.py" "$T/out"
+then ok "dry-run text names sign_in.py (#4095)"
+else bad "dry-run text names sign_in.py (#4095)"; fi
+if (cd / && PYTHONPATH= python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import sign_in; print(sign_in.__file__)' "$L") >"$T/si" 2>"$T/sierr" &&
+  grep -qx "$L/sign_in.py" "$T/si"
+then ok "installed sign_in.py imports with only the installed dir on sys.path (#4095)"
+else bad "installed sign_in.py imports from the installed dir (#4095): $(head -c 300 "$T/sierr")"; fi
+
 if [ -x "$L/tools/check-console-provider" ] &&
   python3 -I "$L/tools/check-console-provider" "$L/providers/fake-console.json" | grep -q '^profile ok'
 then ok "installed copy has check-console-provider (#3845)"
 else bad "installed copy has check-console-provider (#3845)"; fi
 
-for n in check_run_done.py export_session.py survey_summary.py change_summary.py credential_intake.py start-console-session.sh run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
+for n in sign_in.py check_run_done.py export_session.py survey_summary.py change_summary.py credential_intake.py start-console-session.sh run_survey.py log_sender.py pw_driver.py tools/render-consent providers; do
   mkdir -p "$T/s_$n"; rm -rf "$T/s_$n"; mkdir -p "$T/s_$n/usr/local/lib/console-runner/$(dirname "$n")"
   ln -s "$T/victim" "$T/s_$n/usr/local/lib/console-runner/$n"
   if ! inst "$T/s_$n" && grep -q "refusing symlink" "$T/err" &&
