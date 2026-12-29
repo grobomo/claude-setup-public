@@ -146,7 +146,22 @@ def keep_facts(d, day, comment, head=()):
             f.write("\n".join(parts) + "\nexit: 0\n")
     except OSError:
         return []
-    return [(bundle_line(names), path)]
+    return [(bundle_line(names), path)] + wiki_cites(comment)
+
+
+# #4101, RCA 0050: a quote from a wiki page (e.g. an RCA) is cited as
+# its repo-relative path:line on main; the bundle holds only DIR files.
+WIKI_CITE = re.compile(r"(?<![\w./-])(wiki/[\w./-]+\.md:\d+)(?!\d)")
+
+
+def wiki_cites(comment):
+    """Each wiki/PATH.md:LINE the comment names that exists (the gate's
+    own check) -> [(cite, cite)], in order, no repeats."""
+    out = []
+    for c in dict.fromkeys(WIKI_CITE.findall(comment)):
+        if claim_gate.entry_problem(c) is None:
+            out.append((c, c))
+    return out
 
 
 def evidence_part(kept):
