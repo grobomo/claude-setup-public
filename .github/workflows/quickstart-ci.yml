@@ -11,6 +11,8 @@ on:
       - tools/run-quickstart-blocks
       - .github/workflows/quickstart-ci.yml
   workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 1'
 permissions:
   contents: read
   packages: read
