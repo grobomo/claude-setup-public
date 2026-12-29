@@ -84,6 +84,7 @@
   "0038": {"kind": "tool_crash", "fixes_cause": "n"},
   "0039": {"kind": "guard_refused", "fixes_cause": "n"},
   "0040": {"kind": "duplicate_post", "fixes_cause": "n"},
-  "0041": {"kind": "resource_oom", "fixes_cause": "n"}
+  "0041": {"kind": "resource_oom", "fixes_cause": "n"},
+  "0042": {"kind": "bad_post", "fixes_cause": "n"}
  }
 }
