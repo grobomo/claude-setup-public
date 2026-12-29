@@ -1,6 +1,6 @@
 #!/bin/bash
 # #3931: fix() judges each check name by its newest run only.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RP=${RP:-$D/tools/route-prs}
