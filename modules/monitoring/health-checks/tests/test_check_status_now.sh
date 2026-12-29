@@ -165,5 +165,44 @@ pj CLOSED null
 t "27c PR closed unmerged -> fails" 1 "#7 in Now"
 pj OPEN null
 t "27d PR open (json) -> ok" 0 "1 waiting for review"
+# #3899: a fake gh that pages like the real one: --limit N keeps the
+# newest N of all PRs; the open PR #7 is older than the newest 100
+unset STATUS_NOW_PRS
+printf 'REPO=o/r\nCLAUDE_STATUS_DIRS=%s\n' "$T/other" > "$T/cfg"
+cat > "$T/gh" <<SH
+#!/bin/sh
+st=; lim=
+while [ \$# -gt 0 ]; do case "\$1" in
+  --state) st=\$2; shift;; --limit) lim=\$2; shift;; esac; shift; done
+python3 -I - "\$st" "\$lim" "$T/gh.json" <<'PY'
+import json, sys
+st, lim, f = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+allp = json.load(open(f))  # newest first
+if st == "all":
+    print(json.dumps(allp[:lim]))
+else:
+    print(json.dumps([p for p in allp if p["state"].lower() == st][:lim]))
+PY
+SH
+chmod +x "$T/gh"
+export STATUS_NOW_GH="$T/gh"
+python3 -I - "$T/gh.json" "$(iso $((NOW-600)))" "$(iso $((NOW-7200)))" <<'PY'
+import json, sys
+f, recent, old = sys.argv[1:4]
+ps = [{"title": "#9 new%d" % i, "state": "MERGED", "mergedAt": old}
+      for i in range(120)]
+ps.append({"title": "#7 old open", "state": "OPEN", "mergedAt": None})
+json.dump(ps, open(f, "w"))
+PY
+t "28 open PR older than newest 100 -> ok" 0 "1 waiting for review"
+python3 -I - "$T/gh.json" "$(iso $((NOW-600)))" <<'PY'
+import json, sys
+f, recent = sys.argv[1:3]
+ps = [{"title": "#9 n%d" % i, "state": "MERGED", "mergedAt": recent}
+      for i in range(3)]
+ps.insert(0, {"title": "#7 just merged", "state": "MERGED", "mergedAt": recent})
+json.dump(ps, open(f, "w"))
+PY
+t "28b PR merged in the last hour -> ok" 0 "1 waiting for review"
 if [ "$fails" != 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"
