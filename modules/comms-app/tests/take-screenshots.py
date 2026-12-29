@@ -3185,8 +3185,7 @@ def comment_queued_send(browser):
         page.click("#list li:not(.grp):has-text('needs you')")
         page.wait_for_selector("#text")
         page.fill("#text", "queued one"); page.click("#send")
-        page.wait_for_function(
-            "document.getElementById('msg').textContent.startsWith('queued')")
+        page.wait_for_selector("#msg:has-text('queued')")
         if page.locator("#comments .pend").count():
             fail("#1656 a 202 left the 'sending' bubble")
         if page.input_value("#text"):
