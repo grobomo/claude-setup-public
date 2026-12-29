@@ -1,7 +1,7 @@
 #!/bin/bash
 # Offline test for #3727 (part of #1728): a split pass killed after its
 # first board add keeps its output and leaves the splits row open, so
-# the next pass files only the item left; a p0-of-N / pin-of-N issue
+# the next pass files only the item left; a p0-of-N / assign-of-N issue
 # with no board item is adopted once.
 # shellcheck disable=SC2016,SC2034,SC1090,SC2154  # eval strings, sourced setup
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -55,11 +55,11 @@ OUT=$(python3 -I "$S" 2>&1)
 chk "T5 uncut run: both adds" '[[ $(grep -c "^add " "$T/board.log") == 2 ]]'
 chk "T6 uncut run: row done" '[[ $(row) == done ]]'
 # case 3: a labelled issue with no board item is adopted once
-echo '[{"number":55,"labels":[{"name":"pin-of-9"}]},{"number":56,"labels":[{"name":"bug"}]},{"number":71,"labels":[{"name":"p0-of-9"}]}]' >"$T/labelled.json"
+echo '[{"number":55,"labels":[{"name":"assign-of-9"}]},{"number":56,"labels":[{"name":"bug"}]},{"number":71,"labels":[{"name":"p0-of-9"}]}]' >"$T/labelled.json"
 : >"$T/board.log"
 OUT=$(python3 -I "$S" 2>&1)
 chk "T7 one adopt call for the orphan" '[[ $(grep -c "^adopt " "$T/board.log") == 1 ]] && grep -qx "adopt 55" "$T/board.log"'
-chk "T8 one log line" '[[ $(grep -c "label orphan #55 (pin-of-9)" <<<"$OUT") == 1 ]]'
+chk "T8 one log line" '[[ $(grep -c "label orphan #55 (assign-of-9)" <<<"$OUT") == 1 ]]'
 OUT=$(python3 -I "$S" 2>&1)
 chk "T9 second tick: no adopt call" '[[ $(grep -c "^adopt " "$T/board.log") == 1 ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

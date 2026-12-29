@@ -78,7 +78,7 @@ r
 chk "B7 P0_BORROW_AFTER_MIN=5, 6 min -> borrow" '[[ $LOG == *"start claude2 5"* ]]'
 setup 16; mkdir -p "$STATE_DIR/PIN"; echo 7 >"$STATE_DIR/PIN/claude2"
 r
-chk "B8 pinned worker does not borrow another card" '[[ $LOG != *"start claude2 5"* ]]'
+chk "B8 assigned worker does not borrow another card" '[[ $LOG != *"start claude2 5"* ]]'
 setup 16; mkdir -p "$STATE_DIR/PIN"; echo 5 >"$STATE_DIR/PIN/claude3"
 r
 chk "B9 a card pinned for another worker is not borrowed" '[[ $LOG != *"start claude2 5"* ]]'

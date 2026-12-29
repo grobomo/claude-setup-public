@@ -1,0 +1,43 @@
+#!/bin/bash
+# migrate-assign-names: one-time move from the retired worker-pin names to
+# "assign" (#3950). Idempotent. Usage: tools/migrate-assign-names [--dry-run]
+#   STATE_DIR/PIN/W       -> STATE_DIR/ASSIGN/W  (an ASSIGN file of W wins)
+#   STATE_DIR/PIN-UNTIL/W -> STATE_DIR/ASSIGN-UNTIL/W
+#   open cards labelled pin-of-N get assign-of-N (label made first, then
+#   added, then the old one removed). Open cards only; closed ones keep it.
+# The router, planner and app read both names until this has run; a
+# follow-up card removes the old names.
+# Env: STATE_DIR, REPO (or REPO= in board.env), MIGRATE_GH (default gh).
+set -euo pipefail
+S=${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup}
+G=${MIGRATE_GH:-gh}
+dry=0; [ "${1:-}" = --dry-run ] && dry=1
+say() { echo "$*"; [ "$dry" = 1 ] || { mkdir -p "$S"; echo "$(date '+%F %T') migrate-assign-names: $*" >>"$S/claude-work.log"; }; }
+for pair in "PIN:ASSIGN" "PIN-UNTIL:ASSIGN-UNTIL"; do  # retired-ok
+  old=${pair%%:*} new=${pair##*:}
+  [ -d "$S/$old" ] || continue
+  for f in "$S/$old"/*; do
+    [ -f "$f" ] || continue
+    w=$(basename "$f")
+    if [ -e "$S/$new/$w" ]; then say "$old/$w: $new/$w exists, old one dropped"
+    else say "$old/$w -> $new/$w"; fi
+    [ "$dry" = 1 ] && continue
+    mkdir -p "$S/$new"
+    [ -e "$S/$new/$w" ] || mv -f "$f" "$S/$new/$w"
+    rm -f "$f"
+  done
+  [ "$dry" = 1 ] || rmdir "$S/$old" 2>/dev/null || true
+done
+R=${REPO:-$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1)}
+[ -n "$R" ] || { echo "no REPO: labels not moved" >&2; exit 0; }
+# shellcheck disable=SC2016  # jq program, not shell
+nums=$($G issue list -R "$R" --state open --limit 200 --json number,labels \
+  --jq '.[] | .number as $n | .labels[].name | select(test("^pin-of-[0-9]+$")) | "\($n) \(.)"') || nums=""  # retired-ok
+while read -r n lab; do
+  [ -n "${n:-}" ] || continue
+  new="assign-of-${lab#pin-of-}"  # retired-ok
+  say "#$n: $lab -> $new"
+  [ "$dry" = 1 ] && continue
+  $G label create "$new" -R "$R" --force >/dev/null 2>&1 || true
+  $G issue edit "$n" -R "$R" --add-label "$new" --remove-label "$lab" >/dev/null
+done <<<"$nums"

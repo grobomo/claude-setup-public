@@ -63,8 +63,8 @@ a refused post is lost. In those fields:
   router is idle"): the gate cannot check them.
 - No "it" or "this" for a thing named in an earlier sentence.
 
-Pinned workers (#3439): if the prompt says a worker is pinned to card
-N with too few pin-of-N cards, give as many items per N as the
-prompt asks, each with `"pin_of": N`: a step of card N that the
-pinned worker can start alone (files, accept as above). The starter tags it; the router adds it with the label
-pin-of-N, not p0-of-1728.
+Assigned workers (#3439): if the prompt says a worker is assigned to card
+N with too few assign-of-N cards, give as many items per N as the
+prompt asks, each with `"assign_of": N`: a step of card N that the
+assigned worker can start alone (files, accept as above). The starter tags it; the router adds it with the label
+assign-of-N, not p0-of-1728.

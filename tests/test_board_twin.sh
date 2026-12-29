@@ -103,9 +103,9 @@ check "19 path no other open card names + 2 terms: refused" '[ $rc = 3 ]'
 rm -f "$EXTRA"
 # #3499: weak shared words are no twin evidence
 one() { python3 -I -c 'import json,sys; print(json.dumps([{"number":5000,"title":sys.argv[1],"body":"Files: "+sys.argv[2]}]))' "$1" "$2" > "$EXTRA"; }
-one "Survey runner: pin-of-1199 held card" tools/survey-gizmo
-add "Read-only survey of pin-of-1199 state" "Files: tools/survey-gizmo"
-check "20 only survey + pin-of-1199 shared: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
+one "Survey runner: assign-of-1199 held card" tools/survey-gizmo
+add "Read-only survey of assign-of-1199 state" "Files: tools/survey-gizmo"
+check "20 only survey + assign-of-1199 shared: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
 one "Survey runner: py held card" tools/survey-gizmo
 add "Read-only survey of py state" "Files: tools/survey-gizmo"
 check "21 only survey + py shared: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
