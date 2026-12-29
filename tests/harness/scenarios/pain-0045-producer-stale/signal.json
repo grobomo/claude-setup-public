@@ -1,0 +1,8 @@
+{
+ "source": "rca.0045",
+ "kind": "producer_stale",
+ "severity": 2,
+ "subject": "disk alarm",
+ "text": "disk alarm posted no card for 13 days at 91% critical",
+ "evidence": "wiki/rca 0045: disk alarm posted no card for 13 days at 91% critical"
+}
