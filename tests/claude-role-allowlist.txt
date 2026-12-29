@@ -1,0 +1,10 @@
+# Known "Claude as a role" lines in modules/comms-app/serve-comms-app.py (#3988).
+# One exact line text per row (leading blanks trimmed). The later card that
+# renames the app text empties this file. Do not add rows.
+"chats with the user, what each Claude is doing now, and the latest "
+"number exists only once Claude files one, #3880). Then write the request yourself from the chat, do not ask the "
+"chat for Claude, who reads it and answers on GitHub. Use it for questions "
+"it to that issue with why = answer: (their answer), so Claude "
+<title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
+<button id="ksend">Send to Claude</button><p id="msg"></p>
+if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
