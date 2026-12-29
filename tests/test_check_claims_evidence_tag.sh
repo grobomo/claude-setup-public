@@ -4,6 +4,7 @@
 # "Plan:" spec is no result claim for claim-gate.
 # Usage: bash tests/test_check_claims_evidence_tag.sh
 set -u
+. "$(dirname "$0")/lib/hermetic-header.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 E1="$ROOT/tests/.cet-1.$$.tmp"; E2="$ROOT/tests/.cet-2.$$.tmp"
