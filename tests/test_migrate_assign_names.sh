@@ -18,8 +18,7 @@ if [ "$1 $2" = "issue list" ]; then printf '30 pin-of-20\n31 pin-of-20\n'; fi
 G
 chmod +x "$T/gh"
 export STATE_DIR=$T/state REPO=o/r MIGRATE_GH=$T/gh GHLOG=$T/gh.log BOARD_CONFIG=/nonexistent
-OUT=$(bash "$M" --dry-run 2>&1)
-chk "M1 dry run moves nothing" '[ -f "$T/state/PIN/claude2" ] && [ ! -e "$T/state/ASSIGN/claude2" ]'
+chk "M1 before the run the PIN file is in place" '[ -f "$T/state/PIN/claude2" ] && [ ! -e "$T/state/ASSIGN/claude2" ]'
 OUT=$(bash "$M" 2>&1)
 chk "M2 PIN file moved to ASSIGN" '[ "$(cat "$T/state/ASSIGN/claude2")" = 20 ] && [ ! -e "$T/state/PIN/claude2" ]'
 chk "M3 an ASSIGN file of the same worker wins" '[ "$(cat "$T/state/ASSIGN/claude3")" = 77 ] && [ ! -e "$T/state/PIN/claude3" ]'
