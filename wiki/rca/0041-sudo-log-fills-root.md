@@ -1,5 +1,5 @@
 # 0041: sudo.log fills root: one subcommand (grep) writes 97% of it
-<!-- Index: RCA 0041: sudo.log grows 1.27 GB/h, 97% grep subcommand records; rotate 7 keeps 7 h || log_subcmds logs every exec; caller not yet named -->
+<!-- Index: RCA 0041: sudo.log grows 1.27 GB/h, 97% grep subcommand records; rotate 7 keeps 7 h || log_subcmds logs every exec; caller named: test_no_orphan_tests.sh (#4091) -->
 
 Found: #2740 (measurement), card #4069. Evidence below is from the card text and wiki/plans/disk-under-70.md; the root-only summary was not readable by the worker (no sudo).
 
@@ -14,6 +14,14 @@ Found: #2740 (measurement), card #4069. Evidence below is from the card text and
 
 ## Fix in this PR (part 1)
 summarize-sudo-log.sh now also prints, for the top 3 programs, the top 10 pairs of (parent program, argv length band) by bytes. Parent is approximate: the last earlier record with another program. Still no arguments, only program paths and sizes. tests/test_summarize_sudo_log_group.sh checks it on a fixture and that no argument value leaks.
+
+## Caller named (part 2, #4091)
+tests/test_no_orphan_tests.sh ran `grep -qF "$t" $lists` once per test file, where `$lists` was every tools/local-tests.d/*.conf path (1094 files). Measured here: 1396 grep calls of 53600 bytes of argv each, about 74 MB of sudo.log per run; at about 17 runs/h that is about 1.27 GB/h, the whole growth above. It runs in every pre-push hook, so every worker push added one. / reached full at 06:27 CST (#4075).
+Fix: the guard reads each list and each top-level test once with bash builtins (`$(<file)`) and matches with `[[ ]]`, which start no program. Now 2 execs per run, none over 4096 bytes (tests/test_no_orphan_tests_argv.sh). Output unchanged on main.
+Other hits from a static search of tests/ and tools/ (none fixed here):
+- tests/test_pain_tests_mapped.sh:21: same pattern, `grep ... "$root"/tools/local-tests.d/*.conf` once per tests/pain test (absolute paths, so even more argv per call).
+- tests/test_conf_paths_exist.sh:10: one `git ls-files` per conf line (small argv, but one log record each, thousands per run).
+- tests/test_steps_tool_names.sh:16 and tests/test_retire_list_verdict_source.sh:11: one grep over an expanded list, but once per run, not per item: small.
 
 ## Next (needs root, not a worker)
 Ask the user's gsu run to refresh /var/log/claude-disk/sudo-log-summary.txt, read the new section, name the caller(s), then change them (option A) in a follow-up PR. Static search of tools/ and modules/ for grep with expanded file lists found no obvious caller; the likely source is a command run inside worker sessions (a hook or a Claude Bash call), which the data will show.
