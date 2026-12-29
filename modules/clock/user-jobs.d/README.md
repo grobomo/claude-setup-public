@@ -18,3 +18,5 @@ More jobs move here in later cards.
 Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on the slow clock lane.
 
 Slow-lane jobs with a weekday: `weekly-deep-review` (#3968) runs daily at 03:30 but acts only on Sunday: it freezes a rc tag of origin/main and starts `tools/run-deep-review` as a transient user unit, then returns at once (jobs.py has no weekday option, so the job checks it).
+
+- weekly-timing-review: Wednesday timing review (#3969): one card per top slow spot, with its numbers.

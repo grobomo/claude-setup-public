@@ -1,0 +1,44 @@
+#!/bin/bash
+# Clock user job (#3969, part of #1728): Wednesday timing review: ranks step times from the measure-* tools, files one card per top slow spot (max 3) with its numbers.
+# jobs.py has no weekday option, so the job runs daily at 04:15 and exits 0 unless it is Wednesday. A step whose tool printed no number gets no card. Env (tests): TR_DOW (date +%u), TR_TOOLS (dir of measure-*), TR_BOARD (card command: TITLE FILE).
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+dow=${TR_DOW:-$(date +%u)}
+[ "$dow" = 3 ] || exit 0
+tools=${TR_TOOLS:-$root/tools}
+board=${TR_BOARD:-}
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
+for s in ci-per-merge merge-wait reply-wait; do
+  timeout 20 "$tools/measure-$s" >"$T/$s.out" 2>/dev/null || : >"$T/$s.out"
+done
+python3 -I - "$T" <<'PY' >"$T/ranked"
+import os, re, sys
+T = sys.argv[1]
+ADVICE = {
+    "ci-per-merge": "CI minutes per merge: cut CI runs per PR (skip unchanged paths, fewer re-runs).",
+    "merge-wait": "wait from approval to merge: merge sooner or batch merges.",
+    "reply-wait": "wait for a reply on a card: answer or route replies faster.",
+}
+rows = []
+for s, adv in ADVICE.items():
+    txt = open(os.path.join(T, s + ".out"), errors="replace").read().strip()
+    m = re.search(r"p95\D{0,12}(\d+(?:\.\d+)?)", txt) or re.search(r"(\d+(?:\.\d+)?)", txt)
+    if not m:
+        continue  # no numbers: no card
+    rows.append((float(m.group(1)), s, adv, txt))
+rows.sort(reverse=True)
+for v, s, adv, txt in rows[:3]:
+    if v <= 0:
+        continue
+    print("%s\t%s\t%s" % (s, v, txt.replace("\n", " | ")[:300] + " ## " + adv))
+PY
+while IFS=$'\t' read -r s v rest; do
+  num=${rest%% ## *}; adv=${rest##* ## }
+  printf 'Slow spot: %s = %s (weekly timing review, #1728).\n\nMeasured: %s\n\nProposed speed-up: %s\n' "$s" "$v" "$num" "$adv" >"$T/body"
+  title="Speed up $s ($v)"
+  if [ -n "$board" ]; then $board "$title" "$T/body" || exit 1
+  else "$root/tools/board" add Queued "$title" -F "$T/body" --label worker-ok || exit 1; fi
+done <"$T/ranked"
+exit 0
