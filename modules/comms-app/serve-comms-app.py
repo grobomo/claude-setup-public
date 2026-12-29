@@ -1690,6 +1690,7 @@ def chat(text, sid, pics=()):
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
 import agent_firewall  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from page_header import page_header, THEME_JS, CSS as HEADER_CSS  # noqa: E402 #3913
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
@@ -6308,13 +6309,14 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
 // #1009: the Schedule grid views fold the repeats list; remembered like #usage (#956)
 var jf=document.getElementById("sjfold");if(jf){jf.open=localStorage.getItem("sjopen")=="1";jf.querySelector("summary").addEventListener("click",function(){localStorage.setItem("sjopen",jf.open?"0":"1")})}
 """
+HELP_JS += "\n// #3913: the shared header's theme button\n" + THEME_JS + "\n"
 
 
 SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Sketch</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Sketch <a id="wikilink" href="./">back</a></h1>
+<body data-token="{token}" class="dark">""" + page_header("Sketch", back=("./", "< todos")) + """
 <div id="tools"><button id="pen1">thin</button><button id="pen2">mid</button><button id="pen3">thick</button>
 <button class="sw2" data-c="#111111" title="black"></button><button class="sw2" data-c="#d22b2b" title="red"></button>
 <button class="sw2" data-c="#1f5fd1" title="blue"></button><button class="sw2" data-c="#2e8b3a" title="green"></button>
@@ -6390,7 +6392,7 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Your time</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Your time</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Your time", back=("./", "< todos")) + """
 <p id="stoday">Today: {today}</p>
 <p>Last 14 days, minutes. Solid: in the app. Faded: admin runs (gsu). Top = {top} min.</p>
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
@@ -6401,7 +6403,7 @@ LIVE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Browser live</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Browser live</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Browser live", back=("./", "< todos")) + """
 <p>What Claude's browser shows now (#187). Tap the picture to click there; type below to log in. Logged: where you tapped and how many characters, never the text.</p>
 <p id="lstat">loading</p><p id="lurl"></p><img id="limg" alt="browser screen, tap to click" hidden>
 <div id="lin"><input id="ltext" type="password" maxlength="500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type into the selected field" aria-label="Text to type">
@@ -6458,13 +6460,14 @@ $("lsec").onchange = e => { tx.type = e.target.checked ? "password" : "text"; };
 tick(); setInterval(tick, 1000);
 })();
 """
+CSS += HEADER_CSS  # #3913
 CSS += "#stab,#atab{width:100%;border-collapse:collapse}#stab th,#stab td,#atab th,#atab td{padding:.3em .25em;text-align:left;overflow-wrap:anywhere;vertical-align:top}@media(max-width:600px){#atab .ip{display:none}}"
 CSS += "#limg{display:block;max-width:100%;cursor:crosshair}#lin{margin-top:.6em}#ltext{width:100%;box-sizing:border-box;min-height:44px;font:inherit}#lbtns{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.4em}#lbtns button{min-height:44px;min-width:64px;font:inherit}#lin label{display:block;min-height:44px;line-height:44px}"
 ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Alerts</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Alerts</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Alerts", back=("./", "< todos")) + """
 <p>Latest login alerts, newest first. Tap one to open it on GitHub.</p>
 <ul id="alerts">{rows}</ul><p id="anote">{note}</p>
 <script src="help.js"></script></body></html>"""
@@ -6472,7 +6475,7 @@ AGENTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Agents</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Agents</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Agents", back=("./", "< todos")) + """
 <pre id="agents">{text}</pre>
 <script src="help.js"></script></body></html>"""
 SCORES_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -6480,21 +6483,21 @@ SCORES_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Scores</title><link rel="stylesheet" href="app.css">
 </head>
-<body data-token="{token}" class="dark stats"><h1>Scores</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Scores", back=("./", "< todos")) + """
 <div id="scores">{cards}</div>
 <script src="help.js"></script></body></html>"""
 HUB_STATUS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Hub status</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Hub status</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Hub status", back=("./", "< todos")) + """
 <pre id="hubstatus" data-stale="{stale}">{text}</pre>
 <script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Activity</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats"><h1>Activity</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats">""" + page_header("Activity", back=("./", "< todos")) + """
 <p>Who did what in the app: newest first, kept {days} days. No message text.</p>
 <table id="atab"><tr><th>When</th><th>Who</th><th class="ip">Device address</th><th>What</th><th>Issue</th></tr>{rows}</table>
 <p id="aend" data-next="{nxt}">{end}</p>
@@ -6523,7 +6526,7 @@ SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Schedule</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark stats sched"><h1>Schedule</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats sched">""" + page_header("Schedule", back=("./", "< todos")) + """
 <p>{n} timers, server time.</p>{err}
 <nav class="sv">{tabs}</nav>
 {body}

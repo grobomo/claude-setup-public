@@ -1,0 +1,44 @@
+"""One page header for every comms-app page and the wiki viewer (#3913).
+
+The user on #2881: the header must be the same code on all pages. Each
+page calls page_header(); no page writes its own <h1> header. Stdlib
+only, so the wiki viewer (a separate script) can import it by path.
+
+The header: home link "Claude todo" (id home), the page name, and a
+theme button (id theme). An optional back link follows it. The output
+has no { or }, so it can sit inside a str.format() page template.
+"""
+import html
+
+HOME_TITLE = "Back to the todo list"
+
+# The theme button for comms-app pages: help.js (loaded on every page)
+# wires it; it toggles body.dark and saves "mode" like the list page's
+# Settings switch does. The wiki viewer wires the same id in theme.js.
+THEME_JS = (
+    'var tb=document.getElementById("theme");if(tb){'
+    'var sv=localStorage.getItem("mode");'
+    'if(sv=="light")document.body.classList.remove("dark");'
+    'var lb=function(){tb.textContent=document.body.classList.contains("dark")'
+    '?"Light mode":"Dark mode"};lb();'
+    'tb.onclick=function(){var d=document.body.classList.toggle("dark");'
+    'localStorage.setItem("mode",d?"dark":"light");lb()}}')
+
+CSS = ("#apphdr .pname{margin-left:.5em;font-weight:normal}"
+       "#apphdr #theme{margin-left:auto;min-height:44px;font:inherit;"
+       "font-size:var(--fs-s,.8em)}")
+
+
+def page_header(name="", home="./", back=None):
+    """The header HTML. name: page name after the home link ("" on the
+    list page). home: href of the app root. back: (href, text) of a
+    back link shown under the header, or None."""
+    h = (f'<h1 id="apphdr" class="hdr"><a id="home" href="{html.escape(home)}"'
+         f' title="{HOME_TITLE}">Claude todo</a>')
+    if name:
+        h += f'<span class="pname">{html.escape(name)}</span>'
+    h += '<button type="button" id="theme">Dark mode</button></h1>'
+    if back:
+        h += f'<a class="back" href="{html.escape(back[0])}">{html.escape(back[1])}</a>'
+    assert "{" not in h and "}" not in h, "header must be format-safe"
+    return h
