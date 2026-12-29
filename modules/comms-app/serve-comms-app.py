@@ -236,11 +236,16 @@ def local_stamp(v):
 def context_block(ctx, text):
     """#3912: the case summary the Chat about this button shares comes
     as a context block, not as the user's words. Returns the turn text."""
-    if not isinstance(ctx, dict) or not isinstance(ctx.get("case"), int):
+    if not isinstance(ctx, dict):
+        return text
+    case = ctx.get("case")
+    if isinstance(case, str) and case.isascii() and case.isdigit():
+        case = int(case)  # #3923: the JS may pass "12" as text
+    if not isinstance(case, int) or isinstance(case, bool):
         return text
     body = str(ctx.get("text", ""))[:1800]
     q = text or "(no question yet: ask what they want to know)"
-    return (f"[context block: summary of case #{ctx['case']}, shared by the "
+    return (f"[context block: summary of case #{case}, shared by the "
             f"Chat about this button; the user did not type it]\n{body}\n"
             f"[end context block]\nUser question: {q}")
 
@@ -6595,7 +6600,7 @@ function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P
  else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();qbusy(false);$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #3912: "Chat about this": the summary is a context block, the box stays empty
 function ctxsend(n,t){if($("qsend").disabled)return;var b=add("context","Case #"+n+" summary (shared by the Chat about this button, not typed by you)\n"+t);b.id="ctxblock";qbusy(true);$("msg").textContent="thinking...";
- fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:n,text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
+ fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:Number(n),text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
   if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){qbusy(false);$("msg").textContent="not sent (app restarting?)"})}
 window.ctxsend=ctxsend;
 $("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
