@@ -263,7 +263,7 @@ def fence_open_before(src, start):
     return sum(1 for x in lines if x.lstrip().startswith("```")) % 2 == 1
 
 
-# #4005, decision 0277: the RCA gate of decision 0038 (it lived in the
+# #4005, decision 0276: the RCA gate of decision 0038 (it lived in the
 # retired tools/ship). Same rule text as 0038.
 BUGWORD = re.compile(r"\b(fix|fixes|fixed|bug|bugfix)\b", re.I)
 RCA_LINE = re.compile(r"\bRCA: *(wiki/rca/[0-9]{4}-[a-z0-9-]+\.md|none\b(.*))", re.I)

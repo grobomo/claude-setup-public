@@ -20,7 +20,7 @@ import sys
 import time
 
 
-# #4005, decision 0277: RCA gate of decision 0038 (was in tools/ship).
+# #4005, decision 0276: RCA gate of decision 0038 (was in tools/ship).
 BUGWORD = re.compile(r"\b(fix|fixes|fixed|bug|bugfix)\b", re.I)
 RCA = re.compile(r"\bRCA: *(wiki/rca/[0-9]{4}-[a-z0-9-]+\.md|none\b(.*))", re.I)
 ROOT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
