@@ -390,7 +390,9 @@ def run_script(adj, eff=""):
             # #4125: the cleaning steps (heal-user-manager #2287, user
             # units #1202, clean-own-tmp #1986, scratch-gzip #2449) are
             # one shared script, also run by remote runs (its hook)
-            "{ WORKER_PREP_DONE=1 PAIN_CMD=${PAIN_CMD:-$PWD/tools/pain-raise} "
+            # exported: the exec'd claude -p must not run it again (hook)
+            "export WORKER_PREP_DONE=1; "
+            "{ PAIN_CMD=${PAIN_CMD:-$PWD/tools/pain-raise} "
             "om tools/run-worker-start-prep bash </dev/null >&2 || true; }; "
             # #1412: one stderr line if the run goes quiet (the exec
             # below keeps this shell's pid, so the watcher tracks claude)

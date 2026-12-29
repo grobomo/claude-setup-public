@@ -47,6 +47,18 @@ run 'claude x'
 ok "interactive claude: no prep" '[ ! -e "$T/home/log" ]'
 run 'WORKER_PREP_DONE=1 claude -p x'
 ok "route-start already ran it: no second prep" '[ ! -e "$T/home/log" ]'
+# the real run head (what route-start sends): prep once in the head, and the
+# claude -p it execs must not run it again through the hook (WORKER_PREP_DONE
+# has to reach claude's environment, not only the prep command)
+H=$T/home/claude-setup-public; mkdir -p "$H/tools" "$H/modules/system/maintenance" "$H/modules/claude/continuous-work" "$H/modules/monitoring/disk-monitor"
+cp -r "$R"/tools/. "$H/tools/"; cp -r "$R"/modules/. "$H/modules/"
+printf 'echo tmp >> "$HOME/log"\n' > "$H/modules/system/maintenance/clean-own-tmp.sh"
+printf '#!/bin/sh\nexit 0\n' > "$H/tools/route-start-park"; cp "$H/tools/route-start-park" "$H/tools/silent-watch"
+chmod +x "$H"/tools/*
+rm -f "$T/home/log" "$T/home/.local/state/claude-setup/scratch-gzip.stamp"
+HOME=$T/home CLAUDE_PROJECT_DIR=$H WORKER_PREP_FG=1 PATH=$T/bin:$PATH timeout 60 bash -c "$head" </dev/null >"$T/out" 2>&1
+sleep 1
+ok "route-start head: prep runs exactly once (4 lines)" '[ "$(sort "$T/home/log" | tr "\n" " ")" = "gzip heal tmp units " ]'
 printf 'exit 1\n' > "$R/modules/system/maintenance/clean-own-tmp.sh"
 HOME=$T/home CLAUDE_PROJECT_DIR=$R WORKER_PREP_FG=1 PATH=$T/bin:$PATH bash -c 'claude -p x'
 # shellcheck disable=SC2034  # rc is read in the eval string
