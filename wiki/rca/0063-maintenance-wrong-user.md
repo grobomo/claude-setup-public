@@ -1,5 +1,5 @@
-# 0061: the maintenance runner used the gsu USER, not Claude's account, so #3998 never ran
-<!-- Index: RCA 0061: maintenance runner read USER= instead of PLANUSER= (security updates did not run) || run-maintenance-while-claude-stopped.sh paused and waited in the wrong home; fixed in #4144, part of #1728 -->
+# 0063: the maintenance runner used the gsu USER, not Claude's account, so #3998 never ran
+<!-- Index: RCA 0063: maintenance runner read USER= instead of PLANUSER= (security updates did not run) || run-maintenance-while-claude-stopped.sh paused and waited in the wrong home; fixed in #4144, part of #1728 -->
 
 Found: 2026-12-29, planner draft dl-b3aec77b. Part of #1728.
 
