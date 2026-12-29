@@ -25,14 +25,15 @@ THEME_JS = (
     'localStorage.setItem("mode",d?"dark":"light");lb()}}')
 
 # #3913: on a 375 px phone the row (home, name, theme, the chat icon
-# help.js adds) must fit left of the fixed "?" (#217): the name shrinks
-# with an ellipsis and the button keeps its text on one short line.
-CSS = ("#apphdr{min-width:0}"
+# help.js adds) must stay left of the fixed "?" (#215, #217): the name
+# shrinks with an ellipsis, and if the row is still too wide it wraps
+# instead of running under "?". #hicons keeps the app rule (flex:1,
+# right-aligned), so chat sits at the h1's right edge, beside "?".
+CSS = ("#apphdr{min-width:0;flex-wrap:wrap}"
        "#apphdr .pname{margin-left:.5em;font-weight:normal;min-width:0;"
        "flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
        "#apphdr #theme{margin-left:auto;min-height:44px;font:inherit;"
-       "font-size:var(--fs-s,.8em);flex:none;white-space:nowrap}"
-       "#apphdr #hicons{flex:none}")
+       "font-size:var(--fs-s,.8em);flex:none;white-space:nowrap}")
 
 
 def page_header(name="", home="./", back=None):
