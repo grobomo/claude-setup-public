@@ -115,7 +115,7 @@ reset; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"; : >"$T/board.log"; mkdi
 # #3469: a title from the planner's item_lines() (number cut off)
 GT=$(python3 -I -c 'import importlib.machinery as m,sys
 s=m.SourceFileLoader("spr",sys.argv[1]).load_module()
-it={"step":"Gen job","title":"x","files":["a"],"accept":"y","pin_of":20}
+it={"step":"Gen job","title":"x","files":["a"],"accept":"y","pin_of":20,"problem":"p","found":"f","approach":"a"}
 print(s.item_lines(it,1)[0].split(". ",1)[1])' "$D/modules/runner/start-planner-run")
 printf '{"result":"```json\\n%s\\n```"}' '{\"cards\": [{\"title\": \"Pin job\", \"body\": \"Plan: do it\", \"pin_of\": 20},{\"title\": \"'"$GT"'\", \"body\": \"Plan: do it\"},{\"title\": \"Tag job (pin-of-20)\", \"body\": \"Plan: do it\"},{\"title\": \"P0 job\", \"body\": \"Plan: do it\"}]}' >"$T/out/split-9.out"
 sh_ start 'echo "start $*" >>"$RT/log"
