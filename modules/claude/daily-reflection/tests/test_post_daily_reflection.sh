@@ -503,6 +503,15 @@ def chunk_runner(sent, fail_on=None):
         return inner(cmd, **kw)
     return runner
 limit = p.claim_limit()
+import warnings
+with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    try:
+        warned = p.claim_limit() != limit
+    except DeprecationWarning:
+        warned = True
+check("#4085 claim_limit reads MAX_CLAIMS without a deprecation warning",
+      limit == 15 and not warned)
 d30 = chunk_day("2026-12-60", 30)
 s30 = []
 rc30 = p.main([d30, T], chunk_runner(s30))
