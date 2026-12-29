@@ -844,14 +844,17 @@ def read_tick_rows(state_dir):
 
 def cap_ask(n_ask, state_dir):
     """#4039: items to ask for so a draft ends well before
-    DRAFT_TIMEOUT_S. (1) p90 seconds per posted item (newest
-    CHAIN_FLOOR_ROWS posted rows, at least CHAIN_FLOOR_MIN_ROWS) times
+    DRAFT_TIMEOUT_S. (1) p90 seconds per item (draft_s / keys, newest
+    CHAIN_FLOOR_ROWS rows, at least CHAIN_FLOOR_MIN_ROWS) times
     the ask stays under ASK_BUDGET of the timeout. (2) After a draft
     timeout, at most half of that tick's ask. Never below 1 item."""
     rows = read_tick_rows(state_dir)
     n = n_ask
-    per = [r["item_s"] for r in rows if r.get("result") == "posted"
-           and isinstance(r.get("item_s"), (int, float))]
+    # #4120: s per item = draft_s / len(keys), any result (rows older
+    # than #4039 have no item_s; a cut draft still cost its time)
+    per = [r["draft_s"] / len(r["keys"]) for r in rows
+           if isinstance(r.get("draft_s"), (int, float))
+           and isinstance(r.get("keys"), list) and r["keys"]]
     per = sorted(per[-CHAIN_FLOOR_ROWS:])
     if len(per) >= CHAIN_FLOOR_MIN_ROWS and p90(per) > 0:
         n = min(n, int(ASK_BUDGET * DRAFT_TIMEOUT_S / p90(per)))
