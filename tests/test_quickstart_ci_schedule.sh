@@ -1,9 +1,11 @@
 #!/bin/bash
 # #4072: quickstart-ci also runs on a clock (one weekly cron), so a
 # new installer or image that breaks step 8 reaches the board before
-# a customer meets it. Usage: [workflow-file] (default: the real one).
+# a customer meets it. Usage: [QS_WORKFLOW=file] (default: the real one;
+# an env var, as the hermetic header drops arguments).
+. "$(dirname "$0")/lib/hermetic-header.sh"
 cd "$(dirname "$0")/.." || exit 1
-f="${1:-.github/workflows/quickstart-ci.yml}"
+f="${QS_WORKFLOW:-.github/workflows/quickstart-ci.yml}"
 python3 -I - "$f" <<'PY'
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
