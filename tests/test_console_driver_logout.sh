@@ -61,6 +61,8 @@ def provfile(name, with_logout):
     p.pop("logout_url", None)
     if with_logout:
         p["logout_url"] = LOGOUT
+        # the checker needs logout_url to match a net_allow entry
+        p["net_allow"] = list(p["net_allow"]) + [LOGOUT]
     path = os.path.join(T, name + ".json")
     json.dump(p, open(path, "w"))
     return path
