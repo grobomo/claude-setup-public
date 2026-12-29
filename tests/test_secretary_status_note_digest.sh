@@ -30,15 +30,15 @@ json.dump(s, open(p, "w"))
 P
 }
 $S collect >/dev/null   # baseline
-com 1 7 claude3 CONTRIBUTOR "Status: tests pass, PR open."
-com 2 8 claude3 CONTRIBUTOR "Status: blocked, which option do you want?"
-com 3 9 owner OWNER "Looks fine, carry on."
+com 1 7 owner OWNER $'Done: PR #7.\n<!-- worker-note -->'
+com 2 8 owner OWNER $'Blocked, which option do you want?\n<!-- worker-note -->'
+com 3 9 owner OWNER "Done: PR #7."   # same text, no marker: a user comment
 com 4 10 claude3 CONTRIBUTOR $'Manager: changes on abcdef1.\n\nfix it\n<!-- manager: changes -->'
 out=$($S collect)
-check "1 only the user comment queues (others unchanged)" '[[ "$out" == "queued 1: #9 comment"* ]]'
+check "1 question note and unmarked comment queue" '[[ "$out" == "queued 2: #8 comment, #9 comment"* ]]'
 out=$($S status-digest)
 check "2 digest lists the pure note only" '[[ "$out" == *": 1"* && "$out" == *"o/r#7"* && "$out" != *"#8"* && "$out" != *"#9"* && "$out" != *"#10"* ]]'
 out=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM items WHERE status=\"waiting\"").fetchone()[0])' "$SECRETARY_DB")
-check "3 only the user comment waits" '[ "$out" = 1 ]'
+check "3 both wait" '[ "$out" = 2 ]'
 check "4 no board move for the closed note" '! grep -qx "answered 7" $T/board.log'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
