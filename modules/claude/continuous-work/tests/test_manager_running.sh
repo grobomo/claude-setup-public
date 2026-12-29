@@ -1,5 +1,6 @@
 #!/bin/bash
 # manager-running + check-manager-session alarm (#3922). Fake claude =
+# shellcheck disable=SC2034,SC2016,SC2155,SC2164
 # a copy of bash under another comm name; fake gh keeps issues in a file.
 H=$(cd "$(dirname "$0")/../../../.." && pwd)
 MR=$H/modules/claude/continuous-work/manager-running
