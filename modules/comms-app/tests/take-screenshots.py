@@ -255,6 +255,40 @@ def shots(page, mode):
     if not page.evaluate("document.getElementById('usage')"
                          ".classList.contains('drop')"):
         fail("reload: status lines did not drop")
+    # #1639: the panel opened or tapped last is in front.
+    def front_is(sel):
+        return page.evaluate(
+            "s=>{var r=document.querySelector(s).getBoundingClientRect();"
+            "var e=document.elementFromPoint(r.left+r.width/2,"
+            "r.top+r.height/2);return !!(e&&e.closest(s))}", sel)
+    page.evaluate("document.getElementById('chattab').click()")
+    page.evaluate("document.getElementById('new').click()")
+    if not front_is("#newmodal"):
+        fail("#1639 new issue form is behind the chat panel")
+    page.evaluate("document.getElementById('chatpanel')"
+                  ".dispatchEvent(new Event('pointerdown'))")
+    if not front_is("#chatpanel"):
+        fail("#1639 tapping the chat did not bring it to front")
+    page.evaluate("document.getElementById('newclose').click()")
+    page.evaluate("document.getElementById('new').click()")
+    if not front_is("#newmodal"):
+        fail("#1639 pressing + again did not put the form in front")
+    page.evaluate("document.getElementById('newclose').click()")
+    # #1639: the issue detail (#modal) joins the band: open last or
+    # tapped last, it is in front of the chat panel.
+    page.evaluate("document.getElementById('modal').hidden=false")
+    if not front_is("#modal"):
+        fail("#1639 issue detail is behind the chat panel")
+    page.evaluate("document.getElementById('chatpanel')"
+                  ".dispatchEvent(new Event('pointerdown'))")
+    if not front_is("#chatpanel"):
+        fail("#1639 chat tap did not beat the issue detail")
+    page.evaluate("document.getElementById('modal')"
+                  ".dispatchEvent(new Event('pointerdown'))")
+    if front_is("#chatpanel"):
+        fail("#1639 tapping the issue did not bring it to front")
+    page.evaluate("document.getElementById('modal').hidden=true")
+    page.evaluate("document.getElementById('cpmin').click()")
     page.click("#new"); no_help_over("New issue"); snap("2-new-issue");     # #176: on a short phone screen (browser bars take ~240 px
     # of 844) Create shows without scrolling.
     page.set_viewport_size({"width": PHONE_W, "height": 600})
