@@ -4,6 +4,7 @@
 # rebases used up waits on the manager; the sweep must not say
 # "its worker rebases it". An approved mergeable PR still merges.
 # shellcheck source=tests/lib/merge-green-setup.sh
+. "$(dirname "$0")/lib/hermetic-header.sh"
 . "$(dirname "$0")/lib/merge-green-setup.sh"
 export SWEEP_NO_RECHECK_S=0 ROUTE_DB=$T/routes.db
 HB=$T/hb.json; export ROUTE_HEARTBEAT=$HB

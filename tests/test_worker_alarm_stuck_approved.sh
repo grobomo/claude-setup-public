@@ -4,6 +4,7 @@
 # per PR + head. S=path overrides the script (mutation checks).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 # shellcheck source=tests/worker-alarm-lib.sh
+. "$(dirname "$0")/lib/hermetic-header.sh"
 . "$(dirname "$0")/worker-alarm-lib.sh"
 export ALARM_PRS_TTL=0  # each run reads prs.json fresh
 H1=aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb
