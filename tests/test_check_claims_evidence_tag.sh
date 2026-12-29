@@ -55,6 +55,10 @@ printf '%s\n' '## Plan' 'it will be fixed' '## Result' 'the bug is fixed' | "$G"
 check "result after a ## Plan section: still refused" '[ $? -eq 2 ]'
 printf '%s\n' 'Plan: the bug is fixed when X.' '' 'The bug is fixed.' | "$G" t >"$T/out" 2>&1
 check "result paragraph after an inline Plan: line: still refused" '[ $? -eq 2 ]'
+printf '%s\n' 'Plan:' '- it will be fixed' '- Done when tests pass' '' 'The bug is fixed.' | "$G" t >"$T/out" 2>&1
+check "bare Plan: then a list then a result: result still refused" '[ $? -eq 2 ]'
+printf '%s\n' 'Plan:' '- it will be fixed' '- Done when tests pass' | "$G" t >"$T/out" 2>&1
+check "bare Plan: with its list only: allowed" '[ $? -eq 0 ]'
 printf '%s\n' 'The bug is fixed.' | "$G" t >"$T/out" 2>&1
 check "plain result without evidence: refused" '[ $? -eq 2 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
