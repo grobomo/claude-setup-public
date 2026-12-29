@@ -6,9 +6,11 @@
    page_header(NAME, back) output, and help.js wires the theme button.
 2. Renders a tiny wiki and checks the top bar holds page_header output.
 3. Guard: no '<h1' or '<header' in serve-comms-app.py or
-   render-wiki-as-html.py, except the pages still listed in WAITING
-   (list and chat, to move in the follow-up PR) and the wiki's article
-   title (<h1 class="title">, the page's own name, not a header).
+   render-wiki-as-html.py, except the wiki's article title
+   (<h1 class="title">, the page's own name, not a header).
+4. List, case and chat pages (#3913 part 2): / and /chat hold
+   page_header(icons=...) output; a case opens in #modal on /, under
+   that same header (there is no separate case route).
 Run: python3 -I test_page_header.py ; exit 1 on any failure.
 """
 import atexit, os, re, shutil, socket, subprocess, sys, tempfile, time
@@ -20,14 +22,18 @@ SRC = os.path.join(APP, "serve-comms-app.py")
 WIKI = os.path.join(APP, "..", "wiki-viewer", "render-wiki-as-html.py")
 sys.path.insert(0, APP)
 from page_header import page_header  # noqa: E402
+import importlib.util  # noqa: E402
+_sp = importlib.util.spec_from_file_location("srv", SRC)
+_srv = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(_srv)
 
 BACK = ("./", "< todos")
 PAGES = {"/sketch": "Sketch", "/stats": "Your time", "/live": "Browser live",
          "/alerts": "Alerts", "/agents": "Agents", "/scores": "Scores",
          "/hub-status": "Hub status", "/activity": "Activity",
          "/schedule": "Schedule"}
-# Constants that still write their own header; the follow-up empties it.
-WAITING = {"PAGE": 1, "CHAT_PAGE": 2}
+# Constants allowed to write their own header: none left (#3913).
+WAITING = {}
 fails = 0
 
 
@@ -96,6 +102,19 @@ try:
         hdr = page_header(name, back=BACK)
         check(f"{path}: header equals page_header({name!r})",
               hdr in body and body.count("<h1") == 1)
+    body = get("/")
+    hdr = page_header(icons=_srv.LIST_ICONS)
+    check("/ (list): header equals page_header(icons=LIST_ICONS)",
+          hdr in body and body.count("<h1") == 1)
+    i = body.find('id="modal"')
+    check("case: #modal on / sits after the shared header",
+          i > body.find(hdr) >= 0 and 'id="p0bar"' in hdr)
+    body = get("/chat")
+    hdr = page_header("Receptionist", icons=_srv.CHAT_ICONS,
+                      wrap="chathdr", after=_srv.CHAT_HDR_AFTER)
+    check("/chat: header equals page_header('Receptionist', ...)",
+          hdr in body and body.count("<h1") == 1
+          and body.count("<header") == 1)
     js = get("/help.js")
     check("help.js wires the theme button", 'getElementById("theme")' in js
           and 'localStorage.setItem("mode"' in js)
