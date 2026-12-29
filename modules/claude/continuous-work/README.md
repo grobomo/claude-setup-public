@@ -138,6 +138,7 @@ Hooks (Claude Code):
 - `status_log.py`: appends each status step and task change to a per-agent log, rotated by size.
 - `remind-secretary-midturn.py`: PostToolUse; a count-only note that secretary items wait.
 - `require-task-line.py`: PreToolUse; no work before `tools/doing`.
+- `require-memory-enforcer.py`: PreToolUse (Write/Edit); a feedback memory must keep an `Enforced by:` line (#4004).
 - `worker-p0-notice.py`: worker PreToolUse; delivers a P0 notice once.
 
 Scripts and data:
