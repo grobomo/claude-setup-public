@@ -103,9 +103,13 @@ try:
         check(f"{path}: header equals page_header({name!r})",
               hdr in body and body.count("<h1") == 1)
     body = get("/")
-    hdr = page_header(icons=_srv.LIST_ICONS)
-    check("/ (list): header equals page_header(icons=LIST_ICONS)",
-          hdr in body and body.count("<h1") == 1)
+    hdr = page_header(icons=_srv.LIST_ICONS, theme=False)
+    check("/ (list): header equals page_header(icons=LIST_ICONS, "
+          "theme=False)", hdr in body and body.count("<h1") == 1)
+    # #3913: the list row is home, icons, "?" as before; a theme button
+    # there wrapped the row on a 390 px phone (#217, #956 in CI).
+    check("/ (list): no theme button in the header",
+          'id="theme"' not in body)
     i = body.find('id="modal"')
     check("case: #modal on / sits after the shared header",
           i > body.find(hdr) >= 0 and 'id="p0bar"' in hdr)

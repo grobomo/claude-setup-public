@@ -37,19 +37,24 @@ CSS = ("#apphdr{min-width:0;flex-wrap:wrap}"
 
 
 def page_header(name="", home="./", back=None, icons="", wrap=None,
-                after=""):
+                after="", theme=True):
     """The header HTML. name: page name after the home link ("" on the
     list page). home: href of the app root. back: (href, text) of a
     back link shown under the header, or None. icons: trusted HTML put
     in the h1 after the theme button (the list's and chat's #hicons
     row, the list's #p0bar). wrap: id of a <header> around the h1 (chat
     uses "chathdr" for its sticky block); after: trusted HTML inside
-    that <header>, after the h1."""
+    that <header>, after the h1. theme: False leaves out the theme
+    button (the list page: its Settings has the Dark mode switch, and
+    on a 390 px phone the button pushed the row past "?" and wrapped
+    it: #217 gap, #956 card at 331 px, a taller fixed h1)."""
     h = (f'<h1 id="apphdr" class="hdr"><a id="home" href="{html.escape(home)}"'
          f' title="{HOME_TITLE}">Claude todo</a>')
     if name:
         h += f'<span class="pname">{html.escape(name)}</span>'
-    h += '<button type="button" id="theme">Dark mode</button>' + icons + '</h1>'
+    if theme:
+        h += '<button type="button" id="theme">Dark mode</button>'
+    h += icons + '</h1>'
     if wrap:
         h = f'<header id="{html.escape(wrap)}">' + h + after + '</header>'
     if back:
