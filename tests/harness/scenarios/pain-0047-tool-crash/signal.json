@@ -1,0 +1,8 @@
+{
+ "source": "rca.0047",
+ "kind": "tool_crash",
+ "severity": 2,
+ "subject": "user unit",
+ "text": "a .path unit failed because its .service was gone",
+ "evidence": "wiki/rca 0047: a .path unit failed because its .service was gone"
+}
