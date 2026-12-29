@@ -13,7 +13,7 @@ ME=$(/usr/bin/id -un)
 mkdir -p "$T/bin" "$T/home/.local/state/claude-setup" "$T/jobs"
 ST=$T/home/.local/state/claude-setup
 printf '#!/bin/sh\n[ "$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "$@"\n' > "$T/bin/id"
-printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$T/bin/runuser"     # runuser -u U -- CMD
+printf '#!/bin/sh\nshift 2; [ "$1" = -- ] && shift; exec "$@"\n' > "$T/bin/runuser"     # runuser -u U -- CMD
 printf '#!/bin/sh\necho "%s:x:1:1::%s/home:/bin/sh"\n' "$ME" "$T" > "$T/bin/getent"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/logger"
 chmod +x "$T"/bin/*
