@@ -28,6 +28,9 @@ check("context_block: marks it as not typed by the user", "did not type it" in r
 check("context_block: empty question is flagged", "no question yet" in r, r)
 check("context_block: question follows the block", app.context_block({"case": 7, "text": "S"}, "why?").endswith("User question: why?"))
 check("context_block: no context -> text unchanged", app.context_block(None, "hi") == "hi" and app.context_block({"case": "x"}, "hi") == "hi")
+check("context_block: digit string case kept (#3923)", "case #12" in app.context_block({"case": "12", "text": "S"}, ""))
+check("context_block: bool case ignored", app.context_block({"case": True, "text": "S"}, "hi") == "hi")
+check("ctxsend sends the case as a number (#3923)", "case:Number(n)" in src)
 check("context_block: text capped", len(app.context_block({"case": 1, "text": "a" * 9999}, "")) < 2200)
 
 if len(sys.argv) < 3:
