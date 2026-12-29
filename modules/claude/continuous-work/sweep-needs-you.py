@@ -48,6 +48,11 @@ Answer now (#1442): `--card N` runs the same check on one card at once
 reply without an ask marker, so the card leaves "Needs decision" in
 seconds. The 2-sighting rule stays for asks the outbox posts late.
 
+Rate limit (#3959): a read GitHub refused for its rate limit (error
+text has "rate limit", primary or secondary) is a skip, not a failure:
+print one "SKIP sweep-needs-you: rate limited: ..." line, write no row,
+move no card, exit 0. Any other read error (HTTP 502 ...) exits 1.
+
 Usage: sweep-needs-you.py [--dry-run | --list-strays | --card N]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
@@ -74,6 +79,7 @@ SECRETARY = os.path.join(HERE, "..", "..", "..", "tools", "secretary")
 NO_PENDING_SAY = ("No pending approval found (no steps, no waiting run, "
                   "no open ask); back to Queued")
 BOARD = os.path.join(HERE, "..", "..", "..", "tools", "board")
+RATE_LIMIT = re.compile(r"rate limit", re.I)
 GSU = re.compile(r"\bgsu\b", re.I)
 # #3264: max age of STATE/reception-board.txt before the sweep stops
 # moving cards. None = 2 * app.BOARD_MAX_AGE.
@@ -536,6 +542,9 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
             print(f"sweep-needs-you: strays not checked: {e}", file=sys.stderr)
         cards = needs_you(app)
     except (RuntimeError, OSError, ValueError) as e:
+        if RATE_LIMIT.search(str(e)):  # #3959: a skip, not a failure
+            print(f"SKIP sweep-needs-you: rate limited: {e}")
+            return 0
         print(f"sweep-needs-you: cannot read the board: {e}", file=sys.stderr)
         return 1
     keep = {k: state[k] for k in ("noask", "nopend", "stray") if k in state}
