@@ -2,7 +2,7 @@
 <!-- Index: Alarm severity and one line format: plan (#3986, part of #1728) || levels per alarm name, line format, PR list -->
 Topics: board-and-github wiki-and-docs
 
-Decision: [0272](../decisions/0272-alarm-severity.md). Plan only, no code. Closes the open review point at the end of [master-log](master-log.md) ("which existing alarms map to level 3 vs 4").
+Decision: [0274](../decisions/0274-alarm-severity.md). Plan only, no code. Closes the open review point at the end of [master-log](master-log.md) ("which existing alarms map to level 3 vs 4").
 
 ## Request
 
@@ -10,12 +10,12 @@ The user asked (chat, 2026-12-28): is there severity for alarms, one format, bet
 
 ## Community advice (opinion, not official docs)
 
-Reddit could not be checked (no access). Reddit-query lines are in the PR body; the router posts the summaries there. Web search found vendor docs, no sysadmin thread, no GitHub project for alarm severity:
+Reddit (r/sysadmin, r/devops, via the router; community opinion, weak match: no thread was about severity levels). What fits: (1) add a triage tier and write down repeat issues so they move down to a lower tier (r/sysadmin, about 4 comments), which is the point of a first step in the line format; (2) a cooldown keyed only on the event name can hide a second, unrelated outage, so key repeat-suppression on name plus cause (r/devops, 3 comments); (3) count-based alerts miss slow degradation (r/devops, 1 author). No change to the levels: nothing there argues for more or fewer than 4. Web search found vendor docs, no sysadmin thread, no GitHub project for alarm severity:
 - Severity sets the order of response; an open low alarm can matter more than a closed high one (Geo SCADA docs): https://tprojects.schneider-electric.com/GeoSCADAHelp/Geo%20SCADA%202020/Content/AlarmsGuide/AlarmSeverity.htm
 - Too many high-priority alarms means tune the levels (Hanwha): https://support.hanwhavision.com/hc/en-001/articles/52310620160019
 - Common scheme is 4-5 levels, plus a separate "cleared" state (ITU-T X.733 in ONOS): https://api.onosproject.org/2.5.3/apidocs/org/onosproject/alarm/Alarm.SeverityLevel.html
 - Dynatrace uses numbers, 1 most critical to 5 info: https://docs.dynatrace.com/latest/operate/standardized-event-severity.md
-- Grafana thread: two levels (warning, critical) may be enough: https://github.com/grafana/grafana/issues/6007
+- Grafana thread: two levels (warning, critical) may be enough: grafana/grafana issue 6007 (on github.com)
 
 Take-away: 4 levels plus "cleared" is normal. We already have pain levels 1-4, so use them (no second scale).
 

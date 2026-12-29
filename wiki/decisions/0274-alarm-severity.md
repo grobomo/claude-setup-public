@@ -1,4 +1,4 @@
-# 0272: Alarm severity uses the pain levels 1-4
+# 0274: Alarm severity uses the pain levels 1-4
 <!-- Index: Alarm severity uses pain levels 1-4, one line format (#3986) -->
 Topics: board-and-github wiki-and-docs
 
