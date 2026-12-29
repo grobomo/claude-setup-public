@@ -56,7 +56,7 @@ print("wiki-daily: %d merged, %d pages" % (len(prs), len(pages)))
 PY
   [ -s "$work/pages" ] || { rm -rf "$work"; none; }
   # the long run is the unit's, so this job stays short
-  ${UPDATE_WIKI_DAILY_LAUNCH:-systemd-run --user --collect --quiet} bash "$0" --run "$work"
+  ${UPDATE_WIKI_DAILY_LAUNCH:-systemd-run --user --collect --setenv=PATH --quiet } bash "$0" --run "$work"
   exit 0
 fi
 
