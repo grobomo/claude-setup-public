@@ -1,5 +1,5 @@
-# 0059: a lone "stat" fence in How to test made board verify refuse the PR
-<!-- Index: RCA 0059: lone lowercase stat fence in How to test (grade-worker-pr fix_stat accepted only STAT, (stat), git diff --stat) || seen 4 times: PR 1417, 3037, 3491, 3724 (#4139, part of #1728) -->
+# 0060: a lone "stat" fence in How to test made board verify refuse the PR
+<!-- Index: RCA 0060: lone lowercase stat fence in How to test (grade-worker-pr fix_stat accepted only STAT, (stat), git diff --stat) || seen 4 times: PR 1417, 3037, 3491, 3724 (#4139, part of #1728) -->
 
 Part of #1728.
 
