@@ -123,7 +123,16 @@ def fix(x):
     if x.get("mergeable") == "CONFLICTING":
         return "conflict"
     red, pending = [], False
-    for c in x.get("statusCheckRollup") or []:
+    # #3931: judge each check name by its newest run only (ISO times
+    # sort as text; no time: the later list entry wins)
+    newest = {}
+    for i, c in enumerate(x.get("statusCheckRollup") or []):
+        k = c.get("name") or c.get("context") or "?"
+        t = (c.get("startedAt") or c.get("createdAt")
+             or c.get("completedAt") or "", i)
+        if k not in newest or t >= newest[k][0]:
+            newest[k] = (t, c)
+    for t, c in newest.values():
         name = c.get("name") or c.get("context") or "?"
         kind = c.get("__typename") or (
             "CheckRun" if "conclusion" in c or "status" in c else "")
