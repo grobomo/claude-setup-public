@@ -463,6 +463,27 @@ moved.clear()
 check("51 stale columns copy: answer_now moves nothing", sw.answer_now(app, "61", mv2) == "" and moved == [])
 open(RB, "w").close()
 
+# #3959: a rate-limit refusal is a skip; other read errors still fail.
+def run_gh_error(msg):
+    app.gh = lambda path, *a, **k: (_ for _ in ()).throw(RuntimeError(msg))
+    app.board = lambda full=False, raw=False: {}
+    moved.clear()
+    fl = os.environ["ROUTE_FLAGS"]
+    if os.path.exists(fl):
+        os.remove(fl)
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b):
+        rc = sw.main([], app, 1, mv2)
+    return rc, b.getvalue(), os.path.exists(fl), list(moved)
+for nm, msg in (("primary", "HTTP 403: API rate limit exceeded for user ID 1."),
+                ("secondary", "gh blocked by a GitHub secondary rate limit for 30 more seconds")):
+    rc, out, row, mv = run_gh_error(msg)
+    check(f"52 {nm} rate limit: skip, exit 0, no row, no move",
+          rc == 0 and out.startswith("SKIP sweep-needs-you: rate limited:")
+          and out.count("\n") == 1 and not row and mv == [])
+rc, out, row, mv = run_gh_error("HTTP 502")
+check("53 HTTP 502: still exit 1, no row", rc == 1 and not row and mv == [])
+
 # #3916: an open secretary reminder keeps a Waiting card in Waiting.
 import sqlite3
 DB = os.environ["SECRETARY_DB"]
