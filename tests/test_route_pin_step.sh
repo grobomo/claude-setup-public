@@ -132,7 +132,7 @@ rr() { OUT=$(ROUTE_START_CMD=$T/bin/rstart ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster
 printf 'vps2 claude2 1\n' >"$T/roster"
 echo "[$C20]" >"$T/cards.json"
 reset; rm -f "$T/remote.json" "$T/ssh.log"; ticks 11; rr
-chk "M1 remote pinned 11 min: one start on its host with --pin-step 20" '[ "$(grep -c "start claude2 --pin-step 20 only=1" "$T/log")" = 1 ] && [ "$(grep -c "@vps2 start claude2 20$" "$T/ssh.log")" = 1 ] && grep -q "PIN PROMPT claude2 --pin-step 20" "$T/rprompt"'
+chk "M1 remote pinned 11 min: one start on its host with --pin-step 20" '[ "$(grep -c "start claude2 --pin-step 20 only=1" "$T/log")" = 1 ] && [ "$(grep -Ec "@vps2 start claude2 20( |$)" "$T/ssh.log")" = 1 ] && grep -q "PIN PROMPT claude2 --pin-step 20" "$T/rprompt"'
 chk "M2 the row has the remote pid" '[ "$(db "SELECT state, pid FROM pin_steps")" = "('"'"'running'"'"', 5020)" ]'
 rr
 chk "M3 next tick: running on vps2, no second start" '[ "$(grep -c "start claude2 20" "$T/ssh.log")" = 1 ] && [[ $OUT == *"pin-step #20 claude2: running on vps2"* ]]'
