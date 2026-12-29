@@ -36,6 +36,6 @@ chk "failed secretary keeps it pending" '"$S" list | grep -q 202'
 "$S" notify "$OLD" "$NEW"
 chk "retry then sends once" '[ "$(n)" = 2 ] && ! "$S" list | grep -q 202'
 # session facts
-F1=$(STATE_DIR=$STATE_DIR AFTER_DEPLOY_CMD=$S PACE_CMD= MEMHOGS_CMD= FLEET_BUSY_CMD= GROUP_STATUS_CMD= SESSION_HEADLESS=0 PROJECT_DIR=$T sh "$D/modules/claude/continuous-work/show-session-facts.sh" </dev/null 2>&1)
+F1=$(STATE_DIR=$STATE_DIR AFTER_DEPLOY_CMD=$S PACE_CMD='' MEMHOGS_CMD='' FLEET_BUSY_CMD='' GROUP_STATUS_CMD='' SESSION_HEADLESS=0 PROJECT_DIR=$T sh "$D/modules/claude/continuous-work/show-session-facts.sh" </dev/null 2>&1)
 chk "session facts list pending" 'printf "%s" "$F1" | grep -q "Follow-ups waiting for a deploy: 2" && printf "%s" "$F1" | grep -q "PR 999: not deployed"'
 echo "$P passed, $F failed"; [ "$F" = 0 ]
