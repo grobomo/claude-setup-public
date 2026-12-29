@@ -222,19 +222,15 @@ fi
 # worker helper) ends by itself and holds no pane: it does not count,
 # or it blocks the manager start (#3638). Only the argv words -p and
 # --print are matched, as whole words.
-MY_UID=${CLAUDE_UID:-$(id -u)}
-for p in /proc/[0-9]*; do
-  [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
-  [ "$(stat -c %u "$p" 2>/dev/null)" = "$MY_UID" ] || continue
-  a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
-  [ "$a1" = daemon ] && continue
-  tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | grep -qx -e -p -e --print && continue
-  # The blocking command (argv words, first 200 chars) shows in the log.
-  cmd=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed 1d | paste -sd' ' - | cut -c1-200)
-  log "another Claude is running (pid ${p#/proc/}, without the lock; cmd: $cmd); not starting a second one"
-  [ -n "$BYHAND" ] && echo "Stop it first (kill ${p#/proc/}), then run start-work again."
+HERE=$(cd "$(dirname "$0")" && pwd)
+mr=$("$HERE/manager-running")
+if [ "${mr%% *}" = lockless ]; then
+  pid=${mr#lockless }
+  cmd=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | sed 1d | paste -sd' ' - | cut -c1-200)
+  log "another Claude is running (pid $pid, without the lock; cmd: $cmd); not starting a second one"
+  [ -n "$BYHAND" ] && echo "Stop it first (kill $pid), then run start-work again."
   exit 0
-done
+fi
 
 # Back-off: count recent starts. The first start after a boot is tagged
 # "boot" and not counted: a reboot is not a crash loop (2026-12-09: two
