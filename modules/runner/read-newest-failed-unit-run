@@ -1,0 +1,40 @@
+#!/usr/bin/python3 -I
+"""Print the journal lines of a unit's newest failed run (#3958).
+
+Usage: read-newest-failed-unit-run UNIT
+Finds the newest "Failed with result" entry of UNIT in the last 24 h,
+takes its USER_INVOCATION_ID, and prints every line of that one run
+(the unit's own output and systemd's lines, -o cat). Prints nothing
+and exits 0 when the unit has no failed run. Default of
+PLANNER_FEED_UNITFAIL_CMD in collect-planner-feeds.
+"""
+import json
+import subprocess
+import sys
+
+JC = ["journalctl", "--user", "--no-pager"]
+
+
+def main(unit):
+    p = subprocess.run(JC + ["-u", unit, "--since", "-24h", "-o", "json",
+                             "-g", "Failed with result"],
+                       capture_output=True, text=True, timeout=4,
+                       errors="replace")
+    inv = None
+    for ln in p.stdout.splitlines():
+        try:
+            inv = json.loads(ln).get("USER_INVOCATION_ID") or inv
+        except ValueError:
+            continue
+    if not inv:
+        return 0
+    q = subprocess.run(JC + ["-o", "cat", "_SYSTEMD_INVOCATION_ID=" + inv,
+                             "+", "USER_INVOCATION_ID=" + inv],
+                       capture_output=True, text=True, timeout=4,
+                       errors="replace")
+    sys.stdout.write(q.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 else 2)
