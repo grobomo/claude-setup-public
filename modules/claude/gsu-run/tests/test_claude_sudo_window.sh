@@ -246,7 +246,7 @@ check "34b child in a new session: exit line still written" '[ $rc -eq 4 ] && [ 
 check "35 log dir: root-owned, group-readable only; log root 711 (v13)" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %U:%a /var/log/claude-sudo-window)" = root:711 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
 # #464 (G1): a step that prints a fake header and touches /etc/passwd
 plan '$ gsu-run printf "== step 1 (gsu-run): useradd\\n"; touch /etc/passwd\n'
-out=$(echo yes | $B grant 1 2>&1); AUD
+rm -f "$S/sudo-audit-latest.md"; out=$(echo yes | $B grant 1 2>&1); AUD
 check "35b forged header in output: /etc/passwd still CHANGED, log prefixed" '[[ "$(cat "$S/sudo-audit-latest.md")" == *"CHANGED"*"/etc/passwd"* ]] && [ "$(grep -c "^== step 1 (gsu-run)" "$(LD)run.log")" = 1 ] && grep -q "^| == step 1 (gsu-run): useradd" "$(LD)run.log"'
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc
 fi  # part steps
