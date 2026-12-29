@@ -107,6 +107,7 @@ class StepTimeout(Exception):
     def __init__(self, result, why):
         super().__init__(why)
         self.result, self.why = result, why
+        self.path = None  # #4100: the draft file a post timeout left
 
 
 def env(k, d):
@@ -974,6 +975,8 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
     except StepTimeout as e:
         # #3610: not a crash: keep the drafts, name the step, exit 0
         res.update(result=e.result, why=res["why"] + e.why)
+        if e.path and not dry:  # #4100: the next run reposts it
+            write_atomic(os.path.join(state_dir, KEPT_MARK), e.path)
         print(f"{e.why}; drafts kept in {state_dir}")
         return 0
     except Exception as e:
@@ -988,8 +991,39 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
                     res["ask"])
 
 
+KEPT_MARK = "planner-kept-post"
+
+
+def repost_kept(p0, state_dir, res, now):
+    """#4100 (RCA 0037, #3957): a post timed out and left a kept draft:
+    repost it once and make no new draft this run. True = handled."""
+    mark = os.path.join(state_dir, KEPT_MARK)
+    try:
+        with open(mark, encoding="utf-8") as f:
+            path = f.read().strip()
+    except OSError:
+        return False
+    os.unlink(mark)  # one repost; a new timeout writes it again
+    if not os.path.isfile(path):
+        return False
+    print(f"reposting the kept draft {path}")
+    code, err = post_file(p0, path)
+    if code == 2 and GATE_REFUSED in err:
+        res.update(result="refused", why="kept draft refused: "
+                   + "; ".join(refused_lines(err))[:300])
+    elif code:
+        raise RuntimeError(f"repost exit {code}: {err.strip()[-300:]}")
+    else:
+        write_atomic(os.path.join(state_dir, "planner-last-post"),
+                     f"{now}\n")
+        res.update(result="reposted", why="kept draft reposted")
+    return True
+
+
 def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     now = time.time() if now is None else now
+    if not dry and repost_kept(p0, state_dir, res, now):
+        return 0
     cards = json.loads(read_cards())
     routed, counts, why = router_state()
     standby, workers = counts or (None, None)
@@ -1219,7 +1253,9 @@ def post_once(p0, path):
                            "-F", path], capture_output=True, text=True,
                            timeout=cap)
     except subprocess.TimeoutExpired:
-        raise StepTimeout("post-timeout", f"post timed out after {cap} s")
+        st = StepTimeout("post-timeout", f"post timed out after {cap} s")
+        st.path = path
+        raise st
     return p.returncode, p.stderr + p.stdout
 
 
