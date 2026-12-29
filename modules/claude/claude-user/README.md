@@ -12,6 +12,7 @@ wiki/plans/claude-unix-user.md.
 - `switch-claude-user.sh`: moves the background units to the account, or back.
 - `remove-admin-claude-copies.sh`: removes the admin's old copies (`check`, then `apply`).
 - `prepare-claude-first-run.sh`: pre-answers Claude Code's first-run screens.
+- `set-transcript-retention.sh`: sets `cleanupPeriodDays` 7 and prunes old `.jsonl.gz` transcripts (#4150).
 - `claude-user-items.txt`: the list of what moves, shared by the copy and removal scripts.
 - `templates/`: the default dotfiles for a new account.
 - `tests/`: one test per script, plus the throwaway-host run (see Tests).
