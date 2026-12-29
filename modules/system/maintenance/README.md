@@ -9,6 +9,7 @@ just starts a gsu run. Plan:
 
 - `install-claude-maintenance.sh`: installs root-owned copies of the scripts in `/usr/local/lib/claude-maint`.
 - `run-maintenance-while-claude-stopped.sh`: the runner (see Flow).
+- `check-root-free.sh`: read-only; exit 1 unless `/` has 1024 MB free (first step of `wiki/queue/3998.steps`, #4087).
 - `enable-kernel-psi.sh`: turns on kernel PSI (see its section).
 - `setup-earlyoom.sh`: installs earlyoom (see its section).
 - `measure-disk.sh`: read-only disk measure (see Disk).
