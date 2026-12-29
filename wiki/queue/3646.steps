@@ -1,3 +1,4 @@
 # Pain scorer go-live (card #3646, part of #1728): pin the root enabler into /opt/claude-setup (root-owned). It runs daemon-reload, then enable --now pain-scorer.timer, so the scorer ticks from then on. Check: 'systemctl is-enabled pain-scorer.timer' prints enabled (pain-scorer.timer enabled); then one tick: 'systemctl start pain-scorer.service', and 'systemctl show -p Result pain-scorer.service' prints Result=success. Undo: systemctl disable --now pain-scorer.timer
+# needs: 3703
 gsu-file modules/pain/enable-pain-scorer.sh /opt/claude-setup/modules/pain/enable-pain-scorer.sh 250a96c0c6f254affdd25966fc27a0904f889ecf3950ee7a8d0fbaee37d849d3
 /opt/claude-setup/modules/pain/enable-pain-scorer.sh
