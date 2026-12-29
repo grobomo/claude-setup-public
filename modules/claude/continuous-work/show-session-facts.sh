@@ -110,6 +110,13 @@ if [ -n "$PSC" ] && ps=$(timeout 3 $PSC 2>/dev/null) && [ -n "$ps" ]; then
     out = out (out == "" ? "" : ", ") s }
     END { if (n) print "- Group watch: " out (n > 6 ? ", +" n - 6 " more" : "") }'
 fi
+# Manager follow-ups waiting for a deploy (#3945): count + first lines.
+# Env (tests): AFTER_DEPLOY_CMD (empty = off).
+AD=${AFTER_DEPLOY_CMD-$P/tools/after-deploy}
+if [ -n "$AD" ] && af=$(STATE_DIR="$ST" timeout 5 "$AD" list 2>/dev/null) && [ -n "$af" ]; then
+  echo "- Follow-ups waiting for a deploy: $(printf '%s\n' "$af" | wc -l)"
+  printf '%s\n' "$af" | head -5 | cut -c1-200 | sed 's/^/  /'
+fi
 # Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,
 # then delete the file.
 for f in "$ST"/ALERT-*; do
