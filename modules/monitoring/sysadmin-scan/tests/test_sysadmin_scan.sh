@@ -11,7 +11,7 @@ no() { echo "FAIL $1"; fail=1; }
 export SCAN_HOST=fakehost
 # fixtures: one dir per case
 mkdir -p "$T/badhome/.ssh" "$T/goodhome/.ssh" "$T/ww" "$T/log"
-chmod 755 "$T/badhome" "$T/goodhome"; chmod 755 "$T/badhome/.ssh"; chmod 700 "$T/goodhome/.ssh"
+chmod 775 "$T/badhome"; chmod 755 "$T/goodhome"; chmod 700 "$T/badhome/.ssh"; mkdir -p "$T/badssh/.ssh"; chmod 755 "$T/badssh" "$T/badssh/.ssh"; chmod 700 "$T/goodhome/.ssh"
 touch "$T/ww/f"; chmod 666 "$T/ww/f"; mkdir "$T/cleanww"; touch "$T/cleanww/f"
 printf 'passwordauthentication yes\nkbdinteractiveauthentication no\npermitrootlogin no\npubkeyauthentication yes\nx11forwarding no\n' >"$T/sshd-bad"
 printf 'passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\npubkeyauthentication yes\nx11forwarding no\n' >"$T/sshd-ok"
@@ -36,6 +36,8 @@ for c in "${cases[@]}"; do
   if [ "$(echo "$b" | grep -c "^fakehost: $n: ")" = 1 ]; then ok "$n bad fixture: one finding naming host"; else no "$n bad fixture ($b)"; fi
   [ -z "$g" ] && ok "$n clean fixture: none" || no "$n clean fixture gave: $g"
 done
+# .ssh finding alone (home 755 is fine)
+[ "$(SCAN_HOME=$T/badssh bash $D/check-home-modes.sh | grep -c '\.ssh mode 755')" = 1 ] && ok "home-modes: bad .ssh found" || no "bad .ssh"
 # sshd -T unreadable: skip, no finding
 [ -z "$(SCAN_SSHD_T_CMD=false bash $D/check-sshd-settings.sh 2>/dev/null)" ] && ok "sshd unreadable skips" || no "sshd unreadable skips"
 # runner: fake board records adds
@@ -53,7 +55,13 @@ run >/dev/null; rc=$?
 [ $rc = 2 ] && ok "broken check: exit 2" || no "broken check exit $rc"
 [ "$(wc -l <"$T/blog")" = 2 ] && grep -q "fakehost: a" "$T/blog" && grep -q "fakehost: c" "$T/blog" && ok "broken check did not stop others; 2 cards" || no "cards: $(cat "$T/blog")"
 run >/dev/null; [ "$(wc -l <"$T/blog")" = 2 ] && ok "second run: no second card" || no "repeat card"
-rm "$T/chk/check-b.sh"; run >/dev/null; rc=$?; [ $rc = 1 ] && ok "findings only: exit 1" || no "exit $rc"
+# a check that carded, then breaks: its key must stay in the state (no duplicate card later)
+printf '#!/bin/bash\nCHECK=d; . "$(dirname "$0")/lib.sh"; [ -f "$BREAK" ] && exit 3; finding z\n' >"$T/chk/check-d.sh"
+export BREAK=$T/break
+run >/dev/null; n=$(wc -l <"$T/blog")
+touch "$BREAK"; run >/dev/null; grep -qxF "fakehost: d" "$T/st/carded" && ok "broken check keeps its old key" || no "key forgotten: $(cat "$T/st/carded")"
+rm "$BREAK"; run >/dev/null; [ "$(wc -l <"$T/blog")" = "$n" ] && ok "check back after a break: no duplicate card" || no "duplicate card"
+rm "$T/chk/check-d.sh" "$T/chk/check-b.sh"; run >/dev/null; rc=$?; [ $rc = 1 ] && ok "findings only: exit 1" || no "exit $rc"
 rm "$T/chk/check-a.sh" "$T/chk/check-c.sh"; run >/dev/null; rc=$?; [ $rc = 0 ] && ok "clean: exit 0" || no "clean exit $rc"
 [ ! -s "$T/st/carded" ] && ok "cleared findings forgotten" || no "state kept"
 grep -q 'sysadmin-scan/run-sysadmin-scan.sh' "$D/../security-checks/run-security-checks.sh" && ok "runner has the job line" || no "job line missing"
