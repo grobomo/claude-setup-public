@@ -63,8 +63,59 @@ class T(unittest.TestCase):
         f = self.folders()
         self.assertEqual(len(f), 1)
         base = os.path.join(os.environ["LIVE_SESSIONS_DIR"], f[0])
-        self.assertEqual(open(base + "/live.jpg", "rb").read(), b"\xff\xd8JPEG")
+        self.assertEqual(sorted(os.listdir(base)), ["meta.json"])
+        self.assertFalse(os.path.exists(base + "/live.jpg"))
         self.assertTrue(json.load(open(base + "/meta.json"))["ended"])
+
+    def test_frame_exists_before_close(self):
+        os.environ["CONSOLE_RUNNER_LIVE"] = "1"
+        d = self.drv()
+        d.open("http://x/")
+        base = os.path.join(os.environ["LIVE_SESSIONS_DIR"], self.folders()[0])
+        self.assertEqual(open(base + "/live.jpg", "rb").read(), b"\xff\xd8JPEG")
+        d.close()
+
+    def test_atexit_hook_deletes_frame(self):
+        os.environ["CONSOLE_RUNNER_LIVE"] = "1"
+        d = self.drv()
+        d.open("http://x/")  # never closed
+        base = os.path.join(os.environ["LIVE_SESSIONS_DIR"], self.folders()[0])
+        pw_driver._live_drop(d._live)
+        self.assertFalse(os.path.exists(base + "/live.jpg"))
+        self.assertTrue(os.path.exists(base + "/meta.json"))
+
+    def _type(self, field, typ):
+        os.environ["CONSOLE_RUNNER_LIVE"] = "1"
+        os.environ["LIVE_SESSIONS_DIR"] = tempfile.mkdtemp(dir=self.tmp)
+        page = Page()
+        class Loc:
+            def count(s): return 1
+            def fill(s, v): pass
+            def get_attribute(s, a): return typ
+        page.locator = lambda sel: Loc()
+        d = self.drv(page)
+        d.open("http://x/")
+        base = os.path.join(os.environ["LIVE_SESSIONS_DIR"], self.folders()[0])
+        os.unlink(base + "/live.jpg")
+        d.type_into(field, "v")
+        return os.path.exists(base + "/live.jpg")
+
+    def test_type_plain_field_takes_frame(self):
+        self.assertTrue(self._type("username", "text"))
+
+    def test_type_password_type_takes_no_frame(self):
+        self.assertFalse(self._type("pw1", "PassWord"))
+
+    def test_type_secret_names_take_no_frame(self):
+        for n in ("api_TOKEN", "apiKey", "client-Secret", "Password"):
+            self.assertFalse(self._type(n, "text"), n)
+
+    def test_type_unreadable_type_fails_closed(self):
+        def boom(a): raise RuntimeError("x")
+        os.environ["CONSOLE_RUNNER_LIVE"] = "1"
+        class Loc:
+            get_attribute = staticmethod(boom)
+        self.assertTrue(pw_driver._is_secret_field(Loc(), "user"))
 
     def test_off_makes_no_folder(self):
         d = self.drv()
