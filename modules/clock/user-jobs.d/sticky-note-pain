@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Clock user job (#3943, part of #1728): pain for old open sticky notes.
+
+Each open note (no answer yet) older than 1 h gets one pain-raise call
+per pass, until it is answered. Without PAIN_RAISE=1 it only prints a
+"would raise" line per note. A missing notes file is not an error.
+Env: STATE_DIR (app state dir), PAIN_RAISE (1 = really raise),
+PAIN_RAISE_CMD (override tools/pain-raise, for tests), NOW (test clock).
+Exit: 0 ok, 1 notes chain broken.
+"""
+import os, subprocess, sys, time
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+sys.path.insert(0, os.path.join(ROOT, "modules", "comms-app"))
+import notes_chain  # noqa: E402
+
+MAX_AGE = 3600
+state = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+raise_cmd = os.environ.get("PAIN_RAISE_CMD") or os.path.join(ROOT, "tools", "pain-raise")
+now = float(os.environ.get("NOW") or time.time())
+
+if not os.path.exists(os.path.join(state, notes_chain.NAME)):
+    sys.exit(0)
+try:
+    notes = notes_chain.notes(state)  # open and answered; skip answered below
+except notes_chain.NotesError as e:
+    print("sticky-note-pain: %s" % e, file=sys.stderr)
+    sys.exit(1)
+for n in notes:
+    if n["status"] != "open" or now - n["at"] <= MAX_AGE:
+        continue
+    mins = int((now - n["at"]) // 60)
+    if os.environ.get("PAIN_RAISE") != "1":
+        print("would raise: sticky note %d open %d min" % (n["id"], mins))
+        continue
+    subprocess.run([raise_cmd, "--kind", "sticky-note-open", "--source", "sticky-note-pain",
+                    "--subject", "note-%d" % n["id"], "--severity", "2",
+                    "--evidence", "sticky note %d open %d min, no answer" % (n["id"], mins)],
+                   check=False)
