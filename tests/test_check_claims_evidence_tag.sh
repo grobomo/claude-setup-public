@@ -60,6 +60,31 @@ printf '%s\n' 'Plan:' '- it will be fixed' '- Done when tests pass' '' 'The bug 
 check "bare Plan: then a list then a result: result still refused" '[ $? -eq 2 ]'
 printf '%s\n' 'Plan:' '- it will be fixed' '- Done when tests pass' | "$G" t >"$T/out" 2>&1
 check "bare Plan: with its list only: allowed" '[ $? -eq 0 ]'
+# #4124: result words inside a Plan block are checked
+printf '%s\n' 'Plan:' 'Fixed it. All 40 tests pass.' | "$G" t >"$T/out" 2>&1
+check "bare Plan: then result on next line: refused" '[ $? -eq 2 ]'
+printf '%s\n' '[L4 claude] Plan: fixed, all tests pass.' | "$G" t >"$T/out" 2>&1
+check "tagged Plan: with a result: refused" '[ $? -eq 2 ]'
+printf '%s\n' 'Plan: next step. The bug is fixed.' | "$G" t >"$T/out" 2>&1
+check "result sentence in a Plan: paragraph: refused" '[ $? -eq 2 ]'
+printf '%s\n' 'Fixed it after the rebase, all tests pass.' | "$G" t >"$T/out" 2>&1
+check "'Fixed it after the rebase, all tests pass.': refused (pass is not guarded)" '[ $? -eq 2 ]'
+python3 -I - "$ROOT/modules/runner/start-planner-run" > "$T/render" <<'PY'
+import importlib.machinery as m, importlib.util as u, sys
+ld = m.SourceFileLoader("spr", sys.argv[1])
+mod = u.module_from_spec(u.spec_from_loader("spr", ld)); ld.exec_module(mod)
+it = {"step": "S1", "title": "Check results in Plan blocks",
+      "problem": "The gate hides a whole Plan block.",
+      "found": "tools/claim_gate.py:44 says a block is hidden.",
+      "approach": "Split into sentences; the gate will check each.",
+      "files": ["tools/claim_gate.py"],
+      "accept": "tests/x.sh prints ok."}
+print(mod.render([it], False), end="")
+PY
+"$G" t < "$T/render" >"$T/out" 2>&1
+check "real start-planner-run render(): allowed" '[ $? -eq 0 ]'
+printf '%s\n' "Plan: x" "Done when: grep -n 'decision 0259' tools/route-cards-to-workers prints nothing and grep -c 'decision 0261' prints 2; tests/test_route_p0_overflow.sh still passes." | "$G" t >"$T/out" 2>&1
+check "real manager Done when spec line: allowed" '[ $? -eq 0 ]'
 printf '%s\n' 'The bug is fixed.' | "$G" t >"$T/out" 2>&1
 check "plain result without evidence: refused" '[ $? -eq 2 ]'
 # #4114: a line with two tags maps each quote to the tag after it
