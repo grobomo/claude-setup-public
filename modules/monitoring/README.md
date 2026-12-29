@@ -9,7 +9,9 @@ Watchers that run on the server by timer: disk, health checks, logins, leaks, to
 - `disk-monitor/`: disk-fill cards at 70/80/90% and daily cleanup of Claude scratch dirs (#720); its jobs are called by `cleanups/`.
 - `health-checks/`: one manifest (`checks.conf`), one timer; `run-health-checks.py` runs each due check and opens a card on failure (#224).
 - `heartbeat/`: the server sends a heartbeat; a check on GitHub notices when it stops (server down).
+- `janitor/`: daily job (run by `cleanups/`) that moves old files to a purgatory after 30 days and deletes them after 60 days only if git or restic has them (#3975, decision 0270).
 - `leak-scan/`: daily leak scan of every repo Claude owns, all branches.
+- `master-log-part-silent/`: daily check that every part with a rules file or a writer call wrote a master-log line in the last 7 days; else one level 2 `guard.part-silent` line (#2967).
 - `repo-fingerprints/`: daily fingerprint of the account's old repos (refs via the API, no clone); a change opens a card.
 - `review-rcas/`: weekly `claude -p` review of `wiki/rca/`; a repeated class becomes a process-change card (#524).
 - `root-copy-drift/`: read-only daily check (clock job `root-copy-drift`) that root copies lag main: files under /opt/claude-setup, plus units in /etc/systemd/system with a unique name in main, compared by git blob hash with origin/main. Exit 2 and a level 2 master-log line naming the files (no content) when any lag; skip rendered units in `ignore.list` (#2950).
@@ -18,6 +20,7 @@ Watchers that run on the server by timer: disk, health checks, logins, leaks, to
 - `security-digest/`: daily security summary (SSH logins and more) posted to a private issue.
 - `security-guard/`: flags drift of security boundaries against a baseline (#258).
 - `ssh-login-alert/`: every SSH login becomes a comment on a private issue.
+- `sysadmin-scan/`: daily non-root host checks (`check-*.sh`) run by the security runner; one card per finding until it clears (#3972).
 - `token-inventory/`: list of every credential (never the value), checked every 6 hours: owner, mode, expiry.
 - `vpn-login-alert/`: a post on a private issue when a WireGuard peer connects.
 
