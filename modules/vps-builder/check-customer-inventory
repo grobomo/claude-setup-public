@@ -58,6 +58,11 @@ def default_admin_keys_file():
     raise ValueError("no vps_admin_keys_file in %s" % ADMIN_DEFAULTS)
 
 
+def norm(path):
+    """Expand ~ and tidy ./ and // so two spellings of one file compare equal."""
+    return os.path.normpath(os.path.expanduser(str(path)))
+
+
 def main(argv):
     env = os.environ.get("ANSIBLE_INVENTORY_CMD")
     if env:
@@ -92,7 +97,7 @@ def main(argv):
             if not kf:
                 problems.append("%s: vps_deploy_pubkey is not set (the "
                                 "deploy key would be the operator's)" % h)
-            elif kf == default_key:
+            elif norm(kf) == norm(default_key):
                 problems.append("%s: vps_deploy_pubkey_file is the role "
                                 "default (the operator's key)" % h)
         if hv.get("vps_admin_user"):
@@ -100,7 +105,7 @@ def main(argv):
             if not af:
                 problems.append("%s: vps_admin_keys_file is not set (the "
                                 "admin keys would be the operator's)" % h)
-            elif af == default_admin:
+            elif norm(af) == norm(default_admin):
                 problems.append("%s: vps_admin_keys_file is the role "
                                 "default (the operator's keys)" % h)
         for var in FLEET_VARS:
