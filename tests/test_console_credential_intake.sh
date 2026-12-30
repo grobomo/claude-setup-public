@@ -82,6 +82,19 @@ done
 mkdir $T/d700; chmod 700 $T/d700
 echo x | I --path $T/d700/c --ttl 600 && ok dir700-allowed || bad dir700-allowed
 rm -f $T/d700/c
+# the real tmpfs (#1199): /dev/shm itself is 1777 and is refused; the howto's
+# own 0700 subdirectory made under umask 002 is accepted
+if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+  echo x | I --path /dev/shm/cred-$$ --ttl 600 2>/dev/null \
+    && { bad devshm-allowed; rm -f /dev/shm/cred-$$; } || ok devshm-refused
+  RD=/dev/shm/console-cred-test-$$
+  (umask 002; mkdir -m 700 "$RD")
+  echo x | I --path "$RD/cred" --ttl 600 \
+    && [ "$(stat -c %a "$RD/cred")" = 600 ] && ok devshm-subdir-allowed || bad devshm-subdir-allowed
+  rm -rf "$RD"
+else
+  ok devshm-skipped
+fi
 echo $SEC | I --path $F --ttl 7200
 [ "$(stat -c %a $F)" = 600 ] && ok ttl-7200-writes || bad ttl-7200-writes
 python3 -I "$S" delete --path $F --log-file "$L" --why stop
