@@ -33,6 +33,8 @@ python3 -I credential_intake.py \
   intake --path <tmpfs-dir>/cred
 ```
 
+`<tmpfs-dir>` is your own 0700 directory on tmpfs, made first with `mkdir -m 700 /dev/shm/cred-$USER`. Never `/dev/shm` itself: it is 1777, and the intake refuses a directory group or others can write.
+
 Needs the user and manager: the user types the real credential, hidden, at the terminal; it is never in argv or env.
 Check: the file exists, mode 0600; the log says it deletes in 7200 s.
 Undo: step 12 (`credential_intake.py delete`) removes it.
