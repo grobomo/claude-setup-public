@@ -44,6 +44,24 @@ an flock on CLAIMS.lock, so runs started together never share a key.
 prints every free key, one per line, by the same rules but read-only:
 no lock, no claim, no count is written (#3737: the split back-off
 asks it whether a step is waiting).
+  python3 -I p0_step.py hold --open N,M [--hold KEY:N,M ...]
+                             [--claims F]
+
+#4247: a split run that skips its key because open work (cards N, M)
+already changes the same files did not use the claim. Each --hold
+gives the claim back (count - 1, never below 0) and keeps KEY out of
+pick and free while any of its cards is in --open (the open card
+numbers now). Holds live in CLAIMS.holds (JSON {key: [cards]}); every
+hold call drops the holds none of whose cards is open, so the key
+rejoins supply once that work closes. A skip that names no open card
+is never passed here, so it still counts.
+
+  python3 -I p0_step.py reset [--feed F] [--claims F] [--main-log F]
+                              [--titles F]
+
+#4247 one-shot: sets the count of each retired key (count >= MAX) to
+0 when no open card title (--titles F, one per line), other feed row
+or main commit names it, and prints those keys.
 No free key: prints nothing, exit 0. Bad usage: exit 2. Stdlib only.
 Defaults come from env P0_STEP_FEED, P0_STEP_CLAIMS, P0_STEP_TICKS.
 """
@@ -93,6 +111,78 @@ def posted_keys(ticks, now=None, hold=None):
     return {k for k in count if count[k] >= 2 or now - newest[k] < hold}
 
 
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path, v):
+    tmp = path + ".tmp.%d" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(v, f)
+    os.replace(tmp, path)
+
+
+def held_keys(claims):
+    """#4247: keys a split skipped on overlap with open cards."""
+    return {k for k, v in read_json(claims + ".holds").items()
+            if isinstance(v, list) and v}
+
+
+def hold(claims, open_cards, holds):
+    """#4247: under the claims lock, drop holds with no open card, then
+    for each (key, cards) with an open card: count - 1, hold the key."""
+    with open(claims + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        cur = {k: [c for c in v if isinstance(c, int)]
+               for k, v in read_json(claims + ".holds").items()
+               if isinstance(v, list)}
+        cur = {k: v for k, v in cur.items() if set(v) & open_cards}
+        counts = read_json(claims + ".counts")
+        out = []
+        for k, cards in holds:
+            cards = [c for c in cards if c in open_cards]
+            if not cards:
+                continue
+            if isinstance(counts.get(k), int) and counts[k] > 0:
+                counts[k] -= 1
+            cur[k] = sorted(set(cur.get(k, [])) | set(cards))
+            out.append(k)
+        write_json(claims + ".counts", counts)
+        write_json(claims + ".holds", cur)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    return out
+
+
+def reset(feed, claims, main_log, titles, max_claims):
+    """#4247 one-shot: retired keys no open card, feed row or main
+    commit names go back to count 0."""
+    rows = read_jsonl(feed)
+    named = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
+                     for r in rows if r.get("kind") != "delegate")
+    for path in (main_log, titles):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                named += " " + f.read()
+        except OSError:
+            pass
+    out = []
+    with open(claims + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        counts = read_json(claims + ".counts")
+        for k, n in sorted(counts.items()):
+            if isinstance(n, int) and n >= max_claims and k not in named:
+                counts[k] = 0
+                out.append(k)
+        write_json(claims + ".counts", counts)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    return out
+
+
 def record_retired(path, key, kind, claims, priority, now):
     """dl-f956ce9d: one row per retired key (kind "retired"), one per
     claim past the limit for a user key (kind "user-overclaimed").
@@ -123,7 +213,7 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
     keys.sort(key=lambda k: k not in pri)
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
-    posted = posted_keys(ticks, now)
+    posted = posted_keys(ticks, now) | held_keys(claims)
     try:
         with open(main_log, encoding="utf-8", errors="replace") as f:
             log = f.read()
@@ -190,14 +280,17 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="p0_step.py")
-    ap.add_argument("cmd", choices=["pick", "free"])
+    ap.add_argument("cmd", choices=["pick", "free", "hold", "reset"])
+    ap.add_argument("--open", default="")
+    ap.add_argument("--hold", action="append", default=[])
+    ap.add_argument("--titles", default="")
     ap.add_argument("--workers", default="")
     ap.add_argument("--feed", default=os.environ.get("P0_STEP_FEED"))
     ap.add_argument("--claims", default=os.environ.get("P0_STEP_CLAIMS"))
     ap.add_argument("--ticks", default=os.environ.get("P0_STEP_TICKS", ""))
     ap.add_argument("--main-log", default="")
     a = ap.parse_args(argv)
-    if not a.feed or not a.claims:
+    if not a.claims or (not a.feed and a.cmd != "hold"):
         print("need --feed and --claims (or P0_STEP_FEED/_CLAIMS)",
               file=sys.stderr)
         return 2
@@ -209,6 +302,23 @@ def main(argv):
         mx = int(os.environ.get("P0_STEP_MAX_CLAIMS", "2"))
     except ValueError:
         mx = 2
+    if a.cmd == "hold":
+        try:
+            opn = {int(x) for x in a.open.split(",") if x}
+            hs = []
+            for h in a.hold:
+                k, _, cs = h.partition(":")
+                hs.append((k, [int(x) for x in cs.split(",") if x]))
+        except ValueError:
+            print("hold: --open N,M and --hold KEY:N,M", file=sys.stderr)
+            return 2
+        for k in hold(a.claims, opn, hs):
+            print("held", k)
+        return 0
+    if a.cmd == "reset":
+        for k in reset(a.feed, a.claims, a.main_log, a.titles, mx):
+            print("reset", k)
+        return 0
     if a.cmd == "free":
         for k in pick([], a.feed, a.claims, a.ticks, lease, time.time(),
                       a.main_log, mx, write=False):
