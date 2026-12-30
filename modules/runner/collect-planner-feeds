@@ -243,6 +243,7 @@ def why_keys(text):
     # First word after "planner draft", less one trailing . , ; : (#4113)
     return [a.lower() or re.sub(r"[.,;:]$", "", b.lower())
             for a, b in WHY_RE.findall(text or "")]
+
 OPEN_CARD_TITLES = []  # titles of the open ones (#3771)
 
 
