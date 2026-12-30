@@ -1,5 +1,5 @@
 #!/bin/sh
-# run-maintenance-while-claude-stopped.sh v2
+# run-maintenance-while-claude-stopped.sh v3
 # Root maintenance that needs the memory Claude uses (451 MB server):
 # waits until Claude has stopped, runs the named jobs unattended, writes
 # a result for the next Claude session, ends the pause, and reboots if
@@ -12,8 +12,9 @@
 # Jobs run ROOT-OWNED copies from JOBDIR (/usr/local/lib/claude-maint),
 # installed in the gsu run, so they cannot change after approval.
 # Log: LOGROOT/<time>/ (/var/log/claude-maint). Result (user-owned):
-# ~USER/.local/state/claude-setup/maintenance-result.md (start hook).
-# Env (tests): MAINT_USER (default: USER= in /etc/claude-sudo-window.conf),
+# ~PLANUSER/.local/state/claude-setup/maintenance-result.md (start hook).
+# Env (tests): MAINT_USER (default: PLANUSER= in MAINT_CONF, else USER=; #4144),
+# MAINT_CONF (/etc/claude-sudo-window.conf), WORKERS (default: WORKERS= of the conf),
 # JOBDIR, LOGROOT, CLAUDE_LOCK, CLAUDE_COMM, WAIT_SECS (600), REBOOT_CMD
 # (systemctl reboot), KERNEL_CHECK (command printing yes/no).
 # A job that exits non-zero logs one journal line, best effort:
@@ -24,8 +25,14 @@ set -u
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
 JOBDIR=${JOBDIR:-/usr/local/lib/claude-maint}
 LOGROOT=${LOGROOT:-/var/log/claude-maint}
-U=${MAINT_USER:-$(sed -n 's/^USER=//p' /etc/claude-sudo-window.conf 2>/dev/null)}
-[ -n "$U" ] || { echo "no user (MAINT_USER or /etc/claude-sudo-window.conf)"; exit 1; }
+CONF=${MAINT_CONF:-/etc/claude-sudo-window.conf}
+conf_get() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | head -n 1; }
+# USER= is the gsu (human) account; PLANUSER= is Claude's account, whose home
+# holds PAUSE, STOP-ONE, the lock and the result (#4144). USER= only when
+# the conf has no PLANUSER= (an install without workers).
+U=${MAINT_USER:-$(conf_get PLANUSER)}
+[ -n "$U" ] || U=$(conf_get USER)
+[ -n "$U" ] || { echo "no user (MAINT_USER or PLANUSER=/USER= in $CONF)"; exit 1; }
 H=$(getent passwd "$U" | cut -d: -f6)
 ST=$H/.local/state/claude-setup
 LOCK=${CLAUDE_LOCK:-$H/.cache/claude/claude.lock}
@@ -56,7 +63,7 @@ finish() {  # copy result to the user (no symlink tricks: written as the user), 
   resume_workers
   logger -t claude-maint "done: $(tail -n 1 "$RES")" 2>/dev/null || true
 }
-WORKERS=${WORKERS:-claude2 claude3 claude4}
+WORKERS=${WORKERS:-$(conf_get WORKERS)}   # the gsu conf lists them (#4144)
 SW=$ST/STOP-ONE; paused=""
 pause_workers() {  # stop-one switch per worker; remember the ones we wrote
   for w in $WORKERS; do
