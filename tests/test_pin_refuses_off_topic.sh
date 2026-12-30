@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Tests #4271: board add refuses an assign-of-1199 card with no VPS
+# topic word, labels one that has it. Fake gh, no network.
+# Usage: bash tests/test_pin_refuses_off_topic.sh
+# shellcheck disable=SC2016,SC2034
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+export GH_LIMIT_DIR=$T/state GH=$T/gh BOARD_CONFIG=$T/board.env
+export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
+export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd BOARD_QA=$T/qa.tsv
+export BOARD_PRIOR=$T/prior.json REFLECT_ENV=$T/none.env LINK_REPO=
+export MASTER_LOG_DIR=$T/ml MASTER_LOG_CMD=$ROOT/tools/master-log
+export CLAUDE_AGENT=claude2 FAKE=$T
+mkdir -p "$T/sd"
+printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
+pass=0; fail=0; out=
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+open(os.environ["FAKE"] + "/calls", "a").write(" ".join(a) + "\n")
+ST = {"id": "F", "options": [{"id": "o%d" % k, "name": n} for k, n in
+      enumerate(["Queued", "Now", "Pending approval", "Verify", "Done"])]}
+if a[:2] == ["issue", "create"]:
+    print("https://github.com/O/R/issues/42")
+elif a[:2] == ["project", "item-add"]:
+    print(json.dumps({"id": "I42"}))
+elif a[:2] == ["api", "graphql"]:
+    q = a[a.index("-f") + 1]
+    print(json.dumps({"data": {} if "mutation" in q else {"viewer": {"projectV2": {"id": "P", "field": ST}}}}))
+STUB
+chmod +x "$T/gh"
+B="python3 -I $ROOT/tools/board"
+run() { out=$("$@" 2>&1); rc=$?; }
+creates() { grep -c '^issue create' "$T/calls"; }
+
+: > "$T/calls"
+run $B add Queued "Planner feed shows stale rows" "Plan: fix the feed" --label assign-of-1199
+check "P1 off-topic card refused, rc 1, nothing made" '[ $rc = 1 ] && grep -q "assign-of-1199 refused" <<<"$out" && [ "$(creates)" = 0 ]'
+: > "$T/calls"
+run $B add Queued "Restore a VPS from a peer" "Plan: do it" --label assign-of-1199
+check "P2 VPS card labelled" '[ $rc = 0 ] && grep -q -- "--label assign-of-1199" "$T/calls"'
+: > "$T/calls"
+run $B add Queued "Planner feed shows stale rows" "Plan: fix" --label assign-of-5
+check "P3 other pin has no topic list: allowed" '[ $rc = 0 ] && [ "$(creates)" = 1 ]'
+echo "$pass passed, $fail failed"; [ $fail = 0 ]
