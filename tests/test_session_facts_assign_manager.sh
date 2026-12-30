@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests #4210: show-session-facts lists open pin-of-N cards labelled manager.
-# Usage: bash tests/test_session_facts_pin_manager.sh
+# Tests #4210: show-session-facts lists open assign-of-N cards labelled manager.
+# Usage: bash tests/test_session_facts_assign_manager.sh
 . "$(dirname "$0")/lib/hermetic-header.sh"
 export SESSION_HEADLESS=0
 set -u
@@ -13,17 +13,17 @@ facts() { BOARD_CARDS_CACHE=$1 PACE_CMD='' MEMHOGS_CMD='' FLEET_BUSY_CMD='' PLAN
 mkdir -p "$T/p"
 cat > "$T/a.json" <<J
 {"items":[
-{"number":3771,"state":"OPEN","labels":["pin-of-1199","manager"]},
-{"number":3772,"state":"OPEN","labels":["pin-of-1199","worker-ok"]},
+{"number":3771,"state":"OPEN","labels":["assign-of-1199","manager"]},
+{"number":3772,"state":"OPEN","labels":["assign-of-1199","worker-ok"]},
 {"number":3773,"state":"OPEN","labels":["manager"]},
-{"number":3774,"state":"CLOSED","labels":["pin-of-1199","manager"]}]}
+{"number":3774,"state":"CLOSED","labels":["assign-of-1199","manager"]}]}
 J
-echo '{"items":[{"number":5,"state":"OPEN","labels":["pin-of-9","worker-ok"]}]}' > "$T/b.json"
+echo '{"items":[{"number":5,"state":"OPEN","labels":["assign-of-9","worker-ok"]}]}' > "$T/b.json"
 out=$(facts "$T/a.json")
-check "manager pin card shows relabel line" '[[ $out == *"pin card #3771 waits on manager: tools/route-act relabel 3771"* ]]'
-check "worker-ok pin, plain manager and closed cards not shown" '[[ $(grep -c "pin card #" <<<"$out") = 1 ]]'
+check "manager assign card shows relabel line" '[[ $out == *"assign card #3771 waits on manager: tools/route-act relabel 3771"* ]]'
+check "worker-ok assign, plain manager and closed cards not shown" '[[ $(grep -c "assign card #" <<<"$out") = 1 ]]'
 out=$(facts "$T/b.json")
-check "no such card: no line" '[[ $out != *"pin card #"* ]]'
+check "no such card: no line" '[[ $out != *"assign card #"* ]]'
 out=$(facts "$T/missing.json")
-check "no cache file: no line, no error" '[[ $out != *"pin card #"* && $out != *Traceback* ]]'
+check "no cache file: no line, no error" '[[ $out != *"assign card #"* && $out != *Traceback* ]]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

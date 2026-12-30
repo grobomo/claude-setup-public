@@ -2013,16 +2013,16 @@ class Sweep:
         is labelled blocked, so it takes no slot. One gh call per
         sweep; a failed read skips nothing (merge tools fail closed)."""
         if getattr(self, "_blocked", None) is None:
-            self._pinned = {}
+            self._assigned = {}
             self._blocked = card_blocked.blocked_cards(
-                self.gh, self._pinned) or set()
+                self.gh, self._assigned) or set()
             self._blocked_logged = set()
         card = card_blocked.card_of(pr.get("title"))
-        if card in self._pinned:  # #3795: a pinned worker's card
+        if card in self._assigned:  # #3795: an assigned worker's card
             if pr.get("number") not in self._blocked_logged:
                 self._blocked_logged.add(pr.get("number"))
                 log(f"PR {pr.get('number')}: card #{card} blocked, "
-                    f"but pinned to {self._pinned[card]}: not held")
+                    f"but assigned to {self._assigned[card]}: not held")
             return False
         if not card or card not in self._blocked:
             return False
