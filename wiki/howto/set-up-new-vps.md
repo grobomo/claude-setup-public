@@ -62,7 +62,8 @@ Check: `ls ~/vb` shows the file `$V` and one directory.
 Undo: `rm -rf ~/vb`.
 
 ### 5b. Install the tools and point the inventory at this host
-    sudo dnf -y install ansible-core
+    R='ansible-core rhel-system-roles'
+    sudo dnf -y install $R
     I=~/.config/claude-setup
     F=$I/vps-inventory.yml
     mkdir -p $I
@@ -71,8 +72,11 @@ Undo: `rm -rf ~/vb`.
 
 Then edit the copy: replace the word `USER` (twice) with your
 own login, not root.
-Check: `ansible --version` prints a version.
-Undo: `sudo dnf -y remove ansible-core`, then `rm -rf $I`.
+Check: `ansible --version` prints a version, and
+`rpm -q rhel-system-roles` a package name (the dry run
+and the real run need both).
+Undo: `sudo dnf -y remove ansible-core rhel-system-roles`,
+then `rm -rf $I`.
 
 ### 5c. Dry run
     cd ~/vb/*/modules/vps-builder
