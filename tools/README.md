@@ -264,6 +264,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-rca-review`: read each RCA and file cards for missing checks (#4025, decision 0280)
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
+- `snapshot-host-state`: `snap` lists users, groups, units, packages, /etc hashes and HOME entries; `diff [--keep FILE] BEFORE AFTER` shows what a quickstart run left (#4291)
 - `run-runner-tests`: run each runner test file in its own process
 - `run-worker-exam`: run one worker exam item
 - `run-worker-start-prep`: the shared run-start housekeeping (heal, units, tmp, gzip) for local and remote worker runs
