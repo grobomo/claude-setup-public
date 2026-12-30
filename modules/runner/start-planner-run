@@ -1249,6 +1249,19 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     draft = os.path.join(state_dir, "planner-last-draft.md")
     write_atomic(draft, text)
     code, err = post_file(p0, draft, RESERVE_FIRST_POST_S)
+    if code == 2 and GATE_REFUSED in err and LIMIT_RE.search(err):
+        # #4250: a whole-post claim limit: post the items in parts
+        done = post_parts(p0, items, starved_line, feed, state_dir, res)
+        if not done:
+            res.update(result="refused", why=res["why"]
+                       + "every part refused: " + err.strip()[-200:])
+            print(f"refused: no part passed; draft kept in {state_dir}")
+            return 0
+        write_atomic(stamp, f"{now}\n")
+        res.update(result="posted", why=res["why"]
+                   + f"{done} item(s) in parts")
+        print(f"posted {done} item(s) on #{p0} in parts")
+        return 0
     if code == 2 and GATE_REFUSED in err:
         refused = refused_lines(err)
         # #3627: a reason quoting the How-to-read line drops that
@@ -1273,7 +1286,22 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             body = render(items, p0, how)
         else:
             print(f"gate refused {len(refused)} line(s); one revise call")
-            body = revise(text.split("\nEvidence:\n")[0], refused)
+            try:
+                body = revise(text.split("\nEvidence:\n")[0], refused,
+                              state_dir)
+            except NothingKept:
+                # #4250: no model call: drop the quoted sentences
+                body = drop_quoted(text.split("\nEvidence:\n")[0],
+                                   quotes_of(refused))
+                if not body.strip() or body.strip() == text.split(
+                        "\nEvidence:\n")[0].strip():
+                    res.update(result="refused", why=res["why"]
+                               + "revise kept nothing; no quote found: "
+                               + "; ".join(refused)[:200])
+                    print("revise kept nothing and no quoted sentence"
+                          " was found; nothing posted")
+                    return 0
+                res["why"] += "revise kept nothing; dropped quotes; "
         text2 = with_evidence(starved_line, body.rstrip() + "\n", feed)
         if has_private_data(text2):
             res.update(result="pii", why=res["why"] + "revised: scanner hit")
@@ -1327,6 +1355,29 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     write_atomic(stamp, f"{now}\n")
     res.update(result="posted", why=res["why"] + f"{len(items)} item(s)")
     print(f"posted {len(items)} item(s) on #{p0}")
+    return 0
+
+
+LIMIT_RE = re.compile(r"\d+ claims, the limit is \d+")
+
+
+def post_parts(p0, items, starved_line, feed, state_dir, res, n=1):
+    """#4250: the gate counts claims over the whole post. Post items
+    in halves until each part passes; a part refused for any other
+    reason is skipped. Returns how many items were posted."""
+    text = with_evidence(starved_line, render(items, p0), feed)
+    path = os.path.join(state_dir, f"planner-last-part-{n}.md")
+    write_atomic(path, text)
+    code, err = post_file(p0, path)
+    if code == 0:
+        return len(items)
+    if code == 2 and LIMIT_RE.search(err) and len(items) > 1:
+        h = (len(items) + 1) // 2
+        a = post_parts(p0, items[:h], starved_line, feed, state_dir, res,
+                       n * 2)
+        return a + post_parts(p0, items[h:], starved_line, feed,
+                              state_dir, res, n * 2 + 1)
+    res["why"] += f"part of {len(items)} not posted; "
     return 0
 
 
@@ -1463,7 +1514,25 @@ def only_drops(draft, out):
     return "\n".join(keep)
 
 
-def revise(body, refused):
+def drop_quoted(text, quotes):
+    """#4250: drop every sentence that holds a quoted part of a gate
+    reason; a line left empty goes too. Nothing is added."""
+    out = []
+    for line in text.split("\n"):
+        parts = re.split(r"(?<=[.!?])\s+", line)
+        kept = [x for x in parts if not any(q in x for q in quotes)]
+        if kept == parts:
+            out.append(line)
+        elif any(x.strip() for x in kept):
+            out.append(" ".join(kept))
+    return "\n".join(out)
+
+
+class NothingKept(RuntimeError):
+    """#4250: the reviser's output had no line only_drops keeps."""
+
+
+def revise(body, refused, state_dir=None):
     """#3367: one reword call (PLANNER_REVISE_CMD; default claude -p,
     no tools). Input on stdin: the refused reasons and the draft.
     Output: the whole post text, refused sentences dropped (#3641,
@@ -1493,9 +1562,11 @@ def revise(body, refused):
             out = str(e["result"])
     except ValueError:
         pass
+    if state_dir:  # #4250: the raw output stays for the next RCA
+        write_atomic(os.path.join(state_dir, "planner-revise-raw.txt"), out)
     out = only_drops(body, out)  # #3744
     if not out.strip():
-        raise RuntimeError("revise printed nothing")
+        raise NothingKept("revise printed nothing")
     return drop_hedges(out)
 
 

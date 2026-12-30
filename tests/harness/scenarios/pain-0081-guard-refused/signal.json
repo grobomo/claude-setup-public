@@ -1,0 +1,8 @@
+{
+ "source": "rca.0081",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "planner posts",
+ "text": "the planner posted nothing when the reviser output was empty or the claim count was over the limit",
+ "evidence": "wiki/rca 0081: the planner posted nothing when the reviser output was empty or the claim count was over the limit"
+}
