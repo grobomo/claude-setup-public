@@ -29,7 +29,7 @@ While STOP-ALL is set (the stop is on purpose) only one check runs:
   watchdog:stopall     tools/stop-all-claude could not be loaded
 Leaders come from stop-all-claude's own leaders() (env PROC).
 
-  rule:...             #4321 rule gate (decision 0294): read-only,
+  rule:...             #4321 rule gate (decision 0296): read-only,
                        kept out of the problems above; see rule_gate()
   deploy:MSG           a line of STATE_DIR/deploy-alarm.txt (written
                        by tools/deploy-main) from the last 24 h,
@@ -501,7 +501,7 @@ def stop_checks():
     return {"stopall:unfinished": "stop did not finish: " + ", ".join(why)} if why else {}
 
 
-# ---- #4321: rule gate (decision 0294). Read only, outside the manager.
+# ---- #4321: rule gate (decision 0296). Read only, outside the manager.
 RULE_GAP = KEY_GAP_RULE = 6 * 3600
 ROOT_RE = re.compile(r"(?:^|[;&|(`]|\s)(?:sudo|su|pkexec|run0)(?:\s|$)"
                      r"|(?:>>?|\btee(?:\s+-a)?)\s*/(?:etc|usr|root)/")

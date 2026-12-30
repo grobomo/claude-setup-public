@@ -1,5 +1,5 @@
-# 0294: A rule gate outside the manager
-<!-- Index: 0294 Outside-the-manager rule gate || accepted, part of #1728, card #4321 -->
+# 0296: A rule gate outside the manager
+<!-- Index: 0296 Outside-the-manager rule gate || accepted, part of #1728, card #4321 -->
 Topics: workers
 
 ## Context
