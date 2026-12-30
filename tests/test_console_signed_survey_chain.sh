@@ -4,6 +4,7 @@
 # --credential and --sign-in-user, survey_summary, log check, export, delete.
 # Hermetic: temp dir, fake console on a free port, no network.
 # Usage: bash tests/test_console_signed_survey_chain.sh
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 M=$D/modules/console-runner
