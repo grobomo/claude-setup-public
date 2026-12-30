@@ -1,0 +1,4 @@
+# Lesson: a wait metric must skip items the manager is never given (#2087)
+Topics: board-and-github testing
+
+The scorecard said "longest secretary item wait 337 min, item 4789; limit 60". The local queue has no row 4789, so the cause is inferred, not seen: under the replies switch "new" the hub owns comment and issue items, `secretary next` never gives them out, and they stay "waiting" for ever, so the scorer counted them as open waits (same split as #3222). score-manager.py now reads `STATE/cutover/replies` and skips open items of those kinds when it is new or retired; closed ones still count. If the card comes back with a different item kind, the inference was wrong: read the row (kind, status, due) first. A metric that measures a person must use the same filter as the queue that feeds that person.
