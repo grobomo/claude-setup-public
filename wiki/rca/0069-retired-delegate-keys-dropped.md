@@ -22,3 +22,8 @@ Reddit: not asked; the fix is internal state. A: raise the claim limit (hides it
 - tools/worker-alarm raises RETIRED-KEY for rows younger than ALARM_RETIRED_H (48 h); the manager wake reads the alarms.
 - Test: tests/runner/test_p0_step_retire_record.py; mutants that drop the record write or the user exemption fail it.
 - The 10 live user keys: see the PR (the planner state is not readable by a worker).
+
+## Held-back path (#4309)
+On 2026-12-30 split #1728 held back dl-74404fc6 because it shares modules/comms-app/serve-comms-app.py with dl-83ac4d68. The key reached 4 claims with no card: tools/route-start SPLIT_RULES asks for files no other sub-task touches, and p0_step counted every claim, so a key the split refused burned claims.
+Options (rule 7; Reddit not asked, internal state): A: blocked-card path in route-start (touches files the sibling card dl-d13b9da2 edits). B (chosen): p0_step skips, for one pick, any key whose delegate text names a path already named by a key it picked; the skipped key keeps its count. Only p0_step changes. Follow-up if A is still wanted: a separate card.
+Test: tests/runner/test_p0_step_shared_file.py; a mutant that drops the skip fails it. Limit: only paths written as dir/file.ext in the delegate title or fact count; `free` still lists all free keys.

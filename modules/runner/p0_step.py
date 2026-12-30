@@ -71,6 +71,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import sys
 import time
 
@@ -201,6 +202,19 @@ def record_retired(path, key, kind, claims, priority, now):
         f.write(json.dumps(row) + "\n")
 
 
+PATH_RE = re.compile(r"[\w.-]+(?:/[\w.-]+)+\.\w+")
+
+
+def named_paths(rows):
+    """#4309: repo paths (a/b.ext) named in a key's delegate rows."""
+    out = {}
+    for r in rows:
+        if r.get("kind") == "delegate" and r.get("key"):
+            txt = " ".join(str(r.get(f, "")) for f in ("title", "fact"))
+            out.setdefault(r["key"], set()).update(PATH_RE.findall(txt))
+    return out
+
+
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
          max_claims=2, write=True):
     """write=False (#3737): return the free keys, touch no file."""
@@ -263,8 +277,18 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
             free.append(k)
         if not write:
             return free
+        # #4309: one split run never gets two keys that name the same
+        # file; the later key keeps its count and waits for a later run
+        paths, used, chosen = named_paths(rows), set(), []
+        for k in free:
+            if len(chosen) >= len(workers):
+                break
+            if paths.get(k, set()) & used:
+                continue
+            used |= paths.get(k, set())
+            chosen.append(k)
         out = []
-        for w, k in zip(workers, free):
+        for w, k in zip(workers, chosen):
             counts[k] = counts.get(k, 0) + 1
             live.append({"key": k, "worker": w, "t": int(now)})
             out.append((w, k))
