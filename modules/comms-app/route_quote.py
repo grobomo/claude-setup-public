@@ -10,7 +10,7 @@ line is the quote).
 """
 import re
 
-ROUTE_RE = re.compile(r"^\s*ROUTE:\s*new\b[\s:|-]*(.*)$", re.I | re.M)
+ROUTE_RE = re.compile(r"^[ \t]*ROUTE:[ \t]*new\b[ \t:|-]*(.*)$", re.I | re.M)
 
 
 def norm(s):

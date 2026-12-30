@@ -30,4 +30,7 @@ two = 'ROUTE: new: "add dark mode"\nROUTE: new: "please"'
 t("two asks, two requests", r.choose_requests(two, "", newest) == ["add dark mode", "please"])
 mixed = good + "\n" + bad_a
 t("one invented ask refuses the answer", r.choose_requests(mixed, "", newest) == [newest])
+bare = 'ROUTE: new\nsecond line'
+t("bare ROUTE line takes no next line", r.split_asks(bare) == [])
+t("bare ROUTE line -> newest", r.choose_requests(bare, "", newest) == [newest])
 sys.exit(1 if bad else 0)
