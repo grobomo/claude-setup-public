@@ -185,6 +185,7 @@ try:
     PW = "Fake-Sign1n-pw-55"
     cred = os.path.join(T, "cred")
     open(cred, "w").write(PW + "\n")
+    os.chmod(cred, 0o600)  # the sign-in check needs 0600 whatever the umask
     prov = json.load(open(os.path.join(M, "providers", "fake-console.json")))
     prov["sign_in"]["mfa_wait_s"] = 30  # approval is prompt; slack for a busy host
     pf = os.path.join(T, "p.json")
