@@ -50,6 +50,12 @@ Cost check (#1027): `tools/report-reflection-cost --days 7` reads costs.log and 
 
 The run asks the user's six retro questions, word for word: which scheduled tasks were most and least useful, the same for unscheduled tasks (what the user asked or the secretary handed over), what felt frustrating, any changes, what you are grateful for today, what you are proud of today. Inputs written to the day folder, no model: `jobs.txt` (per job log lines and failure lines from the deploy-main log, the merge sweep and planner journal units via `journalctl --user`, watchdog alarms (epoch time, read as a local date)), `secretary-day.txt` (items by kind and status, closing notes, longest wait, from secretary.db), `friction.txt` (hook refusals by rule). One Sonnet call (cap $0.4, inside stage 2's $1: stage 2 itself is now capped at $0.6) answers only the questions that have data, each fact cited as (evidence N: FILE line M); a question without data says "no data" in code, never a guess. Writes `retro.md`; the posted comment includes it. The worker exit survey (sister card) is read if `worker-exit-survey.txt` is in the folder.
 
+## Friction trend and periodic reflection (#2230)
+
+Decision 0303. `friction_trend.py record` appends one line a day (counts and the 60-character block reasons from `tools/count-transcript-friction`) to `~/.local/state/claude-setup/friction/history.jsonl` (mode 640); `check [--post]` compares the last 7 days with the 7 before per user and per reason and files one secretary alert per user when blocks rise 50% or more and by at least 5 (not under 14 days of history; at most one a week per user); `text` prints the numbers. Other users' files: env `FRICTION_HISTORIES` (space separated) in daily-reflection.env. The daily-reflection job runs `record` and `check --post` first.
+
+`run-periodic-reflection.py weekly|monthly|yearly OWNER/REPO` runs the same two stages as the daily reflection on the week's daily findings plus the trend, the month's weekly findings (day 1 only), or the year's monthly findings (1 January only), into `STATE/weekly|monthly|yearly/NAME`. `proposals.md` has an "Ideal system" section and 1 to 3 ideas; `post-daily-reflection.py` posts it and files one yes|no card per idea. Jobs `weekly-reflection`, `monthly-reflection`, `yearly-reflection` in the shared timer; the installer turns all four on. Tests: `tests/test_friction_trend.py`, `tests/test_periodic_reflection.py`.
+
 ## Manager scorecard (#325)
 
     S=score-manager.py

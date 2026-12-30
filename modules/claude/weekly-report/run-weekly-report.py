@@ -41,6 +41,18 @@ SIG = ('[ -n "$SIGNALS_ISSUE" ] && [ "$(date +%u)" = 7 ] || exit 0; '
        'exec $T/secretary say "$SIGNALS_ISSUE" "Weekly: $L"')
 POST = ('exec /usr/bin/python3 -I "$M/post-daily-reflection.py" '
         '"$S/$(date +%F)" "$REFLECTION_ISSUE"')
+# #2230: friction history once a day (may fail), then the trend check.
+FRIC = ('/usr/bin/python3 -I "$M/friction_trend.py" record && '
+        'exec /usr/bin/python3 -I "$M/friction_trend.py" check --post')
+# #2230: weekly, monthly, yearly reflection; the script skips off-days.
+def _periodic(level):
+    return (False, ["/bin/sh", "-c",
+        'D=$(/usr/bin/python3 -I "$M/run-periodic-reflection.py" %s '
+        '"$REFLECTION_REPO") || exit 1; [ -n "$D" ] || exit 0; '
+        'exec /usr/bin/python3 -I "$M/post-daily-reflection.py" "$D" '
+        '"$REFLECTION_ISSUE"' % level])
+
+
 CAP = ["systemd-run", "--user", "--scope", "--quiet", "-p",
        "MemoryHigh=200M", "-p", "MemoryMax=300M", "-p", "MemorySwapMax=0"]
 # name, (tz or None = local, weekdays 1-7 or None, hours), timeout s,
@@ -48,9 +60,13 @@ CAP = ["systemd-run", "--user", "--scope", "--quiet", "-p",
 JOBS = [
     ("daily-reflection", (CT, None, [5]), 2700, [
         (True, ["/bin/sh", "-c", SIG]),
+        (True, ["/bin/sh", "-c", FRIC]),
         (False, ["/usr/bin/python3", "-I", DR + "/run-daily-reflection.py",
                  E("REFLECTION_REPO", "")]),
         (False, ["/bin/sh", "-c", POST])]),
+    ("weekly-reflection", (CT, [7], [6]), 2700, [_periodic("weekly")]),
+    ("monthly-reflection", (CT, None, [6]), 2700, [_periodic("monthly")]),
+    ("yearly-reflection", (CT, None, [6]), 2700, [_periodic("yearly")]),
     ("post-security-digest", (None, None, [7]), 1800, [
         (False, ["/usr/bin/python3", "-I", ROOT +
                  "/modules/monitoring/security-digest/post-security-digest.py"])]),
