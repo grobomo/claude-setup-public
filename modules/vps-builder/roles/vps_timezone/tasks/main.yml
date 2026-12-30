@@ -1,4 +1,5 @@
 # Built-in modules only (the timezone module is not in ansible-core).
+# An empty vps_timezone keeps the server's own zone (#4336).
 - name: Read the current time zone
   ansible.builtin.command: timedatectl show -p Timezone --value
   register: vps_tz_now
@@ -7,4 +8,6 @@
 
 - name: Set the time zone
   ansible.builtin.command: timedatectl set-timezone {{ vps_timezone | quote }}
-  when: vps_tz_now.stdout != vps_timezone
+  when:
+    - vps_timezone | string | length > 0
+    - vps_tz_now.stdout != vps_timezone
