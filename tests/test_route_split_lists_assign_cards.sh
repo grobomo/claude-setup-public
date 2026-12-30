@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034,SC1091  # eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #4334: split 1 filed an "(assign-of-1199)" card (labels assign-of-1199
 # and worker-ok, never p0-of-9); split 2 with the same draft must list it
