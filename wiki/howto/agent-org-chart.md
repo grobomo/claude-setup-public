@@ -509,10 +509,10 @@ How to read it:
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
 ### brief-manager-pr (clock job)
-- Does: the review agent briefs PRs that wait on the manager (#1183). Was brief-manager-pr.timer (5 min); now each cleanups run (15 min, a slower cadence). ...
-- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
-- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
-- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Does: the review agent briefs PRs that wait on the manager (#1183). Was brief-manager-pr.timer (5 min), then the 15-min lane; since #4073 the 1-min fast lane, every 5 min (decision 0247: a job others wait on). The pass runs as a transient unit (300 s, 2G cap).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher where it starts a transient unit
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s); a pass still running skips the tick
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); the detached-result failure log; check-silent-parts after 7 days of silence
 - Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)

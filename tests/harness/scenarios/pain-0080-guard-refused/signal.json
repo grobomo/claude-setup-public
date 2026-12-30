@@ -1,0 +1,8 @@
+{
+ "source": "rca.0080",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "routed requests",
+ "text": "the receptionist could not edit or cancel a routed request; duplicates stayed waiting",
+ "evidence": "wiki/rca 0080: the receptionist could not edit or cancel a routed request; duplicates stayed waiting"
+}

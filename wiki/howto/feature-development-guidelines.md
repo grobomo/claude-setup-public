@@ -17,9 +17,10 @@ One page of rules for building a feature here. Most already exist elsewhere; thi
 9. Add every new wiki page to the index with an `<!-- Index: TITLE || NOTE -->` line near its top.
 
 ## Before you open the PR
-`tools/grade-worker-pr --preflight BODYFILE` checks these nine, and the reviewer uses the same list ([review-worker-prs.md](review-worker-prs.md)):
-- stat: the PR body's `git diff --stat` is the real one (`--fix-stat` writes it).
+`tools/grade-worker-pr --preflight BODYFILE` checks these ten, and the reviewer uses the same list ([review-worker-prs.md](review-worker-prs.md)):
+- stat: the PR body's `git diff --stat` is the real one (`--fix-stat` writes it). A code fence inside `## How to test` fails it too: those are phone steps, no code (#4139, RCA 0060).
 - counts: numbers in the body match the diff.
+- rca: a title that says fix or bug needs `RCA: wiki/rca/NNNN-name.md` (on main or in the PR) or `RCA: none WHY` (3+ words) in the body (#4005, decision 0276). Only `grade-worker-pr N` reads the title, so `--preflight` passes it.
 - tests: a changed file has "test" in its path (docs-only diffs pass).
 - mutation: the body reports a mutation result.
 - ascii: no emojis or non-ASCII characters.

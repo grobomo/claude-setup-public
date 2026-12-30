@@ -17,3 +17,5 @@ In the PR body, a line or heading `After deploy:` followed by one command per li
 - Adding a script to the allowlist is a reviewed change (protected path). Never list a script that takes a path or command as argument.
 
 Test: `bash tests/test_run_after_deploy.sh`.
+
+Not the same: manager follow-ups (#3945). `tools/after-deploy add PR TEXT` stores a note the manager wants once PR is live; right after run-after-deploy, deploy-main runs `tools/after-deploy notify OLD NEW`, and each stored PR whose squash commit ("(#PR)") is now on main becomes ONE secretary item (nothing runs by itself). A failed secretary call keeps it pending for the next deploy; `tools/after-deploy list` shows the pending ones. Test: `bash tests/test_after_deploy_followups.sh`.

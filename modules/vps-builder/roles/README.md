@@ -19,6 +19,7 @@ One folder per component. `site.yml` runs them top to bottom, so order matters (
 12. `vps_selinux`: moves SELinux from disabled to permissive, with relabel.
 13. `vps_cis_baseline`: OpenSCAP scan with the CIS rule lists in its `files/`.
 14. `vps_claude_code`: Claude Code from its signed dnf repo.
+15. `vps_ssh_key_only`: turns ssh password login off through the tested hardening script, with its trial (#4254). Last on purpose: keys must work first.
 
 ## Log forwarding (only hosts in these groups)
 

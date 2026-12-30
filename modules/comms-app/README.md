@@ -296,6 +296,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `serve-comms-app.py`: the web server.
 - `status_page.py`: the hub status page (#1842).
 - `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
+- `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
 - `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
 - `agents_view.py`: the agents page.
@@ -307,7 +308,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `comment_queue.py`: a comment typed while GitHub is down is kept on disk and posted once, in order, when it is back (#1656, decision 0259). Test: `tests/test_comment_queue.py`.
 - `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960).
 - `scores_view.py`: the scores page (four cards from report.json).
-- `ask_rules.py`: rules for answer buttons.
+- `ask_rules.py`: rules for answer buttons; also `QUOTE_RULE`, the receptionist rule for a quoted question (`> [AUTHOR, TIME] text`); RECEPTION_PROMPT holds a copy and `tests/test_reply_quote_author.py` fails if they differ (#3757).
 - `chat_threads.py`: comment threads.
 - `client_errors.py`: phone error reports.
 - `deadline_push.py`: deadline and approval Web Push.

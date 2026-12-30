@@ -96,7 +96,7 @@ touch $S/PAUSE
 
 ## Task line timer (#545)
 
-The clock fast-lane job `modules/clock/user-jobs-fast.d/task-line-writer` (every 5 min, `every: 5` on the 1-min lane; was a 5 min timer until #2590) runs `write-task-line-from-transcript.py`: it reads the last 40 steps of the manager's newest transcript (Bash descriptions, file base names, Claude's short text; never commands, paths or tool output), asks Haiku once for "#N short phrase", and sets the task line only when the card number changed. Transcript unchanged or idle over 15 min: no model call. Model failure: the old line stays. Cost (estimate, not measured): about 6k input + 0.5k output tokens a call; Haiku 5.5 is $0.10 / $0.50 per million (https://platform.claude.com/docs/en/about-claude/pricing), so about $0.001 a call, at most 288 calls ($0.29) a day, less when the manager is idle. How it fits the status line: `wiki/howto/status-line.md`. #626: a new card must be in Now or Queued in the board snapshot and then goes through `tools/doing` (open-issue check + sync-now); refused = old line kept. If the current card sits in Queued (an idle spell moved it out of Now), it runs `board sync-now`. `board move`/`verify` of the card on your own task line clears the line.
+The clock fast-lane job `modules/clock/user-jobs-fast.d/task-line-writer` (every 5 min, `every: 5` on the 1-min lane; was a 5 min timer until #2590) runs `write-task-line-from-transcript.py`: it reads the last 40 steps of the manager's newest transcript (Bash descriptions, file base names, Claude's short text; never commands, paths or tool output), asks Haiku once for "#N short phrase", and sets the task line only when the card number changed. Transcript unchanged or idle over 15 min: no model call. Model failure: the old line stays. Cost (estimate, not measured): about 6k input + 0.5k output tokens a call; Haiku 5.5 is $0.10 / $0.50 per million (https://platform.claude.com/docs/en/about-claude/pricing), so about $0.001 a call, at most 288 calls ($0.29) a day, less when the manager is idle. How it fits the status line: `wiki/howto/status-line.md`. #626: a new card must be in Now or Queued in the board snapshot and then goes through `tools/doing` (open-issue check + sync-now); refused = old line kept. A card another worker is pinned to is never set (`#N is pinned to W; kept`, #4163, RCA 0066). If the current card sits in Queued (an idle spell moved it out of Now), it runs `board sync-now`. `board move`/`verify` of the card on your own task line clears the line.
 
 ## Needs-you sweep (#575)
 
@@ -136,7 +136,7 @@ Hooks (Claude Code):
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
 - `post-direct-chat.py`: UserPromptSubmit helper (#4000); posts a direct chat from the user as a card comment via `secretary say`.
 - `recall-notes.py`: auto-recall of lessons and decisions.
-- `record-claude-status.py`: PreToolUse; saves what Claude does now for the status line.
+- `record-claude-status.py`: PreToolUse; saves what Claude does now for the status line. A missing `status_log.py` only loses the history, never the status (#4135, RCA 0058). `--pinned N` prints the other worker whose PIN file holds card N (#4163).
 - `status_log.py`: appends each status step and task change to a per-agent log, rotated by size.
 - `remind-secretary-midturn.py`: PostToolUse; a count-only note that secretary items wait.
 - `require-task-line.py`: PreToolUse; no work before `tools/doing`.
@@ -150,7 +150,7 @@ Scripts and data:
 - `not-installed-units.txt`: units not installed on purpose until a card ships.
 - `off-until-units.txt`: units left off until a gate card closes.
 - `retired-units.d/`: one file per retired unit, named OLD, one line `OLD NEW CARD` (#2050, #2568). OLD = a unit base name whose own .timer and .service the installer removes; NEW = the timer that runs that job now. Read by install-continuous-work.sh, install-worker-user-units.sh and tools/write-qa-notes.
-- `retire-units.sh`: `retire-units.sh DIR UNIT_DIR` disables and removes each unit listed in retired-units.d that is still installed, prints `OLD retired (#CARD)`, refuses bad names; tools/deploy-main runs it at every deploy (step 7g, #2574, decision 0195).
+- `retire-units.sh`: `retire-units.sh DIR UNIT_DIR` disables and removes each unit listed in retired-units.d that is still installed, prints `OLD retired (#CARD)`, refuses bad names, and runs `reset-failed` on the old unit names so a failed one does not stay "not-found failed" (the .service is kept when a .path still uses it; #4088, RCA 0047); tools/deploy-main runs it at every deploy (step 7g, #2574, decision 0195).
 - `fleet-busy-fact.py`: formats the fleet busy fact for the session facts.
 - `planner-facts.py`: formats the "Planner 24h" line of the session facts (card 3350 of #1728): P0 cards filed in 24 h (`split: #1728 by W: #A` lines in claude-work.log; planner = title names a planner-ticks key, else manager; card 3388), adopted, delegate open (a `tools/delegate` line with no card title naming its key), last tick (`$PLANNER_STATE_DIR`, else `~/.local/state/planner-run`); a missing file shows unknown.
 - `render-workers-slice.sh`: prints `claude-workers.slice`, sized from RAM.
@@ -161,7 +161,7 @@ Scripts and data:
 - `run-secretary.sh`: collect, qa-close, relay, triage.
 - `run-secretary-l2.sh`: L2 triage of each issue, as its own unit started by `run-secretary.sh` (#3440).
 - `run-weekly-process-note.sh`: the weekly process note.
-- `show-session-facts.sh`: SessionStart; facts that change between sessions.
+- `show-session-facts.sh`: SessionStart; facts that change between sessions (also follow-ups waiting for a deploy, #3945, and the oldest open manager wait, #4067).
 - `start-claude-work.sh`: the watchdog start of the manager session.
 - `start-work`: starts the manager by hand.
 - `stop-message.txt`: the text the Stop hook sends.

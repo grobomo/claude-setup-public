@@ -328,7 +328,7 @@ rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
 Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` of your login and from the one of `root` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
 Stays: your own login from step 7b (and its password; remove it with `userdel -r` as in step 7b) and step 10 (harden the server), which is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
-Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
+Check: on the VPS, `command -v claude` does not print a path under your home (`/home/...`). If you did step 10, it prints `/usr/bin/claude`: that is the Claude Code package step 10 installed, and it stays (to remove it, ask for help below). If you did not do step 10, it prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
 
 ## For maintainers: sources (#1313)

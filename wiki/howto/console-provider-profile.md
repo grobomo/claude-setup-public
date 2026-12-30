@@ -47,7 +47,7 @@ Optional for now. The login step of the run (plan: wiki/plans/console-session-si
 - `deny_labels`: the sign-in page texts the run never clicks. It must not be empty and must not hold `label`.
 - `mfa_wait_s`: seconds to wait for the customer to approve the sign-in, a whole number from 1 to 900.
 
-The tool refuses a block that breaks one rule, with one line that names `sign_in`. A profile without the block stays valid until the runner needs it.
+The tool refuses a block that breaks one rule, or holds any other key, with one line that names `sign_in`. A profile without the block stays valid, but a survey or change run with `--credential` refuses it ("no sign_in block in the profile", exit 2, no log; #4143, #4196).
 
 ## Keep the real profile private
 Write the real profile in the private wiki. Do not commit it here, and do not paste a provider name, host or address into a public page. Check it with the tool above before the first survey, and again after every edit.
