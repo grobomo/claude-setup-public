@@ -4603,6 +4603,7 @@ class Router:
         except (IndexError, ValueError, KeyError, TypeError) as e:
             print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
             return
+        self.split_key_skipped(n, worker, res, cards)  # #4247
         if not items:
             if self.split_key_done(n, worker, res):  # dl-c597aa31 (#3761)
                 return
@@ -5222,6 +5223,35 @@ class Router:
         if not found:
             return "none"
         return hashlib.sha1(txt.strip().encode("utf-8", "replace")).hexdigest()[:12]
+
+    def split_key_skipped(self, n, worker, res, cards):
+        """#4247: a split that skips its step key because open work
+        already changes the same files ends a line 'Step key skipped:
+        KEY (#N #M)'. Pass each with the open card numbers to
+        p0_step.py hold: the claim is given back and the key waits for
+        those cards to close (a line naming no open card still counts).
+        Also run with no line, so holds of closed cards are dropped."""
+        opn = sorted({int(x["number"]) for x in cards or []
+                      if x.get("state") == "OPEN" and str(x.get("number", "")).isdigit()})
+        if not opn:
+            return
+        args = []
+        for k, refs in re.findall(r"(?m)^\s*Step key skipped: (dl-[0-9a-f]{8}) \(((?:#[0-9]+[ ,]*)+)\)\s*$", res or ""):
+            args += ["--hold", k + ":" + ",".join(re.findall(r"[0-9]+", refs))]
+        d = env("PLANNER_STATE_DIR", "") or os.path.expanduser("~/.local/state/planner-run")
+        claims = env("P0_STEP_CLAIMS", "") or os.path.join(d, "p0-step-claims.jsonl")
+        if self.dry:
+            if args:
+                print(f"split #{n} {worker}: would hold {' '.join(args[1::2])}")
+            return
+        try:
+            out = run(sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
+                      "hold", "--claims", claims, "--open", ",".join(map(str, opn)), *args)
+        except RuntimeError as e:
+            print(f"  WARNING: p0_step hold failed: {e}")
+            return
+        for ln in (out or "").splitlines():
+            print(f"split #{n} {worker}: step key {ln.split()[-1]} skipped on overlap; claim given back")
 
     def split_key_done(self, n, worker, res):
         """dl-c597aa31 (#3761, part of #1728): an empty split whose last
