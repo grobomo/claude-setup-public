@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
 """#2230: weekly, monthly, yearly reflection. Fake runner, fixture state."""
-import datetime, importlib.util, json, os, tempfile, types
+import atexit, shutil, datetime, importlib.util, json, os, tempfile, types
 
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 fails = 0
 
 

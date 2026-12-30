@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
 """#2230: friction trend. Fixture history files, fake counter and secretary."""
-import datetime, importlib.util, json, os, stat, tempfile
+import atexit, shutil, datetime, importlib.util, json, os, stat, tempfile
 
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 fails = 0
 
 
