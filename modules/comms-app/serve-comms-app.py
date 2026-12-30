@@ -1702,8 +1702,7 @@ def chat(text, sid, pics=()):
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
         if routed:
             ROUTE_QUEUED["id"] = ""
-            sent = [route_chat(log, d.get("session_id") or "", t, w) for t, w in routes]
-            routed = sent[-1] if sent and all(sent) else ""
+            routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
             if routed and ROUTE_QUEUED["id"]:  # #3880: one line naming the request
                 answer += "\nI sent it as request " + ROUTE_QUEUED["id"] + "."
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
