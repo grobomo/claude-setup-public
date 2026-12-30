@@ -1,5 +1,6 @@
 #!/bin/bash
 # Hermetic: fake HOME under a temp dir; no real ~/.claude touched (#4150).
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2015  # ok/bad always return 0
 set -u
 cd "$(dirname "$0")/.." || exit 1
