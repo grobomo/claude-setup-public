@@ -25,6 +25,8 @@ import collections, datetime, json, os, pwd, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from atomic_write import write_atomic  # noqa: E402
 STATE = os.path.expanduser("~/.local/state/claude-setup")
 HISTORY = os.path.join(STATE, "friction", "history.jsonl")
 MIN_DAYS, WINDOW, RISE, MORE, REPEAT_DAYS = 14, 7, 0.5, 5, 7
@@ -177,8 +179,7 @@ def post(its, state, today):
         seen[u] = today.isoformat()
         print("filed: " + title)
     os.makedirs(os.path.dirname(os.path.abspath(state)), exist_ok=True)
-    with open(state, "w") as f:
-        json.dump(seen, f)
+    write_atomic(state, json.dumps(seen))
 
 
 def main(argv):
