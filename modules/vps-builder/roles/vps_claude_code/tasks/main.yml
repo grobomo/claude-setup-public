@@ -11,8 +11,25 @@
     baseurl: "{{ vps_claude_repo }}"
     gpgcheck: true
     gpgkey: "{{ vps_claude_key_url }}"
+    reposdir: "{{ vps_claude_reposdir }}"
+
+# A dry run does not write the repo file, so on a fresh host the
+# package task would stop with "No package claude-code available"
+# (#4267). Say what would happen instead (pattern: vps_log_sender).
+- name: Claude Code repo file present?
+  ansible.builtin.stat:
+    path: "{{ vps_claude_reposdir }}/claude-code.repo"
+  check_mode: false
+  register: vps_claude_repo_stat
+
+- name: Would install claude-code from its signed repo (dry run)
+  ansible.builtin.debug:
+    msg: "would install claude-code from its signed repo (dry run)"
+  changed_when: true
+  when: ansible_check_mode and not vps_claude_repo_stat.stat.exists
 
 - name: Claude Code package
+  when: not (ansible_check_mode and not vps_claude_repo_stat.stat.exists)
   ansible.builtin.dnf:
     name: claude-code
     state: present
@@ -24,13 +41,17 @@
     create_home: true
     password: "!"
     update_password: on_create
+  register: vps_claude_account
 
+# In a dry run the account is not created, so its home is missing.
 - name: Home private
+  when: not (ansible_check_mode and vps_claude_account is changed)
   ansible.builtin.file:
     path: "/home/{{ vps_claude_user }}"
     mode: "0700"
 
 - name: Its services keep running without a login (linger)
+  when: not (ansible_check_mode and vps_claude_account is changed)
   ansible.builtin.command: loginctl enable-linger {{ vps_claude_user }}
   args:
     creates: "/var/lib/systemd/linger/{{ vps_claude_user }}"
