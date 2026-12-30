@@ -10,11 +10,11 @@ t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 t "service has one flock" '[ "$(grep -c "^ExecStart=/usr/bin/flock -n " "$D/cleanups.service")" = 1 ]'
 t "service has OnFailure=" 'grep -q "^OnFailure=cleanups-failed.service" "$D/cleanups.service"'
 t "timer is minutely" 'grep -q "^OnCalendar=minutely" "$D/cleanups.timer"'
-t "all 8 jobs listed (clean-own-tmp moved to the clock, #2545; janitor #3975)" 'for j in janitor gh-limit-alert check-disk-usage clean-claude-scratch prune-podman-images snapshot-disk-fill archive-done-cards log-memory-hogs; do grep -q "^$j " "$D/run-cleanups.sh" || exit 1; done'
+t "all 9 jobs listed (clean-own-tmp moved to the clock, #2545; janitor #3975; set-transcript-retention #4360)" 'for j in janitor gh-limit-alert check-disk-usage clean-claude-scratch prune-podman-images snapshot-disk-fill archive-done-cards log-memory-hogs set-transcript-retention; do grep -q "^$j " "$D/run-cleanups.sh" || exit 1; done'
 # #1874: the REAL default job list, every timeout must be valid for GNU timeout
 # (s, m, h, d). "3min" is systemd syntax and made every job fail.
 real=$(awk '/^  cat <<JOBS/{f=1;next} /^JOBS/{f=0} f' "$D/run-cleanups.sh")
-t "real list has 11 jobs (janitor #3975, prune-unpinned-images #4151)" '[ "$(printf "%s\n" "$real" | wc -l)" = 11 ]'
+t "real list has 12 jobs (janitor #3975, prune-unpinned-images #4151, set-transcript-retention #4360)" '[ "$(printf "%s\n" "$real" | wc -l)" = 12 ]'
 t "clock-user-jobs: period 900, user-jobs.d (#2536)" 'printf "%s\n" "$real" | grep -q "^clock-user-jobs 900 25m .*modules/clock/user-jobs.d .*jobs.py --run-due$"'
 t "clock-user-fast is the first line, period 60, user-jobs-fast.d (#2596)" 'printf "%s\n" "$real" | head -n1 | grep -q "^clock-user-fast 60 .*modules/clock/user-jobs-fast.d .*claude-setup/clock-user-fast .*jobs.py --run-due$"'
 t "real list: every timeout is valid for timeout(1)" 'printf "%s\n" "$real" | while read -r n p tmo c; do timeout "$tmo" true 2>/dev/null || { echo "bad $n $tmo"; exit 1; }; done'
