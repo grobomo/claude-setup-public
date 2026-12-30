@@ -40,7 +40,7 @@ blk=$(awk '/^```/{b=!b;next} b' "$Q")
 echo "$blk" | grep -q '/main/' && bad "guide URL uses /main/"
 echo "$blk" | grep -q '^V=\$V1\$V2$\|^V=[0-9a-f]\{7,\}\|^V=v[0-9]' || bad "guide URL not pinned (V=)"
 out=$(echo "$blk" | sed -n 's/^curl .* -o \(.*set-up-new-vps.md\)$/\1/p' | head -1)
-[ -n "$out" ] && echo "$blk" | grep -qF "claude \"follow $out\"" \
+[ -n "$out" ] && echo "$blk" | grep -qF "claude \"follow $out \$P\"" \
   || bad "claude line path does not match curl -o path"
 # #3767: step 6 has a cat box and the ssh-ed25519 line for a provider key field
 echo "$blk" | grep -qx 'cat ~/.ssh/vps.pub' || bad "step 6: no cat ~/.ssh/vps.pub box"

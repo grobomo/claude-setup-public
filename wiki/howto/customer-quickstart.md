@@ -205,6 +205,10 @@ W=ac6c70baf1c1ff151f62
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
+P="V=$V$W B=$B"
+```
+<!-- ci-skip: saves a value, nothing to run -->
+```
 G=$A/$B/$V$W
 ```
 <!-- ci-skip: saves a value, nothing to run -->
@@ -222,7 +226,7 @@ less ~/set-up-new-vps.md
 Read it if you like, then type `q` to leave it.
 <!-- ci-skip: needs a Claude account and a real VPS -->
 ```
-claude "follow ~/set-up-new-vps.md"
+claude "follow ~/set-up-new-vps.md $P"
 ```
 Does: fetches the guide from a pinned version, lets you read it, then your Claude follows it: [set-up-new-vps](set-up-new-vps.md). Claude first shows what it would change; say Yes to go on to the real changes.
 You should see: the first time, Claude asks how to sign in: choose the option that says Claude account (your paid plan). Ignore the API key option. Then it shows a sign-in link. Do these in order: long-press the link and tap Open; sign in to your Claude account in the browser; tap Copy next to the code; switch back to the terminal app (it stays open in the background); long-press the black screen, tap Paste, tap Enter. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. If unsure, choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
