@@ -6,3 +6,5 @@ vps_claude_key_url: https://downloads.claude.ai/keys/claude-code.asc
 # Published fingerprint (code.claude.com docs; also pinned in
 # modules/claude/install/verify-claude-code-install.sh).
 vps_claude_signer_fpr: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+# Where the dnf repo file is written (a test points it at a temp dir).
+vps_claude_reposdir: /etc/yum.repos.d

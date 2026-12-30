@@ -196,7 +196,26 @@ case $act in
     fi
     # Runs queue on a lock (wait, not skip) so the next one
     # sees the #1167 coalesce stamp the last one wrote.
-    if command -v setsid >/dev/null 2>&1; then
+    # #4251: in a unit (INVOCATION_ID) a & child dies when the
+    # unit ends; setsid does not leave the cgroup (systemd.kill(5),
+    # lesson 1654). So start it in its own transient user unit;
+    # no unit or systemd-run fails: fall back to setsid &.
+    SR=${SYSTEMD_RUN:-systemd-run}; FL=$(command -v flock)
+    KEEP=()
+    for v in PATH HOME BOARD_CONFIG STATE_DIR GH XDG_STATE_HOME; do
+      [ -n "${!v:-}" ] && KEEP+=("--setenv=$v=${!v}")
+    done
+    # shellcheck disable=SC2016
+    if [ -n "${INVOCATION_ID:-}" ] && [ "${ROUTE_NO_SYSTEMD_RUN:-}" != 1 ] &&
+      command -v "$SR" >/dev/null 2>&1 &&
+      "$SR" --user --collect --quiet --no-block \
+        --unit="route-act-sync-$n-$$-$(date +%s)" \
+        "${KEEP[@]}" \
+        -- "$FL" "$L.lock" sh -c 'exec "$1" sync-now >>"$2" 2>&1' \
+        sh "$BOARD" "$L" </dev/null >/dev/null 2>&1; then
+      echo "route-act: #$n sync-now started in its own unit"
+      exit 0
+    elif command -v setsid >/dev/null 2>&1; then
       setsid flock "$L.lock" "$BOARD" sync-now >>"$L" 2>&1 </dev/null &
     else
       flock "$L.lock" "$BOARD" sync-now >>"$L" 2>&1 </dev/null &

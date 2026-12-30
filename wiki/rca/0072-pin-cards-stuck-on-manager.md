@@ -20,3 +20,5 @@ A state the router creates (unlabel to manager) had no matching glanceable view.
 
 ## Not done
 The verdict "why" text and an automatic relabel after 1 h in tools/route-cards-to-workers: a later card (that file is edited by another card).
+
+- Update 2026-12-30 (#4273): the relabel hint names only an assign card in Queued or Now; a Queued card with a refused DONE ALREADY row shows "done claim refused: board verify N" instead.

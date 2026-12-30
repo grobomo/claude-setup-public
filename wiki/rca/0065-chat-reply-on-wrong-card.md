@@ -37,6 +37,16 @@ Why: the check was written from the incident (a reply on a card the user never n
 
 Fix: a bare number of 3+ digits also names the card when word bounded and not part of a longer number, path, version or id (11990, a/1199/x, v1.1199 do not count). Two digits are too common ("top 12"). Test: tests/test_secretary_bare_issue_number.sh; dropping the bare branch fails B3 and B7.
 
+## Follow-up (#4272): the refusal named a path that was also refused
+
+Symptom: the refusal says to open the issue with `tools/board add` and reply there, but a say on that new card (#4211) was refused the same way, so a new-tagged item could not be answered anywhere.
+
+Why: #4148 and #4258 were tested with replies on old cards (A1-A7, N1-N9); no test followed the refusal's own advice. The check knew only the user's words, never that the card was new.
+
+Fix: the card passes when GitHub's created_at is not before the item's given_at (board add makes the card after the item is given; the secretary asks gh for the date, no new state). No date or an older card: still refused. Tests B1-B4; a mutation turning the branch off fails B1, B2.
+
+Lesson: when an error message tells the user what to do instead, test that path.
+
 ## Still open
 
 No sensor yet (tests/pain/uncovered.d/0065). A say that answers a different, non-chat item while a new chat is given is refused too; it passes with `--item ID` for the item it answers.

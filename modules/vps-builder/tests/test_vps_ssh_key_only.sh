@@ -13,8 +13,9 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 cat > stub.sh <<'EOS'
 #!/bin/sh
 # stub: log the call and stdin; status answers from $T/answer
+# (line 1: password yes/no; optional line 2: the trial line)
 echo "ARGS $*" >> "$STUBLOG"
-if [ "$1" = status ]; then echo "password login: $(cat "$STUBANS")"; exit 0; fi
+if [ "$1" = status ]; then echo "password login: $(sed -n 1p "$STUBANS")"; sed -n 2p "$STUBANS"; exit 0; fi
 echo "STDIN $(cat)" >> "$STUBLOG"
 echo "stub output for $1"
 EOS
@@ -26,7 +27,10 @@ cat > play.yml <<'EOS'
 EOS
 export STUBLOG=$T/log STUBANS=$T/answer
 # run ANSWER EXTRA...: plays the role with the stub
-run() { echo "$1" > answer; shift; : > log; rm -f dest.sh
+# A second line in ANSWER is the trial line; the stub is then put at dest
+# first (a --check run copies nothing, so status could not be asked).
+run() { printf '%s\n' "$1" > answer; shift; : > log; rm -f dest.sh
+  [ "$(wc -l < answer)" -gt 1 ] && { cp stub.sh dest.sh; : > log; }
   out=$(ANSIBLE_ROLES_PATH=$R ANSIBLE_NOCOLOR=1 "$AP" -i localhost, play.yml \
     -e vps_key_only_script="$T/stub.sh" -e vps_key_only_dest="$T/dest.sh" \
     -e vps_key_only_owner="$(id -un)" -e vps_key_only_become=false "$@" 2>&1); rc=$?; }
@@ -43,4 +47,10 @@ run yes --check
 check "3 --check: no apply, would-change line" '[ $rc -eq 0 ] && [ "$(applies)" = 0 ] && echo "$out" | grep -q "would change: ssh password login off"'
 run yes -e vps_key_only_local=false
 check "4 ssh: apply (script default minutes), then confirm with yes" '[ $rc -eq 0 ] && [ "$(applies)" = 1 ] && grep -qx "ARGS apply" log && grep -qx "ARGS confirm" log && [ "$(grep -c "^STDIN yes" log)" = 2 ] && ! echo "$out" | grep -q "log in again with your key"'
+run yes --check
+check "5 --check password yes: changed=1" 'echo "$out" | grep -qE "changed=1 .*failed=0"'
+run "$(printf 'no\ntrial: running, no key login yet')" --check
+check "6 --check unconfirmed trial: says log in again, no apply, changed=1" '[ $rc -eq 0 ] && [ "$(applies)" = 0 ] && ! grep -q "^ARGS confirm" log && echo "$out" | grep -q "Log in again with your key" && echo "$out" | grep -qE "changed=1 .*failed=0"'
+run "$(printf 'no\ntrial: done, change kept')" --check
+check "7 --check trial done: changed=0" '[ $rc -eq 0 ] && ! echo "$out" | grep -q "Log in again with your key" && echo "$out" | grep -qE "changed=0 .*failed=0"'
 echo "passed $pass, failed $fail"; [ $fail -eq 0 ]

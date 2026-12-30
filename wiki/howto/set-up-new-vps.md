@@ -96,7 +96,23 @@ session open until it ends: the run changes how you log in.
 
     $A site.yml $S
 
-Check: run 5c again; it shows `changed=0`.
+The key-only login starts as a 10-minute trial and undoes
+itself unless a key login is seen. Keep the Claude window open
+and log in again with your key from a second login (quickstart
+step 7) before the trial ends. With one window only: exit, then
+log in again with the key within the trial.
+
+Then read the status:
+
+    D=/usr/local/sbin
+    F=$D/enable-ssh-key-only-login.sh
+    sudo sh $F status
+
+Check: it shows `password login: no` and either
+`trial: running, key login seen` or `trial: done, change kept`.
+Then run 5c again; it shows `changed=0`.
+If the new login fails: wait for the trial to end (it undoes
+itself), or run `sudo sh $F undo`.
 Undo: one component at a time, with its role's undo in the
 [vps-builder README](../../modules/vps-builder/README.md); a full
 rebuild from the provider's image is the last resort.

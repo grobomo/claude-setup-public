@@ -30,11 +30,22 @@
 - name: Password login is still on?
   ansible.builtin.set_fact:
     keyonly_change: "{{ not keyonly_stat.stat.exists or 'password login: no' not in keyonly_status.stdout }}"
+    keyonly_pending: "{{ keyonly_stat.stat.exists and 'trial: running, no key login yet' in keyonly_status.stdout }}"
 
 - name: Dry run - would turn password login off
   ansible.builtin.debug:
     msg: "would change: ssh password login off (trial {{ keyonly_minutes | default('', true) }} min)"
   when: keyonly_change and ansible_check_mode
+  # A dry run that would change something must not end changed=0.
+  changed_when: true
+
+- name: Trial still unconfirmed - log in again with the key
+  ansible.builtin.debug:
+    msg: >-
+      Password login is off on a trial and no key login was seen yet.
+      Log in again with your key before the trial ends, or the change undoes itself.
+  when: keyonly_pending
+  changed_when: true
 
 - name: Turn password login off (trial starts)
   ansible.builtin.command:
