@@ -61,7 +61,9 @@ PATTERNS = (
     "#N). Only problems seen at least twice. If none, say so. "
     "Cite every fact sentence as (evidence 1: FILE line N), e.g. "
     "(evidence 1: facts.md line 3): all files are kept as one "
-    "bundle, evidence 1 (#2452). Put "
+    "bundle, evidence 1 (#2452). Quote a kept line word for word, "
+    "never reword it. Cite a wiki page line as wiki/PATH.md:N, "
+    "e.g. (evidence 2: wiki/rca/NAME.md:7) (#4333). Put "
     "inferences under a line \"My reading, I think:\" (no citation). "
     + WIDTH)
 PROPOSALS = (

@@ -694,5 +694,37 @@ com = said.get("main", "")
 check("#3478 Not filed holds the first stderr line, no partial path",
       rc == 0 and "Not filed:\n- Delta: board: refused: too long\n"
       in com + "\n" and "aaaa" not in com)
+# #4333: rca cite rewrite (day copy line must equal main's line)
+rf = "receptionist-one-route-per-reply.md"
+mainp = os.path.join(p.ROOT, "wiki", "rca", rf)
+ml = open(mainp, encoding="utf-8").read().split("\n")
+dd = os.path.join(t, "rcaday")
+os.makedirs(os.path.join(dd, "rca"))
+good = "\n".join(ml)
+open(os.path.join(dd, "rca", rf), "w").write(good)
+cite = f"(evidence 1: rca/{rf} line 1)"
+out = p.rewrite_rca_cites(dd, "x " + cite)
+check("#4333 matching rca line -> wiki/rca/F:L",
+      out == f"x (evidence 1: wiki/rca/{rf}:1)")
+check("#4333 rewritten cite is found by wiki_cites",
+      p.wiki_cites(out) == [(f"wiki/rca/{rf}:1",) * 2])
+open(os.path.join(dd, "rca", rf), "w").write("changed\n" + "\n".join(ml[1:]))
+check("#4333 paraphrased/changed line stays as written",
+      p.rewrite_rca_cites(dd, cite) == cite)
+check("#4333 missing day file stays as written",
+      p.rewrite_rca_cites(dd, "(evidence 1: rca/none.md line 1)")
+      == "(evidence 1: rca/none.md line 1)")
+# #4333: end to end through main: the posted comment cites main
+dd = mk3478("2027-02-03", "intro only", "")
+os.makedirs(os.path.join(dd, "rca"))
+open(os.path.join(dd, "rca", rf), "w").write(good)
+open(os.path.join(dd, "patterns.md"), "w").write(
+    f"Quote (evidence 1: rca/{rf} line 1)\n")
+p.main([dd, T], same_metric)
+com = said.get("o/r#9", "")
+ev = com.rpartition("\nEvidence:\n")[2]
+check("#4333 posted comment cites wiki/rca/F:1 and lists it",
+      f"(evidence 1: wiki/rca/{rf}:1)" in com
+      and f"wiki/rca/{rf}:1\n" in ev)
 sys.exit(1 if fails else 0)
 EOF
