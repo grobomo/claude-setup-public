@@ -2,6 +2,7 @@
 # Tests for tools/measure-cpu-load (#4185): delta, exec count, width.
 # Usage: bash tests/test_measure_cpu_load.sh
 # shellcheck disable=SC2016,SC2034
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)

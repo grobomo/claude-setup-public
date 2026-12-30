@@ -32,3 +32,8 @@ Reddit: not checked (no access; blocked). Stack Exchange: searched once, no dire
 - Kernel PSI doc: https://docs.kernel.org/accounting/psi.html (PSI measures lost time, with 10/60/300 s windows; load average counts tasks)
 - systemd pressure handling: https://systemd.io/PRESSURE (services can defer background work under CPU pressure)
 - man systemd.resource-control: CPUWeight, CPUQuota (not yet read in full; method c reads it first)
+
+## Phases
+
+1. Build tools/measure-cpu-load (#4185, this card).
+2. Run each of the four methods as its own card, one at a time, and fill the results table.
