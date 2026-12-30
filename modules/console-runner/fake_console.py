@@ -24,6 +24,7 @@ import os
 import http.server
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -279,9 +280,15 @@ class FakeDriver:
         return self._parse().buttons
 
     def click(self, label):
-        # what the page's form sends on a real click
-        self._req(self.url,
-                  urllib.parse.urlencode({"do": label}).encode())
+        # what the page's form sends on a real click: the typed
+        # fields and do=LABEL (#4143). A wrong password is a 401 on the
+        # sign-in page; the session just stays shut.
+        try:
+            self._req(self.url, urllib.parse.urlencode(
+                dict(self.fields, do=label)).encode())
+        except urllib.error.HTTPError as e:
+            if e.code != 401 or not self.url.endswith("/signin"):
+                raise
 
     def type_into(self, field, value):
         self.fields[field] = value

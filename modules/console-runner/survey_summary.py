@@ -13,7 +13,12 @@ unless --allow-unchecked-session is given; then one line says the logout
 check was not done. "session still open" is always refused.
 A survey is read-only: a log that holds a "click ..." or "type into ..."
 line is refused (#3961), even when the chain verifies and the log ends
-in "survey done" then "session closed". Then prints
+in "survey done" then "session closed". One block is allowed (#4143):
+the one sign_in.py writes when run_survey.py gets --credential: right
+after the target line, two "type into F (value masked)" lines, one
+"click L" line and "signed in (MFA approved)", all with approval
+sign-in, before the first open. Any other click or type line, or a
+second block, is still refused. Then prints
   target ID IP HOST
   pages opened N
   logout check not done    (only with --allow-unchecked-session)
@@ -32,6 +37,22 @@ sys.path.insert(0, HERE)
 from console_runner import verify_chain  # noqa: E402
 
 
+def sign_in_block(recs):
+    """Indexes of the sign-in block (lines 3-6), or () when line 3 is
+    not a type line. A block that is not exactly what sign_in.py writes
+    raises ValueError."""
+    if len(recs) < 7 or not recs[2]["action"].startswith("type into "):
+        return ()
+    a = [r["action"] for r in recs[2:6]]
+    ok = (all(x.startswith("type into ") and x.endswith(" (value masked)")
+              for x in a[:2])
+          and a[2].startswith("click ") and a[3] == "signed in (MFA approved)"
+          and all(r["approval"] == "sign-in" for r in recs[2:6]))
+    if not ok:
+        raise ValueError("survey log lines 3-6 are not a sign-in block")
+    return (2, 3, 4, 5)
+
+
 def summarize(d, sid, ip, host, allow_unchecked=False):
     """Return the three output lines, or raise ValueError."""
     try:
@@ -47,7 +68,10 @@ def summarize(d, sid, ip, host, allow_unchecked=False):
     if recs[1]["action"] != want:
         raise ValueError("survey target line is not: " + want)
     acts = [r["action"] for r in recs]
+    skip = sign_in_block(recs)
     for n, x in enumerate(acts, 1):
+        if n - 1 in skip:
+            continue
         if x.startswith(("click ", "type into ")):
             raise ValueError("survey log line %d is a %s action, a survey "
                              "must be read-only: %s"
