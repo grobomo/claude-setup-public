@@ -13,4 +13,12 @@ assert r.promise_unsent("I sent the first. I will send the second in my next rep
 assert r.promise_unsent("Next reply I will file it.", 0)
 assert not r.promise_unsent("I will send it next reply.\nROUTE: new x", 1)
 assert not r.promise_unsent("Done, sent both.", 0)
+calls = []
+def fake(log, sid, t, w):
+    calls.append((log, sid, t, w))
+    return t
+assert r.queue_routes(fake, "L", "S", r.parse_routes(two)) == "#12"
+assert calls == [("L", "S", "new", "first"), ("L", "S", "#12", "second")], calls
+assert r.queue_routes(lambda *a: "", "L", "S", [("new", "x")]) == ""
+assert r.queue_routes(fake, "L", "S", []) == ""
 print("ok")

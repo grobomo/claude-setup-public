@@ -43,9 +43,9 @@ check "metric row counts 12 verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep 
 mk "${L[@]:0:11}" '- "claude12 completed 99 cards this week, none reopened" (evidence 1)'
 cc; check "one quote not in the file: refuse" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err" && [ "$(grep -c refused "$T/err")" = 1 ]'
 mk "X is wrong: \"claude1 completed 3 cards this week, none reopened\""
-cc; check "sentence wrapping a found quote: goes to the model, refused" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "sentence wrapping a found quote: goes to the model, refused" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 mk '- "claude1 completed" (evidence 1)'
-cc; check "short quote (<20 chars): goes to the model" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "short quote (<20 chars): goes to the model" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 mk "\"claude2 completed 6 cards this week, none reopened\""
 cc; check "bare quote, no bullet or tag: allow" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
 # #2101: a whole line copied from the evidence, no quote marks
@@ -55,19 +55,19 @@ mk "$SC (evidence 1)"
 cc; check "whole line copied: allow, no model call" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
 check "whole line counted as verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
 mk "- Idle: workers idle 3 min while worker-ok cards were NOT queued (evidence 1)"
-cc; check "line with an extra word: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "line with an extra word: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 printf '%s\n' "- ok: 1234" > "$EV"
 mk "- ok: 1234 (evidence 1)"
-cc; check "short line (<10 after strip): judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "short line (<10 after strip): judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 printf '%s\n' "$SC" > "$EV"; EV2=$ROOT/tests/.ccv-ev2.$$.tmp
 printf '%s\n' "unrelated text only here" > "$EV2"; trap 'rm -rf "$T" "$EV" "$EV2"' EXIT
 printf '%s\n' "$SC" > "$T/reply"
 python3 -I -c 'import json,sys;print(json.dumps({"claims":[{"claim":"c","quote":sys.argv[2],"evidence":sys.argv[1]}]}))' "${EV2#"$ROOT/"}" "$SC" > "$LIST_FILE"; rm -f "$LIST_FILE.verdicts"
-cc; check "line only in a different entry: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "line only in a different entry: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 # #2111: part of an evidence line is not a whole line
 printf '%s\n' "Do not run tools/deploy-main as" "root on the host" > "$EV"
 mk "- run tools/deploy-main as root on the host (evidence 1)"
-cc; check "part of a wrapped evidence line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "part of a wrapped evidence line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 # #2111: a whole line written as a quote, extractor drops the marks
 printf '%s\n' "$SC" > "$EV"
 SQ=${SC#- }
@@ -79,9 +79,9 @@ printf '%s\n' "passed 25, failed 0" "other" > "$EV"
 mk '- "passed 25, failed 0" (evidence 1)'
 cc; check "short whole-line quote: allow, no model" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
 mk '- "failed 0" (evidence 1)'
-cc; check "8 char quote: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "8 char quote: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 mk '- "25, failed 0" (evidence 1)'
-cc; check "13 char part of a line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "13 char part of a line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 # #4133: PATH:LINE says: "TEXT" decided in code against that line
 SRC=tests/.ccv-src.$$.tmp; trap 'rm -rf "$T" "$EV" "$EV2" "$ROOT/$SRC"' EXIT
 for i in $(seq 1 12); do echo "line $i of the source file has this exact sentence"; done > "$ROOT/$SRC"
@@ -97,13 +97,13 @@ cc; check "two says spans, own entries: allow, no model" '[ $? -eq 0 ] && [ "$(v
 check "two says spans: verbatim 2" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 2"'
 N="$A says: \"line 4 of the source file has this exact sentence\""
 sk "- $N (evidence 1)" "$N (evidence 1)"
-cc; check "text only on a neighbour line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "text only on a neighbour line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 sk "- $QB (evidence 1)" "$QB (evidence 1)"
-cc; check "path:line is not the entry: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "path:line is not the entry: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 S="$A says: \"line 3 of\""
 sk "- $S (evidence 1)" "$S (evidence 1)"
-cc; check "text under MIN_PART: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "text under MIN_PART: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 W="$QA, but not in prod"
 sk "- $W (evidence 1)" "$W (evidence 1)"
-cc; check "words after the span: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "words after the span: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

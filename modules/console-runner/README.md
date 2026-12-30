@@ -12,6 +12,8 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   session dir that is a symlink or already holds a log (#3903).
   SIGTERM or SIGINT in `run_survey.py` or `run_change.py` logs
   "STOP: stopped by user", closes the session, exit 1 (#3749).
+  Any stop (a deny, a signal, "survey done") deletes the credential
+  file at once, not only at the time box (#1199 phase 4). Test: S1-S4.
 - `fake_console.py`: fake provider with a target and two decoys.
 - `sign_in.py` (#4040, phase 1 of #1199): types the credential file into the
   profile's sign-in form, clicks only its sign-in label, waits for the

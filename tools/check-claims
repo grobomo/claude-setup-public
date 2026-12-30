@@ -574,20 +574,45 @@ def cache_path(claim, evidence):
 
 
 def judge(claim, evidence):
-    """-> verdict. Only a "yes" is cached (a no may be fixed by editing)."""
+    """-> verdict. Only a "yes" is cached (a no may be fixed by editing).
+
+    #4252: majority of up to 3 calls (2 when the first two agree), so one
+    odd call cannot flip the verdict. unclear counts as not yes.
+    """
     cp = cache_path(claim, evidence)
     if os.path.isfile(cp):
         return "yes"
-    d = call_model(VERDICT_PROMPT,
-                   "CLAIM: %s\n%s\n%s\n%s\n" % (claim, BEGIN, evidence, END))
-    v = d.get("verdict")
-    if v not in VERDICTS or len(d) != 1:
-        raise ModelFail("verdict is not strict yes|no|unclear")
+    votes = []
+    for _ in range(3):
+        d = call_model(
+            VERDICT_PROMPT,
+            "CLAIM: %s\n%s\n%s\n%s\n" % (claim, BEGIN, evidence, END))
+        v = d.get("verdict")
+        if v not in VERDICTS or len(d) != 1:
+            raise ModelFail("verdict is not strict yes|no|unclear")
+        votes.append(v)
+        if len(votes) == 2 and votes[0] == votes[1]:
+            break
+    top = max(set(votes), key=lambda x: (votes.count(x), x == "yes"))
+    v = top if votes.count(top) >= 2 else "unclear"
     if v == "yes":
         os.makedirs(os.path.dirname(cp), exist_ok=True)
         with open(cp, "w") as f:  # plain-write: cache marker, a torn file only costs one re-check
             f.write("yes\n")
     return v
+
+
+def claim_line(quote, text):
+    """#4252: the reply line holding QUOTE: a claim text the code fixes.
+
+    LIST words the claim anew each run; judging that wording flipped
+    verdicts. The reply's own line is the same every run.
+    """
+    nq = norm(quote)
+    for line in text.splitlines():
+        if nq and nq in norm(line):
+            return line.strip()
+    return quote.strip()
 
 
 def evidence_entries(text):
@@ -645,6 +670,7 @@ def check(text):
                 % (len(pairs), MAX_CLAIMS)], len(pairs), False
     reasons, unchecked = [], False
     entries = evidence_entries(text)
+    judged = {}  # (line, entry) -> verdict: one call per claim line
     for claim, entry, quote in pairs:
         qc = '"%s" %s' % (quote.strip(), claim)  # #3745: quote, then claim
         try:  # #4084: a tag names the entry; the model's pick is not used
@@ -668,8 +694,11 @@ def check(text):
             continue
         if unchecked:  # the model failed twice already: do not wait again
             continue
+        key = (claim_line(quote, text), entry)
         try:
-            v = judge(claim, ev)
+            if key not in judged:
+                judged[key] = judge(key[0], ev)
+            v = judged[key]
         except ModelFail:
             unchecked = True  # evidence resolved: the structural pass
             continue

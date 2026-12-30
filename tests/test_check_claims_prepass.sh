@@ -83,12 +83,12 @@ cc; check "Found line of two says spans: allow, no model" '[ $? -eq 0 ] && [ "$(
 check "two says spans: verbatim 2" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 2"'
 N="$A says: \"line 4 of the source file has this exact sentence\" (evidence 1)"
 sk "Found: $N" "line 4 of the source file has this exact sentence"
-cc; check "neighbour row: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "neighbour row: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 U="$A says: \"$TA\""
 sk "Found: $U" "$TA"
-cc; check "span with no tag: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "span with no tag: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 sk "Found: $SA but not in prod" "$TA"
-cc; check "word after a span: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "word after a span: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 sk "Result: $SA" "$TA"
-cc; check "label outside the list: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+cc; check "label outside the list: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 2 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
