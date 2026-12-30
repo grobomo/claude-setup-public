@@ -1,6 +1,6 @@
 # RCA: daily reflection prose refused because rca cites had no evidence (#4333)
 <!-- Index: RCA: daily reflection rca cites || #4333, part of #1728 -->
-Topics: daily-reflection
+Topics: workers testing
 
 ## Symptom
 On 2026-12-30 05:11 the daily run posted facts only (secretary item 9151). The gate refused "(evidence 1: rca/0038-remote-ctl-bad-command.md line 7)": the bundle has 0 rca lines. A second refusal: the prose said "The Verify column median was 48.0 h" but facts.md says "Median hours in Verify: 48.0 (281 moves)" (a paraphrase).
