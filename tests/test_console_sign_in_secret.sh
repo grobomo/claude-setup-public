@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #1199 (plan console-session-sign-in, phase 3): the secret test for the
 # sign-in step. A fake password is typed by sign_in.py; the session ends
 # in each way (signed in, MFA timeout, wrong label, denied label, time
