@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # eval strings; rc read in them
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #4369: the auto reviewer gives a verdict on a guarded PR (a
 # wiki/queue steps file): approve, send back, hash mismatch, symlink.
