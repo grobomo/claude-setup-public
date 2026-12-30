@@ -9,6 +9,9 @@ watched again, so a second pass posts nothing (the once-guard).
 
 Callers inject list_comments(case) -> [{"body", "at", "author"}] and
 post(nid, text, case); wiring into the app is a later card.
+Both kinds (#4286): questions link their case via link_case, requests
+via the card the secretary filed (notes_chain.requests). overdue() lists
+each item open past MAX_AGE once, for the sticky-note-pain path.
 """
 import notes_chain as nc
 
@@ -42,3 +45,26 @@ def watch_once(state, list_comments, post):
                 done.append(n["id"])
                 break
     return done
+
+
+MAX_AGE = 3600
+
+
+def subject(item):
+    """Pain subject; ids of the two kinds overlap, so the kind is in it."""
+    return ("request-%d" if item.get("kind") == "request" else "note-%d") % item["id"]
+
+
+def overdue(items, now):
+    """(subject, minutes) once per item open past MAX_AGE."""
+    out = {}
+    for n in items:
+        if n["status"] == "open" and now - float(n.get("at") or 0) > MAX_AGE:
+            out.setdefault(subject(n), int((now - n["at"]) // 60))
+    return sorted(out.items())
+
+
+def raise_overdue(items, now, pain):
+    """Call pain(subject, evidence) exactly once per overdue item."""
+    for subj, mins in overdue(items, now):
+        pain(subj, "%s open %d min" % (subj, mins))
