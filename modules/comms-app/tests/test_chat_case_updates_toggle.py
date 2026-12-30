@@ -3,7 +3,7 @@
 Settings sheet has "Show case updates in chat" (default on). Off hides
 the update rows only; the server still records them and the receptionist
 prompt still gets them. Static checks always; browser part with args."""
-import os, sys
+import importlib.util, os, sys, tempfile
 
 H = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(H, "..", "serve-comms-app.py")).read()
@@ -20,7 +20,17 @@ def check(name, ok, got=None):
 check("checkbox in the chat settings sheet", '<input type="checkbox" id="showupd"> Show case updates in chat' in src)
 check("default on (only '0' turns it off)", 'localStorage.getItem("showupd")!="0"' in src)
 check("off hides update rows by CSS, not by dropping them", "body.noupd .c.update{display:none}" in src)
-check("receptionist prompt still fed", "news = unseen_updates(sid) if UUID.fullmatch(sid) else []" in src)
+check("receptionist prompt still fed (call site)", "news = unseen_updates(sid) if UUID.fullmatch(sid) else []" in src)
+# run unseen_updates for real: the toggle is client-side, so the server
+# still hands unseen events to the receptionist, once (#1967)
+os.environ["STATE_DIR"] = tempfile.mkdtemp()
+_sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
+app = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(app)
+app.updates = lambda sid: [{"text": "#5 is in: Verify"}]
+app.watch_save({SID: {"told": 0}})
+check("unseen_updates returns the new event", app.unseen_updates(SID) == ["#5 is in: Verify"])
+check("unseen_updates marks it told", app.unseen_updates(SID) == [])
 
 if len(sys.argv) < 3:
     print("browser part: no BASE_URL OUT_DIR given, skipped")
@@ -58,6 +68,7 @@ with sync_playwright() as p:
     page.screenshot(path=os.path.join(sys.argv[2], "1967-updates-off.png"))
     page.reload()
     page.wait_for_selector("#chatlog .c.claude")
+    page.wait_for_selector("#chatlog .c.update", state="attached")  # rows rendered, so "hidden" is real
     check("off persists after reload", page.evaluate(VIS) == 0 and not page.evaluate("document.getElementById('showupd').checked"))
     page.evaluate("document.getElementById('gear').click()")  # #gear is hidden; the menu calls its click()
     page.check("#showupd")
