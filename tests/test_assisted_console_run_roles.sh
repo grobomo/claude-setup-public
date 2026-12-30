@@ -50,9 +50,9 @@ o=$(run survey "$(printf 'S1\n203.0.113.9\nhost.example\nhttps://c.example/x\nfa
 ok "survey: one --accepted argument with the whole line (rc $rc)" '[ $rc = 0 ] && printf "%s" "$o" | grep -q "\[--accepted\] \[I accept terms no-billing v1 sha256:abcdef123456\]"'
 ok "survey: the typed address is one --ip argument" 'printf "%s" "$o" | grep -q "\[--ip\] \[203.0.113.9\]"'
 ok "survey: nothing typed is echoed on stdout before the run" '! grep -q "203.0.113.9" "$T/err"'
-o=$(run survey "$(printf 'S1\n1.2.3.4\nhost\nhttps://c.example\nfake-console\nline $(id)\nroot')"); rc=$?
+o=$(run survey "$(printf 'S1\n203.0.113.7\nhost\nhttps://c.example\nfake-console\nline $(id)\nroot')"); rc=$?
 ok "a value with shell characters is refused, nothing runs (rc $rc)" '[ $rc = 2 ] && [ -z "$o" ]'
-o=$(run survey-summary "$(printf 'S1\n1.2.3.4\nhost\nsession.zzzzzz')"); rc=$?
+o=$(run survey-summary "$(printf 'S1\n203.0.113.7\nhost\nsession.zzzzzz')"); rc=$?
 ok "a session dir that does not exist is refused (rc $rc)" '[ $rc = 2 ] && [ -z "$o" ]'
 o=$(run intake ""); rc=$?
 ok "intake passes no credential in argv, owner none in test mode (rc $rc)" '[ $rc = 0 ] && printf "%s" "$o" | grep -q "intake.*--owner\] \[none" && ! printf "%s" "$o" | grep -qi "secret\|password"'
