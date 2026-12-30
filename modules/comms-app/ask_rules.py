@@ -173,4 +173,3 @@ def bad_commands(text):
         if w and w not in USER_COMMANDS:
             out.append(" ".join(line.split()))
     return out
-
