@@ -1,0 +1,36 @@
+#!/bin/bash
+# Clock user job (#4362, part of #1728, RCA 0037): run the manager-wait
+# detector with PAIN_RAISE=1 so each manager wait over MANAGER_WAIT_LONG_MIN
+# becomes a pain signal. The detector re-raises every run, so the raise goes
+# through this script (as PAIN_CMD, DMW_RAISE_ONCE=1): one signal per subject, remembered in
+# STATE_DIR/detect-manager-wait-raised (a wait that ends and later restarts
+# under the same item is not raised twice; the hub dedupes anyway).
+# No events file: the detector prints nothing, exit 0. Exit 2 (signals) is
+# not a job failure, so it becomes 0.
+# PAIN_CMD (the real raiser), STATE_DIR, PHASE5_EVENTS: tests only.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+state=${STATE_DIR:-$HOME/.local/state/claude-setup}
+if [ -n "$DMW_RAISE_ONCE" ]; then
+    subj=
+    prev=
+    for a in "$@"; do
+        [ "$prev" = --subject ] && subj=$a
+        prev=$a
+    done
+    seen=$state/detect-manager-wait-raised
+    if [ -n "$subj" ] && grep -qxF -- "$subj" "$seen" 2>/dev/null; then
+        exit 0
+    fi
+    "${REAL_PAIN_CMD:-$root/tools/pain-raise}" "$@" || exit $?
+    mkdir -p "$state"
+    [ -n "$subj" ] && echo "$subj" >>"$seen"
+    exit 0
+fi
+export REAL_PAIN_CMD=${PAIN_CMD:-$root/tools/pain-raise}
+export PAIN_CMD="$here/detect-manager-wait" DMW_RAISE_ONCE=1
+export PAIN_RAISE=1
+/usr/bin/python3 -I "$root/modules/pain/detect-manager-wait"
+rc=$?
+[ "$rc" = 2 ] && rc=0
+exit $rc
