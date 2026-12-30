@@ -114,8 +114,16 @@ class Credential:
         self.deadline = now() + ttl
 
     def expire_if_due(self):
-        if self.now() >= self.deadline and os.path.exists(self.path):
-            os.remove(self.path)
+        """True once the time box is over. Past the deadline it tries to
+        delete the file, but the box mounts it read-only (#4207): the
+        remove may raise OSError, and the answer is still True; the host
+        deletes the file."""
+        if self.now() >= self.deadline:
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+            return True
         return not os.path.exists(self.path)
 
 
@@ -162,8 +170,7 @@ class Runner:
         if self.stopped.is_set():
             raise Stop(self.reason)
         if self.cred:
-            self.cred.expire_if_due()
-            if not os.path.exists(self.cred.path):
+            if self.cred.expire_if_due():
                 self._fail("time box over")
         url = self.driver.url
         if not any(a.fullmatch(url) for a in self.allow):
