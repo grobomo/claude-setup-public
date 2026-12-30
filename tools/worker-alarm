@@ -851,6 +851,57 @@ def slow_dispatch(now, workers, rows, gate=()):
     return {}
 
 
+def cmd_text(var, default):
+    """stdout of the command in env var (default if unset); "" on error."""
+    try:
+        r = subprocess.run(shlex.split(env(var, default)), capture_output=True,
+                           text=True, timeout=60, stdin=subprocess.DEVNULL)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return ""
+
+
+def still_out(keys, d):
+    """dl-b9fbc9f2 (#4379): of the retired keys keep only those still out
+    of supply: count in CLAIMS.counts still >= P0_STEP_MAX_CLAIMS, in
+    built-keys.txt no, and named by no card title (open or closed:
+    ALARM_RETIRED_TITLES_CMD, default gh issue list --state all) and no
+    main commit subject (ALARM_RETIRED_MAINLOG_CMD, default git log
+    origin/main -n 300). A failed command names nothing (keys stay)."""
+    try:
+        mx = int(env("P0_STEP_MAX_CLAIMS", "2"))
+    except ValueError:
+        mx = 2
+    counts = {}
+    try:
+        with open(env("P0_STEP_COUNTS", os.path.join(
+                d, "p0-step-claims.jsonl.counts")), encoding="utf-8") as f:
+            c = json.load(f)
+        if isinstance(c, dict):
+            counts = c
+    except (OSError, ValueError):
+        pass
+    built = set()
+    try:
+        with open(os.path.join(d, "built-keys.txt"), encoding="utf-8",
+                  errors="replace") as f:
+            built = {ln.split()[0] for ln in f if ln.split()}
+    except OSError:
+        pass
+    keys = {k: u for k, u in keys.items() if k not in built and
+            isinstance(counts.get(k), int) and counts[k] >= mx}
+    if not keys:
+        return keys
+    named = cmd_text("ALARM_RETIRED_TITLES_CMD",
+                     "gh issue list --state all --limit 1000 --json title "
+                     "--jq .[].title")
+    named += cmd_text("ALARM_RETIRED_MAINLOG_CMD",
+                      "git -C %s log origin/main -n 300 --format=%%s"
+                      % shlex.quote(os.path.dirname(os.path.dirname(
+                          os.path.realpath(__file__)))))
+    return {k: u for k, u in keys.items() if k not in named}
+
+
 def retired_keys(now):
     """dl-f956ce9d: RETIRED-KEY from modules/runner/p0_step.py's
     CLAIMS.retired rows younger than ALARM_RETIRED_H (48) h. {} when
@@ -873,6 +924,8 @@ def retired_keys(now):
                     continue
     except OSError:
         return {}
+    if keys:
+        keys = still_out(keys, d)
     if not keys:
         return {}
     names = ", ".join(sorted(keys)[:5]) + (" ..." if len(keys) > 5 else "")
