@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline test for #4228: a split item with replaces_pr
 # is not blocked by that PR; another PR still blocks;
 # the replaced PR is closed after every item is filed.
