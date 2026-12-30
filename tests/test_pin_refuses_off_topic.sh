@@ -3,7 +3,7 @@
 # Tests #4271: board add refuses an assign-of-1199 card with no VPS
 # topic word, labels one that has it. Fake gh, no network.
 # Usage: bash tests/test_pin_refuses_off_topic.sh
-# shellcheck disable=SC2016,SC2034
+# shellcheck disable=SC2016,SC2034,SC2154
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
@@ -35,7 +35,7 @@ elif a[:2] == ["api", "graphql"]:
 STUB
 chmod +x "$T/gh"
 B="python3 -I $ROOT/tools/board"
-run() { out=$("$@" 2>&1); rc=$?; }
+run() { out=$("$@" 2>&1); rc=$?; : "$rc"; }
 creates() { grep -c '^issue create' "$T/calls"; }
 
 : > "$T/calls"
