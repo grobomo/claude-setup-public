@@ -1914,10 +1914,13 @@ def watch_add(sid, item, issue, hub=""):
         watch_save(w)
 
 
+RELAY_MODEL = "haiku"                   # #4287: cheap rewrite model
+
+
 def relay_rewrite(prompt, note):
     """#4287: Haiku rewrite of a relayed note (no tools); raises on failure."""
     cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", "<note>\n" + note + "\n</note>",
-                       "--restricted", "--model", "haiku", "--tools", "",
+                       "--restricted", "--model", RELAY_MODEL, "--tools", "",
                        "--disallowedTools", "mcp__*", "--strict-mcp-config",
                        "--permission-mode", "dontAsk", "--max-turns", "1",
                        "--output-format", "json", "--append-system-prompt", prompt]
