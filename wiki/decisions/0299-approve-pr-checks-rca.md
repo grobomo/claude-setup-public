@@ -2,6 +2,7 @@
 <!-- Index: Decision 0299: approve-pr runs the rca check || supplements 0276 -->
 
 Status: accepted. Supplements 0276 (does not change it).
+Topics: workers testing
 
 ## Context
 0276 put the RCA gate in tools/grade-worker-pr. PR 3702 (protected) still
