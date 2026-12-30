@@ -374,6 +374,9 @@ if old:
 # read only; no line when nothing waits.
 mw=$(timeout 5 python3 -I "$(dirname "$0")/../../pain/detect-manager-wait" --oldest 2>/dev/null)
 [ -n "$mw" ] && echo "- Oldest manager wait: ${mw##* } min (${mw% *})"
+# Rule gate (#4321, decision 0294): manager rule breaks of the last 24 h.
+rg=$(timeout 5 python3 -I "$(dirname "$0")/../office-watchdog/check-office.py" --facts 2>/dev/null)
+[ -n "$rg" ] && echo "- $rg"
 # Planner line (card 3350, part of #1728): P0 cards, adopted, delegate
 # open, last tick; local files only, "unknown" for a missing one, never
 # fails. Env (tests): PLANNER_FACTS (empty = off).

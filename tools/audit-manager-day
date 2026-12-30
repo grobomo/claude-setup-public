@@ -195,6 +195,20 @@ def gather(c, since, runner=run):
     section("Manager comments on the board", comments)
     section("Manager issue events (labels, close, reopen)", events)
     section("New decision and plan files on main", wiki)
+
+    def rules():  # #4321: breaks the office watchdog saw (manager-rules.log)
+        out = []
+        with open(os.path.join(STATE_DIR, "manager-rules.log"), errors="replace") as f:
+            for ln in f.readlines()[-2000:]:
+                try:
+                    j = json.loads(ln)
+                    if j["time"] >= since.timestamp():
+                        out.append("- %s: %s" % (j["rule"], j["evidence"]))
+                except (ValueError, KeyError, TypeError):
+                    continue
+        return out
+
+    section("Rule breaks seen by the office watchdog", rules)
     return "\n".join(parts) + "\n"
 
 
