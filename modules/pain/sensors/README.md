@@ -22,7 +22,7 @@ Each line: file, the kind it checks, what exit 0 means.
 - `past-due` (past_due): no pending hub deadline is past due.
 - `predictor-drift` (predictor_drift): the merged-PR predictor beat the naive guess on at least one of the last `days` scored days, or under `min_scored` days are scored (PAIN_PREDICTOR_SCORES_FILE from producers/master-log; fallback MASTER_LOG_DIR; limits in catalog `predictor_drift`).
 - `planner-raised` (planner_raised): the planner raised no pain in the last hour; one case per key (card 3350 of #1728).
-- `planner-starved` (planner_starved): no worker sat in p0-standby with nothing startable over 30 min while the planner posted no tick; a low-yield message names the top refusal reason (cards 3350, 4129 of #1728) (card 3350 of #1728).
+- `planner-starved` (planner_starved): no worker sat in p0-standby with nothing startable over 30 min while the planner posted no tick, and at least 6 of the newest 12 ticks are "posted" (yield, #4121; under 12 ticks: no yield judgement); a low-yield message names the top refusal reason (cards 3350, 4129 of #1728) (card 3350 of #1728).
 - `producer-heartbeat` (producer_stale): the inputs writer touched its heartbeat recently (exit 2 = too old).
 - `resource-oom` (resource_oom): the host has enough free memory.
 - `session-overrun` (session_overrun): no claude process is older than the limit.

@@ -242,7 +242,7 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `sensors/master-log-health`: the master log has no seq gap and no stuck spool.
 - `sensors/past-due`: no pending deadline past due.
 - `sensors/planner-raised`: the planner raised no pain lately (one case per key).
-- `sensors/planner-starved`: no worker starved in p0-standby while the planner stayed silent.
+- `sensors/planner-starved`: no worker starved in p0-standby while the planner stayed silent, and at least half of the newest 12 planner ticks posted (#4121).
 - `sensors/producer-heartbeat`: the inputs writer is alive.
 - `sensors/predictor-drift`: the merged-PR predictor is not worse than naive for `days` scored days in a row (#3135).
 - `sensors/resource-oom`: memory is above the minimum.

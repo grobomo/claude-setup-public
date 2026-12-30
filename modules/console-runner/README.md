@@ -12,7 +12,10 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   session dir that is a symlink or already holds a log (#3903).
   SIGTERM or SIGINT in `run_survey.py` or `run_change.py` logs
   "STOP: stopped by user", closes the session, exit 1 (#3749).
-- `fake_console.py`: fake provider with a target and two decoys.
+- `fake_console.py`: fake provider with a target and two decoys. Its
+  `/signin` page (#4003) has the Sign in button plus three decoy
+  buttons; the right password gives an MFA wait that opens a session
+  only when the test calls `approve_mfa()`.
 - `sign_in.py` (#4040, phase 1 of #1199): types the credential file into the
   profile's sign-in form, clicks only its sign-in label, waits for the
   customer's MFA approval (timeout stops). Installed into the box code dir by
@@ -34,6 +37,8 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   `survey done` then `session closed` (the logout check). A log with
   no logout check is refused unless `--allow-unchecked-session` is
   given; then a line says the check was not done (#3768).
+  A survey is read-only: a log with a `click ...` or `type into ...`
+  line is refused too, even with a good chain and ending (#3961).
   Test: `bash tests/test_console_survey_summary.sh`.
 - `export_session.py` (#3653): packs one session as one tar.gz
   (`--session DIR --out FILE`): actions.jsonl, the shots its lines
@@ -116,6 +121,9 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   trace/video/HAR, downloads off, popups closed, and a network lock:
   any request not matching `net_allow` is aborted. Runner still does
   the target lock, URL lock and deny list before every action.
+  Both runners pass it the profile's `logout_url` (#3983), so a real
+  run logs out and ends in `session closed`; a profile without one
+  logs `session check skipped`.
 - `log_sender.py` (#1295): the sink. Each audit line goes to syslog
   (tag `console-runner`, local1); the existing rsyslog forwarding
   (wiki/plans/log-forwarding.md) carries it to the log host, where
@@ -126,12 +134,14 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   seq, exit 2 for a missing file. A received copy may hold
   several sessions (each chain restarts at seq 1): the check starts at
   the first received line equal to the session's first line and stops
-  at the next seq-1 line; no such first line names seq 1 (#3559). Test: `bash tests/test_console_log_check.sh`.
+  at the next seq-1 line; no such first line names seq 1 (#3559). It also verifies every hash and prev link of the local log, since two equal copies prove nothing if the chain itself is broken: a broken link exits 1 naming its seq, a line with no hash or prev exits 2 with one `check:` line (#3946). Test: `bash tests/test_console_log_check.sh`.
 - `check_run_done.py` (#3832): the exit check of an assisted run (phase 2.4 of
   #1199). `python3 -I check_run_done.py --survey DIR --change DIR --recap FILE
   --credential PATH --received FILE` prints one line per part (survey, change,
   recap, credential, log copy), `ok PART: ...` or `FAIL PART: why` (change
-  also fails when its log names another survey's hash, #3933); exit 0 only
+  also fails when its log names another survey's hash, #3933). The survey
+  and change logs must each end in their done line then `session closed`;
+  a missing logout check fails (#3984). Exit 0 only
   when all are ok, else 1. Reads only. Test: `bash tests/test_console_run_done.sh`.
 
 Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`) and `test_uninstall_console_runner.sh`. Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
