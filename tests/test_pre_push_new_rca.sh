@@ -4,6 +4,7 @@
 # (RCA 0070, #4191): the two pain suites that check it are tagged local-only.
 # Scratch repo with the real runner, the real two conf lines and the real suites.
 set -u
+. "$(dirname "$0")/lib/hermetic-header.sh"
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
