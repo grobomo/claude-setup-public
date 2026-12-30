@@ -1,5 +1,5 @@
-# 0068: retired delegate keys were dropped with no record
-<!-- Index: RCA 0068: retired delegate keys left no record || fixed in #4174 (dl-f956ce9d), part of #1728 -->
+# 0069: retired delegate keys were dropped with no record
+<!-- Index: RCA 0069: retired delegate keys left no record || fixed in #4174 (dl-f956ce9d), part of #1728 -->
 
 Found: 2026-12-29, planner draft dl-f956ce9d. Part of #1728.
 
