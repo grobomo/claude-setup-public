@@ -170,7 +170,11 @@ with sync_playwright() as p:
     # #4212: a refused Stop shows the server's answer on the thinking line
     page.route("**/api/chat/cancel", lambda r: r.fulfill(status=409, json={"error": "nothing running"}))
     page.get_by_label("Stop", exact=True).click()
-    page.wait_for_function("document.getElementById('msg').textContent.indexOf('stop: ')==0")
+    # poll, not wait_for_function: the app CSP forbids string eval
+    for _ in range(50):
+        if (page.text_content("#msg") or "").startswith("stop: "):
+            break
+        page.wait_for_timeout(100)
     check("a 409 Stop shows its answer", page.text_content("#msg") == "stop: nothing running",
           page.text_content("#msg"))
     page.unroute("**/api/chat/cancel")
