@@ -552,7 +552,7 @@ def note_built(found):
         print("built-keys: not saved (%s)" % e, file=sys.stderr)
 
 
-PAIN_ON_MAIN = re.compile(r"\bon main\b", re.I)
+PAIN_ON_MAIN = re.compile(r"(?<!\w)on main(?!\w)", re.I)
 PAIN_FILE_LINE = re.compile(r"[\w./-]+\.\w+:\d+")
 DL_KEY = re.compile(r"\bdl-[0-9a-f]{8}\b")
 
