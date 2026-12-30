@@ -52,5 +52,19 @@ sq "UPDATE items SET status='done' WHERE id=$NAMED" >/dev/null
 sq "UPDATE items SET status='given' WHERE id=$ABOUT" >/dev/null
 out=$($S say --no-ask o/r#1200 'Noted.' 2>&1); rc=$?
 check "A7 given chat with a card tag only: say unchanged" '[ $rc -eq 0 ]'
+# #4272: a card opened after the item was given (board add) passes
+sq "UPDATE items SET status='given', given_at='2026-12-30T10:00:00Z' WHERE id=$NEW" >/dev/null
+printf '#!/bin/bash\ncase " $* " in *" --jq "*) echo "$FAKE_MADE";; *) echo "{}";; esac\n' > "$T/gh"
+export FAKE_MADE=2026-12-30T10:05:00Z
+out=$($S say --no-ask o/r#1300 'Noted.' 2>&1); rc=$?
+check "B1 card created after the item was given: posts" '[ $rc -eq 0 ] && [[ "$out" == *"queued for GitHub"* ]]'
+out=$($S say --no-ask o/r#1300 --item "$NEW" 'Noted.' 2>&1); rc=$?
+check "B2 same with --item: posts" '[ $rc -eq 0 ]'
+export FAKE_MADE=2026-12-29T09:00:00Z
+out=$($S say --no-ask o/r#1200 'Noted.' 2>&1); rc=$?
+check "B3 old card (made before given): refused" '[ $rc -eq 2 ]'
+export FAKE_MADE=
+out=$($S say --no-ask o/r#1200 'Noted.' 2>&1); rc=$?
+check "B4 gh gives no date: refused" '[ $rc -eq 2 ]'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
