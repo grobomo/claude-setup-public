@@ -58,7 +58,7 @@ OWNERS = {
     "0070": "tests",
     "0071": "tests",
     "0072": "limiter",
-    "0073": "tests"
+    "0073": "tests",
 }
 
 
