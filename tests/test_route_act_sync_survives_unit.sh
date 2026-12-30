@@ -5,7 +5,8 @@
 # env var (like a cgroup, children inherit it), killed when the
 # caller exits (KillMode=control-group, systemd.kill(5)).
 # Usage: bash tests/test_route_act_sync_survives_unit.sh
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC1091
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RA=${ROUTE_ACT:-$ROOT/tools/route-act}
