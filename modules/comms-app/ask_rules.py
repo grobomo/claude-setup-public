@@ -174,10 +174,3 @@ def bad_commands(text):
             out.append(" ".join(line.split()))
     return out
 
-
-# #4155 (RCA 0057 option G): appended to RECEPTION_PROMPT.
-QUOTE_RULE = (
-    "A question that starts with a line '> [AUTHOR, TIME] text' is about "
-    "that quoted message: answer about what its author claimed. Do not "
-    "apologize for a message you did not write (an update is from the "
-    "router or a worker, not from you). ")

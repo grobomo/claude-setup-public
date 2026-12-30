@@ -202,7 +202,7 @@
     .catch(function () {});
 })();
 // #4138: side menu page list from nav.js (one shared file, not a
-// copy in every page). DOM calls and textContent only, no innerHTML.
+// copy in every page). DOM calls and textContent only (no HTML string sinks).
 (function () {
   var nav = document.querySelector("nav.side"), rows = window.WIKI_NAV;
   if (!nav || !rows) return;

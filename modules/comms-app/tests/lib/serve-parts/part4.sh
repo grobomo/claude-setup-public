@@ -199,7 +199,7 @@ PY
 out=$(STATE_DIR=$T/rc5 python3 -I "$T/rc5/t.py" "$S" "$T/rc5" 2>&1)
 check "RP1 hand-over: links, expired file, failed commit under the PICTURES marker (#505)" '[ "$out" = ok ]'
 out=$(curl -s $U/chat.js); P=$(curl -s "$U/chat?token=$TOK" 2>/dev/null)
-check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == *"function links(s)"* && "$out" == *"d.appendChild(links(t))"* && "$out" == *"function quote(t)"* && "$out" != *"innerHTML"* ]]'
+check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == *"function links(s)"* && "$out" == *"d.appendChild(links(t))"* && "$out" == *"function quote(t,who,at)"* && "$out" != *"innerHTML"* ]]'
 out=$(curl -s $U/api/approvals)
 check "AP1 waiting runs listed; bad name, unreadable repo, non-GitHub URL left out (#68)" '[ "$out" = "[{\"name\": \"deploy-fleet\", \"url\": \"https://github.com/o/d/actions/runs/9\"}]" ]'
 check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><button id=\"usage\" type=\"button\""* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
