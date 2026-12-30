@@ -97,6 +97,10 @@ try:
 
     def signed(name, approve, provider, extra=("--credential", cred,
                                                "--sign-in-user", "alice")):
+        # any stop deletes the credential file (phase 4): one per run
+        if not os.path.exists(cred):
+            open(cred, "w").write(PW + "\n")
+            os.chmod(cred, 0o600)
         lc = FakeConsole(password=PW, require_login=True)
         stop = threading.Event()
 
