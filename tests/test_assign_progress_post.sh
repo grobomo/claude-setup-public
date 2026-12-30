@@ -6,7 +6,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-export STATE_DIR=$T/sd GH=$T/gh REPO=o/r NOW=1000000 CLAIM_GATE_HOOK=$T/nohook CLAIM_GATE_LOG=$T/cg.log
+export STATE_DIR=$T/sd GH=$T/gh SECRETARY=$T/sec REPO=o/cards PUBLIC_REPO=o/pubs NOW=1000000 CLAIM_GATE_HOOK=$T/nohook CLAIM_GATE_LOG=$T/cg.log
 printf '1199\tvps|ssh\n' > "$T/topics"; export ASSIGN_TOPICS_FILE=$T/topics
 mkdir -p "$STATE_DIR"
 cat > "$T/gh" <<'STUB'
@@ -15,8 +15,8 @@ import json, os, sys
 a = sys.argv[1:]
 open(os.environ["STATE_DIR"] + "/calls", "a").write(" ".join(a[:2]) + "\n")
 if a[0] == "api" or a[:2] == ["pr", "view"]: sys.exit(0)  # claim-gate evidence lookup
-if a[:2] == ["issue", "comment"]:
-    open(os.environ["STATE_DIR"] + "/posted", "w").write(a[a.index("--body") + 1]); sys.exit(0)
+rep = a[a.index("-R") + 1] if "-R" in a else ""
+if (a[0] == "issue" and rep != "o/cards") or (a[0] == "pr" and rep != "o/pubs"): sys.exit(1)  # lesson 422
 fresh = "1970-01-12T00:00:00Z"; old = "1970-01-01T00:00:00Z"
 if a[:2] == ["issue", "list"] and "closed" in a:
     print(json.dumps([{"number": 5, "title": "ssh key only", "body": "", "closedAt": fresh},
@@ -34,14 +34,20 @@ elif a[:2] == ["pr", "list"]:
 else:
     sys.exit(1)
 STUB
-chmod +x "$T/gh"
+cat > "$T/sec" <<'STUB'
+#!/bin/sh
+# fake secretary: record the args, keep the text
+echo "$*" >> "$STATE_DIR/secargs"; for last; do :; done; printf '%s' "$last" > "$STATE_DIR/posted"
+STUB
+chmod +x "$T/gh" "$T/sec"
 out=$(python3 -I "$ROOT/tools/post-assign-progress" 1199 2>&1); rc=$?; echo "$out" >&2
 posted=$(cat "$STATE_DIR/posted" 2>/dev/null)
 : "$posted" "$rc"  # read by the eval checks
 check "posts once" '[ $rc = 0 ] && [ -n "$posted" ]'
+check "posts as L4 service to the card repo, no bare gh comment" 'grep -q "^say --no-ask --as L4 service o/cards#1199 " "$STATE_DIR/secargs" && ! grep -q "issue comment" "$STATE_DIR/calls"'
 check "four counts" 'echo "$posted" | grep -q "Cards closed: 2" && echo "$posted" | grep -q "PRs merged: 1" && echo "$posted" | grep -q "Next step: #8 vps firewall" && echo "$posted" | grep -q "PRs waiting on review: 1"'
 out=$(python3 -I "$ROOT/tools/post-assign-progress" 1199 2>&1)
-check "second run same day posts nothing" 'echo "$out" | grep -q "already posted" && [ "$(grep -c "issue comment" "$STATE_DIR/calls")" = 1 ]'
+check "second run same day posts nothing" 'echo "$out" | grep -q "already posted" && [ "$(grep -c "^say " "$STATE_DIR/secargs")" = 1 ]'
 out=$(python3 -I "$ROOT/tools/post-assign-progress" 77 2>&1)
 check "no topic line: nothing posted" 'echo "$out" | grep -q "no topic line"'
 # board: off-topic assign-of label refused, on-topic allowed (checked before any gh call)
@@ -57,5 +63,5 @@ print(b.assign_topic_problem(['assign-of-1199'], 'vps ssh step', 'x'), b.assign_
 check "on-topic and untopiced pass" '[ "$out" = "None None" ]'
 out=$($B add Queued "comms app colours" "Plan: paint it" --label pin-of-1199 2>&1); rc=$?  # retired-ok: old label still checked
 check "old label refused too" '[ $rc = 2 ] && echo "$out" | grep -q "topic of #1199"'
-check "daily clock job calls the tool" 'grep -q "tools/post-assign-progress\" 1199" "$ROOT/modules/clock/user-jobs.d/post-daily-briefing"'
+check "daily clock job calls the tool under timeout 90" 'grep -q "timeout 90 .*tools/post-assign-progress\" 1199" "$ROOT/modules/clock/user-jobs.d/post-daily-briefing"'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

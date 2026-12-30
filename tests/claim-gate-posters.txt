@@ -69,4 +69,4 @@ tools/post-p0-card-events|via-secretary|notes post with secretary say, gated the
 tools/push-and-open-pr|exempt|fixed title and body from the caller; opens the PR as the worker, no result claim (#3752)
 modules/clock/user-jobs.d/update-wiki-daily|exempt|fixed PR title and body built by the script from merged PR titles; the wiki text comes from a claude -p run limited to listed pages, no result claim (#3967)
 modules/claude/continuous-work/post-direct-chat.py|via-secretary|posts only through secretary say, gated there (#4000)
-tools/post-assign-progress|gated|daily progress post on a pinned card (#4257)
+tools/post-assign-progress|via-secretary|daily progress post on a pinned card, claim gate then secretary say, L4 service voice (#4257)

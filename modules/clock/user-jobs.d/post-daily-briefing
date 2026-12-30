@@ -5,5 +5,5 @@ here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 # #4257: the daily progress post on the assigned card (one post a day, marker inside the tool;
 # a failure here must not stop the briefing)
-"$here/../../../tools/post-assign-progress" 1199 || true
+timeout 90 "$here/../../../tools/post-assign-progress" 1199 || true
 exec "$here/../../../tools/post-daily-briefing"

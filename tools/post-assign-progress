@@ -5,9 +5,11 @@ Counts, for the last 24 h, only cards and PRs on the topic of N
 (tools/assign-topics.conf; no topic line = nothing is posted):
 cards closed, PRs merged, the next step (oldest open assign-of-N card),
 PRs waiting on review (open PRs not yet approved). The text goes
-through tools/claim-gate before gh posts it; one post per UTC day
-(marker in STATE_DIR). Env: GH (gh), REPO (OWNER/NAME), STATE_DIR,
-ASSIGN_TOPICS_FILE, NOW (epoch, tests).
+through tools/claim-gate, then `secretary say --no-ask --as "L4 service"`
+posts it (the tag keeps it from reading as the user's words, lesson 1207);
+one post per UTC day (marker in STATE_DIR). Cards live in REPO, PRs in
+PUBLIC_REPO (env, else board.env). Env: GH (gh), SECRETARY (command),
+REPO, PUBLIC_REPO, STATE_DIR, ASSIGN_TOPICS_FILE, NOW (epoch, tests).
 """
 import datetime, json, os, re, subprocess, sys
 
@@ -23,6 +25,20 @@ def gh(*a):
     if r.returncode:
         sys.exit(f"post-assign-progress: gh {a[0]} failed: {r.stderr.strip()[:200]}")
     return r.stdout
+
+
+def board_conf(key):
+    v = os.environ.get(key, "")
+    if not v:
+        try:
+            for l in open(os.path.expanduser("~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if l.startswith(key + "="):
+                    v = l.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", v):
+        sys.exit(f"post-assign-progress: set {key}=OWNER/NAME (env or board.env)")
+    return v
 
 
 def topic(n):
@@ -59,7 +75,8 @@ def main(a):
     if not dry and os.path.exists(mark) and open(mark).read().strip() == day:
         print(f"post-assign-progress: #{n} already posted for {day}")
         return 0
-    repo = os.environ.get("REPO") or json.loads(gh("repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
+    repo = board_conf("REPO")  # cards
+    pub = board_conf("PUBLIC_REPO")  # PRs
     cut = since(now)
     on = lambda x: rx.search((x.get("title") or "") + "\n" + (x.get("body") or ""))
     def issues(state, fields):  # the assign-of-N label and the old one (#3950)
@@ -71,14 +88,15 @@ def main(a):
         return list(seen.values())
     closed = [x for x in issues("closed", "number,title,body,closedAt") if x["closedAt"] >= cut and on(x)]
     opened = [x for x in issues("open", "number,title,body") if on(x)]
-    merged = [x for x in json.loads(gh("pr", "list", "-R", repo, "--state", "merged", "--limit", "200",
+    merged = [x for x in json.loads(gh("pr", "list", "-R", pub, "--state", "merged", "--limit", "200",
               "--json", "number,title,body,mergedAt")) if x["mergedAt"] >= cut and rx.search(x["title"])
               and f"#{n}" in x["title"] + x["body"]]
-    waiting = [x for x in json.loads(gh("pr", "list", "-R", repo, "--state", "open", "--limit", "200",
+    waiting = [x for x in json.loads(gh("pr", "list", "-R", pub, "--state", "open", "--limit", "200",
                "--json", "number,title,body,reviewDecision")) if x["reviewDecision"] != "APPROVED"
                and rx.search(x["title"]) and f"#{n}" in x["title"] + x["body"]]
     nxt = min(opened, key=lambda x: x["number"], default=None)
-    ev = [f"{repo}#{x['number']}" for x in (closed + merged)[:5]] or [f"{repo}#{n}"]
+    ev = [f"{repo}#{x['number']}" for x in closed[:5]] + [f"{pub}#{x['number']}" for x in merged[:5]]
+    ev = ev[:5] or [f"{repo}#{n}"]
     text = (f"VPS setup progress, last 24 h (#{n}):\n"
             f"- Cards closed: {len(closed)}\n- PRs merged: {len(merged)}\n"
             f"- Next step: {('#%d %s' % (nxt['number'], nxt['title'])) if nxt else 'none queued'}\n"
@@ -90,7 +108,11 @@ def main(a):
     if dry:
         print(text, end="")
         return 0
-    gh("issue", "comment", n, "-R", repo, "--body", text)
+    sec = os.environ.get("SECRETARY", os.path.join(HERE, "secretary")).split()
+    r = subprocess.run([*sec, "say", "--no-ask", "--as", "L4 service", f"{repo}#{n}", text],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        sys.exit(f"post-assign-progress: secretary say failed: {(r.stderr or r.stdout).strip()[:200]}")
     os.makedirs(sd, exist_ok=True)
     write_atomic(mark, day + "\n")
     print(f"post-assign-progress: posted on #{n}")
