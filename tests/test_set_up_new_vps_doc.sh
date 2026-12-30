@@ -33,6 +33,9 @@ echo "$part" | grep -qE '^    \$A site.yml \$S --check' || bad "5c lacks \$S"
 echo "$part" | grep -qE "^    R='ansible-core rhel-system-roles'$" || bad "5b R= lacks rhel-system-roles"
 echo "$part" | grep -qF 'sudo dnf -y install $R' || bad "5b does not install \$R"
 echo "$part" | grep -qF 'remove ansible-core rhel-system-roles' || bad "5b Undo lacks rhel-system-roles"
+# #1199 practice run: 5b fills in the login by command, not by hand
+echo "$part" | grep -qF 'sed -i "s/\bUSER\b/$(id -un)/" $F' || bad "5b no sed for USER"
+echo "$part" | grep -qF "grep -c 'USER\$' \$F" || bad "5b Check lacks USER count"
 # every command line (4-space indent) fits 38 columns
 awk '/^    [^ ]/ && length>38 {print "line " NR ": " $0; e=1} END{exit e}' "$G" \
   || bad "command line over 38 columns"

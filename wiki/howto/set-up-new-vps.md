@@ -69,12 +69,14 @@ Undo: `rm -rf ~/vb`.
     mkdir -p $I
     cd ~/vb/*/modules/vps-builder
     cp inventory.local.example.yml $F
+    sed -i "s/\bUSER\b/$(id -un)/" $F
 
-Then edit the copy: replace the word `USER` (twice) with your
-own login, not root.
-Check: `ansible --version` prints a version, and
-`rpm -q rhel-system-roles` a package name (the dry run
-and the real run need both).
+The `sed` puts your own login in place of the word `USER`
+(twice). Run it as yourself, not as root.
+Check: `grep -c 'USER$' $F` prints `0`; `grep user: $F`
+shows your login, not root; `ansible --version` prints a
+version, and `rpm -q rhel-system-roles` a package name
+(the dry run and the real run need both).
 Undo: `sudo dnf -y remove ansible-core rhel-system-roles`,
 then `rm -rf $I`.
 
