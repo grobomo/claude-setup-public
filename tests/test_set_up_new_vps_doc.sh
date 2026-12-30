@@ -36,6 +36,11 @@ echo "$part" | grep -qF 'remove ansible-core rhel-system-roles' || bad "5b Undo 
 # #1199 practice run: 5b fills in the login by command, not by hand
 echo "$part" | grep -qF 'sed -i "s/\bUSER\b/$(id -un)/" $F' || bad "5b no sed for USER"
 echo "$part" | grep -qF "grep -c 'USER\$' \$F" || bad "5b Check lacks USER count"
+# #4268: 5d names the trial, the second login and the status box
+echo "$part" | grep -qi 'trial' || bad "5d no trial"
+echo "$part" | grep -qi 'log in again' || bad "5d no second login"
+echo "$part" | grep -qF 'sudo sh $F status' || bad "5d no status box"
+echo "$part" | grep -qF 'trial: running, key login seen' || bad "5d no status result"
 # every command line (4-space indent) fits 38 columns
 awk '/^    [^ ]/ && length>38 {print "line " NR ": " $0; e=1} END{exit e}' "$G" \
   || bad "command line over 38 columns"
