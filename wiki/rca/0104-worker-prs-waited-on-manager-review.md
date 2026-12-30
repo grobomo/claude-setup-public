@@ -1,5 +1,5 @@
-# RCA 0103: worker PRs waited on the manager's review
-<!-- Index: RCA 0103 Worker PRs waited on manager review (#4369) -->
+# RCA 0104: worker PRs waited on the manager's review
+<!-- Index: RCA 0104 Worker PRs waited on manager review (#4369) -->
 
 ## Symptom
 1496 of the last 2000 router decisions were holds "waiting for my review" (card #4369). The user, 2026-12-30: "stop reviewing workers!!!! automate it!!!". Hours per day of waiting over 7 days: not measured here (a worker has no router log); the manager adds the number from the router log.
@@ -15,7 +15,7 @@
 The router counted a hold as normal progress. No signal said "most decisions are waits on one person".
 
 ## Fix (this PR, first part)
-Decision 0301. The reviewer reviews guarded PRs: deterministic root-file checks, kept run-local-tests at head, then the model. Approve goes through tools/approve-pr; a finding removes the .ok files and the router posts the send-back. Hold text: "waiting for the auto reviewer".
+Decision 0302. The reviewer reviews guarded PRs: deterministic root-file checks, kept run-local-tests at head, then the model. Approve goes through tools/approve-pr; a finding removes the .ok files and the router posts the send-back. Hold text: "waiting for the auto reviewer".
 
 ## Still open (split)
 Flake rerun, the 30 min no-verdict pain signal that files a worker card, and an alarm when holds pass a share of decisions.
