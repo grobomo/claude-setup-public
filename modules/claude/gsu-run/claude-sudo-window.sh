@@ -44,6 +44,8 @@
 #   user questions: it runs on the user's terminal through script(1);
 #   only its OUTPUT is saved to run.log (never --log-in: typed
 #   passwords would be saved).
+#   v17 (#4137): a gsu-run-only run ends at once; its audit runs
+#   detached (audit_bg), holding the run lock until it is written.
 #   v16 (#3815): "$ gsu-ask-check CMD" = a gate (like gsu-check) that
 #   reads the terminal like gsu-ask, with echo off: a pasted login
 #   code reaches CMD but is never shown or saved to run.log.
@@ -562,6 +564,16 @@ audit() {
   logger -t "$NAME" "audit written: $A (unplanned: $(printf '%s' "$unplanned" | grep -c . || true))"
 }
 
+# #4137: the gsu run ends at once; its audit (about 60 s: the setuid
+# scan is the main cost, RCA 0059) runs detached. The child keeps fd 9
+# (the run lock), so the next grant waits for it. The marker file tells
+# that wait the lock is an audit, not a live run.
+audit_bg() {
+  : > "$LOGROOT/audit-running"
+  ( trap '' HUP; exec < /dev/null > /dev/null 2>&1
+    audit "$@"; rm -f "$LOGROOT/audit-running" ) &
+}
+
 case "$CMD" in
   install)
     U=${SUDO_USER:-}
@@ -618,7 +630,9 @@ UNITEOF
     # the process, so a crash leaves no stale lock.
     prepare_logroot "$(planuser)"
     exec 9>"$LOGROOT/lock"; chmod 600 "$LOGROOT/lock"
-    flock -n 9 || fail "Another gsu run is in progress." "Wait for it, then try again."
+    # #4137: a detached audit of the last run holds the lock: wait for it
+    flock -n 9 || { [ -e "$LOGROOT/audit-running" ] && flock -w 120 9; } \
+      || fail "Another gsu run is in progress." "Wait for it, then try again."
     H=$(getent passwd "$U" | cut -d: -f6); PLAN=$H/.local/state/claude-setup/sudo-plan.md
     # One copy, read as the user, printable ASCII only (a plan must not
     # hide text with control codes). It is what is shown AND what runs.
@@ -735,19 +749,19 @@ UNITEOF
       src=0; run_steps "$D" || src=$?
       if [ "$src" -eq 5 ]; then
         logger -t "$NAME" "gsu-run: stopped by Claude; rest skipped, no window"
-        audit "$ts" "$start" "stopped by Claude"
-        box "STOPPED (Claude asked)." "The rest was skipped;" "no window was opened."
+        audit_bg "$ts" "$start" "stopped by Claude"
+        box "STOPPED (Claude asked)." "The rest was skipped;" "no window was opened." "audit runs in the background;" "see audit.md"
         exit 5
       elif [ "$src" -ne 0 ]; then
         logger -t "$NAME" "gsu-run: a step failed; rest skipped, no window"
         w="gsu-run step failed"; grep -q '^== TOTP refused' "$D/run.log" && w="TOTP refused"
-        audit "$ts" "$start" "$w"
-        box "A STEP FAILED (above)." "The rest was skipped;" "no window was opened."
+        audit_bg "$ts" "$start" "$w"
+        box "A STEP FAILED (above)." "The rest was skipped;" "no window was opened." "audit runs in the background;" "see audit.md"
         exit 4
       fi
       if [ "$nsudo" -eq 0 ]; then
-        audit "$ts" "$start" "gsu-run only"
-        box "ALL $nrun STEP(S) DONE."
+        audit_bg "$ts" "$start" "gsu-run only"
+        box "ALL $nrun STEP(S) DONE." "audit runs in the background;" "see audit.md"
         notes_after "$P"
         exit 0
       fi
