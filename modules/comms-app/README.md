@@ -296,7 +296,6 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `serve-comms-app.py`: the web server.
 - `status_page.py`: the hub status page (#1842).
 - `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
-- `chat_memory.py`: shared search over live and rotated chat files (#4259). Test: `tests/test_chat_memory.py`.
 - `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
 - `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
