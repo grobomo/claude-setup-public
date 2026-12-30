@@ -24,6 +24,10 @@ THEME_JS = (
     'tb.onclick=function(){var d=document.body.classList.toggle("dark");'
     'localStorage.setItem("mode",d?"dark":"light");lb()}}')
 
+# Dark-mode colour variables, the one palette for every comms-app page
+# (#3978): body.dark switches these; pages use var(--bg) etc.
+DARK_CSS = ('body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-gold:#3a3010;--w-gold-sh:#d9b43a;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8;--w-black:#0b0b0b;--w-black-sh:#9aa0a8}')
+
 # #3913: on a 375 px phone the row (home, name, theme, the chat icon
 # help.js adds) must stay left of the fixed "?" (#215, #217): the name
 # shrinks with an ellipsis, and if the row is still too wide it wraps
