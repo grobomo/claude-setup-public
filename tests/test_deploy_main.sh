@@ -430,6 +430,15 @@ push "#1886 add unit and change installer"; run
 chk "1886 d: installer run by install_new_units is not run twice" '[ "$(wc -l <$W/installer-ran)" = 1 ] && ! grep -q "re-ran installer modules/m/install-nu.sh" $W/state/deploy-main.log'
 ri2 ':'; printf '#!/bin/sh\n# deploy-rerun: run\nexit 3\n' >"$W/dev/modules/m/install-rr.sh"; push "#1886 failing"; run
 chk "1886 e: failing re-run only warns, deploy succeeds" '[ $RC = 0 ] && grep -q "WARN re-run of installer modules/m/install-rr.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+# #4103: stale copy (--check-copies fails) is re-run; current copy is not
+sc4() { # $1 = --check-copies exit code
+  ri2 ':'; printf '#!/bin/sh\n# installed-copies: --check-copies\n# deploy-rerun: run\ncase "$1" in --check-copies) exit %s;; esac\necho "ran $*" >>"%s/rerun-ran"\n' "$1" "$W" >"$W/dev/modules/m/install-rr.sh"
+  push "#4103 installer"; run; rm -f "$W/rerun-ran"; echo x >"$W/dev/a.sh"; push "#4103 other"; run
+}
+sc4 1
+chk "4103 a: stale copy re-runs the installer, logged" 'grep -qx "ran " $W/rerun-ran && grep -q "refreshed stale copy via installer modules/m/install-rr.sh" $W/state/deploy-main.log'
+sc4 0
+chk "4103 b: current copy does not re-run" '[ ! -e $W/rerun-ran ]'
 # #1513: a check fails after the install: the new unit is removed
 nu; echo 'if then' >"$W/dev/a.sh"; push "#1513 new unit + bad syntax"; run
 chk "1513: new unit installed, check failed: rc 1, rolled back" '[ $RC = 1 ] && grep -q "ALARM.*rolled back" $W/log'
