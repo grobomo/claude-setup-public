@@ -1,5 +1,5 @@
-# 0294: too-big cards go to a long-running higher-effort worker, not the manager (#4320)
-<!-- Index: 0294 Too-big cards go to a long-run worker role, not the manager (#4320) -->
+# 0295: too-big cards go to a long-running higher-effort worker, not the manager (#4320)
+<!-- Index: 0295 Too-big cards go to a long-run worker role, not the manager (#4320) -->
 
 Topics: workers
 

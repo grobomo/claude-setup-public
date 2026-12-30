@@ -3,7 +3,7 @@
 
 Topics: workers
 
-Status: planned (no build in #4320). Decision: wiki/decisions/0294-long-running-worker.md.
+Status: planned (no build in #4320). Decision: wiki/decisions/0295-long-running-worker.md.
 
 ## Why
 The user (2026-12-30 10:53 CST, card #4320): "If the manager needs a long-running session with higher effort to do work instead of worker Claude -p runs, then manager needs to build a long running worker with higher effort to do those task. MANAGER MANAGES".
