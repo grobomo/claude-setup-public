@@ -17,7 +17,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   profile's sign-in form, clicks only its sign-in label, waits for the
   customer's MFA approval (timeout stops). Installed into the box code dir by
   `install-console-runner.sh` (#4095). `run_survey.py` calls it with
-  `--credential` (#4143); `run_change.py` does not yet.
+  `--credential` (#4143) and `run_change.py` (#4196).
 - `run_survey.py` (#3454): one
   read-only survey session; refuses
   a wrong consent line (exit 2). Every audit line also goes to the
@@ -44,7 +44,9 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 - `change_summary.py` (#3582): prints a change session's target, the
   approved change line and `change done ID HASH12` for the customer.
   Exit 2 (no done line) if the log chain is broken or does not end in
-  `change done` then `session closed` (#3805).
+  `change done` then `session closed` (#3805). It accepts the one sign-in
+  block of `run_survey.py` (`survey_summary.sign_in_block`, #4196) and still
+  refuses any other extra click or typed field.
   Test: `bash tests/test_console_change_summary.sh`.
 - `README.md`: this page.
 - `tests/`: the module's own tests.
@@ -80,6 +82,10 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   After `change done` it stops, logs out and checks the old session,
   as `run_survey.py` does: the log ends `session closed` (exit 0) or
   `session still open` (exit 2, #3805).
+  With `--credential PATH --sign-in-user NAME` (#4196) it signs in first,
+  with the same rules as `run_survey.py` (both flags or neither; a
+  provider file without `sign_in` or a refused credential file: exit 2, no
+  log; no MFA approval: exit 1). Without them the run and log are as before.
   Test: `bash tests/test_console_change.sh`.
 - `start-console-session.sh`: `survey|change [flags]` (#3496) runs one
   session: one runuser call for `console-runner` around one podman

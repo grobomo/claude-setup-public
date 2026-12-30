@@ -5,7 +5,7 @@
   run_change.py --driver fake|playwright --provider FILE
       --server-id ID --ip IP --hostname HOST --base URL
       --pubkey-file FILE --survey DIR --survey-ok LINE
-      --approved LINE --out DIR
+      --approved LINE --out DIR [--credential PATH --sign-in-user NAME]
 
 --print-line prints the change line for that server and key:
 `change add-ssh-key ID KEYHASH12` (KEYHASH12: first 12 hex chars of
@@ -18,6 +18,15 @@ is clicked, typed or written):
 - --survey-ok is `survey ok ID HASH12`, HASH12 the first 12 chars of
   the last hash in that log: a person looked at this survey;
 - --approved equals the change line above.
+With --credential PATH and --sign-in-user NAME (both or neither, as in
+run_survey.py, #4196) it first signs in through sign_in.py before the
+server page: a provider file without a sign_in block, or a credential
+file that run_survey.credential_refusal refuses, exits 2 before any log
+line; no MFA approval in time is a STOP line (exit 1). The log then
+holds the sign-in block (two "type into", one "click", "signed in (MFA
+approved)", all approval sign-in) after the target line;
+change_summary.py accepts exactly that block. Without --credential the
+run and its log are as before.
 Then it opens the server page (target lock, URL lock), clicks the
 "Add SSH key" button and types the key; each step is a log line in
 OUT/actions.jsonl (line 1 names the survey hash) and goes to the sink.
@@ -36,8 +45,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from console_runner import AuditLog, Runner, Signalled, Stop, verify_chain  # noqa: E402
-from run_survey import fill_provider, make_driver, make_sink, provider_problem  # noqa: E402
+from console_runner import (AuditLog, Credential, Runner,  # noqa: E402
+                            Signalled, Stop, verify_chain)
+from run_survey import (CRED_TTL_S, credential_refusal, fill_provider,  # noqa: E402
+                        make_driver, make_sink, provider_problem,
+                        sign_in_first)
 
 
 def change_line(server_id, key):
@@ -74,6 +86,10 @@ def main(argv):
     for a in ("driver", "provider", "ip", "hostname", "base", "survey",
               "survey-ok", "approved", "out"):
         ap.add_argument("--" + a, default=None)
+    ap.add_argument("--credential", default=None,
+                    help="file holding the sign-in password (0600)")
+    ap.add_argument("--sign-in-user", default=None,
+                    help="user name to sign in with (needs --credential)")
     ap.add_argument("--sink-file", default=None,
                     help="test stand-in: append audit lines to FILE")
     try:
@@ -103,6 +119,10 @@ def main(argv):
     if bad:
         print(bad, file=sys.stderr)
         return 2
+    if bool(a.credential) != bool(a.sign_in_user):
+        print("--credential and --sign-in-user go together",
+              file=sys.stderr)
+        return 2
     try:
         last = check_survey(a.survey, a.server_id, a.ip, a.hostname)
         with open(a.provider, encoding="utf-8") as f:
@@ -120,12 +140,21 @@ def main(argv):
         print("--approved is not the change line: " + want,
               file=sys.stderr)
         return 2
+    if a.credential:
+        if not isinstance(prov.get("sign_in"), dict):
+            print("no sign_in block in the provider file", file=sys.stderr)
+            return 2
+        why = credential_refusal(a.credential)
+        if why:
+            print("credential file refused: %s" % why, file=sys.stderr)
+            return 2
     step = prov["add_ssh_key"]
     target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
     driver = make_driver(a.driver, a.base, prov)
     log = AuditLog(a.out, make_sink(a.sink_file))
+    cred = Credential(a.credential, CRED_TTL_S) if a.credential else None
     run = Runner(driver, log, target, prov["allow_pages"],
-                 prov["deny_labels"])
+                 prov["deny_labels"], cred)
     log.add("", "change start: add-ssh-key, survey %s" % last[:12],
             "change")
     log.add("", "target %s %s %s" % (a.server_id, a.ip, a.hostname),
@@ -133,6 +162,8 @@ def main(argv):
     rc = 0
     run.install_signal_stop()
     try:
+        if cred:
+            sign_in_first(run, prov, a.sign_in_user)
         run.open(prov["server_url"])
         run.click(step["label"], a.approved)
         run.type_into(step["field"], key, a.approved)

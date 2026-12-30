@@ -162,6 +162,116 @@ try:
           for a in acts), acts)
     t("mismatch: no click, no text", clean(), (c.clicks, c.typed))
     t("stopped chain verifies", bool(lines) and verify_chain(lines))
+    # sign-in (#4196): --credential and --sign-in-user, as in the survey
+    import threading, time
+    PW = "Fake-Sign1n-pw-91"
+    prov = json.load(open(os.path.join(M, "providers", "fake-console.json")))
+    slow = os.path.join(T, "slow.json")
+    prov["sign_in"]["mfa_wait_s"] = 1
+    json.dump(prov, open(slow, "w"))
+    nosi = os.path.join(T, "nosi.json")
+    del prov["sign_in"]
+    json.dump(prov, open(nosi, "w"))
+    cred = os.path.join(T, "cred")
+    open(cred, "w").write(PW + "\n")
+    os.chmod(cred, 0o600)
+    prv = os.path.join(M, "providers", "fake-console.json")
+    sd3 = survey("s3")
+
+    def signed(name, approve, provider, extra=("--credential", cred,
+                                               "--sign-in-user", "alice")):
+        lc = FakeConsole(password=PW, require_login=True)
+        stop = threading.Event()
+
+        def appr():
+            while not stop.is_set():
+                if approve:
+                    lc.approve_mfa()
+                time.sleep(0.1)
+        th = threading.Thread(target=appr, daemon=True)
+        th.start()
+        out = os.path.join(T, name)
+        sink = os.path.join(T, name + ".sink")
+        want = py("--print-line", "--server-id", "srv-1",
+                  "--pubkey-file", kf).stdout.strip()
+        r = py("--driver", "fake", "--provider", provider,
+               "--server-id", "srv-1", "--ip", "203.0.113.10",
+               "--hostname", HOST, "--base", lc.base, "--pubkey-file", kf,
+               "--survey", sd3, "--survey-ok",
+               "survey ok srv-1 " + last_hash(sd3)[:12],
+               "--approved", want, "--sink-file", sink, "--out", out,
+               *extra)
+        stop.set(); th.join(); lc.close()
+        p = os.path.join(out, "actions.jsonl")
+        lines = open(p).read().splitlines() if os.path.exists(p) else None
+        every = ""
+        for root, _, fs in os.walk(out):
+            for f in fs:
+                every += open(os.path.join(root, f)).read()
+        if os.path.exists(sink):
+            every += open(sink).read()
+        return r, lines, every, lc, out
+
+    r, lines, every, lc, out = signed("si_ok", True, prv)
+    acts = [json.loads(x)["action"] for x in lines or []]
+    t("signed-in change exits 0", r.returncode == 0, (r.returncode, r.stderr))
+    t("sign-in block sits before the Add SSH key click",
+      "signed in (MFA approved)" in acts and "click Add SSH key" in acts
+      and acts.index("signed in (MFA approved)")
+      < acts.index("click Add SSH key"), acts)
+    t("signed-in log ends change done then session closed",
+      acts[-2:] == ["change done", "session closed"], acts)
+    t("signed-in chain verifies", bool(lines) and verify_chain(lines))
+    t("signed-in: key typed once, one click",
+      lc.typed == ["alice", PW, KEY] and lc.clicks == ["/servers/srv-1/do/Add SSH key"],
+      (lc.typed, lc.clicks))
+    t("fake password in no log line, shot or sink line",
+      bool(lines) and PW not in every)
+    sm = subprocess.run(
+        [sys.executable, "-I", os.path.join(M, "change_summary.py"),
+         "--change", out, "--server-id", "srv-1", "--ip", "203.0.113.10",
+         "--hostname", HOST], capture_output=True, text=True)
+    t("summary prints change done for the signed-in change",
+      sm.returncode == 0 and sm.stdout.splitlines()[-1].startswith(
+          "change done srv-1 "), (sm.stdout, sm.stderr))
+    ck = subprocess.run(
+        [sys.executable, "-I", os.path.join(M, "check_run_done.py"),
+         "--survey", sd3, "--change", out,
+         "--recap", os.path.join(T, "none"),
+         "--credential", os.path.join(T, "none"),
+         "--received", os.path.join(T, "none")],
+        capture_output=True, text=True)
+    t("check_run_done prints ok change for the signed-in change",
+      any(x.startswith("ok change:") for x in ck.stdout.splitlines()),
+      ck.stdout)
+
+    r, lines, every, lc, out = signed("si_no", False, slow)
+    acts = [json.loads(x)["action"] for x in lines or []]
+    t("no MFA approval exits 1", r.returncode == 1, (r.returncode, r.stderr))
+    t("no MFA approval logs a STOP line, no click",
+      any(a.startswith("STOP: sign-in: no MFA") for a in acts)
+      and lc.clicks == [] and KEY not in lc.typed, (acts, lc.clicks))
+    t("no MFA approval: password in no line", bool(lines) and PW not in every)
+
+    r, lines, every, lc, out = signed("si_none", True, nosi)
+    t("provider with no sign_in block exits 2, no log",
+      r.returncode == 2 and lines is None and not os.path.exists(out),
+      (r.returncode, r.stderr))
+    r, lines, every, lc, out = signed("si_half", True, prv,
+                                      ("--credential", cred))
+    t("--credential alone exits 2, no log",
+      r.returncode == 2 and lines is None and lc.clicks == [],
+      (r.returncode, lines))
+    r, lines, every, lc, out = signed("si_half2", True, prv,
+                                      ("--sign-in-user", "alice"))
+    t("--sign-in-user alone exits 2, no log",
+      r.returncode == 2 and lines is None, (r.returncode, lines))
+    os.chmod(cred, 0o644)
+    r, lines, every, lc, out = signed("si_644", True, prv)
+    t("credential mode 0644 exits 2, no log, nothing clicked",
+      r.returncode == 2 and lines is None and lc.clicks == []
+      and lc.typed == [], (r.returncode, r.stderr))
+    os.chmod(cred, 0o600)
 finally:
     c.close()
 sys.exit(1 if fails else 0)
