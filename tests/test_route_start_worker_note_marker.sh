@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Hermetic: reads tools/route-start only.
 # Every prompt that asks for a PR comment must
 # say to end it with the worker-note marker (#4205).
