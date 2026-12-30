@@ -29,6 +29,7 @@ modules/claude/claude-user/README.md	gtop	modules/claude/claude-user
 modules/claude/daily-reflection/README.md	gtop	modules/claude/daily-reflection
 modules/claude/hide-pr-attribution/README.md	top	modules/claude/hide-pr-attribution
 modules/claude/major-digest/README.md	top	modules/claude/major-digest
+modules/claude/manager-hand-work-guard/README.md	gtop	modules/claude/manager-hand-work-guard
 modules/claude/office-watchdog/README.md	top	modules/claude/office-watchdog
 modules/claude/install/README.md	top	modules/claude/install
 modules/claude/weekly-report/README.md	top	modules/claude/weekly-report
