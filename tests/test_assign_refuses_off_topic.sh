@@ -2,7 +2,7 @@
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests #4271: board add refuses an assign-of-1199 card with no VPS
 # topic word, labels one that has it. Fake gh, no network.
-# Usage: bash tests/test_pin_refuses_off_topic.sh
+# Usage: bash tests/test_assign_refuses_off_topic.sh
 # shellcheck disable=SC2016,SC2034,SC2154
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -46,5 +46,17 @@ run $B add Queued "Restore a VPS from a peer" "Plan: do it" --label assign-of-11
 check "P2 VPS card labelled" '[ $rc = 0 ] && grep -q -- "--label assign-of-1199" "$T/calls"'
 : > "$T/calls"
 run $B add Queued "Planner feed shows stale rows" "Plan: fix" --label assign-of-5
-check "P3 other pin has no topic list: allowed" '[ $rc = 0 ] && [ "$(creates)" = 1 ]'
+check "P3 other assigned card has no topic list: allowed" '[ $rc = 0 ] && [ "$(creates)" = 1 ]'
+F=$ROOT/tests/fixtures/assign-topic
+for n in 3590 3612 3638 3771; do
+  : > "$T/calls"
+  run $B add Queued "$(head -n1 "$F/card-$n.txt")" "$(tail -n +2 "$F/card-$n.txt")" --label assign-of-1199
+  check "P4 real off-topic card #$n (links in body) refused" '[ $rc = 1 ] && [ "$(creates)" = 0 ]'
+done
+: > "$T/calls"
+run $B add Queued "$(head -n1 "$F/card-4267.txt")" "$(tail -n +2 "$F/card-4267.txt")" --label assign-of-1199
+check "P5 real VPS card #4267 labelled" '[ $rc = 0 ] && grep -q -- "--label assign-of-1199" "$T/calls"'
+: > "$T/calls"
+run $B add Queued "Add a hostname setup guide" "ssh server install" --label assign-of-1199
+check "P6 broad words alone (setup, ssh, server) refused" '[ $rc = 1 ]'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

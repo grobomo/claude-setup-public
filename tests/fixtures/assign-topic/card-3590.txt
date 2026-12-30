@@ -1,0 +1,33 @@
+#3984 check_run_done: survey and change logs must end in session closed
+## Plan
+Card #3984: the exit check must fail a survey or change log without the "session closed" last line. Design: check_chain accepts a log only when its last two lines are FINAL then "session closed"; no --allow flag, tail_ok parameter removed. A log ending in FINAL alone gets "logout check missing (no session closed line)"; skipped or still-open tails get the same prefix. Docstring updated. Open PRs touching these files: none found.
+
+## Design and why
+Source: #3984, lessons #3805 and #3654. A skipped check means the session state is unknown, so it must not count as done.
+
+## Test
+tests/test_console_run_done.sh: 4 new cases (survey ending in survey done, change ending in change done, change ending in session check skipped, change ending in session still open), each exit 1 with one FAIL line for that part; the all-good case still exits 0. All ok.
+
+## Mutation
+tools/run-mutation accepting the skipped tail again: CAUGHT (FAIL "change log ending in session skipped").
+
+Reddit: none needed.
+Lesson: wiki/lessons/3984-exit-check-demands-closed-line.md
+
+## Diff
+```
+ modules/console-runner/check_run_done.py            | 33 ++++++++++++++++++---------------
+ tests/test_console_run_done.sh                      | 34 ++++++++++++++++++++++++++++++++++
+ wiki/lessons/3984-exit-check-demands-closed-line.md |  4 ++++
+ 3 files changed, 56 insertions(+), 15 deletions(-)
+```
+
+## Live check:
+grep -q "logout check missing" modules/console-runner/check_run_done.py
+
+## How to test
+1. Nothing visible changes in the app; this is a safety check in the console runner.
+Tap ok if it works, problem if not.
+
+
+Files: [tools/board](https://github.com/grobomo/claude-setup-public/blob/main/tools/board), [wiki](https://github.com/grobomo/claude-setup-public/blob/main/wiki/howto/set-up-new-vps.md)

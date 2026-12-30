@@ -922,10 +922,10 @@ class Board:
         print(title)
 
     def add(self, status, title, body="", labels=(), quiet=False, manager=False):
-        bad = off_topic_pin(labels, title, body or "")
+        bad = off_topic_assign(labels, title, body or "")
         if bad:  # #4271: refuse before anything is made
             die(f"{bad} refused: the title and body show none of the "
-                f"topic words for #{bad.rsplit('-', 1)[1]} (PIN_TOPICS)")
+                f"topic words for #{bad.rsplit('-', 1)[1]} (ASSIGN_TOPICS)")
         repo = board_card_repo.add_repo(manager, self.c["REPO"])  # #1689
         name, _ = self.option(status)
         # #1951: --manager with no manager repo files in the worker repo;
@@ -1851,20 +1851,24 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
 
 
 ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
-# #4271: topic words per pinned card; a card labelled assign-of-N for a
-# listed N must show one of them in its title or body (else it is off-topic)
-PIN_TOPICS = {1199: ("vps", "server", "setup", "provision", "bootstrap",
-                     "install", "ssh", "peer", "restore", "recovery", "host")}
+# #4271: topic words per assigned card; a card labelled assign-of-N for
+# a listed N must show one of them as a whole word in its title or body
+# (links stripped first: repo names hold words like "setup"). Only
+# words that mean a VPS: "host", "ssh", "server" match almost anything.
+ASSIGN_TOPICS = {1199: ("vps", "vpses", "provision", "provisioning",
+                        "bootstrap", "bootstrapping")}
+URL_RE = re.compile(r"https?://\S+|\]\([^)]*\)")
 
 
-def off_topic_pin(labels, title, body):
+def off_topic_assign(labels, title, body):
     """#4271: the first assign-of-N label whose card N has a topic list
     that the title and body never touch, else None."""
-    text = f"{title} {body}".lower()
+    text = URL_RE.sub(" ", f"{title} {body}").lower()
+    words = set(re.findall(r"[a-z0-9]+", text))
     for l in labels:
         m = ASSIGN_OF_RE.fullmatch(l)
-        words = PIN_TOPICS.get(int(l.rsplit("-", 1)[1])) if m else None
-        if words and not any(w in text for w in words):
+        want = ASSIGN_TOPICS.get(int(l.rsplit("-", 1)[1])) if m else None
+        if want and not words & set(want):
             return l
     return None
 
