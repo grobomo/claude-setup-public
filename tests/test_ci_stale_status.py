@@ -3,7 +3,7 @@
 done (tools/ci_state.py done()), and a check pending past the limit
 gets one rerun per head in tools/route-prs, then turns red.
 Run: python3 -I tests/test_ci_stale_status.py"""
-import json, os, subprocess, sys, tempfile
+import atexit, json, os, shutil, subprocess, sys, tempfile
 D = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(D, "tools"))
 import ci_state  # noqa: E402
@@ -55,6 +55,7 @@ print(json.dumps(row if sys.argv[1] == "1" else [row]))
 PY
 '''
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 with open(os.path.join(T, "board.env"), "w") as f:
     f.write("REPO=o/r\nPUBLIC_REPO=o/p\n")
 with open(os.path.join(T, "gh"), "w") as f:
