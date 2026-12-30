@@ -132,7 +132,7 @@ check "FO1 /api/focus removed (#384): 404, nothing posted or queued" '[ "$out" =
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); TJ=$(curl -s $U/top.js)
 check "FO2 no Focus button left (#384): no mfoc, focb or api/focus in page, js, css" '[[ "$P$J$C" != *mfoc* && "$P$J$C" != *focb* && "$J" != *api/focus* ]]'
 # #384: P0 button, pick mode, red bar (plan p0-all-hands.md step 3)
-check "PU1 P0 button sits after Stop all in the stop bar (first button stays Stop all), redrawn with it" '[[ "$J" == *"b.appendChild(k);b.appendChild(p0btn());S.appendChild(b);p0ui()}"* && "$J" == *"k.id=\"p0b\""* ]]'
+check "PU1 P0 button sits after Stop all in the stop bar (first button stays Stop all), redrawn with it" '[[ "$J" == *"b.appendChild(k);b.appendChild(p0btn());S.appendChild(b);S.appendChild(asgbtn());var ag=el(\"div\");ag.id=\"asgbars\";S.appendChild(ag);p0ui();asgget()}"* && "$J" == *"k.id=\"p0b\""* ]]'
 check "PU2 red bar lives in the sticky title row, hidden, a status region" '[[ "$P" == *"</span><div id=\"p0bar\" role=\"status\" hidden></div></h1>"* ]]'
 check "PU3 title height re-measured when the bar shows (sticky offsets)" '[[ "$TJ" == *"new ResizeObserver(hh);ro.observe(h);"* ]]'
 check "PU4 a card tap in pick mode picks it (no open); each poll reads GET api/p0" '[[ "$J" == *"li.onclick=function(){if(PICK)return p0pick(i.n,li);"* && "$J" == *"function usage(){cstat();p0get();"* ]]'
