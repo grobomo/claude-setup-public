@@ -22,3 +22,11 @@ Reddit: not asked; the fix is internal state. A: only check labels (fails here: 
 - tools/pin-worker refuses a card with the manager label (fails open when labels cannot be read).
 - Not done: the focus_board writer in tools/secretary (#4148 holds that file): a later card.
 - Test: tests/test_task_line_refuses_pinned.sh; mutants that drop either check fail.
+
+## Addendum (#4292): the label stayed on the assigned user card
+- #1199 got the manager label 26 s after creation and kept it after claude6 was assigned. The writer is `tools/board adopt` (#990): run by the manager, it adds manager to any open issue with neither worker-ok nor p0-of-N (opt-out rule #830/#901). The user files a card, the manager adopts it onto the board, adopt labels it manager.
+- Do new user cards still get it? Yes: adopt is unchanged, so every new user card still gets manager on adoption. That is the rule (#830), and the manager then hands it off by relabel. This card does not change it.
+- Consequence of #4163: assign-worker refused manager-labelled cards, so a user card could not be assigned or re-assigned.
+- Fix: decision 0292. assign-worker refuses only manager + by-claude (the manager's own cards); for a user card it removes manager (same act as route-act relabel) and posts one note. show-session-facts lists any assigned card that still has manager ("assigned card #N has the manager label: tools/route-act relabel N").
+- Test: tests/test_assign_worker_user_card_manager_label.sh; dropping the user-card branch or the facts check fails it.
+

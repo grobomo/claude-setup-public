@@ -113,6 +113,20 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
         else:
             print("- assign card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "${ROUTE_FLAGS:-$ST/worker-flags.jsonl}" 2>/dev/null | head -n 10
+# #4292: a card a worker is assigned to (STATE_DIR/ASSIGN/WORKER) that still
+# has the manager label (assign-worker removes it; a later writer may add it).
+[ -f "$PCC" ] && [ -d "$ST/ASSIGN" ] && timeout 5 python3 -I -c '
+import json, os, sys
+asg = {}
+for w in os.listdir(sys.argv[2]):
+    try:
+        asg[int(open(os.path.join(sys.argv[2], w)).read().strip())] = w
+    except (OSError, ValueError):
+        pass
+for c in json.load(open(sys.argv[1])).get("items") or []:
+    if c.get("state") == "OPEN" and c.get("number") in asg and "manager" in (c.get("labels") or []):
+        print("- assigned card #%d has the manager label: tools/route-act relabel %d" % (c["number"], c["number"]))
+' "$PCC" "$ST/ASSIGN" 2>/dev/null | head -n 10
 # Fleet busy share (#1484, from #1420): idle workers are the
 # manager's first job. Cached 10 min (remote ssh reads are slow), 20 s
 # limit; a failure is cached too and shown as unreadable, never 0.

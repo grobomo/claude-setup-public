@@ -40,14 +40,26 @@ fi
 w=$1 n=${2#\#}
 [[ $w =~ ^[a-z0-9_-]+$ && $n =~ ^[0-9]+$ ]] || use
 # #4163: a card with the manager label is the manager's: never assign it.
+# #4292 (decision 0292): only the manager's own cards (manager + by-claude,
+# which tools/board add always sets, decision 0139) are refused. A user card
+# carries manager only because board adopt (#990) put it there: remove the
+# label (same act as route-act relabel) and note it on the card.
 # Fails open when the labels cannot be read (no gh, no REPO).
 R0=${REPO:-}
 [ -n "$R0" ] || R0=$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1) || true
 if [ -n "${ASSIGN_LABELS_CMD:-}" ] || [ -n "$R0" ]; then
   L=$(${ASSIGN_LABELS_CMD:-gh issue view} "$n" -R "${R0:-x}" --json labels -q '.labels[].name' 2>/dev/null || true)
   if printf '%s\n' "$L" | grep -qx manager; then
-    echo "assign-worker: #$n has the manager label; a manager card is not assigned to a worker" >&2
-    log "assign-worker: refused $w #$n (manager label)"; exit 1
+    if printf '%s\n' "$L" | grep -qx by-claude; then
+      echo "assign-worker: #$n has the manager label; a manager card is not assigned to a worker" >&2
+      log "assign-worker: refused $w #$n (manager label)"; exit 1
+    fi
+    if ! ${ASSIGN_RELABEL_CMD:-$(dirname "$0")/route-act} relabel "$n" >/dev/null 2>&1; then
+      echo "assign-worker: #$n is a user card with the manager label, but removing it failed" >&2
+      log "assign-worker: refused $w #$n (manager label not removed)"; exit 1
+    fi
+    ${ASSIGN_NOTE_CMD:-gh issue comment} "$n" -R "${R0:-x}" -b "Assigned to $w: the manager label was removed because this is a user card, not a manager card (decision 0292)." >/dev/null 2>&1 || true
+    log "assign-worker: #$n manager label removed (user card)"
   fi
 fi
 mkdir -p "$S/ASSIGN"

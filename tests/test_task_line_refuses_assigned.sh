@@ -34,7 +34,7 @@ OUT=$(python3 -I "$T/t.py" "$TL" "#1200 Fine" 2>&1)
 chk "timer write() goes on for an unassigned card" '[[ $OUT == *"runner called"* || $OUT == *"task line"* ]]'
 # assign-worker: a manager-labelled card is not assigned
 printf '#!/bin/sh\necho "$LABELS"\n' >"$T/lab"; chmod +x "$T/lab"
-OUT=$(LABELS=$'manager\nbug' ASSIGN_LABELS_CMD=$T/lab ASSIGN_LABEL_CMD=true "$D/tools/assign-worker" claude7 55 2>&1); rc=$?
+OUT=$(LABELS=$'manager\nby-claude' ASSIGN_LABELS_CMD=$T/lab ASSIGN_LABEL_CMD=true "$D/tools/assign-worker" claude7 55 2>&1); rc=$?
 chk "assign-worker refuses a manager-labelled card" '[ $rc -eq 1 ] && [ ! -e "$STATE_DIR/ASSIGN/claude7" ]'
 OUT=$(LABELS=worker-ok ASSIGN_LABELS_CMD=$T/lab ASSIGN_LABEL_CMD=true "$D/tools/assign-worker" claude7 56 2>&1); rc=$?
 chk "assign-worker assigns a worker card" '[ $rc -eq 0 ] && [ "$(cat "$STATE_DIR/ASSIGN/claude7")" = 56 ]'
