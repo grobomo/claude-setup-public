@@ -32,6 +32,7 @@ Source note: the card asks for the steps of the 2-part planning digest on #1728.
 A Plan card maps to one JSON item of the list in [planner-brief.md](planner-brief.md):
 
 - problem, found, approach, unknowns: the reasoning of steps 2 to 4; the first three are required (an item without one is dropped).
+- found: only PATH:LINE says: QUOTE spans with a period and a space between them, no label, count or other word; problem the same or one goal sentence; approach and unknowns never restate or point back at a quote (#4276).
 - title: short, ends with `(part of #1728)`.
 - files: the card's Files line, every file it changes.
 - accept: the card's Check line ("Done when ..."), naming a test and a mutation that the test must catch.

@@ -18,6 +18,9 @@ echo "$*" >>"$GHLOG"
 if [ "$1 $2" = "issue list" ]; then printf '30 pin-of-20\n31 pin-of-20\n'; fi
 G
 chmod +x "$T/gh"
+# #4277: a recording fake, never the real gh label create
+printf '#!/bin/bash\necho "label $*" >>"%s"\n' "${ASSIGN_LABEL_LOG:-$T/label.log}" >"$T/label"
+chmod +x "$T/label"; export ASSIGN_LABEL_CMD=$T/label
 export STATE_DIR=$T/state REPO=o/r MIGRATE_GH=$T/gh GHLOG=$T/gh.log BOARD_CONFIG=/nonexistent
 chk "M1 before the run the PIN file is in place" '[ -f "$T/state/PIN/claude2" ] && [ ! -e "$T/state/ASSIGN/claude2" ]'
 OUT=$(bash "$M" 2>&1)
