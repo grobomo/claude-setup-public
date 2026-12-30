@@ -1,5 +1,6 @@
 #!/bin/bash
 # Test tools/prune-unpinned-images with a stub podman (#4151).
+. "$(dirname "$0")/lib/hermetic-header.sh"
 T=$(cd "$(dirname "$0")/.." && pwd)/tools/prune-unpinned-images
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 mkdir -p "$D/mod"
