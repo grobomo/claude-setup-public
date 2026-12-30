@@ -1,0 +1,8 @@
+{
+ "source": "rca.0067",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "pin step",
+ "text": "pin step reported done though the run did not finish it",
+ "evidence": "wiki/rca 0067: pin step reported done though the run did not finish it"
+}
