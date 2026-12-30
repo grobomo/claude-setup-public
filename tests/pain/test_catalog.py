@@ -83,6 +83,7 @@ OWNERS = {
     "0100": "runner",
     "0101": "planner",
     "0102": "limiter",
+    "0103": "merger",
 }
 
 
