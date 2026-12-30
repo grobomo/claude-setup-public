@@ -26,7 +26,8 @@ python3 -I "$S" >/dev/null 2>&1
 rm -rf "$T/proc"/*
 sh_ board 'echo "#77"'
 sh_ prclose 'echo "$@" >>"'$T'/closed.log"'
-export ROUTE_PRCLOSE_CMD=$T/bin/prclose
+export ROUTE_PRCLOSE_CMD=$T/bin/prclose BOARD_CONFIG=$T/board.env
+echo "PUBLIC_REPO=o/r" >"$T/board.env"
 chmod +x "$T"/bin/*
 split_with() {
   rm -rf "$T/proc"/*; : >"$T/sec.log"; rm -f "$STATE_DIR/split-empty.json"
@@ -39,13 +40,13 @@ B='{\"title\": \"Part B\", \"replaces_pr\": 55, \"body\": \"Plan: edit tools/bus
 C='{\"title\": \"Part C\", \"body\": \"Plan: edit tools/busy-c\\nWhy: planner draft dl-k2\"}'
 echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
 go() { : >"$T/closed.log"; echo "$2" >"$T/prfiles.json"; split_with "$1"; OUT=$(cat "$T/sec.log" "$T/run.log" 2>/dev/null); export OUT; }
-PR55='[{"number":55,"files":[{"path":"tools/busy-a"},{"path":"tools/busy-b"}]}]'
+PR55='[{"number":55,"title":"#9 old work","files":[{"path":"tools/busy-a"},{"path":"tools/busy-b"}]}]'
 go "$A, $B" "$PR55"
 chk "R1 both items file despite PR 55" '[[ $OUT == *"add Part A"* && $OUT == *"add Part B"* && $OUT != *skipped* ]]'
 chk "R2 PR 55 closed once" '[[ $(grep -c "^55 " "$T/closed.log") == 1 ]]'
 go "$C" '[{"number":66,"files":[{"path":"tools/busy-c"}]}]'
 chk "R3 other PR blocks, key in line" '[[ $OUT == *"skipped: Part C"*"[draft dl-k2]"* ]]'
-go "$A, $C" '[{"number":55,"files":[{"path":"tools/busy-a"}]},{"number":66,"files":[{"path":"tools/busy-c"}]}]'
+go "$A, $C" '[{"number":55,"title":"#9 old","files":[{"path":"tools/busy-a"}]},{"number":66,"files":[{"path":"tools/busy-c"}]}]'
 chk "R4 PR 66 still blocks C, A filed" '[[ $OUT == *"add Part A"* && $OUT == *"skipped: Part C"* ]]'
 chk "R5 nothing closed while an item is skipped" '[[ ! -s "$T/closed.log" ]]'
 X1='{\"title\": \"X1\", \"body\": \"Plan: x1\"}'
