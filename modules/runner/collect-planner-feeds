@@ -574,6 +574,9 @@ def posted_keys():
 
 SPLIT_RX = re.compile(r"overlap with an open PR, skipped: ([A-Za-z0-9.-]+)"
                       r"\b.*")
+# #4228: the router ends the line with "[draft KEY]" (the item's Why line);
+# the first word is the item title, which can be "PR 3583 part A".
+SPLIT_KEY_RX = re.compile(r"\[draft ([A-Za-z0-9.-]+)\]\s*$")
 
 
 def split_prs():
@@ -588,7 +591,8 @@ def split_prs():
     for line in text.splitlines():
         m = SPLIT_RX.search(line)
         if m:
-            out.setdefault(m.group(1), set()).update(
+            k = SPLIT_KEY_RX.search(line)
+            out.setdefault(k.group(1) if k else m.group(1), set()).update(
                 re.findall(r"\(PR (\d+)\)", line))
     return out
 

@@ -1930,6 +1930,11 @@ FULL_MAX = 20000  # #352: sanity cap for the stored whole flag text
 LINK_RX = r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+"
 
 
+# #4228: "Why: planner draft KEY" or "... STEP N (KEY)" in a split item body
+WHY_KEY_RX = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
+                        r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))", re.I | re.M)
+
+
 def clean(res, limit=500, keep=()):
     """Worker-shaped text made safe for a card note: 500 chars, no
     links, @ mentions or hidden markers. #2866: a link stays only when
@@ -4550,8 +4555,11 @@ class Router:
         refused = []  # #2447: (title, twin number) the board refused as a twin
         overlaps = []  # #2660: (title, PR numbers) skipped for an open-PR overlap
         filed = {}  # #3598: item title (no suffix) -> "#N" or ("twin", "W")
+        replaced = set()  # #4228: PRs a filed item replaces (closed when all are filed)
+        cut = False  # #4228: the cap stopped the loop before every item
         for it in items:
             if len(made) >= room:
+                cut = True
                 break
             if not isinstance(it, dict) or not isinstance(it.get("title"), str) \
                     or not isinstance(it.get("body"), str):
@@ -4586,13 +4594,22 @@ class Router:
             if not body.startswith("Plan:"):
                 body = "Plan: " + body
             body = plan_card_body(plan_txt, title[:-len(suffix)]) or body  # #2800
-            hit = sorted({f"{p} (PR {pr})" for pr, fs in busy.items()
+            # #4228: the PR this item replaces is no overlap for it
+            rep = it.get("replaces_pr")
+            rep = rep if isinstance(rep, int) and not isinstance(rep, bool) and rep > 0 else None
+            mine = {pr: fs for pr, fs in busy.items() if pr != rep}
+            hit = sorted({f"{p} (PR {pr})" for pr, fs in mine.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
             if hit:  # #1593: two PRs in one file = a merge conflict later
-                print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}")
-                overlaps.append((title, ", ".join(sorted({str(pr) for pr, fs in busy.items()
+                wm = WHY_KEY_RX.search(it["body"])  # #4228: the hold reads this key
+                dk = (wm.group(1) or wm.group(2)).rstrip(".,;:") if wm else ""
+                print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}"
+                      + (f" [draft {dk}]" if dk else ""))
+                overlaps.append((title, ", ".join(sorted({str(pr) for pr, fs in mine.items()
                                  if plan_files.overlap(plan_files.plan_files(body), fs)}))))
                 continue
+            if rep:
+                replaced.add(rep)
             print(f"split #{n}: " + ("would add " if self.dry else "add ") + title)
             if self.dry:
                 made.append("?")
@@ -4627,6 +4644,15 @@ class Router:
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
+        if replaced and not self.dry and not overlaps and not refused \
+                and not cut:  # #4228: every item filed
+            for pr in sorted(replaced):
+                try:
+                    run(env("ROUTE_PRCLOSE_CMD", "gh pr close"), pr, "-R", public_repo() or "",
+                        "--comment", f"Replaced by the split cards of #{n} ({' '.join(made)}).")
+                    print(f"split #{n}: closed replaced PR {pr}")
+                except RuntimeError as e:
+                    print(f"  WARNING: close PR {pr} failed: {e}")
         if not made:  # #1745: all dropped or over the cap
             self.split_nothing(n, worker, cards, refused, len(items), overlaps)
         if made and refused and not self.dry:
