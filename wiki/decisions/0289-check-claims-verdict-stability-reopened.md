@@ -2,7 +2,7 @@
 <!-- Index: 0289: check-claims verdict stability reopened || supersedes 0285; RCA 0083 (#4252) -->
 Topics: testing wiki-and-docs
 
-Status: proposed 2026-12-30 (worker, card #4252; the manager accepts on merge). Supersedes [0285](0285-check-claims-verdict-stability.md).
+Status: accepted 2026-12-30 (manager, on merge of PR 3818); was proposed 2026-12-30 (worker, card #4252; the manager accepts on merge). Supersedes [0285](0285-check-claims-verdict-stability.md).
 
 ## Context
 [RCA 0083](../rca/0083-check-claims-verdict-flip.md): a flip was seen. 0285 reopened on a flip: "add the flipping reply as a test and pick B or C".
