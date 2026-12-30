@@ -1,2 +1,4 @@
 # Reboot after updates when the kernel or core libraries changed.
 vps_updates_reboot: true
+# The reboot check command; -r is added. Tests point it at a stub.
+vps_updates_restart_cmd: dnf needs-restarting

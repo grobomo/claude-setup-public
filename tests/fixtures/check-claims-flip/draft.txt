@@ -1,0 +1,2 @@
+The suite is green after the change (evidence 1)
+Evidence: tests/fixtures/check-claims-flip/evidence.txt
