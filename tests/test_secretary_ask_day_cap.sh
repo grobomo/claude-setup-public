@@ -43,7 +43,7 @@ P
 )
 check "D11 digest posts one comment listing the 3 held asks" '[ "$(echo "$out" | grep -o "Pick 2[12]\|Pick 14" | wc -l)" = 3 ] && [[ "$out" == *"3 question"* ]]'
 check "D12 digest empties the queue" '[ ! -e "$T/ask-digest.jsonl" ] && [ ! -e "$T/ask-digest.jsonl.posting" ]'
-out=$($S digest 2>&1); rc=$?
+out=$($S digest 2>&1); rc=$?; [ "$rc" = 0 ] || echo "digest rc $rc"
 check "D13 empty queue: digest posts nothing" '[ $rc -eq 0 ] && [ -z "$out" ]'
 # callers: board and approval-queue treat 4 as queued, not a failure
 check "D14 board secretary_say handles rc 4" 'grep -q "returncode == 4" "$ROOT/tools/board"'
