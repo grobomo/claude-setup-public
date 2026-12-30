@@ -51,6 +51,7 @@ I saw this message, in my words:
 WORDS
 ```
 N is the step number, and WORDS describe the message in plain words. Do not paste keys, passwords or IP addresses in the comment. The `.pub` file is safe to share; the file without `.pub` never is. Each stuck point becomes one fix card.
+To list them, run `tools/list-customer-stuck-points OWNER/REPO#N --card CARD`: it prints one JSON row per stuck comment (a comment with no step number is skipped with one line on stderr; IP addresses and key lines print as [redacted]).
 
 ## Assisted run: the lines you send back
 In an assisted run you send back two lines, one after each part. ID is your server ID and HASH12 is 12 characters, both as we show them:
