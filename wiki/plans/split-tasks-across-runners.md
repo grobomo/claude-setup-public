@@ -35,6 +35,8 @@ Hub (step 2, contract and stub first, as the Phase 1 rule says):
 Dispatcher (step 3): after the limiter says slots are free and the ready list holds nothing that fits (all held, wrong role, or none), take the top ready task by priority, then age, for which `splittable` is true, and create the split task. One split per pass.
 
 ## 6. Steps, one PR each
+
+## Phases
 1. This plan (docs only), with the practitioner check (section 8).
 2. Hub: contract, stub, migration, parent closing; tests for the closing rule, including a child that fails.
 3. Dispatcher: `splittable`, the split task, the cap; tests on the fake harness.
@@ -47,4 +49,10 @@ Done when (card): a P2 task with a 3-step plan gets 3 sub-tasks that run on 3 ru
 - A hub change touches the contract everyone codes against: additive only (optional field), so old clients keep working.
 
 ## 8. Practitioner check (rule 7)
-Asked via the PR body (Reddit queries); the router posts the summary as a PR comment. Until then: Reddit: asked via broker. Stack Exchange and GitHub searches are not available to a worker run; the design above is from the repo's own history (0138, 0147, 0158) and is revised when the summaries arrive.
+Reddit answered (r/ExperiencedDevs and r/devops; no thread covers parent/child joins directly, so the fit is weak). What carries over, and what the plan does with it:
+- Cap the fan-out: one devops author cut a ~50 min suite to ~30 min with 6 parallel runs, and 8 broke a timing test. This fits the cap of 6 sub-tasks per parent (section 3); no change.
+- Re-run only failed jobs, once, for infra flakes; re-running on every mid-batch change wasted hours. A failed sub-task is retried by the attempt limit alone, and the parent is re-checked once, when the last child ends (section 5); no change.
+- Area tags missed real dependencies (about 45% of imports cross areas). This backs the risk in section 7: the file-disjoint rule is not enough, so the reviewer checks the merged whole before the parent closes; no change.
+- Unreviewed agent output drifts from the spec and compounds over later tasks. Each sub-task brief repeats the parent's goal (section 7); no change.
+- Guardrail: agents must not loosen or skip tests to hit a metric. A sub-task may not drop a test to finish; added to the sub-task brief in step 3.
+Stack Exchange and GitHub searches are not available to a worker run; the design is also from the repo's own history (0138, 0147, 0158).
