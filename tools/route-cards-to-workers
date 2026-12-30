@@ -3399,6 +3399,16 @@ class Router:
                 if open_prs is None:
                     continue
                 mine = next((p for p in open_prs if p.get("url") == pr), None)
+                if mine is None and open_prs:
+                    # #4249: the stored PR merged or closed but the worker
+                    # has other open PRs: repoint the row to the one that
+                    # needs a fix, else the oldest, then the normal logic
+                    mine = (next((p for p in open_prs if p.get("fix") or p.get("changes")), None)
+                            or min(open_prs, key=lambda p: p.get("number") or 0))
+                    say(card, worker, f"stored PR {pr} is gone; row now follows {mine.get('url')}")
+                    pr = mine.get("url")
+                    if not self.dry:
+                        self.c.execute("UPDATE routes SET pr=? WHERE card=?", (pr, card))
                 if (mine and not (mine.get("fix") or mine.get("changes"))
                         and card in self.held(worker)):
                     # #437: a gsu/deploy step finished on this card: its
