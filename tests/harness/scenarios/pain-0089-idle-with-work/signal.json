@@ -1,0 +1,8 @@
+{
+ "source": "rca.0089",
+ "kind": "idle_with_work",
+ "severity": 2,
+ "subject": "tools/route-cards-to-workers",
+ "text": "p0-standby worker could borrow only worker-ok cards and sat idle",
+ "evidence": "wiki/rca 0089: p0-standby worker could borrow only worker-ok cards and sat idle"
+}
