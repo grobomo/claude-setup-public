@@ -1280,6 +1280,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 
+### check-sudo-log-span (clock job)
+- Does: once a day checks that the sudo.log copies cover at least 24 h, and writes a level 2 master-log line when they cover less (#4352)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 96 ticks, about daily (timeout 300 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the master log (a level 2 line); the job exits 0 on a short span so the clock raises no second pain
+- Channel: master-log line
+- Level does: level 2 writes the line; none at level 0
+
 ### weekly-token-budget-review (clock job)
 - Does: on Mondays prints top token spenders and the weekly-limit percent, and files one card per waste sign (max 3) with its measured saving (#4008)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:30 (timeout 120 s); it exits at once on other days
