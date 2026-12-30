@@ -31,7 +31,7 @@ check "D8 the P0 card is exempt" '[ $rc -eq 0 ]'
 rm "$T/P0"
 out=$(ASK_DAY_MAX=50 ask 20); rc=$?
 check "D9 the cap is configurable" '[ $rc -eq 0 ]'
-out=$(ask 21); rc=$?
+ask 21 >/dev/null
 ask 22 >/dev/null
 check "D10 two more held" '[ "$(wc -l < "$T/ask-digest.jsonl")" = 3 ]'
 $S digest >/dev/null
