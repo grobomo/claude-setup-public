@@ -2,7 +2,7 @@
 <!-- Index: 0290: pinned progress post runs from the clock || RCA 0087 (#4270) -->
 Topics: workers wiki-and-docs
 
-Status: proposed 2026-12-30 (worker, card #4270; the manager accepts on merge).
+Status: accepted 2026-12-30 (manager, on merge of PR 3833); was proposed 2026-12-30 (worker, card #4270; the manager accepts on merge).
 
 ## Context
 [RCA 0087](../rca/0087-pinned-card-no-progress.md): the pinned card got no progress post. We need one short post a day.
