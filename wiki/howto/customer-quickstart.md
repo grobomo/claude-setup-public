@@ -276,18 +276,21 @@ If you see the after count higher than the before count, or not lower while the 
 Undo: ask for help (below); we roll back with you, or restore your backup.
 
 ### Step 11: keep one Claude Code
-Step 8 put a first copy of Claude Code in your home; step 10 put the signed package copy on the VPS. Keep the package. First type `/exit` and tap Enter to leave Claude, then paste these boxes one at a time, each followed by Enter. The first two print nothing: that is normal.
+Step 8 put a first copy of Claude Code in your home; step 10 put the signed package copy on the VPS. Keep the package. First type `/exit` and tap Enter to leave Claude, then paste these boxes one at a time, each followed by Enter. The first three print nothing: that is normal.
 ```
 rm -rf ~/.local/bin/claude
 ```
 ```
 rm -rf ~/.local/share/claude
 ```
+```
+hash -r
+```
 <!-- ci-skip: result depends on the VPS -->
 ```
 command -v claude
 ```
-Does: removes the step 8 copy and its files, then asks which copy a new login starts.
+Does: removes the step 8 copy and its files, makes the shell forget the old program location (`hash -r`; without it the shell still names the removed copy), then asks which copy a new login starts.
 You should see: the line `/usr/bin/claude` (the signed package).
 If you see nothing or a path under `/home/` instead: step 10 did not finish. Do step 8 again, then ask for help (below).
 Undo: do step 8 again.

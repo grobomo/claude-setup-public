@@ -15,6 +15,9 @@ b=$(awk '/^### Step 11:/{k=1;next} /^##/{k=0} k' "$Q")
 printf '%s\n' "$b" | grep -qx 'rm -rf ~/.local/bin/claude' || bad "no rm box for ~/.local/bin/claude"
 printf '%s\n' "$b" | grep -qx 'rm -rf ~/.local/share/claude' || bad "no rm box for ~/.local/share/claude"
 printf '%s\n' "$b" | grep -qx 'command -v claude' || bad "no command -v claude box"
+h=$(printf '%s\n' "$b" | grep -nx 'hash -r' | head -1 | cut -d: -f1)
+c=$(printf '%s\n' "$b" | grep -nx 'command -v claude' | head -1 | cut -d: -f1)
+[ -n "$h" ] && [ -n "$c" ] && [ "$h" -lt "$c" ] || bad "no hash -r box before command -v claude (the shell keeps the removed path)"
 printf '%s\n' "$b" | grep -q '^You should see:.*/usr/bin/claude' || bad "You should see does not name /usr/bin/claude"
 printf '%s\n' "$b" | grep -q '^Undo:.*step 8' || bad "no Undo naming step 8"
 printf '%s\n' "$b" | grep -q '/exit' || bad "no /exit"
