@@ -12,7 +12,7 @@ then the 5 slowest PRs with their CI run count (gh run list
      (first approval; carry-pr-ok adds
      newer marks, a send-back deletes all)
   2. oldest review whose body has "Manager: OK"
-  3. createdAt of the PR
+  3. createdAt of the PR: counted apart, not in the stats (#4256)
 p50/p95 use the nearest-rank method. Text is at most 38 columns.
 Env: PR_REPO (else PUBLIC_REPO, else board.env), GH (gh command,
 default "gh"; tests use a fake), REVIEW_DIR (default
@@ -129,12 +129,17 @@ def main(argv):
                          "wait_min": round(max(0.0, (done - start)
                                                .total_seconds() / 60), 1),
                          "source": src})
+    # A PR with no approval time falls back to createdAt: that is its
+    # whole life (review, fixes), not a merge wait. Count it apart (#4256).
+    unapproved = sum(1 for x in rows if x["source"] == "created")
+    rows = [x for x in rows if x["source"] != "created"]
     rows.sort(key=lambda x: -x["wait_min"])
     for x in rows[:TOP]:
         x["ci_runs"] = ci_runs(gh, rp, x["branch"]) if x["branch"] else None
     w = sorted(x["wait_min"] for x in rows)
     out = {"since_hours": hours, "merged": len(rows),
-           "per_hour": round(len(rows) / hours, 2),
+           "per_hour": round((len(rows) + unapproved) / hours, 2),
+           "no_approval": unapproved,
            "p50_min": pct(w, 50) if w else None,
            "p95_min": pct(w, 95) if w else None,
            "max_min": w[-1] if w else None, "slowest": rows[:TOP]}
@@ -142,7 +147,10 @@ def main(argv):
         print(json.dumps(out, indent=1))
         return 0
     print("Merge wait, last %g h" % hours)
-    print("merged %d, %.2f/h" % (out["merged"], out["per_hour"]))
+    print("merged %d, %.2f/h" % (out["merged"] + unapproved,
+                                  out["per_hour"]))
+    if unapproved:
+        print("no approval time: %d (skipped)" % unapproved)
     if not w:
         print("no merged PRs")
         return 0

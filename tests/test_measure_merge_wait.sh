@@ -45,17 +45,17 @@ M=$D/tools/measure-merge-wait
 out=$("$M"); rc=$?
 t "exit 0" '[ $rc = 0 ]'
 t "asks merged PRs with a merged: search" 'grep -q -- "--state merged --search merged:>=20" "$T/args"'
-t "count 4, 4/24 per hour" 'grep -q "^merged 4, 0.17/h$" <<<"$out"'
-t "p50 10, p95 120" 'grep -q "^wait min p50 10.0 p95 120.0$" <<<"$out"'
-t "max 120" 'grep -q "^wait min max 120.0$" <<<"$out"'
+t "count 4, 4/24 per hour, 2 unapproved" 'grep -q "^merged 4, 0.17/h$" <<<"$out" && grep -q "^no approval time: 2 (skipped)$" <<<"$out"'
+t "approved only: p50 10, p95 30" 'grep -q "^wait min p50 10.0 p95 30.0$" <<<"$out"'
+t "max 30" 'grep -q "^wait min max 30.0$" <<<"$out"'
 t "mark wins over review (11: 30 min)" 'grep -qE "^ +11 +30.0 +3  mark$" <<<"$out"'
 t "OK review fallback (12: 10 min)" 'grep -qE "^ +12 +10.0 +3  review$" <<<"$out"'
-t "createdAt fallback (13: 5 min)" 'grep -qE "^ +13 +5.0 +3  created$" <<<"$out"'
-t "slowest first" '[ "$(grep -oE "^ +[0-9]+" <<<"$out" | head -1 | tr -d " ")" = 14 ]'
-t "CI runs read per branch" 'grep -q -- "run list -R o/r --branch b14" "$T/args"'
+t "createdAt rows not listed" '! grep -qE "^ +1[34] " <<<"$out"'
+t "slowest first" '[ "$(grep -oE "^ +[0-9]+" <<<"$out" | head -1 | tr -d " ")" = 11 ]'
+t "CI runs read per branch" 'grep -q -- "run list -R o/r --branch b11" "$T/args"'
 t "at most 38 columns" '! awk "length>38" <<<"$out" | grep -q .'
 js=$("$M" --json --since 48)
-t "--json shape" 'python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d[\"since_hours\"]==48 and d[\"merged\"]==4 and d[\"p50_min\"]==10 and d[\"p95_min\"]==120 and d[\"slowest\"][0][\"number\"]==14 and d[\"slowest\"][0][\"ci_runs\"]==3" "$js"'
+t "--json shape" 'python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d[\"since_hours\"]==48 and d[\"merged\"]==2 and d[\"no_approval\"]==2 and d[\"p50_min\"]==10 and d[\"p95_min\"]==30 and d[\"slowest\"][0][\"number\"]==11 and d[\"slowest\"][0][\"ci_runs\"]==3" "$js"'
 echo '[]' >"$T/prs.json"
 out=$("$M"); rc=$?
 t "empty window: exit 0, plain line" '[ $rc = 0 ] && grep -q "^no merged PRs$" <<<"$out"'
