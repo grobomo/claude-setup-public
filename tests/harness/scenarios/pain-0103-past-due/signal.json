@@ -1,0 +1,8 @@
+{
+ "source": "rca.0103",
+ "kind": "past_due",
+ "severity": 2,
+ "subject": "user correction",
+ "text": "user correction waited past 60 min with no RCA page",
+ "evidence": "wiki/rca 0103: user correction waited with no RCA page"
+}
