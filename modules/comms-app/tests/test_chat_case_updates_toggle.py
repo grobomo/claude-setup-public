@@ -3,7 +3,7 @@
 Settings sheet has "Show case updates in chat" (default on). Off hides
 the update rows only; the server still records them and the receptionist
 prompt still gets them. Static checks always; browser part with args."""
-import importlib.util, os, sys, tempfile
+import atexit, importlib.util, os, shutil, sys, tempfile
 
 H = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(H, "..", "serve-comms-app.py")).read()
@@ -23,7 +23,9 @@ check("off hides update rows by CSS, not by dropping them", "body.noupd .c.updat
 check("receptionist prompt still fed (call site)", "news = unseen_updates(sid) if UUID.fullmatch(sid) else []" in src)
 # run unseen_updates for real: the toggle is client-side, so the server
 # still hands unseen events to the receptionist, once (#1967)
-os.environ["STATE_DIR"] = tempfile.mkdtemp()
+_td = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, _td, True)
+os.environ["STATE_DIR"] = _td
 _sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(_sp)
 _sp.loader.exec_module(app)
