@@ -27,8 +27,11 @@ POSTER = "post-pinned-progress"
 
 
 def cmd_of(env, default):
+    """The command from env, else tools/DEFAULT; gh is not a tools/ file (#4279)."""
     v = os.environ.get(env)
-    return v.split() if v else [os.path.join(HERE, os.path.basename(default))]
+    if v:
+        return v.split()
+    return [default] if default == "gh" else [os.path.join(HERE, os.path.basename(default))]
 
 
 def run(cmd):
@@ -113,7 +116,8 @@ def main(argv):
         return 0
     cards = json.loads(run(cmd_of("PROGRESS_BOARD", "board") + ["cards-json"]))
     gh = cmd_of("PROGRESS_GH", "gh")
-    prs = json.loads(run(gh + ["pr", "list", "--state", "merged", "--limit", "100",
+    # the clock job does not run inside the repo: name it with -R (#4279)
+    prs = json.loads(run(gh + ["pr", "list", "-R", board_repo(), "--state", "merged", "--limit", "100",
                                "--json", "title,mergedAt"]))
     text = build(cards, prs, n, os.environ.get("PROGRESS_TITLE_RE", "VPS"), now,
                  "" if dry else board_repo())
