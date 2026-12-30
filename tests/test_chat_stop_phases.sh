@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # test_chat_stop_phases.sh (#4212, part of #1728): the chat Stop x ends
 # the turn in every phase: pre-work (before the model starts), the
 # model call, a link turn; with nothing running it answers 409.
