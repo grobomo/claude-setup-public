@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests for tests/live/check-transcript-retention.sh (#4368) on a fake HOME.
+# shellcheck disable=SC2016,SC2034,SC1091
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# shellcheck disable=SC2016,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 X=$D/tests/live/check-transcript-retention.sh
