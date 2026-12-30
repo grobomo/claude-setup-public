@@ -127,6 +127,7 @@
   "0083": {"kind": "guard_refused", "fixes_cause": "y"},
   "0084": {"kind": "state_mismatch", "fixes_cause": "y"},
   "0085": {"kind": "idle_with_work", "fixes_cause": "y"},
-  "0087": {"kind": "producer_stale", "fixes_cause": "y"}
+  "0087": {"kind": "producer_stale", "fixes_cause": "y"},
+  "0088": {"kind": "producer_stale", "fixes_cause": "y"}
  }
 }
