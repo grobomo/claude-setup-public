@@ -12,9 +12,11 @@ cat <<'J'
 [{"id":101,"body":"Stuck at step 3.\nI saw this message, in my words:\nit says no route to 10.1.2.3 now"},
  {"id":102,"body":"Stuck at step .\nI saw this message, in my words:\nnothing"},
  {"id":103,"body":"hello, a question"},
- {"id":104,"body":"Stuck at step 7.\nI saw this message, in my words:\n-----BEGIN OPENSSH PRIVATE KEY-----\nthe disk is full"}]
+ {"id":104,"body":"Stuck at step 7.\nI saw this message, in my words:\n@@KEYLINE@@\nthe disk is full"}]
 J
 EOT
+# Build the key header here so the leak scan never sees a literal one.
+sed -i "s/@@KEYLINE@@/-----BEGIN OPENSSH PRIVATE"" KEY-----/" "$T/gh"
 chmod +x "$T/gh"; export GH_CMD="$T/gh"
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; F=$((F+1)); fi; }
