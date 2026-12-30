@@ -1,6 +1,6 @@
 """#3509: the router's tick rows carry "startable": the cards at least
-one worker may start this tick (P0 cards only in a P0, the pin card
-for a pinned worker), next to queued_ok."""
+one worker may start this tick (P0 cards only in a P0, the assign card
+for an assigned worker), next to queued_ok."""
 import atexit, importlib.machinery, importlib.util, json, os, shutil, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +24,7 @@ def chk(name, ok):
 cards = [{"number": n, "labels": []} for n in range(100, 179)]
 cards.append({"number": 50, "labels": []})                 # the P0 card
 cards.append({"number": 51, "labels": ["p0-of-50"]})       # its sub-card
-cards.append({"number": 60, "labels": ["pin-of-60"]})      # a pin card
+cards.append({"number": 60, "labels": ["assign-of-60"]})      # an assign card
 nums = [x["number"] for x in cards]
 W = ["claude4", "claude5", "claude6"]
 p0 = {"card": 50}
@@ -34,11 +34,11 @@ chk("T1 no P0, no pin: every routable card",
 chk("T2 P0: only the P0 card and its p0-of-N (not 79 queued)",
     rc.startable_count(cards, [n for n in nums if n not in (50, 51)], W, p0, {}) == 0
     and rc.startable_count(cards, nums, W, p0, {}) == 2)
-chk("T3 pinned worker: its pin card counts",
+chk("T3 assigned worker: its assign card counts",
     rc.startable_count(cards, [60], ["claude6"], None, {"claude6": 60}) == 1)
-chk("T4 pin card with its worker absent: nobody may start it",
+chk("T4 assign card with its worker absent: nobody may start it",
     rc.startable_count(cards, [60], ["claude4"], None, {"claude6": 60}) == 0)
-chk("T5 pinned worker with no pin card in the pool: 0",
+chk("T5 assigned worker with no assign card in the pool: 0",
     rc.startable_count(cards, [100, 101], ["claude6"], None, {"claude6": 60}) == 0)
 
 p = os.path.join(tmp, "ticks.jsonl")

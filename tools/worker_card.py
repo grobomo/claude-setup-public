@@ -307,16 +307,16 @@ def split_supply(cards, p0, taken):
             and x["number"] not in taken and x["number"] not in parents]
 
 
-PIN_SPARE = 2  # #3530: pin-of-N cards kept ready per pinned card
+ASSIGN_SPARE = 2  # #3530: assign-of-N cards kept ready per assigned card
 
 
-def pin_supply(cards, n, taken=()):
-    """#3439: numbers of the startable Queued pin-of-N cards: open,
-    Queued, labelled pin-of-{n}, for workers (not manager, not blocked),
+def assign_supply(cards, n, taken=()):
+    """#3439: numbers of the startable Queued assign-of-N cards: open,
+    Queued, labelled assign-of-{n}, for workers (not manager, not blocked),
     not in `taken`, and not a parent of an open sub-card."""
     parents = open_parents(cards)
-    lab = f"pin-of-{n}"
+    labs = (f"assign-of-{n}", f"pin-of-{n}")  # retired-ok: until relabelled
     return [x["number"] for x in cards
-            if lab in x.get("labels", []) and x.get("state") == "OPEN"
+            if any(lab in x.get("labels", []) for lab in labs) and x.get("state") == "OPEN"
             and x.get("status") == "Queued" and not held_back(x.get("labels", []))
             and x["number"] not in taken and x["number"] not in parents]

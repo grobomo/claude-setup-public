@@ -190,17 +190,17 @@ chk "B2 P0 borrow: claude2 never starts it" '[[ $LOG != *"start claude2"* ]]'
 pr "$BOTH"; p0; cards "$(card 5 Queued)"; r
 chk "B3 P0 borrow control: a plain card is borrowed" '[[ $LOG == *"start claude2 5"* || $SSH == *"start claude5 5"* ]]'
 
-# spare pin-card overflow: claude6 (remote) is pinned to #100 and busy on it
-ov() { pr "$1"; p0; mkdir -p "$T/state/PIN"; echo 100 >"$T/state/PIN/claude6"
+# spare assign-card overflow: claude6 (remote) is assigned to #100 and busy on it
+ov() { pr "$1"; p0; mkdir -p "$T/state/ASSIGN"; echo 100 >"$T/state/ASSIGN/claude6"
   printf 'vps2 claude6 1\n' >"$T/roster"; cards "$(card 100 Queued)"; r
   printf "%b" "$1" >"$T/roster"; shift; cards "$(card 100 Now)" "$@"; r; }
-PINL=',"pin-of-100"'
-ov 'local claude2 1\nvps2 claude6 1\n' "$(rh 101 "$PINL")" "$(rh 102 "$PINL")" "$(rh 103 "$PINL")"
-chk "O1 overflow: claude2 never starts a remote-host pin card" '[[ $LOG != *"start claude2 10"* ]]'
-ov 'local claude2 1\nvps3 claude5 1\nvps2 claude6 1\n' "$(rh 101 "$PINL")" "$(rh 102 "$PINL")" "$(rh 103 "$PINL")"
+ASGL=',"assign-of-100"'
+ov 'local claude2 1\nvps2 claude6 1\n' "$(rh 101 "$ASGL")" "$(rh 102 "$ASGL")" "$(rh 103 "$ASGL")"
+chk "O1 overflow: claude2 never starts a remote-host assign card" '[[ $LOG != *"start claude2 10"* ]]'
+ov 'local claude2 1\nvps3 claude5 1\nvps2 claude6 1\n' "$(rh 101 "$ASGL")" "$(rh 102 "$ASGL")" "$(rh 103 "$ASGL")"
 chk "O2 overflow: claude5 starts one" '[[ $SSH == *" start claude5 10"* && $LOG != *"start claude2 10"* ]]'
-ov 'local claude2 1\nvps2 claude6 1\n' "$(card 101 Queued | sed 's/"worker-ok"/"worker-ok","pin-of-100"/')" "$(card 102 Queued | sed 's/"worker-ok"/"worker-ok","pin-of-100"/')" "$(card 103 Queued | sed 's/"worker-ok"/"worker-ok","pin-of-100"/')"
-chk "O3 overflow control: claude2 takes a plain spare pin card" '[[ $LOG == *"start claude2 10"* ]]'
+ov 'local claude2 1\nvps2 claude6 1\n' "$(card 101 Queued | sed 's/"worker-ok"/"worker-ok","assign-of-100"/')" "$(card 102 Queued | sed 's/"worker-ok"/"worker-ok","assign-of-100"/')" "$(card 103 Queued | sed 's/"worker-ok"/"worker-ok","assign-of-100"/')"
+chk "O3 overflow control: claude2 takes a plain spare assign card" '[[ $LOG == *"start claude2 10"* ]]'
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

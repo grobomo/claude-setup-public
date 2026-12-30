@@ -1,5 +1,5 @@
 #!/bin/bash
-# Offline tests for #3894: route, P0 borrow and pin overflow never
+# Offline tests for #3894: route, P0 borrow and assign overflow never
 # start a card in Waiting on user or with an open secretary reminder,
 # and log one skip line for each. S=path overrides the router (mutations).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
@@ -39,14 +39,14 @@ export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 export ROUTE_FLAGS=$T/flags.jsonl
 c() { printf '{"number":%s,"status":"Queued","prio":%s,"pin":false,"state":"OPEN","labels":[%s]}' "$1" "$2" "$3"; }
-PIN='"worker-ok","pin-of-100"'
+ASG='"worker-ok","assign-of-100"'
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
-# setup BORROW_MIN CARD_JSON...: P0 #1728 on; w6 pinned to #100 and busy on it
+# setup BORROW_MIN CARD_JSON...: P0 #1728 on; w6 assigned to #100 and busy on it
 setup() {
-  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR"/{P0,PIN,p0-borrow.json} "$ROUTE_FLAGS"; : >"$T/log"
-  unset PIN_OVERFLOW_KEEP
+  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR"/{P0,ASSIGN,p0-borrow.json} "$ROUTE_FLAGS"; : >"$T/log"
+  unset ASSIGN_OVERFLOW_KEEP
   printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
-  mkdir -p "$STATE_DIR/PIN"; echo 100 >"$STATE_DIR/PIN/w6"
+  mkdir -p "$STATE_DIR/ASSIGN"; echo 100 >"$STATE_DIR/ASSIGN/w6"
   local now m=$1; shift
   ROUTE_WORKERS=w6 r0 "$(c 100 3 '"worker-ok"')"  # tick 1: w6 starts #100
   now=$(date +%s)
@@ -67,8 +67,8 @@ c.commit()
 PY
 WOK='"worker-ok"'
 wou() { c "$@" | sed 's/"Queued"/"Waiting on user"/'; }
-# normal route: no P0, no pins
-rm -rf "$T/routes.db" "$STATE_DIR"/{P0,PIN}; : >"$T/log"
+# normal route: no P0, no assigns
+rm -rf "$T/routes.db" "$STATE_DIR"/{P0,ASSIGN}; : >"$T/log"
 printf '[%s,%s,%s,%s]' "$(wou 51 0 "$WOK")" "$(c 52 0 "$WOK")" "$(c 53 3 "$WOK")" "$(c 54 3 "$WOK")" >"$T/cards.json"
 ROUTE_WORKERS=w5 r
 chk "R1 Waiting on user card not started" '[[ $LOG != *" 51"* ]]'
@@ -86,10 +86,10 @@ setup 16 "$(wou 51 3 "$WOK")" "$(c 52 3 "$WOK")" "$(c 9 3 "$WOK")"
 r
 chk "B2 control: unparked #9 is borrowed" '[[ $LOG == *"start w5 9"* ]]'
 # overflow: w6 busy on #100; #102 has a reminder, #103 parked
-setup 0 "$(c 101 3 "$PIN")" "$(c 102 3 "$PIN")" "$(wou 103 3 "$PIN")" "$(c 104 3 "$PIN")"
+setup 0 "$(c 101 3 "$ASG")" "$(c 102 3 "$ASG")" "$(wou 103 3 "$ASG")" "$(c 104 3 "$ASG")"
 r
 chk "V1 overflow never starts #102 or #103" '[[ $LOG != *" 102"* && $LOG != *" 103"* ]]'
-chk "V1 overflow takes an unparked pin card" '[[ $OUT == *"w5: overflow #101 "* ]]'
+chk "V1 overflow takes an unparked assign card" '[[ $OUT == *"w5: overflow #101 "* ]]'
 chk "V1 skip lines logged" '[[ $OUT == *"#102 skipped: open secretary"* && $OUT == *"#103 skipped: parked"* ]]'
-rm -rf "$STATE_DIR/PIN"
+rm -rf "$STATE_DIR/ASSIGN"
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -1,17 +1,18 @@
 #!/bin/bash
-# Offline tests for #3580 (plan 3498 Part C): a worker pinned to N whose
-# tick rows said "pinned" for PIN_STEP_AFTER_MIN gets one pin-step run on
-# N, also during a P0; a run that ended with no PR and no PIN-STEP line
-# holds the next one for PIN_STEP_RETRY_MIN. Plus the route-start prompt.
-# S=path overrides the router, RS= route-start (mutations).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
+# Offline tests for #3580 (plan 3498 Part C): a worker assigned to N whose
+# tick rows said "assigned" for ASSIGN_STEP_AFTER_MIN gets one assign-step run on
+# N, also during a P0; a run that ended with no PR and no ASSIGN-STEP line
+# holds the next one for ASSIGN_STEP_RETRY_MIN. Plus the route-start prompt.
+# S=path overrides the router, RS= route-start (mutations).
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 RS=${RS:-"$D/tools/route-start"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: ${OUT: -1500}"; F=$((F+1)); fi; }
-mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/PIN" "$T/out"
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/ASSIGN" "$T/out"
 sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
 sh_ cards 'cat "$RT/cards.json"'
 sh_ prs 'if [ "$1" = --open ]; then echo "[]"; exit; fi
@@ -46,76 +47,76 @@ printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/result
 export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
-export PIN_STEP_AFTER_MIN=10 PIN_STEP_RETRY_MIN=60
+export ASSIGN_STEP_AFTER_MIN=10 ASSIGN_STEP_RETRY_MIN=60
 TK=$STATE_DIR/router-worker-ticks.jsonl
-echo 20 >"$STATE_DIR/PIN/claude2"
+echo 20 >"$STATE_DIR/ASSIGN/claude2"
 
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 reset() { rm -rf "$T/routes.db" "$T/proc"/* "$T/out"/* "$STATE_DIR/P0"; : >"$T/log"; }
-# ticks M: claude2 "pinned to #20" rows from M min ago to 1 min ago
+# ticks M: claude2 "assigned to #20" rows from M min ago to 1 min ago
 ticks() { now=$(date +%s); : >"$TK"; for a in "$1" 1; do
-  printf '{"t":%s,"w":"claude2","state":"pinned","why":"pinned to #20"}\n' $((now - a*60)) >>"$TK"; done; }
+  printf '{"t":%s,"w":"claude2","state":"assigned","why":"assigned to #20"}\n' $((now - a*60)) >>"$TK"; done; }
 db() { python3 -I -c 'import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone())' "$T/routes.db" "$1"; }
 q='"prio":0,"pin":false,"state":"OPEN"'
 C20="{\"number\":20,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]}"
 P0C="{\"number\":1728,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]},{\"number\":21,\"status\":\"Queued\",$q,\"labels\":[\"worker-ok\",\"p0-of-1728\"]}"
 p0() { printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"; }
 
-# N in Now (no startable pin card), no P0
+# N in Now (no startable assign card), no P0
 echo "[$C20]" >"$T/cards.json"
 reset; ticks 9; r
-chk "A1 9 min pinned: no pin-step" '[[ $LOG != *"--pin-step"* ]] && [[ $OUT == *"pinned 9 min, pin-step after 10"* ]]'
+chk "A1 9 min assigned: no assign-step" '[[ $LOG != *"--assign-step"* ]] && [[ $OUT == *"assigned 9 min, assign-step after 10"* ]]'
 reset; ticks 11; r
-chk "A2 11 min pinned: one pin-step run on N" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
+chk "A2 11 min assigned: one assign-step run on N" '[ "$(grep -c "start claude2 --assign-step 20" "$T/log")" = 1 ]'
 r
-chk "A3 next tick: the run is alive, no second start" '[ "$(grep -c -- "--pin-step" "$T/log")" = 1 ] && [[ $OUT == *"pin-step #20 claude2: running"* ]]'
+chk "A3 next tick: the run is alive, no second start" '[ "$(grep -c -- "--assign-step" "$T/log")" = 1 ] && [[ $OUT == *"assign-step #20 claude2: running"* ]]'
 
 # #3618: lock-held error rows (log_skip, #1668) do not break the run
 row() { printf '{"t":%s,"w":"claude2","state":"%s","why":"%s"}\n' $((now - $1*60)) "$2" "$3" >>"$TK"; }
 lk() { now=$(date +%s); : >"$TK"; for a in 11 9 7 5 3 1; do
-  row "$a" pinned "pinned to #20"; [ "$a" = 1 ] || row $((a-1)) error lock-held; done; }
+  row "$a" assigned "assigned to #20"; [ "$a" = 1 ] || row $((a-1)) error lock-held; done; }
 reset; lk; r
-chk "L1 lock-held rows between pinned rows: one pin-step" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
+chk "L1 lock-held rows between assigned rows: one assign-step" '[ "$(grep -c "start claude2 --assign-step 20" "$T/log")" = 1 ]'
 reset; ticks 11; row 0 error lock-held; r
-chk "L2 newest row lock-held after 11 min pinned: one pin-step" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
-reset; now=$(date +%s); : >"$TK"; for a in 11 9 7 5; do row "$a" pinned "pinned to #20"; done; row 3 busy x; row 1 pinned "pinned to #20"; r
-chk "L3 a busy row 3 min ago breaks the run: no pin-step" '[[ $LOG != *"--pin-step"* ]]'
+chk "L2 newest row lock-held after 11 min assigned: one assign-step" '[ "$(grep -c "start claude2 --assign-step 20" "$T/log")" = 1 ]'
+reset; now=$(date +%s); : >"$TK"; for a in 11 9 7 5; do row "$a" assigned "assigned to #20"; done; row 3 busy x; row 1 assigned "assigned to #20"; r
+chk "L3 a busy row 3 min ago breaks the run: no assign-step" '[[ $LOG != *"--assign-step"* ]]'
 
 # P0 active (a startable p0 card claude2 may not take)
 echo "[$C20,$P0C]" >"$T/cards.json"
 reset; p0; ticks 11; r
-chk "P1 P0 active: pin-step starts (p0_held lets it through)" '[[ $LOG == *"start claude2 --pin-step 20"* ]]'
+chk "P1 P0 active: assign-step starts (p0_held lets it through)" '[[ $LOG == *"start claude2 --assign-step 20"* ]]'
 r
-chk "P2 P0 pass keeps the pin-step run" '[[ $LOG != *"stop claude2 pin-step-20"* ]] && [ "$(db "SELECT state FROM pin_steps")" = "('"'"'running'"'"',)" ]'
-rm -f "$STATE_DIR/PIN/claude2"; r; echo 20 >"$STATE_DIR/PIN/claude2"
-chk "P3 unpinned during the P0: the P0 pass stops it" '[[ $LOG == *"stop claude2 pin-step-20"* ]]'
+chk "P2 P0 pass keeps the assign-step run" '[[ $LOG != *"stop claude2 assign-step-20"* ]] && [ "$(db "SELECT state FROM assign_steps")" = "('"'"'running'"'"',)" ]'
+rm -f "$STATE_DIR/ASSIGN/claude2"; r; echo 20 >"$STATE_DIR/ASSIGN/claude2"
+chk "P3 unassigned during the P0: the P0 pass stops it" '[[ $LOG == *"stop claude2 assign-step-20"* ]]'
 
 # Loop guard: the run ends with no PR and no line -> stuck, 60 min wait
 echo "[$C20]" >"$T/cards.json"
-reset; ticks 11; r; rm -rf "$T/proc"/*; echo "did nothing" >"$T/out/pin-step-20.out"
+reset; ticks 11; r; rm -rf "$T/proc"/*; echo "did nothing" >"$T/out/assign-step-20.out"
 r
-chk "R1 ended with no PR, no line: stuck" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'stuck'"'"',)" ]'
+chk "R1 ended with no PR, no line: stuck" '[ "$(db "SELECT state FROM assign_steps")" = "('"'"'stuck'"'"',)" ]'
 ticks 11; r
-chk "R2 no new pin-step within PIN_STEP_RETRY_MIN" '[ "$(grep -c -- "--pin-step" "$T/log")" = 1 ] && [[ $OUT == *"last one ended stuck"* ]]'
-PIN_STEP_RETRY_MIN=0 r
-chk "R3 after the wait: a new pin-step" '[ "$(grep -c -- "--pin-step" "$T/log")" = 2 ]'
+chk "R2 no new assign-step within ASSIGN_STEP_RETRY_MIN" '[ "$(grep -c -- "--assign-step" "$T/log")" = 1 ] && [[ $OUT == *"last one ended stuck"* ]]'
+ASSIGN_STEP_RETRY_MIN=0 r
+chk "R3 after the wait: a new assign-step" '[ "$(grep -c -- "--assign-step" "$T/log")" = 2 ]'
 reset; ticks 11; r; rm -rf "$T/proc"/*
-echo "PIN-STEP: all steps wait on the user or a review" >"$T/out/pin-step-20.out"; r
-chk "R4 the line: waiting" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'waiting'"'"',)" ]'
+echo "ASSIGN-STEP: all steps wait on the user or a review" >"$T/out/assign-step-20.out"; r
+chk "R4 the line: waiting" '[ "$(db "SELECT state FROM assign_steps")" = "('"'"'waiting'"'"',)" ]'
 reset; ticks 11; r; rm -rf "$T/proc"/*
 printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; echo new >"$T/view/9"; r; rm -f "$T/prs/20"
-chk "R5 a PR pushed during the run: done, and a new pin-step may start" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
+chk "R5 a PR pushed during the run: done, and a new assign-step may start" '[ "$(db "SELECT state FROM assign_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
 # #4168: an open PR whose head predates the run is not new work
 reset; ticks 11; r; rm -rf "$T/proc"/*
 printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; echo old >"$T/view/9"; r; rm -f "$T/prs/20"
-chk "R5b old open PR, no push in the run: stuck, not done" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'stuck'"'"',)" ]'
+chk "R5b old open PR, no push in the run: stuck, not done" '[ "$(db "SELECT state FROM assign_steps WHERE id=1")" = "('"'"'stuck'"'"',)" ]'
 # #4141: a 'stopped' row (router stop) does not hold the next try
 reset; ticks 11; r; rm -rf "$T/proc"/*; : >"$T/log"
-python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE pin_steps SET state=\"stopped\", ended=?",(int(sys.argv[2]),));c.commit()' "$T/routes.db" "$(date +%s)"
+python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE assign_steps SET state=\"stopped\", ended=?",(int(sys.argv[2]),));c.commit()' "$T/routes.db" "$(date +%s)"
 ticks 11; r
-chk "R6 after a stopped row: a new pin-step starts" '[ "$(grep -c -- "--pin-step" "$T/log")" = 1 ]'
+chk "R6 after a stopped row: a new assign-step starts" '[ "$(grep -c -- "--assign-step" "$T/log")" = 1 ]'
 
-# #3639: the pinned worker on a remote host (roster). Fake ssh =
+# #3639: the assigned worker on a remote host (roster). Fake ssh =
 # worker-ctl with its state in remote.json; rstart = route-start
 # (ROUTE_PROMPT_ONLY=1: a prompt, as the remote path asks).
 cat >"$T/bin/fakessh" <<'EOF'
@@ -140,32 +141,32 @@ elif t[0] == "result":
                       "rc": 0, "out": r.get("out", ""), "err_tail": ""}))
 EOF
 sh_ rstart 'echo "start $* only=$ROUTE_PROMPT_ONLY" >>"$RT/log"
-echo "PIN PROMPT $*"'
+echo "ASSIGN PROMPT $*"'
 chmod +x "$T/bin/fakessh" "$T/bin/rstart"
 rr() { OUT=$(ROUTE_START_CMD=$T/bin/rstart ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster \
   ROUTE_SSH=$T/bin/fakessh ROUTE_SSH_TIMEOUT=5 python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 printf 'vps2 claude2 1\n' >"$T/roster"
 echo "[$C20]" >"$T/cards.json"
 reset; rm -f "$T/remote.json" "$T/ssh.log"; ticks 11; rr
-chk "M1 remote pinned 11 min: one start on its host with --pin-step 20" '[ "$(grep -c "start claude2 --pin-step 20 only=1" "$T/log")" = 1 ] && [ "$(grep -Ec "@vps2 start claude2 20( |$)" "$T/ssh.log")" = 1 ] && grep -q "PIN PROMPT claude2 --pin-step 20" "$T/rprompt"'
-chk "M2 the row has the remote pid" '[ "$(db "SELECT state, pid FROM pin_steps")" = "('"'"'running'"'"', 5020)" ]'
+chk "M1 remote assigned 11 min: one start on its host with --assign-step 20" '[ "$(grep -c "start claude2 --assign-step 20 only=1" "$T/log")" = 1 ] && [ "$(grep -Ec "@vps2 start claude2 20( |$)" "$T/ssh.log")" = 1 ] && grep -q "ASSIGN PROMPT claude2 --assign-step 20" "$T/rprompt"'
+chk "M2 the row has the remote pid" '[ "$(db "SELECT state, pid FROM assign_steps")" = "('"'"'running'"'"', 5020)" ]'
 rr
-chk "M3 next tick: running on vps2, no second start" '[ "$(grep -c "start claude2 20" "$T/ssh.log")" = 1 ] && [[ $OUT == *"pin-step #20 claude2: running on vps2"* ]]'
+chk "M3 next tick: running on vps2, no second start" '[ "$(grep -c "start claude2 20" "$T/ssh.log")" = 1 ] && [[ $OUT == *"assign-step #20 claude2: running on vps2"* ]]'
 python3 -I -c 'import json,sys;p=sys.argv[1];j=json.load(open(p));j["claude2"]["20"]["state"]="done";json.dump(j,open(p,"w"))' "$T/remote.json"
 rr
-chk "M4 remote run ended: an end state stored, not running" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'stuck'"'"',)" ] && [[ $OUT != *"pin-step #20 claude2: running"* ]] && grep -q "did nothing" "$T/out/pin-step-20.out"'
+chk "M4 remote run ended: an end state stored, not running" '[ "$(db "SELECT state FROM assign_steps")" = "('"'"'stuck'"'"',)" ] && [[ $OUT != *"assign-step #20 claude2: running"* ]] && grep -q "did nothing" "$T/out/assign-step-20.out"'
 reset; rm -f "$T/remote.json" "$T/ssh.log"; ticks 11; mkdir -p "$STATE_DIR/STOP-ONE"; : >"$STATE_DIR/STOP-ONE/claude2"; rr
 rm -f "$STATE_DIR/STOP-ONE/claude2"
-chk "M5 remote worker stopped: no start call" '! grep -q "start claude2" "$T/ssh.log" 2>/dev/null && [[ $LOG != *"--pin-step"* ]]'
+chk "M5 remote worker stopped: no start call" '! grep -q "start claude2" "$T/ssh.log" 2>/dev/null && [[ $LOG != *"--assign-step"* ]]'
 rm -f "$T/roster"
 
-# route-start --pin-step: the prompt lists the files of open pin PRs
+# route-start --assign-step: the prompt lists the files of open assign PRs
 cat >"$T/bin/gh" <<G
 #!/bin/bash
 case "\$1 \$2" in
   "api user") echo owner ;;
   "issue view") echo '{"state":"OPEN","title":"t","body":"b","comments":[]}' ;;
-  "issue list") echo '[{"number":30,"title":"pin sub"}]' ;;
+  "issue list") echo '[{"number":30,"title":"assign sub"}]' ;;
   "pr list") echo '[{"number":5,"title":"#30 x","headRefName":"claude2/30-x"},{"number":6,"title":"#20 y (part of #20)","headRefName":"claude2/20-y"}]' ;;
   "pr diff") [ "\$3" = 5 ] && echo tools/a-file; [ "\$3" = 6 ] && echo tools/b-file; true ;;
   *) exit 1 ;;
@@ -175,10 +176,10 @@ printf '#!/bin/bash\necho "$*" >>"%s/launch.log"\n' "$T" >"$T/bin/aw"
 chmod +x "$T/bin/gh" "$T/bin/aw"
 printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' >"$T/board.env"
 OUT=$(env -u ROUTE_PROC GH="$T/bin/gh" BOARD_CONFIG="$T/board.env" BOARD_CMD="" AS_WORKER="$T/bin/aw" ROUTE_SCOPE='' \
-  ROUTE_OWNER=owner python3 -I "$RS" claude2 --pin-step 20 2>&1); rc=$?
-PF=$T/out/pin-step-20.prompt
-chk "S1 route-start --pin-step launches key pin-step-20" '[ $rc = 0 ] && grep -q route-pin-step-20 "$T/launch.log"'
-chk "S2 prompt lists the pin-of-N PR files" 'grep -q "#30 pin sub -- tools/a-file" "$PF" && grep -q "PR 6 .* -- tools/b-file" "$PF"'
-chk "S3 prompt names the end line" 'grep -q "PIN-STEP: all steps wait on the user or a review" "$PF"'
+  ROUTE_OWNER=owner python3 -I "$RS" claude2 --assign-step 20 2>&1); rc=$?
+PF=$T/out/assign-step-20.prompt
+chk "S1 route-start --assign-step launches key assign-step-20" '[ $rc = 0 ] && grep -q route-assign-step-20 "$T/launch.log"'
+chk "S2 prompt lists the assign-of-N PR files" 'grep -q "#30 assign sub -- tools/a-file" "$PF" && grep -q "PR 6 .* -- tools/b-file" "$PF"'
+chk "S3 prompt names the end line" 'grep -q "ASSIGN-STEP: all steps wait on the user or a review" "$PF"'
 
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -13,7 +13,7 @@ Mismatch kinds (card #N):
   now-no-route   in Now, no running row. Normal states are not faults
                  and are not reported (#4162): manager-labelled card;
                  route row in state review (PR waiting on CI, review
-                 or merge); card pinned to a worker (STATE_DIR/PIN/*).
+                 or merge); card assigned to a worker (STATE_DIR/ASSIGN/*).
   route-not-now  running row older than GRACE_S, card not in Now
   agent-differs  in Now and running, board agent != row worker
 Exit 0 always when the check ran; 2 when an input cannot be read.
@@ -58,19 +58,22 @@ def waiting_cards(path):
         c.close()
 
 
-def pinned_cards(sdir):
-    """Card numbers in STATE_DIR/PIN/* (one number per file)."""
+def assigned_cards(sdir):
+    """Card numbers in STATE_DIR/ASSIGN/* and the retired PIN/* (one
+    number per file; #3950 reads both until the migration ran)."""
     out = set()
-    d = os.path.join(sdir, "PIN")
-    try:
-        for f in os.listdir(d):
+    for name in ("ASSIGN", "PIN"):  # retired-ok: old dir too
+        d = os.path.join(sdir, name)
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for f in names:
             try:
                 with open(os.path.join(d, f)) as h:
                     out.add(int(h.read().strip()))
             except (OSError, ValueError):
                 pass
-    except OSError:
-        pass
     return out
 
 
@@ -122,7 +125,7 @@ def main(argv):
                 text=True, check=True, timeout=120).stdout)
         db = os.environ.get("ROUTE_DB") or os.path.join(state_dir(), "routes.db")
         rows = running_rows(db)
-        normal = waiting_cards(db) | pinned_cards(state_dir())
+        normal = waiting_cards(db) | assigned_cards(state_dir())
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as e:
         print("assignment-check: cannot read input: %s" % e, file=sys.stderr)
         return 2

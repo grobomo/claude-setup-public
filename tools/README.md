@@ -155,7 +155,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
-- `pin-worker`: pin one worker to one card on the user's word (#3384)
+- `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
+- `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
 - `list-customer-stuck-points`: print one JSON row per "Stuck at step N." comment on a customer setup issue (redacts IPs and key lines; #3772)
 - `list-lessons`: print the index of wiki/lessons
