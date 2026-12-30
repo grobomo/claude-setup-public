@@ -129,6 +129,15 @@ session open until it ends: the run changes how you log in.
 Claude reads `~/vb/real-run.log` (`PLAY RECAP`) after you
 type `cd`, then restart it with `claude -c`.
 
+Claude then finds the line that starts with `before:` in
+`~/vb/real-run.log` (ansible may put `"msg": "` in front of it),
+and shows it to you unchanged, in the shape
+`before: 7 failing; after: 2 failing`. If the after count is
+higher than the before count, or not lower while the before count
+is above 0, Claude tells you to stop, change nothing, and ask for
+help with the setup issue. You decide; Claude does not undo
+anything on its own.
+
 The key-only login starts as a 10-minute trial and undoes
 itself unless a key login is seen. Keep the Claude window open
 and log in again with your key from a second login (quickstart
