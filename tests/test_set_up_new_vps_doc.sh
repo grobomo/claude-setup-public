@@ -28,6 +28,11 @@ b=$(grep -n '^    \$A site.yml \$S$' "$G" | tail -1 | cut -d: -f1)
 echo "$part" | grep -qF "S='--skip-tags deploy_user'" || bad "no deploy_user skip"
 echo "$part" | grep -q 'inventory.local.example.yml' || bad "5b not the local inventory"
 echo "$part" | grep -qE '^    \$A site.yml \$S --check' || bad "5c lacks \$S"
+# #1199 practice run: 5b installs rhel-system-roles too (the roles
+# journald, auditd, firewall need it), and the Undo removes it
+echo "$part" | grep -qE "^    R='ansible-core rhel-system-roles'$" || bad "5b R= lacks rhel-system-roles"
+echo "$part" | grep -qF 'sudo dnf -y install $R' || bad "5b does not install \$R"
+echo "$part" | grep -qF 'remove ansible-core rhel-system-roles' || bad "5b Undo lacks rhel-system-roles"
 # every command line (4-space indent) fits 38 columns
 awk '/^    [^ ]/ && length>38 {print "line " NR ": " $0; e=1} END{exit e}' "$G" \
   || bad "command line over 38 columns"
