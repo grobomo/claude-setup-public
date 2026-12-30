@@ -10,6 +10,13 @@ also behind wrappers (tools/keep-output, timeout, env, nice, xargs,
 sudo -u X ...). The router and the merge sweep do these; they run
 outside this hook.
 
+Also refused (#4359, #4298): a speaker switch. A command that sets
+SECRETARY_SPEAKER (any value, also env/export) or runs tools/secretary
+say/done with --as router or --as service would skip the chat-item and
+pin-word checks meant for the manager's own replies. Post as the
+manager. No break-glass for it. Tools that set the variable inside
+(route-merge-green-prs) run outside this hook and keep working.
+
 tools/approve-pr N REASON is allowed (#1751): it is the manager's way
 to give the "Manager: OK" that the sweep needs for a tier S or
 manager-branch PR; it never merges. A reason is required (the log line
@@ -62,6 +69,9 @@ APPROVE = "tools/approve-pr"
 APPROVE_OK = re.compile(
     r"approve-pr\s+\d+\s+(?:--head\s+[0-9a-fA-F]{7,40}\s+)?(?:[\"'][^\"'\s]|[^\s\"'-])")
 REST_MERGE = re.compile(r"\bgh\b.*\bapi\b.*\bpulls?/[^\s/]+/merge")
+SPEAKER_ENV = re.compile(r"\bSECRETARY_SPEAKER=")
+SPEAKER_AS = re.compile(r"--as(?:\s+|=)[\"']?(?:router|service)\b")
+SPEAKER = "speaker switch"
 WORKER_OK = re.compile(r"--label[=\s]+[\"']?worker-ok\b")
 
 
@@ -101,6 +111,8 @@ def hits(command):
     text = shell_text(command).replace("$(", ";").replace("`", ";")
     found = []
     for seg in SEGMENT.split(text):
+        if SPEAKER_ENV.search(seg):
+            found.append(SPEAKER)
         w = command_words(seg)
         if not w:
             continue
@@ -110,6 +122,9 @@ def hits(command):
             found.append("tools/hand-merge-pr")
         elif cmd == "approve-pr":
             found.append(APPROVE)
+        elif cmd == "secretary" and rest[:1] in (["say"], ["done"]) \
+                and SPEAKER_AS.search(command):
+            found.append(SPEAKER)
         elif cmd == "gh":
             while rest and GH_REPO.fullmatch(rest[0].split("=")[0]):
                 rest = rest[1 if "=" in rest[0] else 2:]
@@ -218,6 +233,10 @@ def decide(command, now):
             except Exception as e:  # no unlogged approve
                 return 2, f"#1751: approve-pr log not writable ({e})"
         return 0, ""
+    if action == SPEAKER:
+        return 2, ("#4359: a speaker switch (SECRETARY_SPEAKER or "
+                   "secretary --as router/service) skips checks meant "
+                   "for manager replies (#4298). Post as the manager.")
     try:
         flag, why = read_flag(now)
         if flag:
