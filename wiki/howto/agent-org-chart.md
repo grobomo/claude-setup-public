@@ -670,6 +670,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### post-pinned-progress (clock job)
+- Does: post one short progress post a day on the pinned card, at 10:15 Chicago time (tz in the json); counts VPS setup cards (RCA 0087, decision 0290).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 10:15)
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### predict-merged-prs (clock job)
 - Does: daily, builds the merged_prs series (merged cards per day, each card once) from the master log and runs modules/pain/predict.py: one ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 05:00)
