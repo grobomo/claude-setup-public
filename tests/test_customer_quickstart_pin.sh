@@ -26,4 +26,19 @@ if [ $f = 0 ]; then
     bad "$G at $SHA has no '## 5. Claude on the VPS itself' heading"
 fi
 [ $f = 0 ] && echo "ok quickstart pin $SHA has the on-VPS part"
+# #4307: tell which guide and builder files differ between the pin and main,
+# so the person who bumps the pin sees what it would bring. Only a note: it
+# never fails the test, and it is skipped when main or the pin is not here.
+if [ $f = 0 ]; then
+  M=$(g rev-parse -q --verify origin/main 2>/dev/null || g rev-parse -q --verify main 2>/dev/null)
+  if [ -n "$M" ] && g cat-file -e "$SHA^{commit}" 2>/dev/null; then
+    dl=$(g diff --name-only "$SHA" "$M" -- "$G" modules/vps-builder 2>/dev/null)
+    if [ -n "$dl" ]; then
+      echo "note: pin differs from main in $(printf '%s\n' "$dl" | wc -l) guide/builder files:"
+      printf '%s\n' "$dl" | sed 's/^/  /'
+    else
+      echo "note: pin matches main for the guide and builder files"
+    fi
+  fi
+fi
 exit $f
