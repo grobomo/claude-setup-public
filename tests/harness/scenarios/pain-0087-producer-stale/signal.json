@@ -1,0 +1,8 @@
+{
+ "source": "rca.0087",
+ "kind": "producer_stale",
+ "severity": 2,
+ "subject": "pinned card progress",
+ "text": "the pinned card got no progress post for days while its cards closed",
+ "evidence": "wiki/rca 0087: the pinned card got no progress post for days while its cards closed"
+}
