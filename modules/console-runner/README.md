@@ -33,6 +33,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   Test: tests/test_console_survey.sh
 - `providers/`: per-provider
   profiles (`fake-console.json`).
+- `gsu-console-step.sh MODE` (#4315): the one root wrapper every live-run gsu steps file (`wiki/queue/dl-e1d9a3f2-*.steps`) calls. Steps files hold plain words only, so it reads the target address, customer lines and login from the root terminal (pattern-checked, one argument each) and runs the installed script. Never reads or prints the credential. Test: `bash tests/test_assisted_console_run_roles.sh`.
 - `survey_summary.py` (#3542): prints a survey session's target, page
   count and the line `survey ok ID HASH12` for the customer. Exit 2
   (no ok line) if the log chain is broken or does not end in

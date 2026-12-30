@@ -1,0 +1,6 @@
+# Console run: stop a running session
+# limit 5
+# needs-input: type the container name, or leave empty for the one running session
+# Part of the VPS B live run (#4315, how-to wiki/howto/assisted-console-run.md). The target address, hostname, customer lines and login are typed at the root terminal, never in this file. The credential is typed hidden by credential_intake.py. Prints pass/fail lines only. Undo: see the Undo line of each step in the how-to.
+gsu-file modules/console-runner/gsu-console-step.sh /opt/claude-setup/modules/console-runner/gsu-console-step.sh 33efd7fffc5aca529d92e57292f749b3d21e6ee96cd914f854d3acffab942073
+/opt/claude-setup/modules/console-runner/gsu-console-step.sh stop

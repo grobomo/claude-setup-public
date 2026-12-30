@@ -1,0 +1,3 @@
+# Console run wrapper (#4315): file pinned by wiki/queue/dl-e1d9a3f2-*.steps.
+file-prefix /opt/claude-setup/modules/console-runner/ 0755
+/opt/claude-setup/modules/console-runner/gsu-console-step.sh
