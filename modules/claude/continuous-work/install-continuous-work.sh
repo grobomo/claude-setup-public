@@ -178,6 +178,10 @@ if [ "$CMD" = install ]; then
     cp "$D/$n.timer" "$U/"
     [ "$n" = cleanups ] && cp "$D/cleanups-failed.service" "$U/"
   done
+  # The 1 min period is in claude-work.timer itself since #3876; the old
+  # 10-every-minute.conf drop-in is redundant and trips unit-drift (#3865).
+  rm -f "$U/claude-work.timer.d/10-every-minute.conf"
+  rmdir "$U/claude-work.timer.d" 2>/dev/null || true
   # weekly process note (#1864): a job of the shared weekly-report.timer
   sh "$ROOT/modules/claude/weekly-report/install-weekly-report.sh" weekly-process-note
   # worker scopes (route-start --slice=) run in this memory-capped slice (#1622)

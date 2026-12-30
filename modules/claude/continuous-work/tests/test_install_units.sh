@@ -14,8 +14,10 @@ chmod +x "$T/bin/systemctl"
 U=$T/.config/systemd/user
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+mkdir -p "$U/claude-work.timer.d"; printf "[Timer]\nOnUnitActiveSec=1min\n" > "$U/claude-work.timer.d/10-every-minute.conf"
 out=$(sh "$I" install 2>&1); rc=$?
 check "1 install exits 0" '[ $rc -eq 0 ]'
+check "1b install removes the old every-minute drop-in (#3865)" '[ ! -e "$U/claude-work.timer.d" ]'
 check "3 old units still installed" 'for n in claude-work claude-wake; do [ -s "$U/$n.service" ] && [ -s "$U/$n.timer" ] || exit 1; done'
 check "2a upgrade disables both folded timers, no unit left (#1890)" 'for n in office-watchdog watch-verify; do grep -q "disable --now $n.timer" "$T/sysctl.log" && [ ! -e "$U/$n.timer" ] && [ ! -e "$U/$n.service" ] && ! grep -q "enable --now $n.timer" "$T/sysctl.log" || exit 1; done'
 check "2b weekly note: job on in weekly-report.timer (#1864)" '[ -e "$T/.config/claude-setup/weekly-report.d/weekly-process-note" ] && [ -s "$U/weekly-report.timer" ] && [ ! -e "$U/weekly-process-note.timer" ] && grep -q "enable --now weekly-report.timer" "$T/sysctl.log"'
