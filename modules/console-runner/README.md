@@ -138,7 +138,7 @@ Unset, the driver launches Playwright's own chromium as before.
 `modules/browsing/live_session.py` (live-view plan, phase 2, #3928):
 set `CONSOLE_RUNNER_LIVE=1` (and optionally `CONSOLE_RUNNER_CARD=N`) and
 each open, click and type writes `live.jpg` into one session folder; close()
-marks `meta.json` ended and deletes `live.jpg` (a picture of the customer's page; an atexit hook does the same for a run that ends without close(), #4134). Typing into a password field, or a field whose name has token, key, secret or password, takes no frame; the next click() does (test: `test_pw_driver_live_session.py`). Unset (or any other value) creates no folder.
+marks `meta.json` ended and deletes `live.jpg` (a picture of the customer's page; an atexit hook does the same for a run that ends without close(), #4134). Typing into a password field, or a field whose name has token, key, secret or password, takes no frame and adds that field to a mask list; the next click() frames, and every frame from then on is shot with Playwright's `mask` over those fields, so a typed value is never in live.jpg. If the masked shot raises, no frame is written and it is never retried unmasked (#4152; test: `test_pw_driver_live_session.py`). A run killed with SIGKILL skips close() and the atexit hook; the next `live_session.start()` deletes its live.jpg (see modules/browsing/README.md). The mask covers the input box only, not a page that echoes the value into other text. Unset (or any other value) creates no folder.
 
 Why off by default: this is the customer-facing session. A frame is a
 picture of the customer's console page, and a picture cannot be masked

@@ -9,7 +9,8 @@ class Page:
     url = "http://x/"
     def __init__(self, boom=False): self.boom = boom
     def goto(self, u): pass
-    def screenshot(self, type=None):
+    def screenshot(self, type=None, mask=None):
+        self.shots = getattr(self, "shots", []) + [mask]
         if self.boom:
             raise RuntimeError("shot")
         return b"\xff\xd8JPEG"
@@ -116,6 +117,42 @@ class T(unittest.TestCase):
         class Loc:
             get_attribute = staticmethod(boom)
         self.assertTrue(pw_driver._is_secret_field(Loc(), "user"))
+
+    def _masked_driver(self, boom_on_mask=False):
+        os.environ["CONSOLE_RUNNER_LIVE"] = "1"
+        page = Page()
+        class Loc:
+            def __init__(s, sel): s.sel = sel
+            def count(s): return 1
+            def fill(s, v): pass
+            def get_attribute(s, a): return "password"
+        page.locator = Loc
+        if boom_on_mask:
+            real = page.screenshot
+            def shot(type=None, mask=None):
+                if mask:
+                    raise RuntimeError("mask")
+                return real(type=type)
+            page.screenshot = shot
+        d = self.drv(page)
+        d.open("http://x/")
+        base = os.path.join(os.environ["LIVE_SESSIONS_DIR"], self.folders()[0])
+        return d, page, base
+
+    def test_frames_mask_secret_field_after_typing(self):
+        d, page, base = self._masked_driver()
+        self.assertEqual(page.shots, [None])  # nothing typed yet
+        d.type_into("pw1", "hunter2")
+        d._frame()
+        sels = [l.sel for l in page.shots[-1]]
+        self.assertEqual(sels, ['input[name="pw1"]'])
+
+    def test_masked_shot_failure_writes_no_frame(self):
+        d, page, base = self._masked_driver(boom_on_mask=True)
+        d.type_into("pw1", "hunter2")
+        os.unlink(base + "/live.jpg")
+        d._frame()  # raises inside: no frame, no retry unmasked
+        self.assertFalse(os.path.exists(base + "/live.jpg"))
 
     def test_off_makes_no_folder(self):
         d = self.drv()
