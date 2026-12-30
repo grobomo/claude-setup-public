@@ -37,6 +37,7 @@ done N "reply" -> outbox
   so the manager reads them all and answers once.
 - A pure worker status note (ends with `<!-- worker-note -->`; no question, FLAG, ask marker or send-back) is closed at collect with note "status note: auto-closed (#3940)", so it costs no manager turn. `secretary status-digest` lists the last 24 h of them.
 - `say` refuses a new ask while `SECRETARY_MAX_OPEN_ASKS` (15) asks are open. It counts from the local queue first and checks GitHub only at the cap, with at most `SECRETARY_ASK_GH_CALLS` (40) gh calls; an unchecked ask counts as open (#3846).
+- `say #N` refuses (exit 2, nothing queued) a reply while a chat item tagged new ("chat (new issue?): ") is in play, unless the user's own words in it name #N: open the new card with `tools/board add` and reply there. `--item ID` checks only that item; without it every given new-tagged chat is checked; a say with `--as` is not checked (#4148, RCA 0065).
 - An item stays "given" until the manager closes it: `done N "reply"`
   (posts the reply) or `defer N "why"`.
 - GitHub is the source of truth: if replies cannot be posted for

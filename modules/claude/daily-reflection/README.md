@@ -89,6 +89,8 @@ Creates and pins a "Daily reflection" issue once, writes `~/.config/claude-setup
 
 #786: if the secretary refuses the post because the log issue has an open ask (for example a QA "How to test" ask), the poster repeats that ask marker as the last line and retries once; any other refusal still alerts and exits 2. `board qa-backfill` and `qa-close` skip the issues named in `REFLECTION_ISSUE` and `SIGNALS_ISSUE` in that env file.
 
+Facts-only fallback (#2120): a part the claim gate still refuses is posted as facts only. Since #4077 (RCA 0042) that list goes out in chunks of `MAX_CLAIMS` - 1 facts (the limit is read from `tools/check-claims`, the intro is one claim); chunks already posted are listed in DATE/facts-chunks-posted, so a re-run posts only the rest. Since #4101 (RCA 0051) each `wiki/PATH.md:LINE` the comment quotes (for example an RCA line) is added as its own Evidence entry when the gate accepts it. Test: `tests/test_daily_reflection_quotes_rca.sh` (repo root).
+
     cd modules/claude/weekly-report
     I=install-weekly-report.sh
     sh $I --off daily-reflection

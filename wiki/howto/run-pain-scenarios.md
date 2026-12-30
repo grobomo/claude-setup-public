@@ -12,7 +12,7 @@ The `tests/harness/scenarios/pain-*` scenarios (one per RCA page, #1911) check t
 One line per scenario: `ok NAME Ns` or `FAIL NAME Ns (exit N)` with the last lines of its output, then `N scenarios: P ok, F FAIL`. Exit 0 only when exactly as many ran as `tests/pain/rca-signals.json` has RCAs and all are ok. A skip (no stub, no podman for `--container`) counts as FAIL: a skipped scenario proves nothing. If a new RCA page adds a scenario, the count follows the catalog (#2037); `PAIN_SCENARIOS_WANT` overrides it.
 
 ## Prove the check bites
-`tests/live/run-pain-scenarios-worker.sh --wrong-owner handoff_missing` gives that kind the owner `nobody` in a temp copy of `modules/pain` (the real catalog is never touched). Expected: only `pain-0009-handoff-missing` is FAIL, 31 ok. Pick a kind that belongs to one RCA.
+`tests/live/run-pain-scenarios-worker.sh --wrong-owner handoff_missing` gives that kind the owner `nobody` in a temp copy of `modules/pain` (the real catalog is never touched). Expected: only `pain-0009-handoff-missing` is FAIL, all others ok. Pick a kind that belongs to one RCA.
 
 ## Options
 `--target hub` runs on the real hub store instead of the stub. The script's own test is `tests/test_run_pain_scenarios_worker.sh`.

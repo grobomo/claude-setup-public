@@ -70,6 +70,7 @@ normal mover, so one admin card stays open.
    is always the manager's; a Queued
    card without them is a worker card
    (refused like worker-ok).
+   A card another worker is pinned to (`STATE/PIN/WORKER`, #4163) and a card labeled tracking (#4184; labels read live, gh down: a warning, line set) are refused for everyone, `--take` too (exit 1, line unchanged). For a tracking card, give the task its own card: `board add Now "TASK (part of #N)" --manager`.
    `board move N Done` closes an open
    card only if it is an unused ensure
    stub (by-claude, #417 body, no user
@@ -91,6 +92,7 @@ normal mover, so one admin card stays open.
    the app applies the same rule when it
    draws the list. `board move N Now` is
    refused.
+   Before that sync, `board promote N` moves only this line's card into Now (#4022, fast path: no other card leaves), so it shows even if the full sync times out. A timeout says `sync timed out after N s` (the board timer syncs later); only exit 75 or a rate-limit message says rate limit.
 2. Step line: set automatically. A
    PreToolUse hook
    (`record-claude-status.py`, no model

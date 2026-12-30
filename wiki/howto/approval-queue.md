@@ -19,8 +19,8 @@ Full steps: [approval-queue-gsu.md](approval-queue-gsu.md).
 - Ask: one issue, "Approval queue". It lists the cards and a plan hash.
 - You type gsu. It shows the same plan. Each card has its own gate, so one failure does not stop the rest.
 - After: cards that passed go back to Queued. Failed ones get the output.
-- Retire (#760): `after` also opens one PR that `git rm`s the `N.steps` of every card that passed. A failed or partial run keeps its file. Review and merge that PR; a card needing root again gets a new steps file.
-- Tests and steps files (#2214): only `tests/test_queue_N_steps.sh` may read `wiki/queue/N.steps` (`tests/test_no_orphan_tests.sh` fails any other test that names one). The retire PR also `git rm`s that test and drops its `tools/local-tests.d` lines (a `.conf` left empty is removed), so the PR passes `run-local-tests`. Put new steps-file checks in that one test.
+- Retire (#760): `after` also opens one PR that `git rm`s the `N.steps` of every card that passed. A failed or partial run keeps its file. Review and merge that PR; a card needing root again gets a new steps file. An open retire PR whose steps file changed on main after it was cut is stale: every queue-ask pass closes it, gsu card or not, and its other cards get a new PR in the same pass (#4076). A card is not retired while its steps start a detached job (`start-maintenance-detached.sh`) whose newest maintenance result does not name that job and end in a done line, or while a tracked file outside wiki/ names its `tests/test_queue_N_steps.sh` (it still runs that test); the log says why (#4145, RCA 0062).
+- Tests and steps files (#2214): only `tests/test_queue_N_steps.sh` may read `wiki/queue/N.steps` (`tests/test_no_orphan_tests.sh` fails any other test that names one). The retire PR also `git rm`s that test and drops its `tools/local-tests.d` lines (a `.conf` left empty is removed) and its line in `tests/hermetic-header-allowlist.txt` (#4145), so the PR passes `run-local-tests`. Put new steps-file checks in that one test.
 
 ## Step kinds (wiki/queue/N.steps)
 One step per line, plain words only. Two kinds:
@@ -28,6 +28,7 @@ One step per line, plain words only. Two kinds:
 - `gsu-file SRC DEST SHA256` (#462): install a file as root. SRC is a path in the repo, read from origin/main only. SHA256 must equal the hash of that blob on origin/main. DEST must sit under a `file-prefix PREFIX MODE` line of the allowlist (in allowlist.txt or allowlist.d/*.txt; see those for today's list). No `..`. When DEST sits directly in a prefix folder, the gate uses `install -D`, so a new prefix folder is created on first use (#1052); deeper folders are never created.
 - In the plan each file gets a pin line `$ gsu-file NAME SHA PATH` (gsu re-checks the hash at the grant, so a changed checkout is refused) and the card's gate runs `install -o root -g root -m MODE $GSU_FILES/NAME DEST`. Under /etc/sudoers.d/ it runs `visudo -cf` first.
 - When main changes the file, the pinned hash is stale and the plan is refused: update the steps file in a new reviewed PR.
+- A PR whose only merge conflicts are pin lines in `wiki/queue/*.steps`: `tools/repin-queue-steps BRANCH` merges main, keeps main's side, re-pins each `gsu-file` line to the merged tree and pushes only if the pin test and the mapped tests pass; any other case pushes nothing, exit 1 (#4108).
 - Build the plan in the user's checkout (the pin line holds its path).
 
 ## Deploys
