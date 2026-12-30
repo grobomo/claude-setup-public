@@ -946,10 +946,15 @@ def board_status():
 
 
 def assign_tags(text):
-    """#4334: the M of each "(assign-of-M)" / "(pin-of-M)" tag or  (retired-ok)
-    "assign_of": M field in a Plan or draft text."""
-    return [int(x) for x in re.findall(
-        r'\((?:assign|pin)-of-(\d+)\)|"assign_of"\s*:\s*(\d+)', text) for x in x if x]
+    """#4334: card numbers M named in a Plan or draft text, from an
+    "(assign-of-M)" tag, its retired old-name twin, or an "assign_of": M
+    field. Returns them in order, with repeats."""
+    tags = re.findall(
+        r'\((?:assign|pin)-of-(\d+)\)|"assign_of"\s*:\s*(\d+)', text)
+    out = []
+    for tag_num, field_num in tags:
+        out.append(int(tag_num or field_num))
+    return out
 
 
 def split_prompt(worker, n, k):
