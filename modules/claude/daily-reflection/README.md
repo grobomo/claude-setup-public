@@ -11,6 +11,8 @@ Status: stages 1-3, posting and the daily timer built.
 - Run hourly by the clock job `modules/clock/user-jobs.d/label-issue-types` (`--max 300`, #2526).
 - `run-daily-reflection.py`: stages 2-3, the patterns and proposals.
 - `retro_inputs.py`: the user's six retro questions (#3936): job, secretary and friction inputs, and the answers.
+- `friction_trend.py`: daily friction history and the rising-trend check (#2230).
+- `run-periodic-reflection.py`: weekly, monthly and yearly reflection (#2230).
 - `post-daily-reflection.py`: posts the cards and the comment.
 - `score-manager.py`: the manager scorecard.
 - `router_history.py`: shared reader for `router-history.jsonl`.
