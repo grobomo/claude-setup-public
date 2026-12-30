@@ -70,6 +70,7 @@ Skipped unless all three are set. Tests: `tests/test_vps_monitoring.sh`
 `tests/test_vps_monitoring_static.sh` (anywhere).
 
 ## Tests
+`tests/test_vps_firewall_auditd_static.sh` checks roles `vps_firewall` and `vps_auditd` without ansible or root: ssh is allowed and never removed, the audit rule for the admin's `.ssh` folder is only added when the folder exists, the audit log folder has no world bits (#1199).
 `tests/test_vps_claude_ro_user.sh` plays the claude-ro role on
 the container itself (root, throwaway container only; CI job
 `vps-claude-ro-user`, AlmaLinux 10 + Debian 12): account,
