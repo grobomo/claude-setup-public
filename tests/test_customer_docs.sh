@@ -71,6 +71,17 @@ echo "$un" | grep '^Does: ' | grep -q 'known_hosts' || bad "uninstall Does: lack
 echo "$un" | grep '^Stays: ' | grep -q 'step 10' || bad "uninstall: no Stays: line naming step 10"
 echo "$un" | grep '^Stays: ' | grep -q 'key-only' || bad "uninstall Stays: lacks key-only login"
 echo "$un" | grep '^Stays: ' | grep -q 'ask for help' || bad "uninstall Stays: lacks the way back in"
+# #4239: Step 7b makes the customer's own wheel login, with its boxes and its four lines
+s7b=$(awk '/^### /{k=($0 ~ /^### Step 7b:/);next} /^## /{k=0} k' "$Q")
+echo "$s7b" | grep -qx 'useradd -m -G wheel \$N' || bad "step 7b: no useradd -m -G wheel box"
+echo "$s7b" | grep -qx 'passwd \$N' || bad "step 7b: no passwd box"
+echo "$s7b" | grep -qx 'install -m 600 -o \$N -g \$N \$K \$D/' || bad "step 7b: no authorized_keys copy box"
+echo "$s7b" | grep -qx 'N=LOGIN' || bad "step 7b: no N=LOGIN box"
+[ "$(echo "$s7b" | grep -c 'ci-skip: .*tools/run-quickstart-ssh-steps')" = "$(echo "$s7b" | grep -c '^```$' | awk '{print $1/2}')" ] || bad "step 7b: a box lacks a ci-skip line naming tools/run-quickstart-ssh-steps"
+grep -qF 'the LOGIN edit in step 7b' "$Q" || bad "typed-values rule does not name the LOGIN edit"
+grep -q '^### Step 8:' "$Q" || bad "step 8 renumbered"
+echo "$un" | grep -q '^\$R "sudo sed -i .*/root/\$F"$' || bad "uninstall: no box removing the key line of root"
+echo "$un" | grep '^Stays: ' | grep -q 'step 7b' || bad "uninstall Stays: does not name the login from step 7b"
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
