@@ -1,5 +1,5 @@
-# RCA 0072: a pinned worker's red pin-step PRs piled up with no fix run
-<!-- Index: RCA 0072: pinned worker red PRs pile up || pin-step PRs had no route row, so no fix run (#4209, #1728) -->
+# RCA 0073: a pinned worker's red pin-step PRs piled up with no fix run
+<!-- Index: RCA 0073: pinned worker red PRs pile up || pin-step PRs had no route row, so no fix run (#4209, #1728) -->
 
 ## Symptom
 A worker pinned to #1199 had four open pin-step PRs (#3729, #3747, #3753, #3761) red in CI, and routes.db had 0 fix rows for each of them (card #4209). The router kept starting new pin-steps instead, so red PRs grew by about one per pin-step.

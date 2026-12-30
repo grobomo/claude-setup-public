@@ -3584,7 +3584,7 @@ class Router:
         return 0
 
     def pin_fix(self, w, n, now, cards=()):
-        """#4209 (RCA 0072): worker w is pinned to n. Its own open PR on n
+        """#4209 (RCA 0073): worker w is pinned to n. Its own open PR on n
         or on a pin-of-n card that is red, conflicting or sent back gets
         one fix run (normal caps, one at a time) before any new pin-step:
         pin-step PRs had no route row, so check() never fixed them and

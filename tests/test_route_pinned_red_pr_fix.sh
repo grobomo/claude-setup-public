@@ -1,6 +1,6 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# Offline tests for #4209 (RCA 0072): a worker pinned to N with its own
+# Offline tests for #4209 (RCA 0073): a worker pinned to N with its own
 # red or sent-back PR on N (or a pin-of-N card) gets one fix run on that
 # PR before any new pin-step; with no such PR the pin-step starts as before.
 # S=path overrides the router (mutations).
