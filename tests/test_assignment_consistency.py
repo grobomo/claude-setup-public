@@ -51,6 +51,23 @@ class T(unittest.TestCase):
                          "#2:agent-differs #4:route-not-now")
         self.assertIn("ticks=1 bad=1", cnt)
 
+    def test_normal_states_not_faults(self):
+        # PR waiting (review row) and manager card: zero mismatches
+        cards = [{"number": 1, "status": "Now"},
+                 {"number": 2, "status": "Now", "labels": ["manager"]}]
+        r, *_ = self.run_check(cards, [(1, "w1", 5000, "review")])
+        self.assertEqual(r.stdout.strip(), "assignment-check: ok")
+
+    def test_pin_is_normal_and_fault_counts_one(self):
+        cards = [{"number": 1, "status": "Now"}, {"number": 9, "status": "Now"}]
+        r, cnt, db, env, cf = self.run_check(cards, [])
+        self.assertIn("2 mismatch", r.stdout)
+        os.makedirs(os.path.join(env["STATE_DIR"], "PIN"))
+        with open(os.path.join(env["STATE_DIR"], "PIN", "w1"), "w") as f:
+            f.write("1\n")
+        r = subprocess.run([TOOL, "--cards", cf], env=env, capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "assignment-check: 1 mismatch: #9:now-no-route")
+
     def test_counter_accumulates_and_report_only(self):
         r, cnt, db, env, cf = self.run_check([{"number": 1, "status": "Now"}], [])
         before = os.stat(db).st_mtime_ns
