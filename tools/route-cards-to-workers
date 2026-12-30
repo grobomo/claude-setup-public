@@ -4323,7 +4323,12 @@ class Router:
                     said = PIN_STEP_LINE in f.read()
             except OSError:
                 said = False
-            state = ("done" if any(p.get("state") in ("OPEN", "MERGED") for p in got)
+            # #4168: done only if the run left new work: a PR merged since
+            # start, or an OPEN PR with a commit newer than start (a new
+            # PR has one). An old PR left alone reads as stuck (RCA 0064).
+            new = any(p.get("state") == "MERGED"
+                      or pushed_to_pr(p.get("number"), started) for p in got)
+            state = ("done" if new
                      else "waiting" if said else "stuck")
             print(f"pin-step #{card} {worker}: ended, {state}")
             if not self.dry:

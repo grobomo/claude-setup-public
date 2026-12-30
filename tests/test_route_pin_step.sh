@@ -24,7 +24,13 @@ sh_ stop 'echo "stop $*" >>"$RT/log"; rm -rf "$RT/proc/$3"'
 for c in act secretary unblock; do sh_ $c 'echo "act $*" >>"$RT/log"'; done
 sh_ review 'echo "verdict: changes"'
 sh_ save 'echo saved'
+# #4168: fake gh pr view N: $RT/view/N = last commit time, "new" or "old"
+sh_ prview 'n=$1; v=$(cat "$RT/view/$n" 2>/dev/null)
+[ "$v" = new ] && d=$(date -u -d "+1 hour" +%Y-%m-%dT%H:%M:%SZ) || d=2020-01-01T00:00:00Z
+echo "{\"url\":\"u\",\"state\":\"OPEN\",\"mergedAt\":null,\"commits\":[{\"committedDate\":\"$d\",\"parents\":[1],\"messageHeadline\":\"x\"}]}"'
 chmod +x "$T"/bin/*
+printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' >"$T/board.env"; mkdir -p "$T/view"
+export BOARD_CONFIG=$T/board.env ROUTE_PRVIEW_CMD=$T/bin/prview
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
@@ -97,8 +103,12 @@ reset; ticks 11; r; rm -rf "$T/proc"/*
 echo "PIN-STEP: all steps wait on the user or a review" >"$T/out/pin-step-20.out"; r
 chk "R4 the line: waiting" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'waiting'"'"',)" ]'
 reset; ticks 11; r; rm -rf "$T/proc"/*
-printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; r; rm -f "$T/prs/20"
-chk "R5 a PR: done, and a new pin-step may start" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
+printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; echo new >"$T/view/9"; r; rm -f "$T/prs/20"
+chk "R5 a PR pushed during the run: done, and a new pin-step may start" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
+# #4168: an open PR whose head predates the run is not new work
+reset; ticks 11; r; rm -rf "$T/proc"/*
+printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; echo old >"$T/view/9"; r; rm -f "$T/prs/20"
+chk "R5b old open PR, no push in the run: stuck, not done" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'stuck'"'"',)" ]'
 # #4141: a 'stopped' row (router stop) does not hold the next try
 reset; ticks 11; r; rm -rf "$T/proc"/*; : >"$T/log"
 python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE pin_steps SET state=\"stopped\", ended=?",(int(sys.argv[2]),));c.commit()' "$T/routes.db" "$(date +%s)"
