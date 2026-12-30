@@ -26,6 +26,8 @@ a = sys.argv[1:]
 open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
 if a[:2] == ["issue", "create"]:
     print("https://example.invalid/O/R/issues/99")
+elif a[:2] == ["issue", "view"] and "title" in a:
+    print("Parent title")  # #2080: the Split from line reads it
 elif a[:2] == ["issue", "view"] and "state" in a:
     print("CLOSED" if a[2] in ("55", "57") else "OPEN")
 elif a[:2] == ["issue", "view"]:

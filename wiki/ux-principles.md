@@ -303,3 +303,10 @@ Test: [test_details_scroll_pinned.py](../modules/comms-app/tests/test_details_sc
 The user read "Handed to the planner: dl-728e13b5: covered, the janitor delegate holds the restic check and the jsonl log" and said "I don't understand". Every relayed update and every receptionist answer says first what happens next for the user, names a card as #N (never a bare dl- key), and explains each jargon word (restic, jsonl, RCA, gsu, P0, delegate, planner, worker) once in a few words. A short Haiku rewrite does it (a word list cannot explain a new word); the raw note is the fallback, so a failed rewrite never hides news.
 
 Test: [test_relay_line.py](../modules/comms-app/tests/test_relay_line.py) (rewrite keeps no dl- key, falls back to the raw note on error, empty, non-ASCII or a leftover key). Mutation: dropping the dl- key check FAILS "fallback: key kept".
+
+## A split card shows its sub-cards as a tree on the parent's page (#2080)
+<!-- Index: UX principle: parent card page lists its split sub-cards as a vertical tree -->
+
+The details view of a card that was split ("(part of #N)" in the sub-card titles) starts with a "Split into" block inside the scroller: one line per sub-card, "#N title [column]", parent on top, each deeper level indented 12px. Long titles wrap (`overflow-wrap:anywhere`), so there is no sideways scroll at 38 columns. A card with no sub-cards shows no block. Tapping a line opens that card. Each sub-card body starts with "Split from #N: PARENT TITLE" (`board add`).
+
+Test: [test_split_tree.py](../modules/comms-app/tests/test_split_tree.py) (parent, two sub-cards, one grandchild: order and depth; no sub-cards: empty) and tests/test_board_split_from_line.sh. Mutation: dropping the `seen` guard FAILS the loop check.
