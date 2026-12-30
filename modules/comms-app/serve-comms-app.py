@@ -5904,7 +5904,7 @@ function p0get(){fetch("api/p0").then(function(r){return r.json()}).then(functio
 function p0post(b,n){P0W={n:n,t:Date.now()};p0ui();b.token=T;
  fetch("api/p0",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(d&&"p0" in d)P0=d.p0;if(!r.ok)throw d.error||r.status})}).then(function(){P0W=null;p0ui();ftoast(n?"#"+n+" is P0: all hands on it":"P0 ended")}).catch(function(x){P0W=null;p0ui();ftoast("P0 failed ("+x+")")})}
 function p0btn(){var k=el("button","","P0");k.id="p0b";k.title="All hands on one card";k.onclick=function(e){e.stopPropagation();if(P0W)return;var n=p0n();
- if(PICK)PICK=false;else if(n){if(confirm("End P0 #"+n+"? Workers go back to normal cards."))p0post({end:true},0);return}else PICK=true;p0ui()};return k}
+ if(PICK)PICK=false;else if(n){if(confirm("End P0 #"+n+"? Workers go back to normal cards."))p0post({end:true},0);return}else{PICK=true;AP=null}p0ui();asgui()};return k}
 // #4322 (plan on #3950): Assign button under P0. Flow: duration -> workers
 // (multi-select, each shows its current card) -> pick mode (tap a card,
 // it does not open) -> POST api/assign {workers,n,until}. The button
@@ -5925,7 +5925,7 @@ function asgdlg(step,st){var D=$("asgdlg");if(!D){D=el("div");D.id="asgdlg";docu
  if(step==0){D.appendChild(el("b","","How long?"));[["15 min",900],["1 hour",3600],["1 day",86400]].forEach(function(o){B(o[0],function(){asgdlg(1,{secs:o[1]})})});B("Until I end it",function(){asgdlg(1,{secs:0})});B("Custom",function(){asgdlg(0.5)});B("Cancel",X)}
  else if(step==0.5){var n=el("input");n.type="number";n.min=1;n.value=2;n.setAttribute("aria-label","How many");var u=el("select");["minutes","hours","days"].forEach(function(x){var o=el("option","",x);o.value=x;u.appendChild(o)});D.appendChild(n);D.appendChild(u);B("OK",function(){var m={minutes:60,hours:3600,days:86400}[u.value],s=Math.round(+n.value*m);if(!(s>=60&&s<=30*86400)){ftoast("1 minute to 30 days");return}asgdlg(1,{secs:s})});B("Cancel",X)}
  else if(step==1){D.appendChild(el("b","","Which workers?"));var ch=[];(ASG.names||[]).forEach(function(w){var a=ASG.workers[w],l=el("label"),c=el("input");c.type="checkbox";c.value=w;ch.push(c);l.appendChild(c);l.appendChild(document.createTextNode(" "+w+": "+(a?"#"+a.n+(a.until?" until "+hhmm(a.until):""):"free")));D.appendChild(l)});
-  if(!ch.length)D.appendChild(el("span","","No workers found"));B("Next",function(){var ws=ch.filter(function(c){return c.checked}).map(function(c){return c.value});if(!ws.length){ftoast("Pick at least one worker");return}st.ws=ws;X();AP=st;asgui()});B("Cancel",X)}}
+  if(!ch.length)D.appendChild(el("span","","No workers found"));B("Next",function(){var ws=ch.filter(function(c){return c.checked}).map(function(c){return c.value});if(!ws.length){ftoast("Pick at least one worker");return}st.ws=ws;X();PICK=false;AP=st;p0ui();asgui()});B("Cancel",X)}}
 function asgpick(n,li){var s=AP;AP=null;li.classList.add("p0dark");setTimeout(function(){li.classList.remove("p0dark")},1000);asgui();asgpost({workers:s.ws,n:n,until:s.secs?Math.floor(Date.now()/1000)+s.secs:null},function(){ftoast("#"+n+": "+s.ws.join(", "))})}
 function p0pick(n,li){PICK=false;li.classList.add("p0dark");setTimeout(function(){li.classList.remove("p0dark")},1000);p0post({n:n},n)}
 function filter(){$("sclr").hidden=!$("sq").value;document.body.classList.toggle("srch",!!$("sq").value.trim());// #908: search shows only results
