@@ -56,7 +56,7 @@ O = f["openers"]
 t("#2086 opener tag", O["[L4 router]"] == {"open": 1, "new": 1, "closed": 0}
   and O["[L2 support]"]["closed"] == 1)
 t("#2086 missing body is untagged", O["untagged"]["open"] == 1)
-t("#2086 tag only on first line", c.opener({"body": "hi\n[L1 x]"}) == "untagged")
+t("#2086 tag only on first line", c.opener({"body": "hi\n[L4 x]"}) == "untagged")
 t("#2086 markdown lines", "Opener [L4 router]: new 1, closed 0, open 1" in c.markdown(f)
   and "New issues under a named opener: 1 of 1" in c.markdown(f))
 t("bad args->2", c.main(["x"], lambda r: I, NOW) == 2)
