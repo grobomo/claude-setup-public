@@ -263,6 +263,18 @@ LIST_ITEM = re.compile(r"\s*([-*+]|\d+[.)])\s")
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)")
 
 
+def root_adds(diff):
+    """Paths of files the diff adds at the repo root (no "/"), #1844."""
+    found, prev = [], ""
+    for ln in diff.splitlines():
+        if prev == "--- /dev/null" and ln.startswith("+++ b/"):
+            x = ln[6:]
+            if "/" not in x:
+                found.append(x)
+        prev = ln
+    return found
+
+
 def git_show_head(path):
     """#1982: the new file at HEAD, or None (not in git, deleted)."""
     r = subprocess.run(["git", "show", "HEAD:" + path], capture_output=True, text=True,
@@ -405,6 +417,8 @@ def grade(diff, body, files, show=None, title=None):
     if DRY_ADD.search(diff) and not re.search(r"(?mi)^\W*dry run until:\s*\S", body):
         out.append("warning: the diff adds a dry-run mode but the body has no "
                    "'Dry run until: YYYY-MM-DD' line (wiki/howto/dry-run-rollouts.md)")
+    for x in root_adds(diff):
+        out.append(f"warning: new file at the repo root: {x} (stray scratch file?)")
     guard = [f for f in files if f.startswith(".github/")
              or re.match(r"(.*/)?(check|scan)-[^/]*$", f)]
     if guard:
