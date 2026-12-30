@@ -9,10 +9,13 @@ just starts a gsu run. Plan:
 
 - `install-claude-maintenance.sh`: installs root-owned copies of the scripts in `/usr/local/lib/claude-maint`.
 - `run-maintenance-while-claude-stopped.sh`: the runner (see Flow).
+- `start-maintenance-detached.sh`: root; starts the runner as a transient systemd timer unit (90 s) for the named jobs and returns, so a gsu batch ends first (#4087).
+- `check-root-free.sh`: read-only; exit 1 unless `/` has 1024 MB free (first step of `wiki/queue/3998.steps`, #4087).
 - `enable-kernel-psi.sh`: turns on kernel PSI (see its section).
 - `setup-earlyoom.sh`: installs earlyoom (see its section).
 - `measure-disk.sh`: read-only disk measure (see Disk).
 - `setup-log-rotation.sh`: caps `sudo.log` and `/var/log/secure` (see Disk).
+- `setup-disk-root-caps.sh`: caps the journal at 300M (drop-in, rotate, vacuum) (#4149, RCA 0064).
 - `setup-sudo-no-syslog.sh`: stops sudo's duplicate syslog copy.
 - `prune-sudo-io-logs.sh`: deletes old sudo I/O log sessions.
 - `summarize-sudo-log.sh`: read-only count of what fills `sudo.log` (per hour and run-as user, top programs, longest record; program paths only, never arguments; `wiki/queue/2740.steps` -> `/var/log/claude-disk/sudo-log-summary.txt`, #2740).
@@ -30,9 +33,10 @@ just starts a gsu run. Plan:
    (root-owned copies in /usr/local/lib/claude-maint)
 2. Schedule the run, e.g.:
    `sudo systemd-run --unit=claude-maint --on-active=90s /usr/local/lib/claude-maint/run-maintenance-while-claude-stopped.sh updates dev-tools openscap`
+   In a gsu batch (approval queue) use the pinned `start-maintenance-detached.sh JOB...`: it does the same and returns, so the batch ends before the runner waits, ends Claude or reboots (#4087).
 3. Claude writes a handoff, touches `~/.local/state/claude-setup/PAUSE`
    and exits.
-4. The runner waits (max 10 min) until no Claude holds the lock, runs
+4. The runner first touches PAUSE and pauses the local workers (`STOP-ONE/claude2..4`, #4087): a running worker claude or the manager's own claude gets 120 s, then TERM, then KILL; the switches it wrote are removed at the end, also on abort. Then it waits (max 10 min) until no Claude holds the lock, runs
    the jobs, writes `~/.local/state/claude-setup/maintenance-result.md`,
    removes PAUSE, and reboots if a newer kernel was installed.
 5. The watchdog starts Claude again; it reads the result.
@@ -41,7 +45,7 @@ Logs: `/var/log/claude-maint/<time>/`.
 
 ## Test
 Root in a throwaway container only (CI does this):
-`sh tests/test_run_maintenance.sh`
+`sh tests/test_run_maintenance.sh`. As a normal user: `bash tests/test_maintenance_pauses_workers.sh` (fake id/runuser) and `sh tests/test_check_root_free.sh` (the 1 GB check of `wiki/queue/3998.steps`).
 
 ## enable-kernel-psi.sh (#649)
 Turns on kernel pressure stall information (PSI), which the #636

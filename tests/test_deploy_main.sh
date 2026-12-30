@@ -11,6 +11,11 @@ P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
 export XDG_STATE_HOME=$T/xdg  # #1462: never the real merge lock
+# #4146: deploy-main renders installers with PATH=$HOME/.local/bin:
+# /usr/local/bin:/usr/bin:/bin, and an installer needs gh on it. Own
+# HOME with a stub gh there: same result on any host (RCA 0061).
+export HOME=$T/home; mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/gh"; chmod +x "$HOME/.local/bin/gh"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
 G() { git -C "$W/dev" "$@"; }

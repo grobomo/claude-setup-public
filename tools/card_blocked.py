@@ -28,11 +28,11 @@ def card_of(title):
 
 
 def assigned_to(card):
-    """Worker name assigned to CARD (STATE_DIR/PIN/WORKER, written by
+    """Worker name assigned to CARD (STATE_DIR/ASSIGN/WORKER, written by
     tools/assign-worker), or "". The user assigned it on purpose, so the
     blocked label must not hold that worker's PRs. A missing dir, an
     unreadable file or one that is not a card number counts as no
-    pin (the card stays held)."""
+    assignment (the card stays held)."""
     d = os.path.join(os.environ.get("STATE_DIR") or os.path.join(
         os.environ.get("XDG_STATE_HOME")
         or os.path.expanduser("~/.local/state"), "claude-setup"), "ASSIGN")

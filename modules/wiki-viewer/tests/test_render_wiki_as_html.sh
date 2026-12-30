@@ -43,7 +43,7 @@ check "5 contents box only with 3+ sections" 'grep -q "class=\"toc\"" "$O/plan.h
 check "6 every page has the CSP (no inline scripts run)" '[ "$(grep -l "Content-Security-Policy" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 5 ] && grep -q "script-src .self.;" "$O/plan.html"'
 check "7 table rendered, title shown once" 'grep -q "<table>" "$O/plan.html" && [ "$(grep -c "The plan</h1>" "$O/plan.html")" -eq 1 ]'
 check "8 search index has every page" '[ "$(grep -o "\"u\":" "$O/search.json" | wc -l)" -eq 4 ]'
-check "9 sidebar marks the current page" 'grep -q "<li class=\"here\"><a href=\"plan.html\">The plan" "$O/plan.html"'
+check "9 sidebar: page names itself, list in shared nav.js (#4138)" 'grep -q "<nav class=\"side\" data-up=\"\" data-here=\"plan.html\">" "$O/plan.html" && grep -q "data-up=\"../\" data-here=\"decisions/0001-x.html\"" "$O/decisions/0001-x.html" && grep -q "\[\"plan.html\", \"The plan\", \"\"\]" "$O/nav.js" && grep -q "nav.js" "$O/plan.html" && grep -q "li.className = \"here\"" "$O/wiki.js"'
 out=$(PY "$W" "$O" --source-url https://example.org/r/blob/main/wiki/ 2>&1)
 check "10 --source-url: outside link goes to the source" 'grep -q "href=\"https://example.org/r/blob/main/wiki/../modules/x/README.md\"" "$O/index.html"'
 echo "[gone](missing.md)" >> "$W/plan.md"; out=$(PY "$W" "$O" 2>&1); rc=$?
@@ -54,7 +54,7 @@ check "13 images in the wiki are copied (same path)" '[ -f "$O/decisions/chart.s
 check "14 hidden from search engines: noindex on every page (robots.txt would be ignored under /REPO/)" '[ "$(grep -l "noindex, nofollow" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 5 ]'
 P="$T/priv"; mkdir -p "$P/plans"; printf '# Gaps here\n[home](../README.md)\n' > "$P/plans/gaps.md"; printf '# Not main\n' > "$P/README.md"
 out=$(PY "$W" "$O" --private "$P" 2>&1)
-check "15 --private: page at its path, listed under Private, links back work, public main page kept" 'grep -q "<h3>Private</h3><ul>" "$O/index.html" && grep -q "href=\"../index.html\"" "$O/plans/gaps.html" && grep -q "private wiki: plans/gaps.md" "$O/plans/gaps.html" && ! grep -q "Not main" "$O/index.html"'
+check "15 --private: page at its path, listed under Private, links back work, public main page kept" 'grep -q "\[\"plans/gaps.html\", \"Gaps here\", \"Private\"\]" "$O/nav.js" && grep -q "href=\"../index.html\"" "$O/plans/gaps.html" && grep -q "private wiki: plans/gaps.md" "$O/plans/gaps.html" && ! grep -q "Not main" "$O/index.html"'
 out=$(PY "$W" "$O" --private "$T/none" 2>&1); rc=$?
 check "16 --private folder missing: exit 2" '[ $rc -eq 2 ]'
 echo "---"; W=$(cat "$D/wiki.js" 2>/dev/null || cat "$(dirname "$0")/../wiki.js")
@@ -74,5 +74,13 @@ check "20 public page says PUBLIC, private page says PRIVATE, with their own cla
 check "21 search page with private pages is marked mixed; results flag private ones" 'grep -q "<b>PUBLIC + PRIVATE</b>" "$O/search.html" && grep -q "\"p\": true" "$O/search.json" && grep -q "\"p\": false" "$O/search.json"'
 check "22 every page has the fixed Claude todo header linking to the app root, one level up per folder" '[ "$(grep -l "id=\"topbar\"" "$O"/*.html "$O"/decisions/*.html "$O"/plans/*.html | wc -l)" -eq 6 ] && grep -q "<a id=\"home\" href=\"../\" title=\"Back to the todo list\">Claude todo" "$O/plan.html" && grep -q "<a id=\"home\" href=\"../../\" title" "$O/plans/gaps.html" && grep -q "#topbar { position: fixed; top: 0" "$CSS" && grep -q "padding-top: var(--bar)" "$CSS"'
 check "23 theme: saved in localStorage, system default via prefers-color-scheme, script in head, copied" 'grep -q "localStorage.setItem" "$TJS" && grep -q "prefers-color-scheme: dark" "$CSS" && grep -q "id=\"theme\"" "$O/plan.html" && [ -f "$O/theme.js" ] && grep -q "theme.js" "$O/plan.html" && ! grep -q "style=" "$O/plan.html"'
+# 24 (#4138): a page's size does not grow with the page count (the
+# old sidebar copied every title into every page: 879M of lessons)
+C=$T/cap; mkdir -p "$C/w/lessons"; printf '# Home\n' > "$C/w/README.md"
+for i in $(seq 1 300); do printf '# Lesson %s with a long title\n' "$i" > "$C/w/lessons/$i.md"; done
+PY "$C/w" "$C/o" >/dev/null 2>&1; big=$(wc -c < "$C/o/lessons/1.html")
+rm -f "$C"/w/lessons/[2-9]*.md "$C"/w/lessons/1[0-9]*.md; PY "$C/w" "$C/o2" >/dev/null 2>&1
+small=$(wc -c < "$C/o2/lessons/1.html")
+check "24 page size flat at 300 pages vs few: $small -> $big bytes (#4138)" '[ "$big" -gt 0 ] && [ $((big - small)) -lt 200 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

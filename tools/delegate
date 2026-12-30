@@ -10,6 +10,12 @@ KEY (#3581). KEY must be "dl-" plus 8 hex digits, else exit 2, no row.
 Each evidence PATH must be absolute and exist, else exit 2.
 --priority user (#3868): the row gets "priority": "user", and
 modules/runner/p0_step.py hands it out first. Any other value: exit 2.
+--quote-chat AT (#4142): AT is a chat turn time ("2026-12-29 15:43:25
+CST"); the user's text (field q of that row in receptionist-chats.jsonl)
+is appended verbatim, curly quotes and dashes made ASCII, as
+The user (chat AT, verbatim): "...". A --priority user row needs
+--quote-chat or a double-quoted span of 20+ chars found in some q, else
+exit 2. A quoted span with "..." in a TEXT that says verbatim: exit 2.
 """
 import argparse
 import hashlib
@@ -40,6 +46,46 @@ def rca_problem(text):
     return ""
 
 
+MAP = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+       "\u2013": "-", "\u2014": "--", "\u2212": "-", "\u2026": "..."}
+
+
+def ascii_quotes(s):
+    return "".join(MAP.get(c, c) for c in s)
+
+
+def chat_rows():
+    state = (os.environ.get("STATE_DIR")
+             or os.path.expanduser("~/.local/state/claude-setup"))
+    rows = []
+    try:
+        with open(os.path.join(state, "receptionist-chats.jsonl"),
+                  encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and isinstance(d.get("q"), str):
+                    rows.append(d)
+    except OSError:
+        pass
+    return rows
+
+
+def quote_problem(text, priority, has_quote):
+    """'' if fine; else a one-line reason (#4142)."""
+    spans = re.findall(r'"([^"]+)"', text)
+    if re.search(r"verbatim", text, re.I) and any("..." in x for x in spans):
+        return 'a quote with "..." cannot be verbatim: give the whole text or use --quote-chat AT'
+    if priority == "user" and not has_quote:
+        qs = [ascii_quotes(r["q"]) for r in chat_rows()]
+        if not any(len(x) >= 20 and any(x in q for q in qs) for x in spans):
+            return ("--priority user needs the user's exact words: add"
+                    " --quote-chat 'YYYY-MM-DD HH:MM:SS TZ' (chat turn time)")
+    return ""
+
+
 def append(d):
     state = (os.environ.get("STATE_DIR")
              or os.path.expanduser("~/.local/state/claude-setup"))
@@ -56,6 +102,7 @@ def main(argv=None):
     ap.add_argument("--done", metavar="KEY")
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
+    ap.add_argument("--quote-chat", metavar="AT")
     a = ap.parse_args(argv)
     if a.done is not None:
         if a.text is not None or not re.fullmatch(r"dl-[0-9a-f]{8}", a.done):
@@ -78,6 +125,19 @@ def main(argv=None):
               " to do and why", file=sys.stderr)
         return 2
     bad = rca_problem(a.text)
+    if bad:
+        print("delegate: " + bad, file=sys.stderr)
+        return 2
+    if a.quote_chat is not None:
+        hit = [r for r in chat_rows() if r.get("at") == a.quote_chat]
+        if not hit:
+            print("delegate: no chat turn at %r in receptionist-chats.jsonl"
+                  % a.quote_chat, file=sys.stderr)
+            return 2
+        a.text += ' The user (chat %s, verbatim): "%s"' % (
+            a.quote_chat, ascii_quotes(hit[-1]["q"]))
+    bad = quote_problem(a.text if a.quote_chat is None else a.text.split(" The user (chat ")[0],
+                        a.priority, a.quote_chat is not None)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2

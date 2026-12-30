@@ -38,14 +38,14 @@ export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 export ROUTE_FLAGS=$T/flags.jsonl
 c() { printf '{"number":%s,"status":"Queued","prio":%s,"pin":false,"state":"OPEN","labels":[%s]}' "$1" "$2" "$3"; }
-PIN='"worker-ok","assign-of-100"'
+ASG='"worker-ok","assign-of-100"'
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 # setup BORROW_MIN CARD_JSON...: P0 #1728 on; w6 assigned to #100 and busy on it
 setup() {
-  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR"/{P0,PIN,p0-borrow.json} "$ROUTE_FLAGS"; : >"$T/log"
+  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR"/{P0,ASSIGN,p0-borrow.json} "$ROUTE_FLAGS"; : >"$T/log"
   unset ASSIGN_OVERFLOW_KEEP
   printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
-  mkdir -p "$STATE_DIR/PIN"; echo 100 >"$STATE_DIR/PIN/w6"
+  mkdir -p "$STATE_DIR/ASSIGN"; echo 100 >"$STATE_DIR/ASSIGN/w6"
   local now m=$1; shift
   ROUTE_WORKERS=w6 r0 "$(c 100 3 '"worker-ok"')"  # tick 1: w6 starts #100
   now=$(date +%s)
@@ -54,15 +54,15 @@ setup() {
 }
 r0() { printf '[%s]' "$1" >"$T/cards.json"; ROUTE_WORKERS=$ROUTE_WORKERS python3 -I "$S" >/dev/null 2>&1; }
 n_starts() { grep -c "^start $1 " "$T/log"; }
-setup 0 "$(c 101 3 "$PIN")" "$(c 102 3 "$PIN")" "$(c 103 3 "$PIN")"
+setup 0 "$(c 101 3 "$ASG")" "$(c 102 3 "$ASG")" "$(c 103 3 "$ASG")"
 r
 chk "O0 w6 busy on #100" '[[ -d $T/proc/4100 ]]'
 chk "O1 w5 starts one spare assign-of-100 card" '[[ $OUT == *"w5: overflow #101 (assign-of-100; assigned worker busy)"* && $(n_starts w5) == 1 ]]'
 chk "O1 ASSIGN_OVERFLOW_KEEP (1) card stays Queued for w6" '[[ $(cat "$T/log" | grep -c "^start w[345] 10[123]") == 2 ]]'
-setup 0 "$(c 101 3 "$PIN")" "$(c 102 3 "$PIN")" "$(c 103 3 "$PIN")"; export ASSIGN_OVERFLOW_KEEP=3
+setup 0 "$(c 101 3 "$ASG")" "$(c 102 3 "$ASG")" "$(c 103 3 "$ASG")"; export ASSIGN_OVERFLOW_KEEP=3
 r
 chk "O2 ASSIGN_OVERFLOW_KEEP=3 -> no overflow" '[[ $LOG != *"start w5"* ]]'
-setup 0 "$(c 101 3 "$PIN")"
+setup 0 "$(c 101 3 "$ASG")"
 r
 chk "O3 one assign card -> w5 none" '[[ $LOG != *"start w5"* ]]'
 chk "O3 idle reason names #101 assigned to w6" '[[ $OUT == *"#101 assigned to w6"* ]]'
@@ -79,13 +79,13 @@ echo '{"card":8,"kind":"flag","t":1}' >"$ROUTE_FLAGS"
 r
 chk "O5 the worker-ok card #9 is borrowed" '[[ $LOG == *"start w5 9"* ]]'
 P20='"worker-ok","p0-of-1728"'
-setup 16 "$(c 9 0 '"worker-ok"')" "$(c 101 3 "$PIN")" "$(c 102 3 "$PIN")" "$(c 20 3 "$P20")"
+setup 16 "$(c 9 0 '"worker-ok"')" "$(c 101 3 "$ASG")" "$(c 102 3 "$ASG")" "$(c 20 3 "$P20")"
 r
 chk "O6 P0 card first" '[[ $LOG == *"start w5 20"* ]]'
-setup 16 "$(c 9 0 '"worker-ok"')" "$(c 101 3 "$PIN")" "$(c 102 3 "$PIN")"
+setup 16 "$(c 9 0 '"worker-ok"')" "$(c 101 3 "$ASG")" "$(c 102 3 "$ASG")"
 r
 chk "O6 then the overflow assign card before a borrow" '[[ $LOG == *"start w5 101"* ]]'
 : >"$T/log"; r
 chk "O7 next tick keeps the overflow run" '[[ -d $T/proc/4101 && $OUT != *"p0 -> save, stop"* ]]'
-rm -rf "$STATE_DIR/PIN"
+rm -rf "$STATE_DIR/ASSIGN"
 echo "passed $P failed $F"; [ "$F" = 0 ]

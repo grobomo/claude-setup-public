@@ -50,3 +50,11 @@ def summary(d):
     """{n: how many chats have an unread reply, sid: the newest one}."""
     u = {s: t for s, t in d["unread"].items() if UUID.fullmatch(s)}
     return {"n": len(u), "sid": max(u, key=u.get) if u else ""}
+
+
+def quote_tag(who, at=""):
+    """#4155 (RCA 0057 option G): the author tag the reply button puts
+    after "> ", e.g. "[update, claude, 14:43 CST] ". Same text as quote()
+    in the chat JS of serve-comms-app.py (a test keeps them equal)."""
+    name = {"claude": "receptionist", "update": "update, claude"}.get(who, who)
+    return "[%s] " % (name + (", " + at if at else ""))

@@ -3,6 +3,7 @@
 # "assign" (#3950). Idempotent. Usage: tools/migrate-assign-names
 #   STATE_DIR/PIN/W       -> STATE_DIR/ASSIGN/W  (an ASSIGN file of W wins)
 #   STATE_DIR/PIN-UNTIL/W -> STATE_DIR/ASSIGN-UNTIL/W
+#   STATE_DIR/PIN-SAVED/W -> STATE_DIR/ASSIGN-SAVED/W (tools/assign-worker --clear)
 #   open cards labelled pin-of-N get assign-of-N (label made first, then
 #   added, then the old one removed). Open cards only; closed ones keep it.
 # The router, planner and app read both names until this has run; a
@@ -12,7 +13,7 @@ set -euo pipefail
 S=${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup}
 G=${MIGRATE_GH:-gh}
 say() { echo "$*"; mkdir -p "$S"; echo "$(date '+%F %T') migrate-assign-names: $*" >>"$S/claude-work.log"; }
-for pair in "PIN:ASSIGN" "PIN-UNTIL:ASSIGN-UNTIL"; do  # retired-ok
+for pair in "PIN:ASSIGN" "PIN-UNTIL:ASSIGN-UNTIL" "PIN-SAVED:ASSIGN-SAVED"; do  # retired-ok
   old=${pair%%:*} new=${pair##*:}
   [ -d "$S/$old" ] || continue
   for f in "$S/$old"/*; do

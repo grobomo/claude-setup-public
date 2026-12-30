@@ -82,4 +82,28 @@ mk '- "failed 0" (evidence 1)'
 cc; check "8 char quote: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
 mk '- "25, failed 0" (evidence 1)'
 cc; check "13 char part of a line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+# #4133: PATH:LINE says: "TEXT" decided in code against that line
+SRC=tests/.ccv-src.$$.tmp; trap 'rm -rf "$T" "$EV" "$EV2" "$ROOT/$SRC"' EXIT
+for i in $(seq 1 12); do echo "line $i of the source file has this exact sentence"; done > "$ROOT/$SRC"
+A="$SRC:3"; B="$SRC:7"
+QA="$A says: \"line 3 of the source file has this exact sentence\""
+QB="$B says: \"line 7 of the source file has this exact sentence\""
+sk() { # reply text $1, quotes $2.. ; entries A and B
+  printf '%s\n' "$1" "Evidence: $A, $B" > "$T/reply"
+  python3 -I -c 'import json,sys;print(json.dumps({"claims":[{"claim":"c","quote":q,"evidence":sys.argv[1]} for q in sys.argv[2:]]}))' "$A" "${@:2}" > "$LIST_FILE"; rm -f "$LIST_FILE.verdicts"
+}
+sk "- $QA (evidence 1); $QB (evidence 2)." "$QA" "$QB"
+cc; check "two says spans, own entries: allow, no model" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
+check "two says spans: verbatim 2" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 2"'
+N="$A says: \"line 4 of the source file has this exact sentence\""
+sk "- $N (evidence 1)" "$N (evidence 1)"
+cc; check "text only on a neighbour line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+sk "- $QB (evidence 1)" "$QB (evidence 1)"
+cc; check "path:line is not the entry: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+S="$A says: \"line 3 of\""
+sk "- $S (evidence 1)" "$S (evidence 1)"
+cc; check "text under MIN_PART: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+W="$QA, but not in prod"
+sk "- $W (evidence 1)" "$W (evidence 1)"
+cc; check "words after the span: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

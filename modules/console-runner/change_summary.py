@@ -8,7 +8,9 @@ survey_summary.py does: the hash chain is intact, line 2 is the target
 line for the given ID, IP and hostname, a click line carries the
 approved change line for this ID, the log holds exactly one click and
 exactly one "type into" record (an allow rule: any extra click or typed
-field, on any label, is refused, #4010), the log ends in "change done" then
+field, on any label, is refused, #4010; the one sign-in block that
+sign_in.py writes after the target line, when run_change.py was given
+--credential, is not counted, #4196), the log ends in "change done" then
 "session closed" (#3805; "session still open" and a STOP line are refused). Then prints
   target ID IP HOST
   approved change add-ssh-key ID KEYHASH12
@@ -25,6 +27,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from console_runner import verify_chain  # noqa: E402
+from survey_summary import sign_in_block  # noqa: E402
 
 
 def summarize(d, sid, ip, host):
@@ -45,9 +48,14 @@ def summarize(d, sid, ip, host):
             or recs[-1]["action"] != "session closed":
         raise ValueError("change did not end in 'change done' then "
                          "'session closed'")
+    try:
+        skip = sign_in_block(recs)
+    except ValueError:
+        raise ValueError("change log lines 3-6 are not a sign-in block")
     prefix = "change add-ssh-key %s " % sid
-    clicks = [r for r in recs if r["action"].startswith("click")]
-    types = [r for r in recs if r["action"].startswith("type")]
+    body = [r for n, r in enumerate(recs) if n not in skip]
+    clicks = [r for r in body if r["action"].startswith("click")]
+    types = [r for r in body if r["action"].startswith("type")]
     if len(clicks) != 1 or len(types) != 1:
         raise ValueError("change log must hold exactly one click and one "
                          "type record (found %d and %d)"

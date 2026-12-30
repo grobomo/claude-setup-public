@@ -40,7 +40,7 @@ blk=$(awk '/^```/{b=!b;next} b' "$Q")
 echo "$blk" | grep -q '/main/' && bad "guide URL uses /main/"
 echo "$blk" | grep -q '^V=\$V1\$V2$\|^V=[0-9a-f]\{7,\}\|^V=v[0-9]' || bad "guide URL not pinned (V=)"
 out=$(echo "$blk" | sed -n 's/^curl .* -o \(.*set-up-new-vps.md\)$/\1/p' | head -1)
-[ -n "$out" ] && echo "$blk" | grep -qF "claude \"follow $out\"" \
+[ -n "$out" ] && echo "$blk" | grep -qF "claude \"follow $out \$P\"" \
   || bad "claude line path does not match curl -o path"
 # #3767: step 6 has a cat box and the ssh-ed25519 line for a provider key field
 echo "$blk" | grep -qx 'cat ~/.ssh/vps.pub' || bad "step 6: no cat ~/.ssh/vps.pub box"
@@ -67,6 +67,10 @@ echo "$un" | grep -q '^F=\.ssh/authorized_keys$' || bad "uninstall: no F=.ssh/au
 echo "$un" | grep -qx 'ssh-keygen -R \${S#\*@}' || bad "uninstall: no ssh-keygen -R box for the VPS address"
 echo "$un" | grep '^Does: ' | grep -q 'authorized_keys' || bad "uninstall Does: lacks authorized_keys"
 echo "$un" | grep '^Does: ' | grep -q 'known_hosts' || bad "uninstall Does: lacks known_hosts"
+# #1199: Uninstall says step 10 hardening stays and how to get back in
+echo "$un" | grep '^Stays: ' | grep -q 'step 10' || bad "uninstall: no Stays: line naming step 10"
+echo "$un" | grep '^Stays: ' | grep -q 'key-only' || bad "uninstall Stays: lacks key-only login"
+echo "$un" | grep '^Stays: ' | grep -q 'ask for help' || bad "uninstall Stays: lacks the way back in"
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"

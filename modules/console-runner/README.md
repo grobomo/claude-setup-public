@@ -12,15 +12,21 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   session dir that is a symlink or already holds a log (#3903).
   SIGTERM or SIGINT in `run_survey.py` or `run_change.py` logs
   "STOP: stopped by user", closes the session, exit 1 (#3749).
+  Any stop (a deny, a signal, "survey done") deletes the credential
+  file at once, not only at the time box (#1199 phase 4). Test: S1-S4.
 - `fake_console.py`: fake provider with a target and two decoys.
 - `sign_in.py` (#4040, phase 1 of #1199): types the credential file into the
   profile's sign-in form, clicks only its sign-in label, waits for the
   customer's MFA approval (timeout stops). Installed into the box code dir by
-  `install-console-runner.sh` (#4095); not called yet.
+  `install-console-runner.sh` (#4095). `run_survey.py` calls it with
+  `--credential` (#4143) and `run_change.py` (#4196).
 - `run_survey.py` (#3454): one
   read-only survey session; refuses
   a wrong consent line (exit 2). Every audit line also goes to the
   syslog sink of `log_sender.py` (#3475).
+  With `--credential PATH --sign-in-user NAME` (#4143) it signs in first
+  (the profile's `sign_in` block; none: exit 2, no log); no MFA approval:
+  exit 1. `survey_summary.py` accepts exactly that one sign-in block.
   Test: tests/test_console_survey.sh
 - `providers/`: per-provider
   profiles (`fake-console.json`).
@@ -40,7 +46,9 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 - `change_summary.py` (#3582): prints a change session's target, the
   approved change line and `change done ID HASH12` for the customer.
   Exit 2 (no done line) if the log chain is broken or does not end in
-  `change done` then `session closed` (#3805).
+  `change done` then `session closed` (#3805). It accepts the one sign-in
+  block of `run_survey.py` (`survey_summary.sign_in_block`, #4196) and still
+  refuses any other extra click or typed field.
   Test: `bash tests/test_console_change_summary.sh`.
 - `README.md`: this page.
 - `tests/`: the module's own tests.
@@ -76,12 +84,16 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   After `change done` it stops, logs out and checks the old session,
   as `run_survey.py` does: the log ends `session closed` (exit 0) or
   `session still open` (exit 2, #3805).
+  With `--credential PATH --sign-in-user NAME` (#4196) it signs in first,
+  with the same rules as `run_survey.py` (both flags or neither; a
+  provider file without `sign_in` or a refused credential file: exit 2, no
+  log; no MFA approval: exit 1). Without them the run and log are as before.
   Test: `bash tests/test_console_change.sh`.
 - `start-console-session.sh`: `survey|change [flags]` (#3496) runs one
   session: one runuser call for `console-runner` around one podman
   run of the pinned image, code mounted read-only, a new 0700 session
   dir as `--out`, and the host `/dev/log` socket mounted at `/dev/log`
-  in the box (#3524; no socket: exit 1 before any call). Exit 1 on a
+  in the box (#3524; no socket: exit 1 before any call). `--credential PATH` (#4207) mounts that one file read-only at `/run/console-cred` and passes `--credential /run/console-cred`; a missing, symlink, non-regular, relative, repeated or `=` form exits 2 with no podman call. The host deletes the file. Exit 1 on a
   tag image or without root. `prune [--dry-run] --profile FILE`
   (#3549) removes `session.XXXXXX` dirs whose newest file is older
   than the profile's `retention_days` (no `retention_days`: exit 2,
@@ -138,7 +150,7 @@ Unset, the driver launches Playwright's own chromium as before.
 `modules/browsing/live_session.py` (live-view plan, phase 2, #3928):
 set `CONSOLE_RUNNER_LIVE=1` (and optionally `CONSOLE_RUNNER_CARD=N`) and
 each open, click and type writes `live.jpg` into one session folder; close()
-marks `meta.json` ended (test: `test_pw_driver_live_session.py`). Unset (or any other value) creates no folder.
+marks `meta.json` ended and deletes `live.jpg` (a picture of the customer's page; an atexit hook does the same for a run that ends without close(), #4134). Typing into a password field, or a field whose name has token, key, secret or password, takes no frame and adds that field to a mask list; the next click() frames, and every frame from then on is shot with Playwright's `mask` over those fields, so a typed value is never in live.jpg. If the masked shot raises, no frame is written and it is never retried unmasked (#4152; test: `test_pw_driver_live_session.py`). A run killed with SIGKILL skips close() and the atexit hook; the next `live_session.start()` deletes its live.jpg (see modules/browsing/README.md). The mask covers the input box only, not a page that echoes the value into other text. Unset (or any other value) creates no folder.
 
 Why off by default: this is the customer-facing session. A frame is a
 picture of the customer's console page, and a picture cannot be masked

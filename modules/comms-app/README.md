@@ -300,6 +300,10 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
+- `route_quote.py`: accepts a ROUTE quote only when it is a substring of a user turn, and picks the request lines from it (#4217). Test: `modules/comms-app/tests/test_route_quote.py`.
+- `route_tags.py`: reads every ROUTE line of a receptionist reply, so one reply can queue several cards (#4240). Test: `tests/test_comms_app_multi_route.py`.
+- `correction_rules.py`: stores rules from corrections for the receptionist prompt (#4218). Test: `modules/comms-app/tests/test_correction_rules.py`.
+- `correction-rules.md`: the rule list `correction_rules.py` reads (#4218).
 - `comment_queue.py`: a comment typed while GitHub is down is kept on disk and posted once, in order, when it is back (#1656, decision 0259). Test: `tests/test_comment_queue.py`.
 - `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960).
 - `scores_view.py`: the scores page (four cards from report.json).
@@ -315,6 +319,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `repeat_ids.py`: repeated card ids.
 - `session_restore.py`: session restore.
 - `wiki_comments.py`: comments on wiki text.
+- `relay_line.py`: one short line per case update (#4216).
 - `deck.js`: the phone page script.
 - `pin-browser-tar.sh`: pins the browser image tar.
 - `comms-app.service`: the live app unit.

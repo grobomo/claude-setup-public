@@ -79,7 +79,7 @@ go ROUTE_EFFORT=off
 check "effort file: default when off (#2796)" \
   'grep -q "\"level\": \"default\"" "$EF" && [ ! -e "$EF.tmp" ]'
 go
-check "start script runs clean-own-tmp.sh (#1986)" \
-  'grep -q "clean-own-tmp.sh" "$T/aw.log"'
+check "start script runs the shared prep (clean-own-tmp #1986, #4125)" \
+  'grep -q "run-worker-start-prep" "$T/aw.log"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

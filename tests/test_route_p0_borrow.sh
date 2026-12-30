@@ -44,7 +44,7 @@ P9='{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":[
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 # setup MIN_AGO [EXTRA_CARD_JSON]: P0 #1728 pending, claude2 first seen in p0-standby MIN_AGO min ago
 setup() {
-  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR"/{P0,PIN,p0-borrow.json}; : >"$T/log"
+  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR"/{P0,ASSIGN,p0-borrow.json}; : >"$T/log"
   unset P0_BORROW_AFTER_MIN ROUTE_P0_BORROW
   printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
   printf '{"claude2":%s,"claude3":%s}' "$(( $(date +%s) - $1 * 60 ))" "$(date +%s)" >"$STATE_DIR/p0-standby-seen.json"
@@ -76,11 +76,11 @@ chk "B6 ROUTE_P0_BORROW=off -> no borrow" '[[ $LOG != *start* ]]'
 setup 6; export P0_BORROW_AFTER_MIN=5
 r
 chk "B7 P0_BORROW_AFTER_MIN=5, 6 min -> borrow" '[[ $LOG == *"start claude2 5"* ]]'
-setup 16; mkdir -p "$STATE_DIR/PIN"; echo 7 >"$STATE_DIR/PIN/claude2"
+setup 16; mkdir -p "$STATE_DIR/ASSIGN"; echo 7 >"$STATE_DIR/ASSIGN/claude2"
 r
 chk "B8 assigned worker does not borrow another card" '[[ $LOG != *"start claude2 5"* ]]'
-setup 16; mkdir -p "$STATE_DIR/PIN"; echo 5 >"$STATE_DIR/PIN/claude3"
+setup 16; mkdir -p "$STATE_DIR/ASSIGN"; echo 5 >"$STATE_DIR/ASSIGN/claude3"
 r
 chk "B9 a card pinned for another worker is not borrowed" '[[ $LOG != *"start claude2 5"* ]]'
-rm -rf "$STATE_DIR/PIN"
+rm -rf "$STATE_DIR/ASSIGN"
 echo "passed $P failed $F"; [ "$F" = 0 ]

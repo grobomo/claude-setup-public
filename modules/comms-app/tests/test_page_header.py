@@ -108,8 +108,13 @@ try:
           "theme=False)", hdr in body and body.count("<h1") == 1)
     # #3913: the list row is home, icons, "?" as before; a theme button
     # there wrapped the row on a 390 px phone (#217, #956 in CI).
-    check("/ (list): no theme button in the header",
-          'id="theme"' not in body)
+    # #4227: so it sits once, in the #links row under the title.
+    check("/ (list): no theme button in the title row",
+          'id="theme"' not in hdr)
+    nav = body[body.find('<nav id="links">'):]
+    nav = nav[:nav.find("</nav>")]
+    check("/ (list): one theme button, in #links (#4227)",
+          body.count('id="theme"') == 1 and _srv.LIST_THEME in nav)
     i = body.find('id="modal"')
     check("case: #modal on / sits after the shared header",
           i > body.find(hdr) >= 0 and 'id="p0bar"' in hdr)
@@ -122,6 +127,9 @@ try:
     js = get("/help.js")
     check("help.js wires the theme button", 'getElementById("theme")' in js
           and 'localStorage.setItem("mode"' in js)
+    check("help.js keeps the theme button and Settings switch in step"
+          " (#4227)", 'dm.checked=d' in js
+          and 'e.target.id=="darkmode"' in js)
     css = get("/app.css")
     check("app.css has the header CSS", "#apphdr" in css)
     # #384: the list row is nowrap, but a shown P0 bar must wrap to its
@@ -130,6 +138,11 @@ try:
     pw = css.find("body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}")
     check("app.css: a shown P0 bar wraps the list header (#384)",
           nw >= 0 and pw > nw)
+    # #3978: one dark palette, from page_header.DARK_CSS
+    import page_header as _ph
+    check("app.css: dark palette is page_header.DARK_CSS, once",
+          css.count(_ph.DARK_CSS) == 1 and "@DARKVARS@" not in css
+          and _ph.DARK_CSS.startswith("body.dark{--bg:"))
 finally:
     p.terminate()
     p.wait(10)

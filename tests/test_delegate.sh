@@ -37,7 +37,8 @@ for bad in dl-0123abc dl-0123abcg x dl-0123abcdef; do
   t "done $bad rc 2 ($rc)" [ "$rc" = 2 ]
 done
 t "bad done writes no row" [ "$(wc -l <"$STATE_DIR/delegate.jsonl")" = "$n" ]
-tools/delegate "do the user job" --priority user >"$D/o"; rc=$?
+echo '{"at":"T1","q":"please do the user job today"}' >"$STATE_DIR/receptionist-chats.jsonl"
+tools/delegate 'do "please do the user job today"' --priority user >"$D/o"; rc=$?
 t "priority user rc 0 ($rc)" [ "$rc" = 0 ]
 t "priority user row" grep -qF '"priority": "user"' "$STATE_DIR/delegate.jsonl"
 n=$(wc -l <"$STATE_DIR/delegate.jsonl")

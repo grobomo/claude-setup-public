@@ -1,9 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # tools/worker-alarm ASSIGN-IDLE (#3521): a worker assigned to an open card
 # with nothing to start for ALARM_ASSIGN_IDLE_MIN (10) min.
 # S=path overrides the tool (mutations).
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/worker-alarm"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

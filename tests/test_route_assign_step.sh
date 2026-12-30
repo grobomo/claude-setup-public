@@ -1,18 +1,18 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline tests for #3580 (plan 3498 Part C): a worker assigned to N whose
 # tick rows said "assigned" for ASSIGN_STEP_AFTER_MIN gets one assign-step run on
 # N, also during a P0; a run that ended with no PR and no ASSIGN-STEP line
 # holds the next one for ASSIGN_STEP_RETRY_MIN. Plus the route-start prompt.
 # S=path overrides the router, RS= route-start (mutations).
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 RS=${RS:-"$D/tools/route-start"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: ${OUT: -1500}"; F=$((F+1)); fi; }
-mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/PIN" "$T/out"
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/ASSIGN" "$T/out"
 sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
 sh_ cards 'cat "$RT/cards.json"'
 sh_ prs 'if [ "$1" = --open ]; then echo "[]"; exit; fi
@@ -25,7 +25,13 @@ sh_ stop 'echo "stop $*" >>"$RT/log"; rm -rf "$RT/proc/$3"'
 for c in act secretary unblock; do sh_ $c 'echo "act $*" >>"$RT/log"'; done
 sh_ review 'echo "verdict: changes"'
 sh_ save 'echo saved'
+# #4168: fake gh pr view N: $RT/view/N = last commit time, "new" or "old"
+sh_ prview 'n=$1; v=$(cat "$RT/view/$n" 2>/dev/null)
+[ "$v" = new ] && d=$(date -u -d "+1 hour" +%Y-%m-%dT%H:%M:%SZ) || d=2020-01-01T00:00:00Z
+echo "{\"url\":\"u\",\"state\":\"OPEN\",\"mergedAt\":null,\"commits\":[{\"committedDate\":\"$d\",\"parents\":[1],\"messageHeadline\":\"x\"}]}"'
 chmod +x "$T"/bin/*
+printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' >"$T/board.env"; mkdir -p "$T/view"
+export BOARD_CONFIG=$T/board.env ROUTE_PRVIEW_CMD=$T/bin/prview
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
@@ -43,7 +49,7 @@ printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
 export ASSIGN_STEP_AFTER_MIN=10 ASSIGN_STEP_RETRY_MIN=60
 TK=$STATE_DIR/router-worker-ticks.jsonl
-echo 20 >"$STATE_DIR/PIN/claude2"
+echo 20 >"$STATE_DIR/ASSIGN/claude2"
 
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 reset() { rm -rf "$T/routes.db" "$T/proc"/* "$T/out"/* "$STATE_DIR/P0"; : >"$T/log"; }
@@ -82,7 +88,7 @@ reset; p0; ticks 11; r
 chk "P1 P0 active: assign-step starts (p0_held lets it through)" '[[ $LOG == *"start claude2 --assign-step 20"* ]]'
 r
 chk "P2 P0 pass keeps the assign-step run" '[[ $LOG != *"stop claude2 assign-step-20"* ]] && [ "$(db "SELECT state FROM assign_steps")" = "('"'"'running'"'"',)" ]'
-rm -f "$STATE_DIR/PIN/claude2"; r; echo 20 >"$STATE_DIR/PIN/claude2"
+rm -f "$STATE_DIR/ASSIGN/claude2"; r; echo 20 >"$STATE_DIR/ASSIGN/claude2"
 chk "P3 unassigned during the P0: the P0 pass stops it" '[[ $LOG == *"stop claude2 assign-step-20"* ]]'
 
 # Loop guard: the run ends with no PR and no line -> stuck, 60 min wait
@@ -98,8 +104,17 @@ reset; ticks 11; r; rm -rf "$T/proc"/*
 echo "ASSIGN-STEP: all steps wait on the user or a review" >"$T/out/assign-step-20.out"; r
 chk "R4 the line: waiting" '[ "$(db "SELECT state FROM assign_steps")" = "('"'"'waiting'"'"',)" ]'
 reset; ticks 11; r; rm -rf "$T/proc"/*
-printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; r; rm -f "$T/prs/20"
-chk "R5 a PR: done, and a new assign-step may start" '[ "$(db "SELECT state FROM assign_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
+printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; echo new >"$T/view/9"; r; rm -f "$T/prs/20"
+chk "R5 a PR pushed during the run: done, and a new assign-step may start" '[ "$(db "SELECT state FROM assign_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
+# #4168: an open PR whose head predates the run is not new work
+reset; ticks 11; r; rm -rf "$T/proc"/*
+printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; echo old >"$T/view/9"; r; rm -f "$T/prs/20"
+chk "R5b old open PR, no push in the run: stuck, not done" '[ "$(db "SELECT state FROM assign_steps WHERE id=1")" = "('"'"'stuck'"'"',)" ]'
+# #4141: a 'stopped' row (router stop) does not hold the next try
+reset; ticks 11; r; rm -rf "$T/proc"/*; : >"$T/log"
+python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE assign_steps SET state=\"stopped\", ended=?",(int(sys.argv[2]),));c.commit()' "$T/routes.db" "$(date +%s)"
+ticks 11; r
+chk "R6 after a stopped row: a new assign-step starts" '[ "$(grep -c -- "--assign-step" "$T/log")" = 1 ]'
 
 # #3639: the assigned worker on a remote host (roster). Fake ssh =
 # worker-ctl with its state in remote.json; rstart = route-start
@@ -126,14 +141,14 @@ elif t[0] == "result":
                       "rc": 0, "out": r.get("out", ""), "err_tail": ""}))
 EOF
 sh_ rstart 'echo "start $* only=$ROUTE_PROMPT_ONLY" >>"$RT/log"
-echo "PIN PROMPT $*"'
+echo "ASSIGN PROMPT $*"'
 chmod +x "$T/bin/fakessh" "$T/bin/rstart"
 rr() { OUT=$(ROUTE_START_CMD=$T/bin/rstart ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster \
   ROUTE_SSH=$T/bin/fakessh ROUTE_SSH_TIMEOUT=5 python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 printf 'vps2 claude2 1\n' >"$T/roster"
 echo "[$C20]" >"$T/cards.json"
 reset; rm -f "$T/remote.json" "$T/ssh.log"; ticks 11; rr
-chk "M1 remote assigned 11 min: one start on its host with --assign-step 20" '[ "$(grep -c "start claude2 --assign-step 20 only=1" "$T/log")" = 1 ] && [ "$(grep -Ec "@vps2 start claude2 20( |$)" "$T/ssh.log")" = 1 ] && grep -q "PIN PROMPT claude2 --assign-step 20" "$T/rprompt"'
+chk "M1 remote assigned 11 min: one start on its host with --assign-step 20" '[ "$(grep -c "start claude2 --assign-step 20 only=1" "$T/log")" = 1 ] && [ "$(grep -Ec "@vps2 start claude2 20( |$)" "$T/ssh.log")" = 1 ] && grep -q "ASSIGN PROMPT claude2 --assign-step 20" "$T/rprompt"'
 chk "M2 the row has the remote pid" '[ "$(db "SELECT state, pid FROM assign_steps")" = "('"'"'running'"'"', 5020)" ]'
 rr
 chk "M3 next tick: running on vps2, no second start" '[ "$(grep -c "start claude2 20" "$T/ssh.log")" = 1 ] && [[ $OUT == *"assign-step #20 claude2: running on vps2"* ]]'
@@ -151,7 +166,7 @@ cat >"$T/bin/gh" <<G
 case "\$1 \$2" in
   "api user") echo owner ;;
   "issue view") echo '{"state":"OPEN","title":"t","body":"b","comments":[]}' ;;
-  "issue list") echo '[{"number":30,"title":"pin sub"}]' ;;
+  "issue list") echo '[{"number":30,"title":"assign sub"}]' ;;
   "pr list") echo '[{"number":5,"title":"#30 x","headRefName":"claude2/30-x"},{"number":6,"title":"#20 y (part of #20)","headRefName":"claude2/20-y"}]' ;;
   "pr diff") [ "\$3" = 5 ] && echo tools/a-file; [ "\$3" = 6 ] && echo tools/b-file; true ;;
   *) exit 1 ;;
@@ -164,7 +179,7 @@ OUT=$(env -u ROUTE_PROC GH="$T/bin/gh" BOARD_CONFIG="$T/board.env" BOARD_CMD="" 
   ROUTE_OWNER=owner python3 -I "$RS" claude2 --assign-step 20 2>&1); rc=$?
 PF=$T/out/assign-step-20.prompt
 chk "S1 route-start --assign-step launches key assign-step-20" '[ $rc = 0 ] && grep -q route-assign-step-20 "$T/launch.log"'
-chk "S2 prompt lists the assign-of-N PR files" 'grep -q "#30 pin sub -- tools/a-file" "$PF" && grep -q "PR 6 .* -- tools/b-file" "$PF"'
+chk "S2 prompt lists the assign-of-N PR files" 'grep -q "#30 assign sub -- tools/a-file" "$PF" && grep -q "PR 6 .* -- tools/b-file" "$PF"'
 chk "S3 prompt names the end line" 'grep -q "ASSIGN-STEP: all steps wait on the user or a review" "$PF"'
 
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -1,1 +1,4 @@
-[]
+[
+  {"kind": "deploy-fleet", "tags": "remote_workers", "apply": true, "card": 4102},
+  {"kind": "deploy-fleet", "tags": "remote_workers", "apply": true, "card": 4126}
+]

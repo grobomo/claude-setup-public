@@ -20,6 +20,11 @@ need "point: secret test" '\| secret test '
 need "step 3 file mounted read-only" 'step 3.*mounted read-only'
 need "Choice with reason" '^## Choice$'
 need "choice gives a reason" 'reasons?:'
+need "Progress part" '^## Progress$'
+for ph in 1 2 3 4 5; do need "Progress phase $ph" "^- Phase $ph,? "; done
+need "Progress names the chain tests" "end-to-end survey chain test.*signed change after a signed survey"
+need "Progress phase 3 names its merged test" "^- Phase 3,.*test_console_sign_in_secret\\.sh"
+if grep -qE "^- Phase 3,.*(open, PR|: open)" "$p"; then echo "FAIL Progress phase 3 still says open"; rc=1; fi
 need "Phases part" '^## Phases$'
 need "phase has code change" 'sign-in step in the runner'
 need "phase has tests" 'Tests?:'

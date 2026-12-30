@@ -1,28 +1,65 @@
 #!/bin/bash
 # assign-worker: assign one worker to one card on the user's word (#3384).
 # Usage: tools/assign-worker WORKER CARD | tools/assign-worker --clear WORKER
+#        tools/assign-worker --clear --drop
 # Writes STATE_DIR/ASSIGN/WORKER (the card number). The router then gives
 # WORKER only CARD or a card labelled assign-of-CARD, and no other worker
 # starts them. One line in STATE_DIR/claude-work.log per call.
+# RCA 0057 option A: a new assignment over a different card saves the old
+# card in STATE_DIR/ASSIGN-SAVED/WORKER (the router never reads it); --clear
+# puts it back ("WORKER: restored, assigned to #N"); --clear --drop removes
+# every assignment and every saved one. Each log line names the old and the
+# new card.
 set -euo pipefail
 S=${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup}
-use() { echo "usage: $0 WORKER CARD | $0 --clear WORKER" >&2; exit 2; }
+use() { echo "usage: $0 WORKER CARD | $0 --clear WORKER | $0 --clear --drop" >&2; exit 2; }
 log() { mkdir -p "$S"; echo "$(date '+%F %T') $*" >>"$S/claude-work.log"; }
 [ $# -eq 2 ] || use
+if [ "$1" = --clear ] && [ "$2" = --drop ]; then
+  rm -f "$S/ASSIGN/"* "$S/ASSIGN-SAVED/"* "$S/PIN/"* "$S/PIN-SAVED/"* 2>/dev/null || true  # retired-ok: old dirs too
+  log "assign-worker: all assignments dropped"
+  echo "all assignments dropped"; exit 0
+fi
+# cur DIR OLDDIR WORKER: the card in DIR, else in the retired OLDDIR
+cur() { cat "$S/$1/$3" 2>/dev/null || cat "$S/$2/$3" 2>/dev/null || true; }
 if [ "$1" = --clear ]; then
   w=$2; [[ $w =~ ^[a-z0-9_-]+$ ]] || use
+  old=$(cur ASSIGN PIN "$w"); sv=$(cur ASSIGN-SAVED PIN-SAVED "$w")  # retired-ok: old dirs too
+  rm -f "$S/ASSIGN-SAVED/$w" "$S/PIN-SAVED/$w"  # retired-ok: old dir too
+  if [[ $sv =~ ^[0-9]+$ ]]; then
+    mkdir -p "$S/ASSIGN"
+    echo "$sv" >"$S/ASSIGN/.$w.tmp" && mv -f "$S/ASSIGN/.$w.tmp" "$S/ASSIGN/$w"
+    rm -f "$S/PIN/$w"  # retired-ok: the old dir must not keep a second answer
+    log "assign-worker: $w #${old:-none} cleared, restored #$sv"
+    echo "$w: restored, assigned to #$sv"; exit 0
+  fi
   rm -f "$S/ASSIGN/$w" "$S/ASSIGN-UNTIL/$w" "$S/PIN/$w" "$S/PIN-UNTIL/$w"  # retired-ok: old dirs too
-  log "assign-worker: $w unassigned"
+  log "assign-worker: $w unassigned (was #${old:-none}, new none)"
   echo "$w: unassigned"; exit 0
 fi
 w=$1 n=${2#\#}
 [[ $w =~ ^[a-z0-9_-]+$ && $n =~ ^[0-9]+$ ]] || use
+# #4163: a card with the manager label is the manager's: never assign it.
+# Fails open when the labels cannot be read (no gh, no REPO).
+R0=${REPO:-}
+[ -n "$R0" ] || R0=$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1) || true
+if [ -n "${ASSIGN_LABELS_CMD:-}" ] || [ -n "$R0" ]; then
+  L=$(${ASSIGN_LABELS_CMD:-gh issue view} "$n" -R "${R0:-x}" --json labels -q '.labels[].name' 2>/dev/null || true)
+  if printf '%s\n' "$L" | grep -qx manager; then
+    echo "assign-worker: #$n has the manager label; a manager card is not assigned to a worker" >&2
+    log "assign-worker: refused $w #$n (manager label)"; exit 1
+  fi
+fi
 mkdir -p "$S/ASSIGN"
+old=$(cur ASSIGN PIN "$w")  # retired-ok: old dir too
+if [[ $old =~ ^[0-9]+$ && $old != "$n" ]]; then  # keep what this assignment replaces
+  mkdir -p "$S/ASSIGN-SAVED"; echo "$old" >"$S/ASSIGN-SAVED/$w"
+fi
 echo "$n" >"$S/ASSIGN/.$w.tmp" && mv -f "$S/ASSIGN/.$w.tmp" "$S/ASSIGN/$w"
 rm -f "$S/PIN/$w"  # retired-ok: the old dir must not keep a second answer
-log "assign-worker: $w assigned to #$n"
+log "assign-worker: $w assigned to #$n (was #${old:-none}, new #$n)"
 # #3439: the planner's assign-of-N cards need the label (board add wants it to exist)
-R=${REPO:-$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1)}
+R=${REPO:-$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1 || true)}
 if [ -n "${ASSIGN_LABEL_CMD:-}" ] || [ -n "$R" ]; then
   ${ASSIGN_LABEL_CMD:-gh label create} "assign-of-$n" -R "${R:-x}" --force \
     -d "card for the worker assigned to #$n" >/dev/null 2>&1 \

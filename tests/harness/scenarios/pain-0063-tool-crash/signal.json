@@ -1,0 +1,8 @@
+{
+ "source": "rca.0063",
+ "kind": "tool_crash",
+ "severity": 2,
+ "subject": "maintenance runner",
+ "text": "maintenance runner used the wrong account; security updates did not run",
+ "evidence": "wiki/rca 0063: maintenance runner used the wrong account; security updates did not run"
+}

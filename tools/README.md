@@ -100,7 +100,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deadline`: add, finish and list manager deadlines; tick sends alerts
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
-- `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346)
+- `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
 - `draft-shadow-reply`: one draft reply for the replies shadow
@@ -158,6 +158,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
+- `list-customer-stuck-points`: print one JSON row per "Stuck at step N." comment on a customer setup issue (redacts IPs and key lines; #3772)
 - `list-lessons`: print the index of wiki/lessons
 - `list-status-block-cards`: print the card numbers that have a fresh status block (source for the state-mismatch pain producer, #3139).
 - `list-wiki-review-pages.py`: pick the pages for the nightly wiki review
@@ -173,6 +174,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `mark-hub-late-read`: mark deadline-late hub messages read
 - `measure-batch-ratio`: the merge batch train's landed/built ratio as JSON
 - `measure-cards-with-pr`: cards moved to Now per hour and the share that opened a PR
+- `measure-cpu-load`: where the CPU goes over a window: cgroup CPU, new procs by name, PSI, sys% (#4185)
 - `measure-ci-per-merge`: CI minutes per merge
 - `measure-manager-actions`: how many manager actions happened in the worker path
 - `measure-merge-wait`: how long approved PRs wait to merge
@@ -199,6 +201,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `post-daily-briefing`: build the daily briefing and post it once a day
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
+- `prune-unpinned-images`: remove podman images no module or tool names; dry run unless --apply (#4151)
 - `push-and-open-pr`: detached git push, then open the PR unless one exists; `--wait STATUSFILE` reads the result (#3773)
 - `print-hub-tasks`: print the hub GET /tasks body (source for the state-mismatch pain producer, #3139).
 - `promote-release`: move prod to a release tag
@@ -262,6 +265,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-release-audit`: the release audit list as one command
 - `run-runner-tests`: run each runner test file in its own process
 - `run-worker-exam`: run one worker exam item
+- `run-worker-start-prep`: the shared run-start housekeeping (heal, units, tmp, gzip) for local and remote worker runs
 - `save-worker-wip`: push a worker run's work before it is killed
 - `save-worker-wip-run`: the part of save-worker-wip that runs as the worker
 - `scan-allowlist.txt`: reviewed false positives for the private-data scan

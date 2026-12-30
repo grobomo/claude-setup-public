@@ -2,7 +2,9 @@
 
 start(agent, card) makes a folder SESSIONS/<id>/ with meta.json.
 write_frame(jpeg) swaps live.jpg in atomically. end() marks the
-session ended (also at interpreter exit). Stdlib only.
+session ended (also at interpreter exit). meta.json holds the owner
+pid; start() deletes live.jpg of a killed run's folder (#4152).
+Stdlib only.
 """
 import atexit
 import json
@@ -63,15 +65,48 @@ class Session:
         self._save_meta()
 
 
+def _pid_gone(pid):
+    """True only when the process is certainly gone (ESRCH)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+def _sweep(root):
+    """Delete live.jpg of sessions whose owner was killed (#4152): meta
+    says not ended and its pid is gone. Never raises."""
+    try:
+        names = os.listdir(root)
+    except Exception:
+        return
+    for n in names:
+        try:
+            d = os.path.join(root, n)
+            with open(os.path.join(d, "meta.json")) as f:
+                m = json.load(f)
+            if m.get("ended") is False and _pid_gone(m.get("pid")):
+                os.unlink(os.path.join(d, "live.jpg"))
+        except Exception:
+            pass
+
+
 def start(agent, card):
     root = state_dir()
     os.makedirs(root, mode=0o755, exist_ok=True)
+    _sweep(root)
     sid = "%s-%s-%d-%s" % (_slug(agent), _slug(card),
                            int(time.time()), uuid.uuid4().hex[:6])
     folder = os.path.join(root, sid)
     os.mkdir(folder, 0o755)
     s = Session(folder, {"agent": str(agent), "card": str(card),
-                         "start_time": time.time(), "ended": False})
+                         "start_time": time.time(), "ended": False,
+                         "pid": os.getpid()})
     s._save_meta()
     atexit.register(s.end)
     return s

@@ -80,10 +80,12 @@ start-console-session.sh survey \
   --accepted '<consent line>' \
   --server-id <ID> --ip <IP> \
   --hostname <HOST> --base <URL> \
-  --render-consent <path>
+  --render-consent <path> \
+  --credential <tmpfs-dir>/cred \
+  --sign-in-user <login>
 ```
 
-Needs the user and manager: root (one runuser call, one podman run). The survey only reads: no click, no typing.
+Needs the user and manager: root (one runuser call, one podman run). The survey only reads: the one typing it does is the sign-in with the step 3 file (#4143), then it waits for the customer's MFA approval; no MFA approval in time: exit 1.
 Check: exit 0; the last line of `actions.jsonl` in the printed session dir is `session closed` (the line before it is `survey done`). Exit 2 with `session still open` on stderr means the console kept the old session: do not go on. Exit 2 means a wrong consent line: nothing was written.
 Undo: remove the session dir (`rm -r` as root); a survey changed nothing at the provider.
 
@@ -128,7 +130,9 @@ start-console-session.sh change \
   --pubkey-file <key.pub> \
   --survey <session> \
   --survey-ok '<survey ok line>' \
-  --approved '<change line>'
+  --approved '<change line>' \
+  --credential <tmpfs-dir>/cred \
+  --sign-in-user <login>
 ```
 
 Needs the user and manager: root, and the live credential from step 3 is in use.

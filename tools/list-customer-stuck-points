@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""list-customer-stuck-points: one JSON row per 'Stuck at step N.' comment (#3772, pin of #1199).
+
+Usage: list-customer-stuck-points OWNER/REPO#N [--card CARD]
+Reads the comments of that one issue through gh (env GH_CMD, default gh) and
+prints one JSON line per stuck comment, in comment order:
+  {"key": "SP-COMMENTID", "kind": "stuck-point", "fact": "step N: WORDS",
+   "source": "OWNER/REPO#N", "card": CARD}
+A comment is a stuck comment when its first line starts with 'Stuck at step'.
+Without a step number ('Stuck at step N.' with N digits) it gets one skip line
+on stderr and no row. Other comments are ignored. An IPv4 address in WORDS and
+every line with 'PRIVATE KEY' print as [redacted]. The issue ref comes only from
+argument 1. Exit 0 (also with no stuck comment), 1 if gh fails, 2 on bad usage.
+"""
+import json, os, re, shlex, subprocess, sys
+
+IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+STEP = re.compile(r"Stuck at step (\d+)\.")
+
+
+def words_of(lines):
+    """WORDS: the lines after 'I saw this message, in my words:' (else all lines after the first)."""
+    for i, ln in enumerate(lines):
+        if ln.strip().lower().startswith("i saw this message"):
+            lines = lines[i + 1:]
+            break
+    else:
+        lines = lines[1:]
+    out = []
+    for ln in lines:
+        ln = "[redacted]" if "PRIVATE KEY" in ln else IPV4.sub("[redacted]", ln)
+        if ln.strip():
+            out.append(ln.strip())
+    return " ".join(out)
+
+
+def rows(comments, ref, card):
+    for c in comments:
+        lines = (c.get("body") or "").replace("\r", "").split("\n")
+        first = lines[0].strip()
+        if not first.startswith("Stuck at step"):
+            continue
+        m = STEP.match(first)
+        if not m:
+            print("list-customer-stuck-points: skip comment %s: no step number" % c.get("id"), file=sys.stderr)
+            continue
+        yield {"key": "SP-%s" % c.get("id"), "kind": "stuck-point",
+               "fact": "step %s: %s" % (m.group(1), words_of(lines)),
+               "source": ref, "card": card}
+
+
+def main(argv):
+    card, args = None, []
+    it = iter(argv)
+    for a in it:
+        if a == "--card":
+            card = next(it, None)
+        else:
+            args.append(a)
+    m = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", args[0]) if len(args) == 1 else None
+    if not m or (card is not None and not card.isdigit()):
+        print("usage: list-customer-stuck-points OWNER/REPO#N [--card CARD]", file=sys.stderr)
+        return 2
+    cmd = shlex.split(os.environ.get("GH_CMD") or "gh") + [
+        "api", "--paginate", "repos/%s/issues/%s/comments" % (m.group(1), m.group(2))]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip()[:200])
+        comments = json.loads(r.stdout)
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
+        print("list-customer-stuck-points: gh failed: %s" % e, file=sys.stderr)
+        return 1
+    for row in rows(comments, args[0], int(card) if card else None):
+        print(json.dumps(row))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

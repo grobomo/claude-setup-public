@@ -21,7 +21,7 @@ usage: worker-launch start CARD [EFFORT]  (prompt on stdin)
 start: takes the per-worker lock (flock on routes/.lock, held by the
 run leader for the whole run, so one run per worker; a second start
 exits 3 "busy"), forks a session leader (setsid) that runs
-  bash -lc 'cd ~/claude-setup-public && exec choom -n 600 -- timeout -k 10 3600 claude -p --output-format json'
+  bash -lc 'export CLAUDE_WORKER_RUN=1; cd ~/claude-setup-public && exec choom -n 600 -- timeout -k 10 3600 claude -p --output-format json'
 (#814: choom = util-linux, oom_score_adj 600 so the kernel kills a worker
 before the manager; ROUTE_OOM_ADJ=0 or empty = off, bad value = off plus
 a line in CARD.err, no choom = start without it plus a line in CARD.err.
@@ -53,7 +53,9 @@ ERR_LINES = 50
 STATUS_CAP = 16 * 1024
 STOP_WAIT = 10
 RUN = "timeout -k 10 3600 claude -p --output-format json"
-HEAD = "cd ~/claude-setup-public && "
+# #4125: CLAUDE_WORKER_RUN=1 is the positive worker marker the repo SessionStart
+# hook (tools/run-worker-start-prep --hook) needs; claude -p helpers do not have it
+HEAD = "export CLAUDE_WORKER_RUN=1; cd ~/claude-setup-public && "
 
 
 def oom_adj():
@@ -450,6 +452,8 @@ def host_stats():
         pass
     try:
         d = os.statvfs("/")
+        if d.f_files:  # #4126: inodes can run out while bytes are free
+            h["inodes"] = round(100 * (d.f_files - d.f_ffree) / d.f_files)
         used = d.f_blocks - d.f_bfree
         h["disk"] = round(100 * used / (used + d.f_bavail))
     except (OSError, ZeroDivisionError):

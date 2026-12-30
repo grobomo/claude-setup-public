@@ -1,7 +1,7 @@
 # Customer quickstart: set up Claude on your own server (#1203)
 <!-- Index: Customer quickstart (#1203) || set up Claude on your own server, step by step -->
 
-Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them: write a comment on your setup issue page (the link we sent you). The comment is the words `I accept terms ` followed by the version written in the "Version:" line at the top of that page. Example: if that line says `Version: v1`, the comment is `I accept terms v1`. This is typed on the GitHub page, not in the terminal app.
+Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them: write a comment on your setup issue page (the link we sent you). The first post of that issue has the lines `To accept, write one comment:` and, under them, the line to post, for example `I accept terms v1`. Copy that line and post it unchanged as one comment. This is typed on the GitHub page, not in the terminal app.
 
 The Claude in this guide is your own: it runs on your server under your account. Your server never joins our fleet: no inventory entry, no admin key, no log forwarding to us. Only if you ask in writing.
 
@@ -205,6 +205,10 @@ W=ac6c70baf1c1ff151f62
 ```
 <!-- ci-skip: saves a value, nothing to run -->
 ```
+P="V=$V$W B=$B"
+```
+<!-- ci-skip: saves a value, nothing to run -->
+```
 G=$A/$B/$V$W
 ```
 <!-- ci-skip: saves a value, nothing to run -->
@@ -222,7 +226,7 @@ less ~/set-up-new-vps.md
 Read it if you like, then type `q` to leave it.
 <!-- ci-skip: needs a Claude account and a real VPS -->
 ```
-claude "follow ~/set-up-new-vps.md"
+claude "follow ~/set-up-new-vps.md $P"
 ```
 Does: fetches the guide from a pinned version, lets you read it, then your Claude follows it: [set-up-new-vps](set-up-new-vps.md). Claude first shows what it would change; say Yes to go on to the real changes.
 You should see: the first time, Claude asks how to sign in: choose the option that says Claude account (your paid plan). Ignore the API key option. Then it shows a sign-in link. Do these in order: long-press the link and tap Open; sign in to your Claude account in the browser; tap Copy next to the code; switch back to the terminal app (it stays open in the background); long-press the black screen, tap Paste, tap Enter. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. If unsure, choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
@@ -277,6 +281,7 @@ ssh-keygen -R ${S#*@}
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
 Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
+Stays: step 10 (harden the server) is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
 Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
 

@@ -124,8 +124,32 @@ STAT_SUM = re.compile(r"\b(\d+) files? changed")
 CLAIM = re.compile(r"\bpass(?:ed)?\b[ \t:=]{0,3}(\d+)\b|\b(\d+)[ \t]+(?:pass(?:ed)?|checks?)\b", re.I)
 
 
+HOWTO_HEAD = re.compile(r"\s{0,3}#{1,6}\s+how to test\b", re.I)
+
+
+def howto_start(lines):
+    """#4139: index of the '## How to test' heading, or None."""
+    return next((k for k, x in enumerate(lines) if HOWTO_HEAD.match(x)), None)
+
+
+def howto_fence(body):
+    """#4139: True if a code fence sits in How to test (phone steps, no code)."""
+    lines = body.split("\n")
+    at = howto_start(lines)
+    if at is None:
+        return False
+    for x in lines[at + 1:]:
+        if re.match(r"\s{0,3}#{1,6}\s", x):
+            break
+        if x.lstrip().startswith("```"):
+            return True
+    return False
+
+
 def stat_problem(body, files):
     """#886: '' if the body has no stat or lists every file."""
+    if howto_fence(body):
+        return "code fence in How to test (a stray stat block?): run --fix-stat, or remove it"
     rows = [r.removeprefix(".../") for r in STAT_ROW.findall(body)]
     # #1107: git shows a rename as "a/{old => new}/b"; keep the new path
     rows = [re.sub(r"\{[^{}]*? => ([^{}]*)\}", r"\1", r).replace("//", "/") for r in rows]
@@ -162,14 +186,25 @@ def fix_stat(body, stat):
     if runs:
         a, b = next((r for r in runs if any(STAT_SUM.search(x) for x in lines[r[0]:r[1]])), runs[0])
         return "\n".join(lines[:a] + new + lines[b:])
-    lone = next((k for k, x in enumerate(lines) if x.strip() in ("STAT", "(stat)", "git diff --stat")), None)
+    # #4139: any case ("stat", "Stat"), fenced or not
+    lone = next((k for k, x in enumerate(lines)
+                 if x.strip().lower() in ("stat", "(stat)", "git diff --stat")), None)
+    at = howto_start(lines)
+    if lone is not None and at is not None and lone > at:
+        # a placeholder inside How to test: drop it and its fence, then add the block above
+        a, b = lone, lone + 1
+        if a > 0 and b < len(lines) and lines[a - 1].lstrip().startswith("```") \
+                and lines[b].lstrip().startswith("```"):
+            a, b = a - 1, b + 1
+        lines = lines[:a] + lines[b:]
+        lone = None
     if lone is not None:  # #3178, #3205: the first placeholder line marks the place
         # inside a fence = an odd number of fence lines above it
         fenced = sum(x.lstrip().startswith("```") for x in lines[:lone]) % 2 == 1
         mid = new if fenced else ["```"] + new + ["```"]  # no double fence
         return "\n".join(lines[:lone] + mid + lines[lone + 1:])
     block = ["## git diff --stat", "", "```"] + new + ["```", ""]
-    at = next((k for k, x in enumerate(lines) if re.match(r"\s{0,3}#{1,6}\s+how to test\b", x, re.I)), None)
+    at = howto_start(lines)
     if at is None:
         return body.rstrip("\n") + "\n\n" + "\n".join(block)
     return "\n".join(lines[:at] + block + lines[at:])

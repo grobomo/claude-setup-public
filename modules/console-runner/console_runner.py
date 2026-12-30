@@ -113,9 +113,25 @@ class Credential:
         self.path, self.now = path, now
         self.deadline = now() + ttl
 
-    def expire_if_due(self):
-        if self.now() >= self.deadline and os.path.exists(self.path):
+    def remove(self):
+        """Delete the file. A read-only mount (#4207) or a missing file
+        is no error: the host deletes the file then."""
+        try:
             os.remove(self.path)
+        except OSError:
+            pass
+
+    def expire_if_due(self):
+        """True once the time box is over. Past the deadline it tries to
+        delete the file, but the box mounts it read-only (#4207): the
+        remove may raise OSError, and the answer is still True; the host
+        deletes the file."""
+        if self.now() >= self.deadline:
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+            return True
         return not os.path.exists(self.path)
 
 
@@ -131,6 +147,8 @@ class Runner:
     def stop(self, reason="stopped by user"):
         self.reason = self.reason or reason
         self.stopped.set()
+        if self.cred:  # phase 4 of console-session-sign-in: gone at stop
+            self.cred.remove()
 
     def install_signal_stop(self):
         """SIGTERM or SIGINT ends the session cleanly (#3749): the
@@ -162,8 +180,7 @@ class Runner:
         if self.stopped.is_set():
             raise Stop(self.reason)
         if self.cred:
-            self.cred.expire_if_due()
-            if not os.path.exists(self.cred.path):
+            if self.cred.expire_if_due():
                 self._fail("time box over")
         url = self.driver.url
         if not any(a.fullmatch(url) for a in self.allow):

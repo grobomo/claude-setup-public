@@ -15,6 +15,9 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   "conflict, no route" and one secretary alert per PR head asks the
   manager to label the card worker-ok or close the PR. Heartbeat
   missing or unreadable -> assume routed (no false alarm).
+  #4117 (RCA 0043): approved at the head and rebases used up -> no
+  rebase run comes; the log says "has a conflict, waits on the
+  manager" (worker-alarm raises STUCK APPROVED after 60 min).
 - a check still running -> wait (log only)
 - sent back (#791): route-prs WORKER CARD says "changes" for this PR
   (a manager changes comment newer than the head commit) -> not
@@ -1163,6 +1166,32 @@ class Sweep:
         except sqlite3.Error:
             return False
 
+    def rebases_used(self, pr, n, head):
+        """#4117 (RCA 0043 fix A): approved at this head (pr-N-HEAD12.ok)
+        and the router's conflict rebases used up (rebases.n >= 3, +3 for
+        a P0 PR as in route-cards-to-workers fix()). Then no run comes:
+        the router's #1584 branch waits on the OK. Read-only."""
+        if not head or not os.path.exists(
+                os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+            return False
+        path = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
+        if not os.path.exists(path):
+            return False
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            try:
+                row = c.execute("SELECT n FROM rebases WHERE pr LIKE ?",
+                                (f"%/pull/{n}",)).fetchone()
+            finally:
+                c.close()
+        except sqlite3.Error:
+            return False
+        try:
+            p0 = is_p0_pr(pr, self.p0_cards())
+        except Exception:  # noqa: BLE001 -- unknown P0: the larger budget
+            p0 = True
+        return bool(row) and int(row[0] or 0) >= 3 + (3 if p0 else 0)
+
     def routed(self, card):
         """#698: True if the router tracks this card (heartbeat "routes").
         Unknown (no heartbeat, bad JSON) counts as routed."""
@@ -1637,6 +1666,9 @@ class Sweep:
             if self.capped(n):
                 log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, no more runs unless a new changes review;"
                     " the manager has a secretary item (#547)")
+            elif self.rebases_used(pr, n, head):
+                log(f"{who}: has a conflict, waits on the manager (approved, rebases"
+                    " used up; RCA 0043, #4117)")
             elif not self.routed(card):
                 self.alert_no_route(who, n, card, head)
             else:

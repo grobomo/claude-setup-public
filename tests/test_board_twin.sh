@@ -12,7 +12,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export GH_LIMIT_DIR=$T/gl GH=$T/gh BOARD_CONFIG=$T/board.env
 export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
 export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd REFLECT_ENV=$T/none.env LINK_REPO=
-export CALLS=$T/calls EXTRA=$T/extra.json
+export CALLS=$T/calls EXTRA=$T/extra.json SEARCH=$T/search.json
 mkdir -p "$T/sd"; : > "$T/snap"
 printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
 pass=0; fail=0
@@ -24,7 +24,11 @@ import json, os, sys
 a = sys.argv[1:]
 extra = json.load(open(os.environ["EXTRA"])) if os.path.exists(os.environ["EXTRA"]) else []
 open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
-if a[:2] == ["issue", "list"]:
+if a[:2] == ["issue", "list"] and "--search" in a:
+    # #4109: the exact title search; SEARCH rows only show up here
+    s = os.environ.get("SEARCH", "")
+    print(open(s).read() if s and os.path.exists(s) else "[]")
+elif a[:2] == ["issue", "list"]:
     print(json.dumps([
       {"number": 1591, "title": "approve-pr: tier P exit 4 on a clean PR",
        "body": "Bug in tools/approve-pr: tier P gives exit 4."},
@@ -142,4 +146,20 @@ sys.exit(0 if all(r) else 1)
 PY
 out=$(python3 -I "$T/unit.py" "$ROOT/tools/board" 2>&1); rc=$?
 check "25 step key skipped in area; real twins match" '[ $rc = 0 ]'
+# #4109: exact title + body twin, found by search (outside any window)
+cat > "$SEARCH" <<'J'
+[{"number": 6001, "title": "Zeta: wholly odd wording", "body": "[L3 claude2] Plain  words,\n no path."},
+ {"number": 6002, "title": "Zeta: wholly odd wording extra", "body": "[L4] Plain words, no path."}]
+J
+add "Zeta: wholly odd wording" "Plain words, no path."
+check "26 same title + body: exit 3, names #6001" '[ $rc = 3 ] && echo "$out" | grep -q "#6001 has the same title and body" && ! grep -q "issue create" "$CALLS"'
+check "27 searched by exact title" 'grep -q "in:title \"Zeta: wholly odd wording\"" "$CALLS"'
+add "Zeta: wholly odd wording" "Other words entirely."
+check "28 same title, other body: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
+add "Zeta: wholly odd wording" "Plain words, no path." --not-twin "#6001: redo"
+check "29 --not-twin overrides the exact check" '[ $rc = 0 ]'
+echo '{"x":1}' > "$SEARCH"
+add "Zeta: wholly odd wording" "Plain words, no path."
+check "30 bad search answer: warns, files" '[ $rc = 0 ] && echo "$out" | grep -q "exact twin check skipped"'
+rm -f "$SEARCH"
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]

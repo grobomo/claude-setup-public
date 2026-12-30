@@ -201,3 +201,26 @@
     .then(function (j) { if (!j) return; tok = j.token; card = j.n; ready = !!(j.token && j.n); items = j.comments || []; paint(); })
     .catch(function () {});
 })();
+// #4138: side menu page list from nav.js (one shared file, not a
+// copy in every page). DOM calls and textContent only (no HTML string sinks).
+(function () {
+  var nav = document.querySelector("nav.side"), rows = window.WIKI_NAV;
+  if (!nav || !rows) return;
+  var up = nav.getAttribute("data-up") || "", here = nav.getAttribute("data-here");
+  var groups = {}, names = [];
+  rows.forEach(function (r) {
+    if (!groups[r[2]]) { groups[r[2]] = []; names.push(r[2]); }
+    groups[r[2]].push(r);
+  });
+  names.sort().forEach(function (g) {
+    var h = document.createElement("h3"), ul = document.createElement("ul");
+    h.textContent = g || "Main";
+    groups[g].forEach(function (r) {
+      var li = document.createElement("li"), a = document.createElement("a");
+      a.href = up + r[0]; a.textContent = r[1];
+      if (r[0] === here) li.className = "here";
+      li.appendChild(a); ul.appendChild(li);
+    });
+    nav.appendChild(h); nav.appendChild(ul);
+  });
+})();

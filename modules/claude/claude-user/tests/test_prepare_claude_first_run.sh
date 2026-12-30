@@ -33,7 +33,8 @@ sh "$S" pcfr-test >/dev/null && ok || bad "rc2"
 
 # 3. --bypass is opt-in; keeps other settings; backup first.
 SJ=$H/.claude/settings.json
-[ ! -e "$SJ" ] && ok || bad "settings.json written without --bypass"
+# Since #4150 settings.json holds cleanupPeriodDays; it must not hold bypass keys.
+python3 -c "import json,sys;d=json.load(open('$SJ'));sys.exit(0 if d.get('cleanupPeriodDays')==7 and 'permissions' not in d and 'skipDangerousModePermissionPrompt' not in d else 1)" && ok || bad "settings.json wrong without --bypass"
 runuser -u pcfr-test -- sh -c "mkdir -p $H/.claude && echo '{\"theme\":\"dark\"}' > $SJ"
 sh "$S" --bypass pcfr-test >/dev/null && ok || bad "rc bypass"
 s() { python3 -c "import json;d=json.load(open('$SJ'));print($1)"; }

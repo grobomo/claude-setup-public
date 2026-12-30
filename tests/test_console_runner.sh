@@ -138,6 +138,21 @@ t("C2 credential deleted after the time box",
 t("C3 session stops at the time box",
   msg == "time box over" and not c.clicks, (msg, c.clicks))
 c.close()
+# 5b credential gone at every stop, inside the time box (#1199 phase 4)
+c, r, host, d, cp = make("stopcred")
+r.open(c.base + "/servers/srv-1")
+t("S1 credential present before the stop", os.path.exists(cp))
+r.stop("survey done")
+t("S2 credential deleted at stop", not os.path.exists(cp))
+c.close()
+c, r, host, d, cp = make("failcred")
+r.open(c.base + "/servers/srv-1")
+msg = raises(lambda: r.click("Power off", "ref"))
+t("S3 credential deleted when a deny stops the session",
+  not os.path.exists(cp) and msg, (msg, os.path.exists(cp)))
+c.close()
+r.stop("again")
+t("S4 a second stop with the file gone is no error", True)
 # 4 fill_provider escapes the base and id in the patterns (#3671)
 import json
 import run_survey

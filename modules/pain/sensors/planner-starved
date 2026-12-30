@@ -4,7 +4,8 @@ p0-standby with nothing startable for over PAIN_PLANNER_LIMIT_MIN minutes
 (default 30) without the planner posting in that time. Reads
 PAIN_PLANNER_FILE: JSON {"standby": [{"worker": "w1", "since": EPOCH}],
 "last_post": EPOCH or null, optional "ticks": [RESULT, ...] newest
-12 last}: only what is judged here, made by
+12 last, optional "top_refusal": {"reason", "count"}, appended to the
+yield message}: only what is judged here, made by
 producers/planner-starved from the router's standby state and
 planner-ticks.jsonl. A worker is starved when it has waited longer than the
 limit and last_post is older than its since (a post inside the wait means
@@ -50,8 +51,12 @@ if isinstance(ticks, list) and len(ticks) >= 12:
         counts = {}
         for t in last:
             counts[t] = counts.get(t, 0) + 1
-        msgs.append("planner yield low: %d of 12 ticks posted (%s)" % (
-            counts.get("posted", 0), " ".join("%s=%d" % kv for kv in sorted(counts.items()))))
+        m = "planner yield low: %d of 12 ticks posted (%s)" % (
+            counts.get("posted", 0), " ".join("%s=%d" % kv for kv in sorted(counts.items())))
+        tr = d.get("top_refusal")
+        if isinstance(tr, dict) and isinstance(tr.get("reason"), str) and isinstance(tr.get("count"), int):
+            m += "; top refusal: %s (%d)" % (tr["reason"][:40], tr["count"])
+        msgs.append(m)
 if msgs:
     msg = "; ".join(msgs)
     print(msg[:500])

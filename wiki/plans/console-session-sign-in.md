@@ -34,6 +34,14 @@ Option A for now. Reasons:
 4. Deletion check: after the time box and after stop, the file and any tmpfs copy are gone, and the audit line exists. Test: the fake clock passes 2 h.
 5. Later, on the user's decision: option B input path in the live view, with its own plan and decision record; and an API driver for option C.
 
+## Progress
+What is built on main, per phase (the plan stays proposed until the user accepts it).
+- Phase 1, sign-in step: `sign_in.py` (#4040, installed #4095), sign-in page and MFA wait on the fake console (#4003), real Chromium through the driver (#4079), survey and change sessions take `--credential` (#4143, #4196), end-to-end survey chain test (#4204) and signed change after a signed survey (#3783); the operator page's steps 5 and 8 pass `--credential` and `--sign-in-user` (tests/test_assisted_console_run_doc.sh).
+- Phase 2, deny list: the profile's `sign_in` block with its own deny and page (#4021, #4096); decoy buttons stop the session (tests/test_console_sign_in.sh).
+- Phase 3, secret test: the password is in no file, sink line or reason after any end (#3761, tests/test_console_sign_in_secret.sh).
+- Phase 4, deletion check: the time box ends the MFA wait and deletes the file (#4161); a stop deleting the file is PR 3753; the read-only mount is #4207.
+- Phase 5 waits for the user (see Open).
+
 ## Open
 - Does the user want B built, given that it needs input in the live view?
 - Which providers offer a scoped token that can add an SSH key, for option C.

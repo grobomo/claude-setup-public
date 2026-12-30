@@ -10,7 +10,10 @@ and updates the counter file STATE_DIR/assignment-mismatch.count:
 waits for one day with bad unchanged).
 
 Mismatch kinds (card #N):
-  now-no-route   in Now, no running row (manager-labelled cards exempt)
+  now-no-route   in Now, no running row. Normal states are not faults
+                 and are not reported (#4162): manager-labelled card;
+                 route row in state review (PR waiting on CI, review
+                 or merge); card assigned to a worker (STATE_DIR/ASSIGN/*).
   route-not-now  running row older than GRACE_S, card not in Now
   agent-differs  in Now and running, board agent != row worker
 Exit 0 always when the check ran; 2 when an input cannot be read.
@@ -44,7 +47,37 @@ def running_rows(path):
         c.close()
 
 
-def compare(cards, rows, now, grace=GRACE_S):
+def waiting_cards(path):
+    """Cards whose route row is state review (open PR in flight)."""
+    p = os.path.abspath(path)
+    c = sqlite3.connect("file:%s?mode=ro" % p.replace("?", "%3f").replace("#", "%23"),
+                        uri=True, timeout=5)
+    try:
+        return {n for (n,) in c.execute("SELECT card FROM routes WHERE state='review'")}
+    finally:
+        c.close()
+
+
+def assigned_cards(sdir):
+    """Card numbers in STATE_DIR/ASSIGN/* and the retired PIN/* (one
+    number per file; #3950 reads both until the migration ran)."""
+    out = set()
+    for name in ("ASSIGN", "PIN"):  # retired-ok: old dir too
+        d = os.path.join(sdir, name)
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for f in names:
+            try:
+                with open(os.path.join(d, f)) as h:
+                    out.add(int(h.read().strip()))
+            except (OSError, ValueError):
+                pass
+    return out
+
+
+def compare(cards, rows, now, grace=GRACE_S, normal=frozenset()):
     """Sorted list of (card, kind). `cards` as board cards-json."""
     bad = []
     in_now = {}
@@ -53,7 +86,7 @@ def compare(cards, rows, now, grace=GRACE_S):
             in_now[r["number"]] = r
     for n, r in in_now.items():
         if n not in rows:
-            if "manager" not in (r.get("labels") or []):
+            if "manager" not in (r.get("labels") or []) and n not in normal:
                 bad.append((n, "now-no-route"))
         elif (r.get("agent") or "") and rows[n][0] and r["agent"] != rows[n][0]:
             bad.append((n, "agent-differs"))
@@ -90,12 +123,14 @@ def main(argv):
             cards = json.loads(subprocess.run(
                 [os.path.join(HERE, "board"), "cards-json"], capture_output=True,
                 text=True, check=True, timeout=120).stdout)
-        rows = running_rows(os.environ.get("ROUTE_DB") or os.path.join(state_dir(), "routes.db"))
+        db = os.environ.get("ROUTE_DB") or os.path.join(state_dir(), "routes.db")
+        rows = running_rows(db)
+        normal = waiting_cards(db) | assigned_cards(state_dir())
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as e:
         print("assignment-check: cannot read input: %s" % e, file=sys.stderr)
         return 2
     now = int(time.time())
-    bad = compare(cards, rows, now)
+    bad = compare(cards, rows, now, normal=normal)
     print("assignment-check: ok" if not bad else "assignment-check: %d mismatch: %s" % (
         len(bad), " ".join("#%d:%s" % x for x in bad)))
     try:

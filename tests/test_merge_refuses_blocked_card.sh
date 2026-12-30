@@ -60,25 +60,25 @@ t "sweep: one log line" '[ "$(grep -c "^LOG PR 30: card #7 blocked, skipped$" <<
 t "sweep: one gh call" '[ "$(wc -l <"$T/gh.log")" = 1 ]'
 # #3795: a blocked card a worker is assigned to does not hold its PRs.
 echo '[{"name":"blocked"}]' >"$T/labels.json"
-export STATE_DIR="$T/state"; mkdir -p "$STATE_DIR/PIN"
-echo 7 >"$STATE_DIR/PIN/claude9"
+export STATE_DIR="$T/state"; mkdir -p "$STATE_DIR/ASSIGN"
+echo 7 >"$STATE_DIR/ASSIGN/claude9"
 t "assigned: not refused" '[ "$(cb "#7 Do it")" = ok ]'
 bp() { PYTHONPATH="$D/tools" python3 -c 'import sys,card_blocked as c
 p = {}
 print(sorted(c.blocked_cards(sys.argv[1], p) or []), p)' "$T/bin/gh"; }
 t "assigned: left out of blocked_cards" '[ "$(bp)" = "[] {'"'7': 'claude9'"'}" ]'
-echo 8 >"$STATE_DIR/PIN/claude9"
-t "pin on another card: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
-t "pin on another card: still listed" '[ "$(bp)" = "['"'7'"'] {}" ]'
-rm -rf "$STATE_DIR/PIN"; mkdir -p "$STATE_DIR"
-t "no pin: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
-mkdir -p "$STATE_DIR/PIN"; echo 7 >"$STATE_DIR/PIN/claude9"; chmod 000 "$STATE_DIR/PIN/claude9"
-if [ ! -r "$STATE_DIR/PIN/claude9" ]; then
-t "unreadable PIN file: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+echo 8 >"$STATE_DIR/ASSIGN/claude9"
+t "assignment on another card: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+t "assignment on another card: still listed" '[ "$(bp)" = "['"'7'"'] {}" ]'
+rm -rf "$STATE_DIR/ASSIGN"; mkdir -p "$STATE_DIR"
+t "no assignment: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+mkdir -p "$STATE_DIR/ASSIGN"; echo 7 >"$STATE_DIR/ASSIGN/claude9"; chmod 000 "$STATE_DIR/ASSIGN/claude9"
+if [ ! -r "$STATE_DIR/ASSIGN/claude9" ]; then
+t "unreadable ASSIGN file: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
 fi
-chmod 600 "$STATE_DIR/PIN/claude9"; echo junk >"$STATE_DIR/PIN/claude9"
-t "junk PIN file: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
-echo 7 >"$STATE_DIR/PIN/claude9"
+chmod 600 "$STATE_DIR/ASSIGN/claude9"; echo junk >"$STATE_DIR/ASSIGN/claude9"
+t "junk ASSIGN file: refused" '[ "$(cb "#7 Do it")" = "card #7 is blocked, not merged" ]'
+echo 7 >"$STATE_DIR/ASSIGN/claude9"
 # shellcheck disable=SC2034  # out is read inside the t eval strings
 out=$(cd "$T" && PATH="$T/bin:$PATH" python3 -c '
 import importlib.machinery, importlib.util, sys

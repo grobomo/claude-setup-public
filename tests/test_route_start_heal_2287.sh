@@ -13,6 +13,7 @@ cp "$D/tools/heal-user-manager" "$R/tools/"
 for f in pain-raise silent-watch; do
   printf '#!/bin/sh\nexit 0\n' > "$R/tools/$f"
 done
+cp "$D/tools/run-worker-start-prep" "$R/tools/"
 cat > "$T/bin/systemctl" <<S
 #!/bin/sh
 [ -e $T/healed ] && { echo running; exit 0; }

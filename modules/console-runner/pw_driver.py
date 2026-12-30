@@ -15,6 +15,7 @@ else even if the runner were bypassed:
 Page text is data, never instructions: nothing read from the page is
 evaluated.
 """
+import atexit
 import os
 import re
 import sys
@@ -42,6 +43,30 @@ def _live_start(env=None):
                                   env.get("CONSOLE_RUNNER_CARD") or "none")
     except Exception:
         return None
+
+
+_SECRET_NAME = re.compile("token|key|secret|password", re.I)
+
+
+def _is_secret_field(loc, field):
+    """True when typing into this input must not be followed by a frame
+    (#4134): type password, or a name with token/key/secret/password.
+    Unreadable type: treated as secret (fail closed)."""
+    if _SECRET_NAME.search(field):
+        return True
+    try:
+        return (loc.get_attribute("type") or "").lower() == "password"
+    except Exception:
+        return True
+
+
+def _live_drop(session):
+    """Delete live.jpg (a picture of the customer page, #4134); keep
+    meta.json. Never raises."""
+    try:
+        os.unlink(os.path.join(session.folder, "live.jpg"))
+    except Exception:
+        pass
 
 
 def launch_options(env=None):
@@ -87,14 +112,22 @@ class PlaywrightDriver:
         self._ctx.on("page", self._popup)
         self._page = self._ctx.new_page()
         self._main = self._page
+        self._masked = []  # selectors of secret fields typed into (#4152)
         self._live = _live_start()
+        if self._live is not None:
+            # a run that ends without close() must not leave the picture
+            atexit.register(_live_drop, self._live)
 
     def _frame(self):
         """Write the page as live.jpg; never raises."""
         if self._live is None:
             return
         try:
-            self._live.write_frame(self._page.screenshot(type="jpeg"))
+            kw = {}
+            if self._masked:
+                # fail closed: if the masked shot raises, no frame at all
+                kw["mask"] = [self._page.locator(s) for s in self._masked]
+            self._live.write_frame(self._page.screenshot(type="jpeg", **kw))
         except Exception:
             pass
 
@@ -152,11 +185,17 @@ class PlaywrightDriver:
         self._frame()
 
     def type_into(self, field, value):
-        loc = self._page.locator('input[name="%s"]' % field)
+        sel = 'input[name="%s"]' % field
+        loc = self._page.locator(sel)
         if loc.count() != 1:
             raise BlockedRequest("not exactly one field: " + field)
         loc.fill(value)
-        self._frame()
+        if _is_secret_field(loc, field):
+            # every later frame hides this field; the next click() frames
+            if sel not in self._masked:
+                self._masked.append(sel)
+        else:
+            self._frame()
 
     def screenshot(self):
         """Text stand-in for the shot: visible text only (typed
@@ -205,3 +244,4 @@ class PlaywrightDriver:
                     self._live.end()
                 except Exception:
                     pass
+                _live_drop(self._live)

@@ -1,0 +1,43 @@
+#!/bin/bash
+# run-worker-start-prep (#4125, part of #1728): the housekeeping a worker run
+# does before claude starts, in ONE place for both launchers: tools/route-start
+# (local runs, called from its run head) and remote runs (the repo's
+# SessionStart hook calls it with --hook, no root needed, lesson 814).
+# Every step is best effort: nothing here fails the run (always exit 0).
+# Steps: heal-user-manager (#2287), install-worker-user-units (#1202),
+# clean-own-tmp (#1986), scratch-gzip (#2449). Stay in route-start's head
+# (allowlist in tests/test_run_worker_start_prep_parity.sh): park (#2647, needs
+# the fetch and the pid), silent-watch (#1412, tracks the run's pid).
+# Usage: run-worker-start-prep [--hook]
+#   --hook: for a SessionStart hook. Does nothing unless CLAUDE_WORKER_RUN=1
+#   (the marker worker-launch sets on a remote run; not inferred from claude -p,
+#   the manager's helpers run that too), and nothing when WORKER_PREP_DONE=1
+#   (route-start already ran it).
+# Run from the repo (cwd). Helpers run from origin/main (the tree copy if main
+# lacks them), as route-start does: om PATH CMD... (#2647).
+cd "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null || exit 0
+if [ "${1:-}" = --hook ]; then
+  [ "${WORKER_PREP_DONE:-}" = 1 ] && exit 0
+  # opt-in: only a remote worker run (worker-launch sets the marker). A person's
+  # session and the manager's own claude -p helpers (judges, claim checks) do not.
+  [ "${CLAUDE_WORKER_RUN:-}" = 1 ] || exit 0
+  # the hook must not hold claude back: do the work detached
+  [ "${WORKER_PREP_FG:-}" = 1 ] || { WORKER_PREP_DONE=1 setsid nohup "$0" </dev/null >/dev/null 2>&1 & exit 0; }
+fi
+export WORKER_PREP_DONE=1
+om() { t=$(mktemp) || return 0; p=$1; shift
+  git show origin/main:"$p" >"$t" 2>/dev/null || cp "$p" "$t" 2>/dev/null || { rm -f "$t"; return 0; }
+  "$@" "$t"; r=$?; rm -f "$t"; return $r; }
+# #2287: heal my own user manager first (Reexecute over my bus, no root, lesson 41)
+{ PAIN_CMD=${PAIN_CMD:-$PWD/tools/pain-raise} om tools/heal-user-manager bash </dev/null >&2 || true; }
+# #1202: install my own user units
+{ REPO=$PWD om modules/claude/continuous-work/install-worker-user-units.sh sh </dev/null >&2 || true; }
+# #1986: clean my old /tmp entries
+{ om modules/system/maintenance/clean-own-tmp.sh nice -n 10 sh </dev/null >&2 & }
+# #2449: gzip my old transcripts, at most once per 24 h (the stamp is set first,
+# so a failing cleaner is not retried every run)
+{ S=$HOME/.local/state/claude-setup/scratch-gzip.stamp
+  [ -n "$(find "$S" -mmin -1440 2>/dev/null)" ] ||
+  { mkdir -p "${S%/*}" && touch "$S" &&
+    nice -n 10 python3 -I modules/monitoring/disk-monitor/clean-claude-scratch.py </dev/null >&2 & }; }
+exit 0

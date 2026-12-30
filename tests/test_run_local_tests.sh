@@ -162,7 +162,12 @@ check "T32 RUN_LOCAL_TESTS_REAL_HOME=1 keeps the real HOME" '[ "$(cut -d" " -f1 
 printf 'a/\tsleep 300 & echo $! > %s/kid; wait\n' "$T" > "$T/conft"
 S=$(date +%s); RUN_LOCAL_TESTS_SUITE_TIMEOUT=2 LOCAL_TESTS_CONF=$T/conft r a/f; D=$(( $(date +%s) - S ))
 check "T33 hung suite: FAIL timeout line, exit 1, ends at the limit" '[ $rc = 1 ] && grep -q "^FAIL timeout: sleep 300" "$T/o" && [ $D -ge 2 ] && [ $D -lt 20 ]'
-check "T34 the suite's child process was killed too" '! kill -0 "$(cat "$T/kid")" 2>/dev/null'
+# A killed child can linger a moment (dying, or an unreaped zombie)
+# on a busy host: wait up to 5 s before calling it alive (#4132).
+K=$(cat "$T/kid"); i=0
+while kill -0 "$K" 2>/dev/null && [ $i -lt 50 ]; do
+  sleep 0.1; i=$((i+1)); done
+check "T34 the suite's child process was killed too" '! kill -0 "$K" 2>/dev/null'
 RUN_LOCAL_TESTS_SUITE_TIMEOUT=5 LOCAL_TESTS_CONF=$T/conf7 r b/f
 check "T35 a quick suite is unaffected by the limit" '[ $rc = 0 ] && grep -q "^ok   echo second" "$T/o"'
 # T36-T38: the full lint skips itself outside CI (the real conf)

@@ -159,6 +159,33 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertAlmostEqual(json.loads(r.stdout)["last_post"], time.time() - 50 * MIN, delta=3)
 
+    def _ticks12(self, rows):
+        now = time.time()
+        rows = [{"t": now - (20 - i), "result": r, "why": w} for i, (r, w) in enumerate(rows)]
+        return "\n".join(json.dumps(x) for x in rows) + "\n"
+
+    def _yield_msg(self, rows):
+        env = self.state(json.dumps({"workers": {}}), "{}", self._ticks12(rows))
+        r = run(os.path.join(P, "planner-starved"), env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)
+        s = run(os.path.join(S, "planner-starved"), {"PAIN_PLANNER_FILE": self.w("snap", r.stdout)})
+        return d, s.stdout
+
+    def test_top_refusal_in_yield_message(self):
+        rows = [("refused", "no evidence entry for x")] * 3 + [("refused", "claim limit hit")] \
+            + [("skipped", "")] * 8
+        d, out = self._yield_msg(rows)
+        self.assertEqual(d["top_refusal"], {"reason": "no evidence entry", "count": 3})
+        self.assertIn("planner yield low", out)
+        self.assertIn("top refusal: no evidence entry (3)", out)
+
+    def test_no_refusals_no_suffix(self):
+        d, out = self._yield_msg([("skipped", "")] * 12)
+        self.assertNotIn("top_refusal", d)
+        self.assertIn("planner yield low", out)
+        self.assertNotIn("top refusal", out)
+
     def test_wiring(self):
         for name, var in (("planner-starved", "PAIN_PLANNER_FILE"), ("planner-raised", "PAIN_PLANNER_PAINS_FILE")):
             self.assertEqual(verify.INPUT_FILES[name][0][0], var)

@@ -1,7 +1,7 @@
 # Plan: one source of truth for assignment; alarms only on faults (#1420)
-<!-- Index: One source of truth for assignment; alarms only on faults (#1420) || planned, ADR 0124 -->
+<!-- Index: One source of truth for assignment; alarms only on faults (#1420) || building, ADR 0124 -->
 
-Status: planned 2026-12-18 (reviewed once; S0 is #1422). Decision: [0124](../decisions/0124-assignment-has-one-writer.md).
+Status: building 2026-12-29, S6a: check counts only faults, not normal states (#4162). Next cards: (2) flip ASSIGNMENT_SOURCE=routes, (3) five agents read tools/assignment, (4) worker reads it at start. Planned 2026-12-18 (reviewed once; S0 is #1422). Decision: [0124](../decisions/0124-assignment-has-one-writer.md).
 
 ## Goal
 `routes.db` is the only truth for worker -> card. The board's Now, the status lines and the comms app read it. An alarm fires only on a fault.

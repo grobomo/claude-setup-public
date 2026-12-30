@@ -14,7 +14,7 @@ t "all 8 jobs listed (clean-own-tmp moved to the clock, #2545; janitor #3975)" '
 # #1874: the REAL default job list, every timeout must be valid for GNU timeout
 # (s, m, h, d). "3min" is systemd syntax and made every job fail.
 real=$(awk '/^  cat <<JOBS/{f=1;next} /^JOBS/{f=0} f' "$D/run-cleanups.sh")
-t "real list has 10 jobs (janitor, #3975)" '[ "$(printf "%s\n" "$real" | wc -l)" = 10 ]'
+t "real list has 11 jobs (janitor #3975, prune-unpinned-images #4151)" '[ "$(printf "%s\n" "$real" | wc -l)" = 11 ]'
 t "clock-user-jobs: period 900, user-jobs.d (#2536)" 'printf "%s\n" "$real" | grep -q "^clock-user-jobs 900 25m .*modules/clock/user-jobs.d .*jobs.py --run-due$"'
 t "clock-user-fast is the first line, period 60, user-jobs-fast.d (#2596)" 'printf "%s\n" "$real" | head -n1 | grep -q "^clock-user-fast 60 .*modules/clock/user-jobs-fast.d .*claude-setup/clock-user-fast .*jobs.py --run-due$"'
 t "real list: every timeout is valid for timeout(1)" 'printf "%s\n" "$real" | while read -r n p tmo c; do timeout "$tmo" true 2>/dev/null || { echo "bad $n $tmo"; exit 1; }; done'
