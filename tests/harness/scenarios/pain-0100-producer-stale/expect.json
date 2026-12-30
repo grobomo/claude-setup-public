@@ -1,0 +1,5 @@
+{
+ "kind": "producer_stale",
+ "owner": "runner",
+ "runbook": "diagnose-only"
+}
