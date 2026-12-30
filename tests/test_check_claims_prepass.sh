@@ -56,4 +56,39 @@ cc; check "short whole-line quote, reworded: allow" '[ $? -eq 0 ]'
 printf '%s\n' "x passed 25, failed 0 y" > "$EV"
 unset REWORD
 cc; check "short quote that is part of a line: refused" '[ $? -eq 1 ]'
+# #4197: a planner line of tagged says spans is proven before the
+# extractor; the fake lists only each TEXT; verdict calls are counted.
+cat > "$T/fake2.py" <<'PY'
+import json, os, sys
+s = sys.stdin.read()
+if "list the factual claims" in s:
+    print(open(os.environ["LIST_FILE"]).read()); sys.exit(0)
+open(os.environ["LIST_FILE"] + ".verdicts", "a").write("x\n")
+print(json.dumps({"verdict": "no"}))
+PY
+export CHECK_CLAIMS_MODEL="python3 -I $T/fake2.py" LIST_FILE=$T/list.json
+SRC=tests/.ccp-src.$$.tmp; trap 'rm -rf "$T" "$EV" "$ROOT/$SRC"' EXIT
+for i in $(seq 1 12); do echo "line $i of the source file has this exact sentence"; done > "$ROOT/$SRC"
+A="$SRC:3"; B="$SRC:7"
+TA="line 3 of the source file has this exact sentence"
+TB="line 7 of the source file has this exact sentence"
+SA="$A says: \"$TA\" (evidence 1)"; SB="$B says: \"$TB\" (evidence 2)"
+verdicts() { cat "$LIST_FILE.verdicts" 2>/dev/null | wc -l; }
+sk() { # reply line $1, extractor quotes $2..
+  printf '%s\n' "$1" "Evidence: $A, $B" > "$T/reply"
+  python3 -I -c 'import json,sys;print(json.dumps({"claims":[{"claim":"c","quote":q,"evidence":sys.argv[1]} for q in sys.argv[2:]]}))' "$A" "${@:2}" > "$LIST_FILE"; rm -f "$LIST_FILE.verdicts"
+}
+sk "Found: $SA; $SB." "$TA" "$TB"
+cc; check "Found line of two says spans: allow, no model" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
+check "two says spans: verbatim 2" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 2"'
+N="$A says: \"line 4 of the source file has this exact sentence\" (evidence 1)"
+sk "Found: $N" "line 4 of the source file has this exact sentence"
+cc; check "neighbour row: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+U="$A says: \"$TA\""
+sk "Found: $U" "$TA"
+cc; check "span with no tag: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+sk "Found: $SA but not in prod" "$TA"
+cc; check "word after a span: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+sk "Result: $SA" "$TA"
+cc; check "label outside the list: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
