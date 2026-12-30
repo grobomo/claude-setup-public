@@ -3,7 +3,7 @@ Acceptance:) reach no extractor call; Problem:/Found: lines do; a result
 word in an Approach: line is still checked. Hermetic: the extractor hook
 is a stub that saves the text it is given; evidence is a repo path:line.
 """
-import os, subprocess, sys, tempfile
+import atexit, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
@@ -27,6 +27,7 @@ Evidence: tools/claim_gate.py:1
 
 def run(text, poster):
     d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
     out = os.path.join(d, "seen")
     hook = os.path.join(d, "hook")
     with open(hook, "w") as f:
