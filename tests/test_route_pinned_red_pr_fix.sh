@@ -45,6 +45,7 @@ export PIN_STEP_AFTER_MIN=10 PIN_STEP_RETRY_MIN=60
 TK=$STATE_DIR/router-worker-ticks.jsonl
 echo 20 >"$STATE_DIR/PIN/claude2"
 
+# shellcheck disable=SC2034 # LOG is read in chk strings
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 reset() { rm -rf "$T/routes.db" "$T/proc"/* "$T/out"/* "$T/prs"/* "$T/open.json"; : >"$T/log"; }
 ticks() { now=$(date +%s); : >"$TK"; for a in 11 1; do
