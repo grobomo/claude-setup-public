@@ -138,6 +138,9 @@ def write(line, runner=subprocess.run, cur=""):
     who = gate.owner(n)
     if who:
         return f"#{n} is {who}'s card; kept"
+    pin = status.pinned_holder(n)  # #4163: never a worker's pinned card
+    if pin:
+        return f"#{n} is pinned to {pin}; kept"
     col = gate.card_column(n)
     if col == "" and not is_issue(n, runner):
         if number(cur) == number(status.DUTY_LINE):
