@@ -1,0 +1,8 @@
+{
+ "source": "rca.0093",
+ "kind": "guard_refused",
+ "severity": 1,
+ "subject": "update-wiki-daily PR title",
+ "text": "approve-pr refused the wiki-daily PR title",
+ "evidence": "wiki/rca 0093: approve-pr refused the wiki-daily PR title"
+}
