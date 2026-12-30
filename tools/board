@@ -1854,9 +1854,13 @@ ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels to
 # #4271: topic words per assigned card; a card labelled assign-of-N for
 # a listed N must show one of them as a whole word in its title or body
 # (links stripped first: repo names hold words like "setup"). Only
-# words that mean a VPS: "host", "ssh", "server" match almost anything.
+# words of the two #1199 tracks (customer quickstart docs, assisted
+# console session). Not "host", "ssh", "server", "survey", "console":
+# they match router and test-tool cards too (#3590 says "survey").
 ASSIGN_TOPICS = {1199: ("vps", "vpses", "provision", "provisioning",
-                        "bootstrap", "bootstrapping")}
+                        "bootstrap", "bootstrapping", "quickstart",
+                        "customer", "customers", "consent", "intake",
+                        "run_survey", "almalinux")}
 URL_RE = re.compile(r"https?://\S+|\]\([^)]*\)")
 
 
@@ -1864,7 +1868,8 @@ def off_topic_assign(labels, title, body):
     """#4271: the first assign-of-N label whose card N has a topic list
     that the title and body never touch, else None."""
     text = URL_RE.sub(" ", f"{title} {body}").lower()
-    words = set(re.findall(r"[a-z0-9]+", text))
+    words = set(re.findall(r"[a-z0-9_]+", text))
+    words |= {w for x in words for w in x.split("_") if w}  # vps_claude_code
     for l in labels:
         m = ASSIGN_OF_RE.fullmatch(l)
         want = ASSIGN_TOPICS.get(int(l.rsplit("-", 1)[1])) if m else None

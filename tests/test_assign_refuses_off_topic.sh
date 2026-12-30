@@ -59,4 +59,14 @@ check "P5 real VPS card #4267 labelled" '[ $rc = 0 ] && grep -q -- "--label assi
 : > "$T/calls"
 run $B add Queued "Add a hostname setup guide" "ssh server install" --label assign-of-1199
 check "P6 broad words alone (setup, ssh, server) refused" '[ $rc = 1 ]'
+# P7 replay: real on-topic titles (truncated as the review quoted them)
+# must all pass; the off-topic fixtures above must all be refused.
+ok=0; refused=0; total=0
+while IFS=$'\t' read -r n t; do
+  total=$((total+1)); : > "$T/calls"
+  run $B add Queued "#$n $t" "Files: none" --label assign-of-1199
+  if [ $rc = 0 ]; then ok=$((ok+1)); else refused=$((refused+1)); fi
+done < "$F/on-topic-titles.txt"
+echo "replay: $total on-topic cards, refused $refused"
+check "P7 no real on-topic card refused" '[ $refused = 0 ]'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]
