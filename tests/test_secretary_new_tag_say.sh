@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4148: `secretary say --item ID #N` for a chat item tagged new
 # is refused unless the user's own words name #N.
 # shellcheck disable=SC2016,SC2034  # eval strings
