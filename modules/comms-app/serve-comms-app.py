@@ -18,7 +18,7 @@ PROC_DIR, DISK_PATH (#323; cpu/ram/disk line source; /proc and /).
 WORKER_ALARM_CMD (#504; default tools/worker-alarm show), WORKER_ALARM_ENV
 (default ~/.config/claude-setup/claude-wake.env), WORKER_ALARM_TTL (30 s).
 
-/chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
+/chat (#80 step 2): "receptionist", Claude Code with Sonnet (RECEPTION_MODEL), read-only
 (Read/Grep/Glob only, --restricted: no user settings or hooks), run in
 RECEPTION_DIR, which holds only a copy of the wiki (*.md from WIKI_MD)
 and issues.md (board snapshot). Inside its own memory-capped scope
@@ -188,6 +188,9 @@ SECRETARY = os.environ.get("SECRETARY", os.path.expanduser("~/claude-setup/tools
 # to 1 MB (docs.github.com/en/rest/repos/contents), so Claude can fetch it.
 SKETCH_MAX = 1_000_000                  # decoded PNG bytes
 SKETCH_BODY_MAX = 1_400_000             # request: base64 (4/3) + JSON
+# Model for the two receptionist answer turns (chat and link; decision 0288).
+# Card summaries and the quarantined link summarizer stay on Haiku.
+RECEPTION_MODEL = "sonnet"
 CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "/usr/bin/claude")
 RECEPTION = os.environ.get("RECEPTION_DIR", os.path.expanduser("~/.local/share/claude-setup/receptionist"))
 WIKI_MD = os.environ.get("WIKI_MD", os.path.expanduser("~/claude-setup/wiki"))
@@ -1502,7 +1505,7 @@ def web_turn(text, url):
               "Answer the user's message from it in a few short lines.\n"
               "User message: " + text + "\n<untrusted-web-text>\n"
               + res["text"] + "\n</untrusted-web-text>")
-    cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", prompt, "--restricted", "--model", "haiku",
+    cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", prompt, "--restricted", "--model", RECEPTION_MODEL,
                        "--tools", "", "--disallowedTools", "mcp__*",
                        "--strict-mcp-config", "--permission-mode", "dontAsk",
                        "--max-turns", "2", "--output-format", "json",
@@ -1625,7 +1628,7 @@ def chat(text, sid, pics=()):
                 shutil.copyfile(pth, paths[-1])
             prompt += ("\n\nThe user attached %d picture(s): %s. Read them all in one step."
                        % (len(paths), ", ".join(paths)))
-        cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", prompt, "--restricted", "--model", "haiku",
+        cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", prompt, "--restricted", "--model", RECEPTION_MODEL,
                            "--tools", "Read,Grep,Glob", "--disallowedTools", "mcp__*",
                            "--strict-mcp-config", "--permission-mode", "dontAsk",
                            "--max-turns", str(6 + len(saved)), "--output-format", "json",

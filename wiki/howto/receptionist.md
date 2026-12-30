@@ -5,7 +5,7 @@ The chat in the phone app (comms-app, #80). Written for the
 receptionist itself (it reads this file) and for the user (#117).
 
 ## What it is
-- A small Claude model (Haiku) started once per chat message by
+- A Claude model (Sonnet, RECEPTION_MODEL; decision 0288) started once per chat message by
   `modules/comms-app/serve-comms-app.py`, in a memory-capped scope.
 - Tools: read and search files only (Read, Grep, Glob). No shell,
   no web, no GitHub, no editing.
