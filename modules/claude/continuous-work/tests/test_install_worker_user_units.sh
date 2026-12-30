@@ -47,4 +47,20 @@ chk "retire: one log line" '[ "$(grep -c "old-job" "$T/out")" = 1 ] && grep -qx 
 chk "retire: unit not on list stays" 'test -f "$U/keep-job.timer" && test -f "$U/keep-job.service" && ! grep -q keep-job "$T/sc.log"'
 run
 chk "retire: second run prints nothing for it, no reload" '! grep -q old-job "$T/out" && ! grep -q "old-job\|daemon-reload" "$T/sc.log"'
+# #1825: a failing enable shows why (last stderr line, max 200 chars), exit 0
+cat >"$T/bin/systemctl-bad" <<G
+#!/bin/sh
+case "\$*" in *is-enabled*) exit 1 ;; *enable*) echo "first line" >&2; echo "Failed to enable unit: Unit file clean-own-tmp.timer does not exist." >&2; exit 1 ;; esac
+G
+chmod +x "$T/bin/systemctl-bad"
+rm -f "$U"/clean-own-tmp.* "$T/enabled"
+HOME=$T/home XDG_CONFIG_HOME='' REPO=$T/repo SYSTEMCTL=$T/bin/systemctl-bad sh "$S" >"$T/out"; echo $? >"$T/rc"
+chk "enable fails: FAIL line carries the last stderr line, exit 0" 'grep -q "FAIL clean-own-tmp: enable --now clean-own-tmp.timer: Failed to enable unit: Unit file clean-own-tmp.timer does not exist.$" "$T/out" && ! grep -q "first line" "$T/out" && [ "$(cat "$T/rc")" = 0 ]'
+cat >"$T/bin/systemctl-long" <<G
+#!/bin/sh
+case "\$*" in *is-enabled*) exit 1 ;; *enable*) printf 'x%.0s' \$(seq 1 300) >&2; exit 1 ;; esac
+G
+chmod +x "$T/bin/systemctl-long"
+HOME=$T/home XDG_CONFIG_HOME='' REPO=$T/repo SYSTEMCTL=$T/bin/systemctl-long sh "$S" >"$T/out"
+chk "long message cut to 200 chars" '[ "$(grep -o "x*$" "$T/out" | head -1 | wc -c)" = 201 ]'
 [ "$fails" = 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
