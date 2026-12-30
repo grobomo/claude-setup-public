@@ -164,6 +164,36 @@ def wiki_cites(comment):
     return out
 
 
+# #4333: the writer cites a kept RCA as "(evidence 1: rca/F.md line 7)"
+# but the bundle holds no rca lines. If line L of the day copy
+# DIR/rca/F is the same text as line L of wiki/rca/F on main, cite the
+# main file instead: wiki_cites then adds it to Evidence.
+RCA_CITE = re.compile(r"\(evidence (\d+): rca/([\w.-]+\.md) line (\d+)\)")
+
+
+def _line(path, n):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for i, t in enumerate(f, 1):
+                if i == n:
+                    return t.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def rewrite_rca_cites(d, text):
+    """'(evidence N: rca/F line L)' -> '(evidence N: wiki/rca/F:L)' when
+    the line matches main; any other cite stays as written."""
+    def fix(m):
+        n, f, ln = m.group(1), m.group(2), int(m.group(3))
+        day = _line(os.path.join(d, "rca", f), ln)
+        if day and day == _line(os.path.join(ROOT, "wiki", "rca", f), ln):
+            return f"(evidence {n}: wiki/rca/{f}:{ln})"
+        return m.group(0)
+    return RCA_CITE.sub(fix, text)
+
+
 def evidence_part(kept):
     """Comment tail: what the entry holds (a whole-line copy of the
     bundle's first line, so no model call), then the gate's list."""
@@ -305,6 +335,7 @@ def say_part(d, day, target, key, sections, st, runner):
     head = f"# Daily reflection {day}" + (f" (part {key})" if key else "")
     comment = head + "\n\n" + "\n\n".join(sections) + "\n"
     path = comment_path(d, key)
+    comment = rewrite_rca_cites(d, comment)
     comment += evidence_part(keep_facts(d, day, comment))
     comment = fix_evidence_cites(comment)
     with open(path, "w", encoding="utf-8") as f:
