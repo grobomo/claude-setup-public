@@ -193,3 +193,105 @@ Run one with `ansible-playbook site.yml --tags TAG`.
 - `vps_log_cert`: host log key and signed cert.
 - `vps_log_receiver`: the log host.
 - `vps_log_sender`: send logs over TLS.
+
+### Undo, one role at a time
+One line per role (#4386). Each command line is at most 38 columns and a command with `sudo` is a **[customer box]**: paste it yourself. Only the customer account (the admin) runs them; Claude never does. A role never removes packages it only updated, so those lines say what to do instead.
+- `vps_updates`: Undo: no safe undo, updates are not rolled back. To see them: `sudo dnf history`. Last resort: rebuild from the provider's image.
+- `vps_timezone`: Undo: set the old zone back **[customer box]**:
+
+      sudo timedatectl set-timezone Z
+
+- `vps_journald`: Undo: the system role owns the files; list them, remove by hand what is marked Ansible managed, then restart **[customer box]**:
+
+      D=/etc/systemd/journald.conf.d
+      sudo grep -rl 'Ansible managed' $D
+      sudo systemctl restart \
+        systemd-journald
+
+- `vps_auditd`: Undo: the system role owns the rules file; list it, remove by hand, reload; auditd stays **[customer box]**:
+
+      D=/etc/audit/rules.d
+      sudo grep -rl 'Ansible managed' $D
+      sudo augenrules --load
+
+- `vps_firewall`: Undo: open nothing new; put back the removed services you need **[customer box]**:
+
+      sudo firewall-cmd --permanent \
+        --add-service=cockpit
+      sudo firewall-cmd --reload
+
+- `vps_selinux`: Undo: no safe undo, a relabel is not reversed. Keep permissive. The role ran the script from the repo and did not install it, so run it from `modules/hardening/selinux` **[customer box]**:
+
+      sudo sh set-selinux-mode.sh undo
+
+- `vps_admin_user`: Undo: remove the admin account only from another admin login **[customer box]**:
+
+      sudo userdel -r ADMIN
+
+- `vps_deploy_user`: Undo: remove the deploy account and its sudo rule **[customer box]**:
+
+      sudo rm -f /etc/sudoers.d/90-dep*
+      sudo userdel -r deploy
+
+- `vps_ssh_root_off`: Undo: root ssh login back on (not advised) **[customer box]**:
+
+      F=/etc/ssh/sshd_config.d
+      sudo rm $F/01-claude-root*
+      sudo systemctl reload sshd
+
+- `vps_cis_baseline`: Undo: no safe undo for the fixes it made; the scan tools can go **[customer box]**:
+
+      sudo dnf remove openscap-scanner \
+        scap-security-guide
+
+- `vps_claude_code`: Undo: remove the package, the repo and the claude account **[customer box]**:
+
+      sudo dnf remove claude-code
+      R=/etc/yum.repos.d/claude*.repo
+      sudo rm -f $R
+      sudo userdel -r claude
+
+- `vps_ssh_key_only`: Undo: password login back on **[customer box]**:
+
+      D=/usr/local/sbin
+      S=enable-ssh-key-only-login.sh
+      sudo sh $D/$S undo
+
+- `vps_claude_ro_user`: Undo: remove the read-only account **[customer box]**:
+
+      sudo userdel -r claude-ro
+
+- `vps_remote_workers`: Undo: for each worker NAME and the `ctl` account **[customer box]**:
+
+      sudo userdel -r NAME
+      sudo userdel -r ctl
+      sudo rm -f /etc/sudoers.d/worker-ctl
+      sudo rm -f /etc/claude-setup/*.allow
+
+- `vps_monitoring`: Undo: stop the heartbeat timer and remove its files **[customer box]**:
+
+      T=send-heartbeat.timer
+      sudo systemctl disable --now $T
+      D=/etc/systemd/system
+      sudo rm -f $D/send-heartbeat.*
+      sudo rm -rf /etc/claude-setup
+      sudo systemctl daemon-reload
+
+- `vps_log_cert`: Undo: remove the host log key and cert **[customer box]**:
+
+      P=/etc/pki/tls
+      sudo rm -f $P/certs/fleet-log*
+      sudo rm -f $P/private/fleet-log*
+
+- `vps_log_receiver`: Undo: stop receiving logs and drop the daily prune **[customer box]**:
+
+      sudo rm -f /etc/cron.d/vps-log-ret*
+      sudo firewall-cmd --permanent \
+        --remove-port=6514/tcp
+      sudo firewall-cmd --reload
+
+- `vps_log_sender`: Undo: the system role owns its rsyslog files; list them, remove by hand what is marked Ansible managed, then restart **[customer box]**:
+
+      D=/etc/rsyslog.d
+      sudo grep -rl 'Ansible managed' $D
+      sudo systemctl restart rsyslog
