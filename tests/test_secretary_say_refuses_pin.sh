@@ -58,5 +58,15 @@ out=$($S say '#9' 'you wrote "pin it" earlier' 2>&1); rc=$?
 check "double-quoted pin passes" '[ $rc -eq 0 ]'
 out=$($S say '#9' "label pin-sha-3 stays" 2>&1); rc=$?
 check "hyphenated pin-sha-N passes" '[ $rc -eq 0 ]'
+# done with a reply: close() runs the same check (dl-308ff39a)
+mk() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); cur=c.execute("INSERT INTO items(gh_key,kind,issue,title,body,created,repo) VALUES(?,?,?,?,?,?,?)",(sys.argv[2],"comment",9,"t","b","2026-01-01T00:00:00Z","o/r")); c.commit(); print(cur.lastrowid)' "$SECRETARY_DB" "$1"; }
+st() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM items WHERE id=?",(int(sys.argv[2]),)).fetchone()[0])' "$SECRETARY_DB" "$1"; }
+i=$(mk d1)
+out=$($S "done" "$i" "the worker is pinned to 1199" 2>&1); rc=$?
+check "done: pinned in reply is refused (exit 2)" '[ $rc -eq 2 ]'
+check "done: refused item stays open" '[ "$(st "$i")" != done ]'
+i=$(mk d2)
+out=$($S "done" "$i" "$(printf 'see:\n> pinned to 1199')" 2>&1); rc=$?
+check "done: a quoted > line passes" '[ $rc -eq 0 ] && [ "$(st "$i")" = done ]'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
