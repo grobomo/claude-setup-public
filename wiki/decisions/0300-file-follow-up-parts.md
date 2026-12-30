@@ -5,13 +5,13 @@ Topics: workers wiki-and-docs
 Status: proposed (accepted when merged)
 
 ## Context
-See the RCA wiki/rca/spec-parts-never-filed.md: #3950 and #4162 named later parts, part 1 merged, no cards. The planner reads only "## Phases" (decision 0097).
+See the RCA wiki/rca/0102-spec-parts-never-filed.md: #3950 and #4162 named later parts, part 1 merged, no cards. The planner reads only "## Phases" (decision 0097).
 
 ## Research (rule 7)
 - Official docs (GitHub docs "creating issue dependencies", changelog 2025-08-21): sub-issues give a parent with child progress; "blocked by" links mark an issue Blocked on boards, `is:blocked` filters it, and the API and gh CLI (changelog 2026-06-10) can set both. Tasklists are being replaced by sub-issues.
 - Other trackers (Asana, Jira, Zapier templates, vendor forums, not Stack Exchange: a search found none): they create the next task by an automation when one completes, or from a template when a phase starts. That is the "on merge" and "at spec time" shapes below.
 - GitHub search: Spec Kit "tasks to issues" and spec-to-issue skills create issues from a spec file with a duplicate check; none is a merge-time check. Any would need rule 6 review; we do not need one, the logic is small.
-- Reddit: asked via broker (see the PR body).
+- Reddit (community opinion, untrusted): the summarizer for r/projectmanagement returned nothing useful. No comment described tracing spec phases to tickets; the closest advice was explicit owners, dates and written commitments. Some comments were promotional. It does not change the choice.
 
 ## Options
 - A. At spec time, file every named part, blocked on part 1 (blocked-by link, or a "waits on #N" line that the router already understands).
