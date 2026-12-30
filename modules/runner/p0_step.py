@@ -31,9 +31,11 @@ A key is free when it is a delegate row of the planner feed and:
     claims, priority, t} to CLAIMS.retired (JSON lines, never
     rewritten); tools/worker-alarm reads it and raises RETIRED-KEY,
     so the manager wake sees it. A key marked "priority": "user" is
-    never retired: it stays free after N claims and each claim past
-    N adds a kind "user-overclaimed" row (escalation) to the same
-    file.
+    never retired, but #4293: after N claims with no post it is
+    held out of supply and one kind "user-flag" row (key, claims) is
+    written to the same file (RETIRED-KEY alarm); it needs a card.
+    The key rejoins when a card, a commit or a post names it, or
+    after `reset`.
 Expired claims are dropped when the file is rewritten, so a key is
 never in the claims file twice. The whole read-pick-write runs under
 an flock on CLAIMS.lock, so runs started together never share a key.
@@ -185,12 +187,13 @@ def reset(feed, claims, main_log, titles, max_claims):
 
 def record_retired(path, key, kind, claims, priority, now):
     """dl-f956ce9d: one row per retired key (kind "retired"), one per
-    claim past the limit for a user key (kind "user-overclaimed").
+    user key at the limit (kind "user-flag", #4293).
     Append-only; a retired key already in the file is not written
-    again (same key, kind and count), so a key retired for days is one
+    again (same key, kind and count; a user-flag: same key and kind), so a key retired for days is one
     row, not one per pick."""
     if any(r.get("key") == key and r.get("kind") == kind and
-           r.get("claims") == claims for r in read_jsonl(path)):
+           (kind == "user-flag" or r.get("claims") == claims)
+           for r in read_jsonl(path)):
         return
     row = {"key": key, "kind": kind, "claims": claims,
            "priority": priority, "t": int(now)}
@@ -242,11 +245,14 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
                 continue
             if counts.get(k, 0) >= max_claims:
                 if k in pri:
-                    # dl-f956ce9d: a user key is offered again, not retired
+                    # #4293: a user key claimed past the limit with no
+                    # post is flagged and held back, not re-offered
+                    print("p0_step: %s user key needs a card after %d "
+                          "claims" % (k, counts[k]), file=sys.stderr)
                     if write:
                         record_retired(claims + ".retired", k,
-                                       "user-overclaimed", counts[k],
-                                       "user", now)
+                                       "user-flag", counts[k], "user", now)
+                    continue
                 else:
                     print("p0_step: %s retired after %d claims"
                           % (k, counts[k]), file=sys.stderr)

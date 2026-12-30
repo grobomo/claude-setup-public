@@ -9,7 +9,7 @@ echo "$*" >"$(dirname "$0")/args"
 [ -e "$(dirname "$0")/fail" ] && exit 1
 if [ -e "$(dirname "$0")/none" ]; then echo '[{"id":5,"body":"thanks"}]'; exit 0; fi
 cat <<'J'
-[{"id":101,"body":"Stuck at step 3.\nI saw this message, in my words:\nit says no route to 10.1.2.3 now"},
+[{"id":101,"body":"Stuck at step 3.\nI saw this message, in my words:\nit says no route to 203.0.113.5 now"},
  {"id":102,"body":"Stuck at step .\nI saw this message, in my words:\nnothing"},
  {"id":103,"body":"hello, a question"},
  {"id":104,"body":"Stuck at step 7.\nI saw this message, in my words:\n@@KEYLINE@@\nthe disk is full"}]

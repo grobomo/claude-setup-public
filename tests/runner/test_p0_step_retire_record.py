@@ -61,8 +61,8 @@ def run(d):
     # (b) third round: normal key retired with a record, user key offered
     t3 = now + 2000
     got = p0_step.pick(["w1", "w2"], feed, claims, "", 100, t3)
-    if got != [("w1", "dl-user")]:
-        fails.append("FAIL (b) got %r, want only the user key" % (got,))
+    if got:
+        fails.append("FAIL (b) got %r, want nothing (#4293)" % (got,))
     r = rows(ret)
     norm = [x for x in r if x["key"] == "dl-norm" and x["kind"] == "retired"]
     user = [x for x in r if x["key"] == "dl-user"]
