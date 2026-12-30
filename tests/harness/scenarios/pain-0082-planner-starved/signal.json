@@ -1,0 +1,8 @@
+{
+ "source": "rca.0082",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "planner keys",
+ "text": "split overlap skip used up a p0 step claim; 77 keys retired with no card",
+ "evidence": "wiki/rca 0082: split overlap skip used up a p0 step claim; 77 keys retired with no card"
+}
