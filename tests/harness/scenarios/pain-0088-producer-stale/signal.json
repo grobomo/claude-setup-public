@@ -1,0 +1,8 @@
+{
+ "source": "rca.0088",
+ "kind": "producer_stale",
+ "severity": 2,
+ "subject": "pinned progress job",
+ "text": "the pinned progress job crashed on a gh path that no test had run",
+ "evidence": "wiki/rca 0088: the pinned progress job crashed on a gh path that no test had run"
+}
