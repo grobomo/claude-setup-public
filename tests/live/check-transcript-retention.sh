@@ -6,6 +6,9 @@
 # Usage: bash tests/live/check-transcript-retention.sh [HOME_DIR]
 # First applies the idempotent script (what the daily job runs) so a
 # deploy just before the first daily run is not a false alarm.
+# Trade-off (#4381): this can hide a daily job that never runs, since the
+# check repairs the settings key itself. The .jsonl.gz age check is not
+# affected: the script never deletes or compresses transcripts.
 set -u
 D=$(cd "$(dirname "$0")/../.." && pwd)
 H=${1:-$HOME}
