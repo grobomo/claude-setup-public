@@ -41,7 +41,7 @@ if [ "$1 $2" = "pr list" ]; then
   esac
 elif [ "$1 $2" = "pr close" ]; then echo "$*" >> "$PRLOG.close"
 elif [ "$1 $2" = "pr create" ]; then
-  while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$PRLOG.$$"; shift; done
+  while [ $# -gt 0 ]; do [ "$1" = --title ] && echo "$2" > "$PRLOG.title"; [ "$1" = --body-file ] && cp "$2" "$PRLOG.$$"; shift; done
   echo created >> "$PRLOG.count"
 fi
 SH
@@ -75,6 +75,13 @@ git --git-dir="$T/origin.git" show wiki-daily-2027-03-10:modules/foo/README.md |
 git --git-dir="$T/origin.git" show wiki-daily-2027-03-10:modules/foo/sub/x.sh | grep -q bad && no "code edit kept" || ok "code edit dropped"
 git --git-dir="$T/origin.git" show wiki-daily-2027-03-10:wiki/howto/other.md | cmp -s - "$T/other.before" && ok "branch keeps other howto identical" || no "branch changed other howto"
 git --git-dir="$T/origin.git" show wiki-daily-2027-03-10:modules/bar/README.md | cmp -s - "$T/bar.before" && ok "branch keeps bar README identical" || no "branch changed bar README"
+# the title must name a card the way tools/approve-pr reads it (#4317)
+python3 -I - "$R/tools" "$(cat "$T/pr.title" 2>/dev/null)" <<'PY' && ok "title passes card_of (3967)" || no "title has no card number: $(cat "$T/pr.title" 2>&1)"
+import sys
+sys.path.insert(0, sys.argv[1])
+import card_blocked
+assert card_blocked.card_of(sys.argv[2]) == "3967", sys.argv[2]
+PY
 # no merges
 rm -f "$T"/pr.*; echo '[]' > "$T/fx.json"
 UPDATE_WIKI_DAILY_DATE=2027-03-11 bash "$J" > "$T/out2" 2>&1
