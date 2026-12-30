@@ -42,6 +42,10 @@ what already exists and prints one actionable line per problem:
                #1573: a worker busy at every router tick of the
                last ALARM_LOWBUSY_RECOVER_MIN (15) min drops out
                of the line (0 = off); still logged and scored
+  RETIRED-KEY  a delegate key was retired (or a user key was claimed
+               past the limit) with no card, last ALARM_RETIRED_H (48)
+               h; from p0-step-claims.jsonl.retired in
+               PLANNER_STATE_DIR (dl-f956ce9d, part of #1728)
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
@@ -846,7 +850,38 @@ def slow_dispatch(now, workers, rows, gate=()):
     return {}
 
 
+def retired_keys(now):
+    """dl-f956ce9d: RETIRED-KEY from modules/runner/p0_step.py's
+    CLAIMS.retired rows younger than ALARM_RETIRED_H (48) h. {} when
+    the file is missing or has no young row."""
+    d = env("PLANNER_STATE_DIR", os.path.expanduser("~/.local/state/planner-run"))
+    p = env("P0_STEP_RETIRED", os.path.join(d, "p0-step-claims.jsonl.retired"))
+    try:
+        win = float(env("ALARM_RETIRED_H", "48")) * 3600
+    except ValueError:
+        win = 48 * 3600
+    keys = {}
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    if isinstance(r, dict) and now - float(r["t"]) <= win:
+                        keys[str(r["key"])] = r.get("priority") == "user"
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        return {}
+    if not keys:
+        return {}
+    names = ", ".join(sorted(keys)[:5]) + (" ..." if len(keys) > 5 else "")
+    users = sum(keys.values())
+    return {"flow:retiredkey": (0, f"RETIRED-KEY: {len(keys)} delegate keys retired or "
+                                   f"over-claimed with no card ({users} user priority): {names}")}
+
+
 def flow_alarms(now, workers, a):
+    a.update(retired_keys(now))
     rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
     a.update(low_supply(now, workers, rows))
     a.update(pin_idle(now, workers, rows))
