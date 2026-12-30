@@ -35,6 +35,17 @@ if [ "$1" = --clear ]; then
 fi
 w=$1 n=${2#\#}
 [[ $w =~ ^[a-z0-9_-]+$ && $n =~ ^[0-9]+$ ]] || use
+# #4163: a card with the manager label is the manager's: never pin it. Fails
+# open when the labels cannot be read (no gh, no REPO).
+R0=${REPO:-}
+[ -n "$R0" ] || R0=$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1) || true
+if [ -n "${PIN_LABELS_CMD:-}" ] || [ -n "$R0" ]; then
+  L=$(${PIN_LABELS_CMD:-gh issue view} "$n" -R "${R0:-x}" --json labels -q '.labels[].name' 2>/dev/null || true)
+  if printf '%s\n' "$L" | grep -qx manager; then
+    echo "pin-worker: #$n has the manager label; a manager card is not pinned to a worker" >&2
+    log "pin-worker: refused $w #$n (manager label)"; exit 1
+  fi
+fi
 mkdir -p "$S/PIN"
 old=$(cur PIN "$w")
 if [[ $old =~ ^[0-9]+$ && $old != "$n" ]]; then  # keep what this pin replaces
