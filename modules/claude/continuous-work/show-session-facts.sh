@@ -82,6 +82,19 @@ case "$src" in
     STATE_DIR="$ST" python3 -I "$(dirname "$0")/record-claude-status.py" --session-start 2>/dev/null || : ;;
   compact) echo $(( $(cat "$ST/compactions" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions" ;;
 esac
+# Pin cards waiting on the manager (#4210, RCA 0072): an open card
+# labelled pin-of-N AND manager was unlabelled by the router and
+# nothing else shows it. First idle-worker block. Reads the board's
+# saved copy (BOARD_CARDS_CACHE, no gh); no line when none.
+PCC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limit}/cards-v2.json}
+[ -f "$PCC" ] && timeout 5 python3 -I -c '
+import json, sys
+for c in json.load(open(sys.argv[1])).get("items") or []:
+    labs = c.get("labels") or []
+    if (c.get("state") == "OPEN" and c.get("number") and "manager" in labs
+            and any(str(l).startswith("pin-of-") for l in labs)):
+        print("- pin card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
+' "$PCC" 2>/dev/null | head -n 10
 # Fleet busy share (#1484, from #1420): idle workers are the
 # manager's first job. Cached 10 min (remote ssh reads are slow), 20 s
 # limit; a failure is cached too and shown as unreadable, never 0.
