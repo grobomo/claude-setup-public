@@ -815,8 +815,8 @@ How to read it:
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
 ### tend-wiki-daily-prs (clock job)
-- Does: every 15 min find open wiki-daily-* PRs; close one over 24 h old with a reason, rebase one that is behind main or conflicting and force-push with lease, close it if the rebase stops (#4329, RCA 0095).
-- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
+- Does: hourly find open wiki-daily-* PRs; close one over 24 h old with a reason, rebase one that is behind main or conflicting and force-push with lease, close it if the rebase stops (#4329, RCA 0095).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
 - Restarts: not restarted: the next due tick runs it again (timeout 120 s)
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
 - Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files

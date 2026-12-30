@@ -12,10 +12,10 @@ ok() { echo "ok: $1"; }
 no() { echo "FAIL: $1"; fail=1; }
 [ -x "$J" ] && bash -n "$J" && ok "job executable, syntax" || no "job missing or bad syntax"
 sed -n 2p "$J" | grep -q '^# Clock user job (#' && ok "line 2 header" || no "line 2 header"
-python3 -I - "$J.json" <<'PY' && ok "manifest every 1" || no "manifest"
+python3 -I - "$J.json" <<'PY' && ok "manifest every 4" || no "manifest"
 import json, sys
 m = json.load(open(sys.argv[1]))
-assert m["every"] == 1 and "at" not in m and m["timeout"] > 0, m
+assert m["every"] == 4 and "at" not in m and m["timeout"] > 0, m
 PY
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
