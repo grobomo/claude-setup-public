@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""List the guide and builder files that differ from the pin (#4307, #1199).
+
+Usage: check-quickstart-pin [--bump] [TARGET]
+Reads the one-line V= and W= boxes of quickstart step 10 (V+W is the pinned
+commit) and runs git diff --name-only from it to TARGET (default origin/main)
+over PATHS. Exit 1: one differing path per line. Exit 0: prints the pin.
+Exit 2: a problem (no boxes, unknown commit, refused bump).
+--bump: first refuses a TARGET that is not on origin/main or whose set-up guide
+has no "## 5. Claude on the VPS itself" heading; then rewrites only the V and
+W boxes. Without --bump nothing is written. Env QP_REPO: the repo to use
+(default: the one holding this tool).
+"""
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402
+
+PATHS = ["wiki/howto/set-up-new-vps.md", "modules/vps-builder/", "modules/hardening/"]
+QUICKSTART = "wiki/howto/customer-quickstart.md"
+GUIDE = "wiki/howto/set-up-new-vps.md"
+PART5 = "## 5. Claude on the VPS itself"
+REPO = os.environ.get("QP_REPO") or os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def git(*args):
+    r = subprocess.run(["git", "-C", REPO] + list(args), capture_output=True, text=True)
+    return r.returncode, r.stdout, r.stderr.strip()
+
+
+def die(msg):
+    print("check-quickstart-pin: " + msg, file=sys.stderr)
+    sys.exit(2)
+
+
+def main(argv):
+    bump = "--bump" in argv
+    rest = [a for a in argv if a != "--bump"]
+    if len(rest) > 1 or any(a.startswith("-") for a in rest):
+        die("usage: check-quickstart-pin [--bump] [TARGET]")
+    target = rest[0] if rest else "origin/main"
+    qpath = os.path.join(REPO, QUICKSTART)
+    with open(qpath) as f:
+        text = f.read()
+    boxes = {}
+    for k in "VW":
+        m = re.search(r"^%s=([0-9a-f]+)$" % k, text, re.M)
+        if not m:
+            die("no %s= box in %s" % (k, QUICKSTART))
+        boxes[k] = m.group(1)
+    pin = boxes["V"] + boxes["W"]
+    if not re.fullmatch(r"[0-9a-f]{40}", pin):
+        die("V+W is not a 40-char sha: " + pin)
+    rc, out, err = git("rev-parse", "--verify", "-q", target + "^{commit}")
+    if rc:
+        die("unknown target " + target)
+    tsha = out.strip()
+    if git("cat-file", "-e", pin + "^{commit}")[0]:
+        die("pinned commit %s is not in this clone" % pin)
+    if bump:
+        if git("merge-base", "--is-ancestor", tsha, "origin/main")[0]:
+            die("refused: %s is not on origin/main" % tsha)
+        rc, guide, err = git("show", "%s:%s" % (tsha, GUIDE))
+        if rc or PART5 not in guide.splitlines():
+            die("refused: the guide at %s has no '%s' heading" % (tsha, PART5))
+        new = text
+        for k, v in (("V", tsha[:20]), ("W", tsha[20:])):
+            new = re.sub(r"^%s=[0-9a-f]+$" % k, k + "=" + v, new, count=1, flags=re.M)
+        write_atomic(qpath, new)
+        print("pin bumped %s -> %s" % (pin, tsha))
+        return 0
+    rc, out, err = git("diff", "--name-only", pin, tsha, "--", *PATHS)
+    if rc:
+        die("git diff failed: " + err)
+    if out.strip():
+        sys.stdout.write(out)
+        return 1
+    print(pin)
+    return 0
+
+
+sys.exit(main(sys.argv[1:]))
