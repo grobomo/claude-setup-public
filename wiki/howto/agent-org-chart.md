@@ -1039,6 +1039,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### secretary-digest (clock job)
+- Does: once a day post the asks the daily cap held back (ASK_DAY_MAX) as one digest comment, then empty the held file (#2085)
+- Starts: the clock job file secretary-digest at 09:00 America/Chicago; it runs `tools/secretary digest`
+- Restarts: not restarted: the next day's run posts what is held (timeout 120 s)
+- Watched by: the clock service failure log; check-silent-parts after 7 days of silence
+- Reports to: the target card thread (SECRETARY_DIGEST_TARGET, else the P0 card)
+- Channel: gh comment; the phone app (comms-app) for the user
+- Level does: a failed run is a job.failed line in the master log; held asks stay in the file for the next run
+
 ### secretary (clock job)
 - Does: collect new user issues/comments and relay queued replies, about every 2 min. Was secretary.timer. Needs the claude account's HOME, board.env and gh. ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 2 tick(s)); a 10 s launcher where it starts a transient unit
