@@ -5,7 +5,7 @@ Findings for #1420 (steps 2-4). Sources: git log, the lessons and RCA named belo
 
 ## How it works
 - Worker states: the read-only view `tools/assignment` (commit 083c9229, #1556) gives each worker one of working, waiting-review, waiting-ci, no-startable-card, paused, error, stopped, orphan, unknown (`STATES` in tools/assignment.py). A remote host that cannot be reached is `unknown`, never `stopped`.
-- One source of truth: `routes.db`, written by the router. ADR 0124 (commit 0709c4cc, #1422) makes it the only truth for worker -> card. Status: proposed; the switch is behind `ASSIGNMENT_SOURCE=tasklines|routes`, default tasklines. Until then task lines still decide the board's Now column.
+- One source of truth: `routes.db`, written by the router. ADR 0124 (commit 0709c4cc, #1422) makes it the only truth for worker -> card. Status: accepted 2026-12-26 (#3402); ADR line 6: "Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/assignment.py:19); was proposed." The switch is behind `ASSIGNMENT_SOURCE=tasklines|routes`, default still tasklines (tools/board:444). Until then task lines still decide the board's Now column.
 - Alarms on real faults only (ADR 0124 "Choice"): error, hung, router dead, unreviewed PR over a limit, merge-queue head stalled, a startable card while a worker is free. A PR waiting in the merge queue is a state, not an alarm. This is the design. Today's alarm code still has the older line types, so check `tools/worker-alarm` before assuming it.
 
 ## 1. Alarms

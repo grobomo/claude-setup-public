@@ -7,5 +7,6 @@ all:
     localhost:
       ansible_connection: local
       ansible_user: USER        # your own login
+      vps_timezone: ""          # empty: this VPS keeps its own time zone
   vars:
     vps_admin_user: USER        # the same login

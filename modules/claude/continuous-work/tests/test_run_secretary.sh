@@ -49,6 +49,7 @@ F
 cat > "$T/l1" <<'F'
 import os, sys
 import time
+if sys.argv[1] == "capped" and os.environ.get("F_CAPPED_MARK"): open(os.environ["F_CAPPED_MARK"], "w").close()  # #4330
 if sys.argv[1] == "capped" and os.environ.get("F_CAPPED_SLEEP"): time.sleep(float(os.environ["F_CAPPED_SLEEP"]))
 if sys.argv[1] == "pending" and os.environ.get("F_PENDING_SLEEP"): time.sleep(float(os.environ["F_PENDING_SLEEP"]))
 if sys.argv[1] == "capped":  # #461: exit 0 = capped
@@ -206,10 +207,18 @@ check "M1 slow qa-close: pass ends in 25 s, qa-close skipped, no TERM (#3493)" '
 n0=$(grep -c . "$LOG"); s0=$(date +%s)
 SECRETARY_MAX_SEC=30 F_PENDING_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
 check "M2 slow L2 pending: pass ends in 25 s, line names L2 pending (#3493)" '[ $e -le 25 ] && tail -n +$((n0+1)) $LOG | grep -q "L2 pending skipped" && ! tail -n +$((n0+1)) $LOG | grep -q "killed by TERM"'
-n0=$(grep -c . "$LOG"); rm -f "$T/order.log"
-F_CAPPED_SLEEP=3 sh "$D/run-secretary.sh" 2>/dev/null & p=$!
-sleep 1; kill -TERM $p; wait $p; rc=$?; wait
-check "M3 TERM during L2 capped: killed by TERM in L2 capped (#3493)" '[ $rc -eq 143 ] && tail -n +$((n0+1)) $LOG | grep -q "killed by TERM in L2 capped$"'
+# #4330: wait for the L2 capped step to start (marker file), not a fixed sleep.
+m3() { # run the pass, TERM it once L2 capped started
+  n0=$(grep -c . "$LOG"); rm -f "$T/order.log" "$T/capped.started"
+  F_CAPPED_MARK=$T/capped.started F_CAPPED_SLEEP=3 sh "$D/run-secretary.sh" 2>/dev/null & p=$!
+  i=0; until [ -e "$T/capped.started" ] || [ $i -ge 200 ]; do sleep 0.1; i=$((i+1)); done
+  if [ -e "$T/capped.started" ]; then kill -TERM $p; else echo "L2 capped never started"; kill -KILL $p; fi
+  wait $p; rc=$?; wait
+}
+m3
+check "M3 TERM during L2 capped: killed by TERM in L2 capped (#3493)" '[ -e "$T/capped.started" ] && [ $rc -eq 143 ] && tail -n +$((n0+1)) $LOG | grep -q "killed by TERM in L2 capped$"'
+F_COLLECT_SLEEP=2 F_RELAY_SLEEP=2 F_QA_SLEEP=2 F_PENDING_SLEEP=2 m3
+check "M3b TERM during L2 capped with every earlier step slowed 2 s (#4330)" '[ -e "$T/capped.started" ] && [ $rc -eq 143 ] && tail -n +$((n0+1)) $LOG | grep -q "killed by TERM in L2 capped$"'
 n0=$(grep -c . "$LOG"); s0=$(date +%s)
 SECRETARY_MAX_SEC=12 F_CAPPED_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
 check "M4 slow L2 capped: capped by the time left, line names it (#3493)" '[ $e -le 12 ] && tail -n +$((n0+1)) $LOG | grep -q "L2 capped skipped"'
