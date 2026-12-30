@@ -1280,6 +1280,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 
+### detect-manager-wait (clock job)
+- Does: raises one pain signal per manager wait that lasts over MANAGER_WAIT_LONG_MIN (#4362)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every tick (timeout 30 s)
+- Restarts: not restarted: the next tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts
+- Reports to: the pain hub (one signal per subject); exit 2 is mapped to 0
+- Channel: pain signal
+- Level does: raises at the pain level of its kind; none when no wait is long
+
 ### check-sudo-log-span (clock job)
 - Does: once a day checks that the sudo.log copies cover at least 24 h, and writes a level 2 master-log line when they cover less (#4352)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 96 ticks, about daily (timeout 300 s)
