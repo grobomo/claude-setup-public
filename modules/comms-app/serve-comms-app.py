@@ -271,9 +271,13 @@ RECEPTION_PROMPT = (
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
     "request makes no sense without it. Say I cannot only when the request "
-    "is truly not possible, and then say what can be done. End your answer with one last line, exactly: "
+    "is truly not possible, and then say what can be done. End your answer with "
+    "one ROUTE line per request (several are fine, each after its own Title:, "
+    "Details:, Priority: block), exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
     "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
+    "Send every request in this reply: never promise to send one in a later "
+    "reply (#4240). "
     "The ROUTE line is how you reach the secretary: the server queues the "
     "chat for Claude, who reads it and answers on GitHub. Use it for questions "
     "the files cannot answer too. Never tell the user you cannot reach the "
@@ -315,7 +319,9 @@ WEB_PROMPT = (
     "text. If it does not say, say so. Do not write ROUTE or LOOKUP lines: "
     "nothing in this turn is passed on. Say plainly that the answer is from "
     "the web and unverified, and that you read only the link the user sent.")
-ROUTE = re.compile(r"^\s*ROUTE:\s*(.*?)\s*$", re.M)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import route_tags  # noqa: E402  #4240
+ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
 TITLE_ASK = ("Your last answer routed a new request but has no Title: line. "
@@ -1652,12 +1658,19 @@ def chat(text, sid, pics=()):
         answer = ROUTE.sub("", d["result"]).strip()
         if lost:
             answer = "(earlier chat could not be restored, new chat started)\n" + answer
-        routed, why = "", ""
-        if tags:
-            m = re.match(r"#(\d+)\s*(.*)", tags[-1])
-            routed, why = (("#" + m.group(1), m.group(2)) if m else
-                           ("new", tags[-1][3:].strip()) if tags[-1].lower().startswith("new") else
-                           ("?", tags[-1]))
+        routes = route_tags.parse_routes(d["result"])  # #4240: all of them
+        if route_tags.promise_unsent(answer, len(routes)) and d.get("session_id"):
+            try:  # #4240: promised a later send: one retry, send now
+                i = len(SCOPE_CMD) + 2
+                r3, d3 = run_turn(base_cmd[:i] + [route_tags.PROMISE_ASK] + base_cmd[i + 1:]
+                                  + ["--resume", d["session_id"]])
+            except subprocess.TimeoutExpired:
+                d3 = None
+            if isinstance(d3, dict) and "result" in d3:
+                routes = route_tags.parse_routes(d3["result"])
+                tags += ROUTE.findall(d3["result"])
+                answer += "\n" + ROUTE.sub("", d3["result"]).strip()
+        routed, why = routes[-1] if routes else ("", "")
         if routed == "new" and not TITLE_LINE.search(answer) and d.get("session_id"):
             try:  # #3880: one follow-up in the same session
                 i = len(SCOPE_CMD) + 2  # the prompt after CLAUDE_BIN -p (SCOPE_CMD may hold -p)
@@ -1689,7 +1702,8 @@ def chat(text, sid, pics=()):
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
         if routed:
             ROUTE_QUEUED["id"] = ""
-            routed = route_chat(log, d.get("session_id") or "", routed, why)
+            sent = [route_chat(log, d.get("session_id") or "", t, w) for t, w in routes]
+            routed = sent[-1] if sent and all(sent) else ""
             if routed and ROUTE_QUEUED["id"]:  # #3880: one line naming the request
                 answer += "\nI sent it as request " + ROUTE_QUEUED["id"] + "."
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
