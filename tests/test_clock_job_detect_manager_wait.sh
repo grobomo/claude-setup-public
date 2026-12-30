@@ -22,8 +22,8 @@ chk "(b) second run raises nothing new" \
 rm -f "$T/calls"
 chk "(c) no events file: exit 0, no call" \
   "run '$T/none' && [ ! -e '$T/calls' ]"
-chk "manifest: timeout 60" \
-  "python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))[\"timeout\"]==60 else 1)' '$J/detect-manager-wait.json'"
+chk "manifest: timeout 30 (clock budget is full)" \
+  "python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))[\"timeout\"]==30 else 1)' '$J/detect-manager-wait.json'"
 rm -f "$T/calls"; mkdir -p "$T/st2"
 echo "manager-wait:PR9" >"$T/st2/detect-manager-wait-raised"
 chk "(d) existing state file: subject not raised again" \
