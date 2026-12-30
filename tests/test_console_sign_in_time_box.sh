@@ -4,6 +4,7 @@
 # "time box over", the credential file is gone, the log ends in a STOP
 # line, the password is in no log line or shot, and the chain verifies.
 # Usage: bash tests/test_console_sign_in_time_box.sh
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
