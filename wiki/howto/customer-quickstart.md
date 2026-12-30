@@ -226,7 +226,7 @@ If you see "command not found" instead: type `exit` and tap Enter (you are back 
 Undo: nothing to undo.
 
 ### Step 10: harden the server
-Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked) copy from the public web, read it, then Claude follows it. Paste these boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. Most print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
+Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked) copy from the public web, read it, then Claude follows it. Paste these boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. Most print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. The boxes need no root: only Claude's changes do, and it runs those with `sudo`, so it may ask for the password of your own login (step 7b). Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
 <!-- ci-skip: saves a value, nothing to run -->
 ```
 A=https://raw.githubusercontent.com

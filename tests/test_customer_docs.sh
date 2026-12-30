@@ -80,6 +80,11 @@ echo "$s7b" | grep -qx 'N=LOGIN' || bad "step 7b: no N=LOGIN box"
 [ "$(echo "$s7b" | grep -c 'ci-skip: .*tools/run-quickstart-ssh-steps')" = "$(echo "$s7b" | grep -c '^```$' | awk '{print $1/2}')" ] || bad "step 7b: a box lacks a ci-skip line naming tools/run-quickstart-ssh-steps"
 grep -qF 'the LOGIN edit in step 7b' "$Q" || bad "typed-values rule does not name the LOGIN edit"
 grep -q '^### Step 8:' "$Q" || bad "step 8 renumbered"
+# #4239: steps 8 and 9 run as the new login in its home, so no box there may need root; step 10 says Claude uses sudo
+s89=$(awk '/^### /{k=($0 ~ /^### Step (8|9):/);next} /^## /{k=0} k' "$Q")
+echo "$s89" | grep -qE '^(dnf|systemctl|sshd|useradd|chown|tee|cp|mv) |/etc/|/usr/' && bad "steps 8 or 9: a box needs root and has no sudo"
+s10=$(awk '/^### /{k=($0 ~ /^### Step 10:/);next} /^## /{k=0} k' "$Q")
+echo "$s10" | grep -q 'runs those with `sudo`' || bad "step 10 does not say Claude uses sudo for its root changes"
 echo "$un" | grep -q '^\$R "sudo sed -i .*/root/\$F"$' || bad "uninstall: no box removing the key line of root"
 echo "$un" | grep '^Stays: ' | grep -q 'step 7b' || bad "uninstall Stays: does not name the login from step 7b"
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
