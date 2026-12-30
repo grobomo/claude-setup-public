@@ -13,7 +13,7 @@ ROOT=$(git rev-parse --show-toplevel) || exit 0
 RUNNER=${PRE_PUSH_RUNNER:-$ROOT/tools/run-local-tests}
 BASE=${PRE_PUSH_BASE:-origin/main}
 Z=0000000000000000000000000000000000000000
-files=()
+files=() nohdr=()
 while read -r _ lsha _ rsha; do
   [ -n "$lsha" ] && [ "$lsha" != "$Z" ] || continue   # branch delete: nothing to test
   # rsha..lsha only when rsha is an ancestor (fast-forward). After a rebase
@@ -25,7 +25,22 @@ while read -r _ lsha _ rsha; do
   fi
   while IFS= read -r f; do files+=("$f"); done \
     < <(git diff --name-only --no-renames "$range" 2>/dev/null)
+  # #4199 (RCA 0071): grep-only, no suite run. Same pattern and
+  # allow-list as tests/test_tests_have_hermetic_header.sh.
+  while IFS= read -r f; do
+    [[ $f =~ ^tests/[^/]+\.sh$ ]] || continue
+    git show "$lsha:tests/hermetic-header-allowlist.txt" 2>/dev/null \
+      | grep -qxF "$f" && continue
+    git show "$lsha:$f" 2>/dev/null | grep -q 'lib/hermetic-header\.sh' \
+      || nohdr+=("$f")
+  done < <(git diff --name-only --no-renames --diff-filter=AM "$range" 2>/dev/null)
 done
+if [ ${#nohdr[@]} -gt 0 ]; then
+  for f in "${nohdr[@]}"; do
+    echo "pre-push: $f: no hermetic header; first line: . \"\$(dirname \"\$0\")/lib/hermetic-header.sh\" (tests/lib/hermetic-header.sh), push refused." >&2
+  done
+  exit 1
+fi
 [ ${#files[@]} -gt 0 ] || exit 0
 if [ ! -x "$RUNNER" ]; then
   echo "pre-push: $RUNNER not found or not executable; tests NOT run, push allowed." >&2
