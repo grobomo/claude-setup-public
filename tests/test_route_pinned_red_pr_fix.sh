@@ -1,0 +1,78 @@
+#!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
+# Offline tests for #4209 (RCA 0072): a worker pinned to N with its own
+# red or sent-back PR on N (or a pin-of-N card) gets one fix run on that
+# PR before any new pin-step; with no such PR the pin-step starts as before.
+# S=path overrides the router (mutations).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: ${OUT: -1500}"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/PIN" "$T/out" "$T/view"
+sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
+sh_ cards 'cat "$RT/cards.json"'
+sh_ prs 'if [ "$1" = --open ]; then cat "$RT/open.json" 2>/dev/null || echo "[]"; exit; fi
+cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
+sh_ start 'echo "start $*" >>"$RT/log"; n=${!#}; n=${n##*/}; d=$RT/proc/4$n; mkdir -p "$d"
+printf "4$n (a) b) S 1 4$n 4$n 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+echo "4$n 777"'
+sh_ stop 'echo "stop $*" >>"$RT/log"; rm -rf "$RT/proc/$3"'
+for c in act secretary unblock; do sh_ $c 'echo "act $*" >>"$RT/log"'; done
+sh_ review 'echo "verdict: changes"'
+sh_ save 'echo saved'
+sh_ prview 'echo "{\"url\":\"u\",\"state\":\"OPEN\",\"mergedAt\":null,\"commits\":[{\"committedDate\":\"2020-01-01T00:00:00Z\",\"parents\":[1],\"messageHeadline\":\"x\"}]}"'
+chmod +x "$T"/bin/*
+printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' >"$T/board.env"
+export BOARD_CONFIG=$T/board.env ROUTE_PRVIEW_CMD=$T/bin/prview
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export ROUTE_SPLIT_KICK=off ROUTE_P0_SPLIT=off
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
+export EXAM=$T/exam ROUTE_P0_GRACE_S=0; mkdir -p "$EXAM/results"
+printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+export PIN_STEP_AFTER_MIN=10 PIN_STEP_RETRY_MIN=60
+TK=$STATE_DIR/router-worker-ticks.jsonl
+echo 20 >"$STATE_DIR/PIN/claude2"
+
+r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+reset() { rm -rf "$T/routes.db" "$T/proc"/* "$T/out"/* "$T/prs"/* "$T/open.json"; : >"$T/log"; }
+ticks() { now=$(date +%s); : >"$TK"; for a in 11 1; do
+  printf '{"t":%s,"w":"claude2","state":"pinned","why":"pinned to #20"}\n' $((now - a*60)) >>"$TK"; done; }
+db() { python3 -I -c 'import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone())' "$T/routes.db" "$1"; }
+q='"prio":0,"pin":false,"state":"OPEN"'
+echo "[{\"number\":20,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]},{\"number\":30,\"status\":\"Now\",$q,\"labels\":[\"pin-of-20\"]}]" >"$T/cards.json"
+opn() { printf '[{"number":%s,"url":"u/pull/%s","head":"h","branch":"%s/%s-x","worker":"%s","card":%s}]' "$1" "$1" "$3" "$2" "$3" "$2" >"$T/open.json"; }
+red() { printf '[{"number":%s,"state":"OPEN","url":"u/pull/%s","head":"h","fix":"%s"}]' "$1" "$1" "${3:-ci: test failed}" >"$T/prs/$2"; }
+
+reset; ticks; r
+chk "N1 no open PR: pin-step as before" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
+
+reset; ticks; opn 9 20 claude2; red 9 20; r
+chk "F1 own red pin-step PR on N: a fix run, no pin-step" '[[ $LOG == *"start claude2 20"*"u/pull/9"* ]] && [[ $LOG != *"--pin-step"* ]]'
+chk "F2 logged in the tick output" '[[ $OUT == *"own PR 9 (#20) needs a fix -> fix run before any pin-step"* ]]'
+chk "F3 counted by the normal fix caps" '[ "$(db "SELECT n FROM fixes WHERE pr='"'"'u/pull/9'"'"'")" = "(1,)" ]'
+r
+chk "F4 next tick: one run at a time, no second start" '[ "$(grep -c "^start" "$T/log")" = 1 ]'
+
+reset; ticks; opn 11 30 claude2; red 11 30; r
+chk "F5 red PR on a pin-of-N card: fix run" '[[ $LOG == *"start claude2 30"* ]] && [[ $LOG != *"--pin-step"* ]]'
+
+reset; ticks; opn 9 20 claude2; printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; r
+chk "G1 own green PR: pin-step as before" '[[ $LOG == *"start claude2 --pin-step 20"* ]]'
+
+reset; ticks; opn 9 77 claude2; red 9 77; r
+chk "G2 red PR on an unrelated card: not this path" '[[ $OUT != *"before any pin-step"* ]]'
+
+echo "$P passed, $F failed"
+[ "$F" = 0 ]
