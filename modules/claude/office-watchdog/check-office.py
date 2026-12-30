@@ -92,6 +92,7 @@ Never a start, stop or wake. Env: ROUTE_DB (default
 STATE_DIR/routes.db), ROUTE_ROSTER, ROUTE_SSH, ROUTE_CTL_USER,
 ROUTE_SSH_TIMEOUT (30), REMOTE_ALARM_GAP (3600 s).
 """
+import calendar
 import fcntl
 import importlib.machinery
 import importlib.util
@@ -503,8 +504,17 @@ def stop_checks():
 
 # ---- #4321: rule gate (decision 0296). Read only, outside the manager.
 RULE_GAP = KEY_GAP_RULE = 6 * 3600
-ROOT_RE = re.compile(r"(?:^|[;&|(`]|\s)(?:sudo|su|pkexec|run0)(?:\s|$)"
-                     r"|(?:>>?|\btee(?:\s+-a)?)\s*/(?:etc|usr|root)/")
+# command position only: line start or after ; & | ( ` $( (decision 0296)
+ROOT_RE = re.compile(r"(?:^|[;&|(`])\s*(?:sudo|su|pkexec|run0)(?:\s|$)"
+                     r"|(?:>>?|\btee(?:\s+-a)?)\s*/(?:etc|usr|root)/", re.M)
+HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$", re.S | re.M)
+QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
+
+
+def code_only(cmd):
+    """cmd without heredoc bodies and quoted text, so a word in an
+    echo, grep or heredoc is not read as a command."""
+    return QUOTED_RE.sub("''", HEREDOC_RE.sub("", cmd))
 MANAGES_RE = re.compile(r"(?:^|/)(?:tools|modules|tests|\.github)/")
 WORDS = {  # the user's words, shown in the desk item
     "rule:worker-card": "the manager never takes a worker's card",
@@ -571,10 +581,32 @@ def assigned_to_other(n):
             os.environ["CLAUDE_STATUS_NAME"] = old
 
 
+def transcript_dir():
+    """TRANSCRIPT_DIR, else the manager's project dir under
+    ~/.claude/projects: the repo path with every non-alphanumeric
+    character turned into '-' (how Claude Code names it)."""
+    td = env("TRANSCRIPT_DIR", "")
+    if td:
+        return td
+    repo = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+    return os.path.join(os.path.expanduser("~/.claude/projects"), re.sub(r"[^A-Za-z0-9]", "-", repo))
+
+
+def tail_lines(path, nbytes=4_000_000):
+    """The last lines of a big file, reading only the last nbytes."""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - nbytes))
+        data = f.read()
+    lines = data.decode("utf-8", "replace").splitlines()
+    return lines[1:] if size > nbytes else lines  # first may be cut
+
+
 def tool_calls(since):
     """[(name, input)] of the manager's tool calls newer than epoch
     since, from the newest transcript in TRANSCRIPT_DIR."""
-    td = env("TRANSCRIPT_DIR", "")
+    td = transcript_dir()
     try:
         fs = sorted((os.path.getmtime(os.path.join(td, n)), os.path.join(td, n))
                     for n in os.listdir(td) if n.endswith(".jsonl"))
@@ -584,14 +616,13 @@ def tool_calls(since):
         return []
     out = []
     try:
-        with open(fs[-1][1], errors="replace") as f:
-            lines = f.readlines()[-3000:]
+        lines = tail_lines(fs[-1][1])
     except OSError:
         return []
     for ln in lines:
         try:
             j = json.loads(ln)
-            ts = time.mktime(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+            ts = calendar.timegm(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
             if ts <= since:
                 continue
             for b in j["message"]["content"]:
@@ -628,7 +659,7 @@ def rule_breaks(now, since):
                     out["rule:assigned-work"] = f"task '{task[:60]}': #{n} is assigned to {w}"
                     break
     for name, inp in tool_calls(since):
-        if name == "Bash" and ROOT_RE.search(str(inp.get("command", ""))):
+        if name == "Bash" and ROOT_RE.search(code_only(str(inp.get("command", "")))):
             out.setdefault("rule:root", "Bash: " + " ".join(str(inp.get("command"))[:100].split()))
         if name in ("Edit", "Write") and MANAGES_RE.search(str(inp.get("file_path", ""))) \
                 and mgr_card is False:

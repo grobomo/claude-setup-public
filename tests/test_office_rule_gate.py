@@ -77,6 +77,39 @@ class Gate(unittest.TestCase):
         self.run_()
         self.assertIn("rule:manager-manages", self.keys())
 
+    def test_i_quoted_sudo_ignored(self):
+        self.task("#9 x", ["manager"])
+        self.call("Bash", {"command": "echo 'ask for sudo here'; grep -r \"sudo \" x"})
+        self.call("Bash", {"command": "cat <<EOF\nsudo dnf install\nEOF"})
+        self.run_()
+        self.assertEqual(self.keys(), [])
+
+    def test_j_sudo_after_pipe(self):
+        self.task("#9 x", ["manager"])
+        self.call("Bash", {"command": "ls && sudo rm x"})
+        self.run_()
+        self.assertEqual(self.keys(), ["rule:root"])
+
+    def test_k_default_dir(self):
+        """TRANSCRIPT_DIR unset: the manager's dir under HOME."""
+        self.task("#9 x", ["manager"])
+        repo = os.path.realpath(os.path.join(ROOT))
+        d = os.path.join(self.t, ".claude/projects", "".join(c if c.isalnum() else "-" for c in repo))
+        os.makedirs(d)
+        self.td = d
+        self.call("Bash", {"command": "sudo ls"})
+        del self.env["TRANSCRIPT_DIR"]
+        self.run_()
+        self.assertEqual(self.keys(), ["rule:root"])
+
+    def test_l_dst_time(self):
+        """TZ with daylight time: a call 60 s old still counts."""
+        self.task("#9 x", ["manager"])
+        self.call("Bash", {"command": "sudo ls"})
+        self.env["TZ"] = "America/New_York"
+        self.run_()
+        self.assertEqual(self.keys(), ["rule:root"])
+
     def test_e_clean(self):
         self.task("#9 x", ["manager"])
         self.call("Bash", {"command": "ls /etc"})
