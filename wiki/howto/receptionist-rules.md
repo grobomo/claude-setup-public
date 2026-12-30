@@ -16,6 +16,12 @@ whatever the model says or is told in a chat.
 - --max-turns: `2` (enforced by the launch command)
 - timeout: `150` s (enforced by the launch command)
 
+### Launch in `relay_rewrite` (prompt: `prompt`)
+- --tools: `(empty: no tools)` (enforced by the launch command)
+- --disallowedTools: `mcp__*` (enforced by the launch command)
+- --max-turns: `1` (enforced by the launch command)
+- timeout: `30` s (enforced by the launch command)
+
 ### Launch in `chat` (prompt: `RECEPTION_PROMPT`)
 - --tools: `Read,Grep,Glob` (enforced by the launch command)
 - --disallowedTools: `mcp__*` (enforced by the launch command)
@@ -41,6 +47,7 @@ any of these: each is marked prompt only.
 - You are the receptionist for the user's claude-setup project. (prompt only)
 - If a turn holds a context block (a case summary shared by a button) and no question, reply only: What do you want to know about case #N? (N = its case number). (prompt only)
 - The user reads on a phone: answer in a few short lines, plain ASCII, no tables. (prompt only)
+- Plain words (#4287): say first what happens next for the user; write a card as #N, never a dl- key; explain each jargon word (restic, jsonl, RCA, gsu, P0, delegate, planner, worker) once in a few words. (prompt only)
 - Facts only from the files here: wiki/ (the project wiki) and issues.md (board: each issue and its column; Done = closed), and recent.md (your last chats with the user, what each Claude is doing now, and the latest comments on active cards; for how is X going, read it; its section Latest digest holds the newest digest posts: use it to summarize the digest). (prompt only)
 - Name the file you used. (prompt only)
 - If the files do not say, say you do not know. (prompt only)
