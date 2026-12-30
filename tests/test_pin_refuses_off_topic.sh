@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests #4271: board add refuses an assign-of-1199 card with no VPS
 # topic word, labels one that has it. Fake gh, no network.
 # Usage: bash tests/test_pin_refuses_off_topic.sh
