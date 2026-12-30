@@ -1,5 +1,5 @@
-# 0064: a chat reply tagged new was posted on an unrelated card
-<!-- Index: RCA 0064: chat reply on wrong card (a new-tagged chat answer went to an existing card; secretary say did not know which chat it answered) || fixed by say --item check (#4148, part of #1728) -->
+# 0065: a chat reply tagged new was posted on an unrelated card
+<!-- Index: RCA 0065: chat reply on wrong card (a new-tagged chat answer went to an existing card; secretary say did not know which chat it answered) || fixed by say --item check (#4148, part of #1728) -->
 
 Found: 2026-12-29, planner draft dl-58c5a2ad. Part of #1728.
 
