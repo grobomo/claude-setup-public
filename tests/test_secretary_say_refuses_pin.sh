@@ -3,6 +3,7 @@
 # in own prose; quoted evidence passes.
 # Fake gh, no network.
 # shellcheck disable=SC2016,SC2034
+. "$(dirname "$0")/lib/hermetic-header.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
