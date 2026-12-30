@@ -20,4 +20,11 @@ t "history file passes" 0 wiki/lessons/1-x.md 'the pinned card'
 t "clean line passes" 0 tools/x 'assign the card'
 d tools/post-pinned-progress '#!/bin/bash' | bash "$C" --stdin >/dev/null 2>&1
 [ $? = 1 ] && echo "ok -pinned- file name fails" || { echo "FAIL file name"; fail=1; }
+t "== no longer passes PIN_" 1 tools/x '[ "$PIN_X" == 1 ]'
+R=$(mktemp -d); trap 'rm -rf "$R"' EXIT
+( cd "$R" && git init -q && git config user.email a@b && git config user.name n &&
+  echo a > a && git add a && git commit -qm one &&
+  echo 'PIN_TOPICS=1' > b && git add b && git commit -qm two &&
+  BASE=nonexistent bash "$C" >"$R/out" 2>"$R/err"; echo $? >"$R/rc" )
+if [ "$(cat "$R/rc")" = 1 ] && grep -q 'using HEAD~1' "$R/err"; then echo "ok missing base falls back"; else echo "FAIL missing base"; fail=1; fi
 exit $fail
