@@ -18,6 +18,11 @@
 #   cancel on the same head is red: "ci: cancelled twice: NAMES", the
 #   normal fix path with MAX_FIXES.
 # pending (#312): true while a check still runs (open PRs only).
+#   #4310: a CheckRun with a conclusion set is done (ci_state.done),
+#   whatever its status says. A check pending past ROUTE_PRS_STUCK_MIN
+#   (40) min is rerun once per head (marker pr-N-HEAD12-stuck), then
+#   red: "ci: stuck pending: NAMES". pending_why: "NAME AGEm" of the
+#   oldest waiting check ("NAME queued" with no start time), or "".
 # changes (#340, #344): true when the manager asked for a change
 #   after the last real commit: a comment or review newer than the
 #   committer date of the newest PR commit with fewer than 2 parents
@@ -113,7 +118,7 @@ def pending(x):
         return False
     for c in ci_state.runs(x):
         if "status" in c or c.get("__typename") == "CheckRun":
-            if c.get("status") not in (None, "COMPLETED"):
+            if not ci_state.done(c):  # #4310: one rule, all gates
                 return True
         elif c.get("state") in ("PENDING", "EXPECTED"):
             return True
@@ -131,7 +136,7 @@ def fix(x):
         kind = c.get("__typename") or (
             "CheckRun" if "conclusion" in c or "status" in c else "")
         if kind == "CheckRun":
-            if c.get("status") not in (None, "COMPLETED"):
+            if not ci_state.done(c):  # #4310 fix() uses it too
                 pending = True
             elif c.get("conclusion") in RED_RUN:
                 red.append(name)
@@ -193,6 +198,64 @@ def rerun(x):
         except OSError:
             pass
     return ok, ""
+# #4310: no check may stay pending for ever. Limit: 40 min, twice the
+# longest timeout-minutes of a PR workflow (vps-idempotence.yml 20;
+# the tests job is 5). ROUTE_PRS_STUCK_MIN overrides.
+STUCK_S = 60 * int(os.environ.get("ROUTE_PRS_STUCK_MIN") or 40)
+def waiting(x):
+    """#4310: [(name, age seconds or None, run id)] of the not-done
+    checks of an open PR, oldest first."""
+    if x.get("state") != "OPEN":
+        return []
+    now, out = time.time(), []
+    for c in ci_state.runs(x):
+        if "status" in c or c.get("__typename") == "CheckRun":
+            if ci_state.done(c):
+                continue
+        elif c.get("state") not in ("PENDING", "EXPECTED"):
+            continue
+        m = re.search(r"/actions/runs/([0-9]+)",
+                      c.get("detailsUrl") or c.get("targetUrl") or "")
+        out.append((c.get("name") or c.get("context") or "?",
+                    ci_state.age_s(c, now), m.group(1) if m else ""))
+    return sorted(out, key=lambda w: -(w[1] or 0))
+def pending_why(x):
+    """#4310: the pending reason: the oldest waiting check and its age,
+    e.g. "tests 12m" or "tests queued"; "" when nothing waits."""
+    w = waiting(x)
+    if not w:
+        return ""
+    n, a, _ = w[0]
+    return "%s %s" % (n, "queued" if a is None else "%dm" % (a // 60))
+def unstick(x):
+    """#4310: (pending, fix) for checks pending longer than STUCK_S.
+    First time on a head: rerun their runs once (gh run rerun ID) and
+    write the marker route-rerun/pr-N-HEAD12-stuck, so pending stays
+    true. Stuck again on that head: red, "ci: stuck pending: NAMES".
+    The marker is written even when gh refuses (a run truly still in
+    progress cannot be rerun), so a stuck check never waits for ever."""
+    head = x.get("headRefOid") or ""
+    old = [w for w in waiting(x) if w[1] is not None and w[1] > STUCK_S]
+    if not old or not head:
+        return False, ""
+    f = os.path.join(state_dir(), "route-rerun",
+                     "pr-%s-%s-stuck" % (x["number"], head[:12]))
+    if os.path.isfile(f):  # #4310 rerun once per head
+        return False, "ci: stuck pending: " + ", ".join(
+            sorted({w[0] for w in old}))
+    for i in sorted({w[2] for w in old if w[2]}):
+        r = subprocess.run([os.environ.get("GH") or "gh", "run", "rerun", i,
+                            "-R", sys.argv[3]],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            print("route-prs: rerun stuck %s: %s" % (i, r.stderr.strip()[:200]),
+                  file=sys.stderr)
+    try:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, "w").close()
+    except OSError:
+        pass
+    return True, ""
 def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
 MARKER = "<!-- manager: changes -->"
@@ -600,10 +663,13 @@ if ASK_DIRTY:
     ask_cache_save()
 def build(x):
     rr, rfix = rerun(x)
+    sp, sfix = unstick(x)  # #4310
     a = _ask.get(x["number"])
     return {"number": x["number"], "state": x["state"],
             "url": x["url"], "head": x.get("headRefOid", ""),
-            "fix": fix(x) or rfix, "pending": pending(x) or rr,
+            "fix": fix(x) or rfix or sfix,
+            "pending": (pending(x) and not sfix) or rr or sp,
+            "pending_why": pending_why(x),  # #4310
             "changes": a is not None, "ask": a[0] if a else "",
             "ask_at": a[1] if a else 0,
             "sent_back": FLAGS.get(x["number"], {}).get("sent_back", False),
