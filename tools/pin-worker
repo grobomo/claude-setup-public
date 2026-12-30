@@ -54,7 +54,7 @@ fi
 echo "$n" >"$S/PIN/.$w.tmp" && mv -f "$S/PIN/.$w.tmp" "$S/PIN/$w"
 log "pin-worker: $w pinned to #$n (was #${old:-none}, new #$n)"
 # #3439: the planner's pin-of-N cards need the label (board add wants it to exist)
-R=${REPO:-$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1)}
+R=${REPO:-$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1 || true)}
 if [ -n "${PIN_LABEL_CMD:-}" ] || [ -n "$R" ]; then
   ${PIN_LABEL_CMD:-gh label create} "pin-of-$n" -R "${R:-x}" --force \
     -d "card for the worker pinned to #$n" >/dev/null 2>&1 \

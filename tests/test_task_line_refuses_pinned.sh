@@ -1,7 +1,8 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4163 (RCA 0066): tools/doing, the task-line timer and pin-worker keep a
 # manager off a card a worker is pinned to.
-# shellcheck disable=SC2016,SC2034
 D=$(cd "$(dirname "$0")/.." && pwd)
 DO=${DO:-$D/tools/doing}
 TL=${TL:-$D/modules/claude/continuous-work/write-task-line-from-transcript.py}
