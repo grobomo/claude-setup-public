@@ -72,6 +72,16 @@ for t in 7201 0 -5; do
   case $e in refused:*) ok ttl-$t-refused;; *) bad ttl-$t-refused;; esac
   [ ! -e $F ] && ok ttl-$t-nofile || bad ttl-$t-nofile
 done
+# a directory that group or others can write is refused, nothing written (#1199)
+for m in 770 707 777 1777; do
+  mkdir $T/d$m; chmod $m $T/d$m
+  echo x | I --path $T/d$m/c --ttl 600 2>/dev/null \
+    && bad dir$m-allowed || ok dir$m-refused
+  [ ! -e $T/d$m/c ] && ok dir$m-nofile || bad dir$m-file
+done
+mkdir $T/d700; chmod 700 $T/d700
+echo x | I --path $T/d700/c --ttl 600 && ok dir700-allowed || bad dir700-allowed
+rm -f $T/d700/c
 echo $SEC | I --path $F --ttl 7200
 [ "$(stat -c %a $F)" = 600 ] && ok ttl-7200-writes || bad ttl-7200-writes
 python3 -I "$S" delete --path $F --log-file "$L" --why stop

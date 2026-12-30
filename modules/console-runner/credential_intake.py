@@ -34,6 +34,8 @@ def check_path(path):
         raise SystemExit("refused: symlink on target path")
     if not os.path.isdir(d):
         raise SystemExit("refused: no such directory " + d)
+    if os.stat(d).st_mode & 0o022:
+        raise SystemExit("refused: directory is writable by group or others")
     if os.path.lexists(path):
         raise SystemExit("refused: file already exists")
 

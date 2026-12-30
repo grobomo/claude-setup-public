@@ -110,7 +110,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   console-runner lines of the received syslog from the log host
   (`TARGET REMOTE_FILE OUT`), for the `log_sender.py check` below.
   Other tags never reach OUT.
-- `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
+- `credential_intake.py`: practice credential intake (0600, tmpfs, refuses a directory group or others can write, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
 - `pw_driver.py` (#1295): the real browser driver. Playwright and
   headless chromium, a fresh incognito profile per session, no
   trace/video/HAR, downloads off, popups closed, and a network lock:
