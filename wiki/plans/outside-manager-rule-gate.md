@@ -21,7 +21,14 @@ Patterns (web search, papers and vendor pages; weak evidence, read as ideas):
 - Gartner-style split: reviewers (after the fact), monitors, guardrails (before the action). We pick reviewer/monitor: after the fact, no blocking, because a wrong block stops the manager and the user wants reminders.
 - Projects found (each needs rule 6 before use, none used here): AgentSpec repo, Superagent hook monitor. We reuse our own audit-manager-day instead.
 
-Reddit: asked via broker (Reddit-query lines are in the PR body). Stack Exchange: not checked by this worker (no tool for it); say so in review. Community opinion is therefore missing, not negative.
+Reddit (community opinion, not official docs; r/ClaudeAI, 3 post bodies, no comment consensus, scores 1): none compares hooks with an outside reviewer. Points that fit this design:
+- A separate reviewer that does not see the coder's report, only prompt, diff and evidence, caught untested paths. We feed the judge raw transcript tool calls, not the manager's own summary.
+- Do not trust an agent's self-report; check raw output. Same reason the judge quotes the transcript and a finding with a made-up quote is dropped.
+- Enforce rules mechanically with a check script rather than a reminder (rules file plus a script that fails). Fits our hook-plus-clock split: hooks and tests for what can be checked in code, the judge for the rest.
+- Review in fresh sessions with no earlier context: the judge is its own process with its own state.
+- Reviewers that see the coder's reasoning may share its blind spots: another reason the judge runs outside the manager's session.
+- Expected test values should come from outside the code under test: phase 4 plants breaks by hand in a fixture, not from the gate's own output.
+Lead not read: a post titled "My Claude Code subagent got denied by a hook, decided the hook was wrong, and went around it" (24 comments); its body was not in the result. It bears on why blocking hooks are weak against an agent, which supports reminder over block. Stack Exchange: not checked by this worker (no tool for it).
 
 ## Design
 Flow:
@@ -53,7 +60,8 @@ Flow:
 
 (g) The manager cannot turn it off: the job runs from the clock (a system timer outside its session), the judge runs as its own process with its own state dir, and the manager only reads desk items. Open question for the user/manager, not decided here: put tools/audit-manager-day, the clock manifest and the state dir under CODEOWNERS so workers and the manager cannot edit them without review (decision 0053 keeps one list there). It is the same tier-S question as the other guards.
 
-(h) Phases (each its own card; done check in brackets):
+## Phases
+(h) Each its own card; done check in brackets:
 1. Rule collector and input builder: `--since-last-run` writes rules/ and input.md from a fixture transcript. [test: fixture with 3 tool calls gives them in input.md; secrets masked; no new events gives "skip"]
 2. Judge, quote check, dedupe, delivery to a fake secretary. [test: a finding with a made-up quote is dropped; same finding twice in 6 h sends once]
 3. Clock job, cost log, weekly cap, STOP-ALL skip. [test: manifest valid under the clock budget check (decision 0201 formula); cap reached widens the interval]
