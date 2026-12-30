@@ -202,6 +202,8 @@ route-start with ROUTE_PROMPT_ONLY=1), status, result, stop, sweep.
 - #1217: a card with the label this-host (about the manager host: disk,
   services, timers, /tmp) is started only by a local worker; a remote one
   skips it with the log line "#N this-host: local only".
+- #3775: the mirror: a card with the label remote-host is started only by
+  a remote worker; a local one skips it with "#N remote-host: remote only".
 
 Env (tests and config):
   ROUTE_DB        sqlite file (default state dir/routes.db)
@@ -341,6 +343,7 @@ def for_workers(x):
     return worker_card.held_back(x.get("labels", [])) != MANAGER  # #870: shared rule
 BLOCKED = "blocked"  # #445: a blocked card is not started
 THIS_HOST = "this-host"  # #1217: card about the manager host: local workers only
+REMOTE_HOST = "remote-host"  # #3775: mirror of this-host: remote workers only
 MAX_FAILS = 2
 # #1782: route-start kills a run at its LIMIT_S (3600); a run that ended
 # this close to it was cut off. Up to MAX_TIMEOUTS cut-off runs per card
@@ -2595,6 +2598,7 @@ class Router:
         self.hints = {}  # #408: card -> sensitive word ("" none), per run
         self.browser = {}  # #993: card -> needs the browser check, per run
         self.local_only = set()  # #1217: this-host cards logged this run
+        self.remote_only = set()  # #3775: remote-host cards logged this run
         self.small = set()  # #993: (worker, card) held as host too small, logged once
         self.mem = {}  # #993: remote HOST -> total RAM MB from its status
         self.c, _ = db()
@@ -5578,7 +5582,7 @@ class Router:
             return False
         return (not worker_card.not_for(x.get("labels", []), w)
                 and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
-                and not self.remote_for_local(w, x))
+                and not self.remote_for_local(w, x) and not self.local_for_remote(w, x))
 
     def borrow_ok(self, w, p0):
         """#3655 (decision 0254): True when w has been in p0-standby for
@@ -5637,6 +5641,18 @@ class Router:
         if n not in self.local_only:
             self.local_only.add(n)
             print(f"#{n} this-host: local only")
+        return True
+
+    def local_for_remote(self, w, x):
+        """#3775: mirror of remote_for_local: True when card x has the
+        remote-host label and w is a local worker. One log line per card
+        and run."""
+        if REMOTE_HOST not in x.get("labels", []) or self.where(w):
+            return False
+        n = x["number"]
+        if n not in self.remote_only:
+            self.remote_only.add(n)
+            print(f"#{n} remote-host: remote only")
         return True
 
     def host_mb(self, w):
@@ -5810,7 +5826,8 @@ class Router:
         queued, B manager label, C blocked, D parent of open sub-cards,
         E hint and no exam, F file overlap, G P0 on and not a P0 card,
         H taken or freed, J needs the browser check and the host is too
-        small (#993), K this-host card and w is remote (#1217). Logging only: built from the lists assign()
+        small (#993), K this-host card and w is remote (#1217), L remote-host
+        card and w is local (#3775). Logging only: built from the lists assign()
         has; fits() and file_overlap() answers are cached (no new calls)."""
         out = {}
 
@@ -5845,6 +5862,8 @@ class Router:
                 add("J", x["number"])
             elif self.remote_for_local(w, x):
                 add("K", x["number"])
+            elif self.local_for_remote(w, x):
+                add("L", x["number"])
         return out
 
     def pool(self, cards, taken):
