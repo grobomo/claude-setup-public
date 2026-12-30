@@ -47,6 +47,19 @@ logged in as a normal user in `wheel`. No deploy account is built
 here (it is the account a remote builder logs in as), so the runs
 below skip it. Steps 3 and 4 are replaced by the steps below.
 Each step has a Check and an Undo.
+
+Your `sudo` password (quickstart step 7b) stays with you; Claude
+never sees it and `NOPASSWD` is not used. So every box that needs
+`sudo` or runs `ansible-playbook` is marked **[customer box]**.
+For such a box Claude stops before it, shows it, and waits. You:
+1. type `/exit` to leave Claude;
+2. paste the box at the VPS prompt, and type the 7b password
+   when it asks;
+3. start Claude again with `claude -c` and say "done".
+Each customer box sets its own variables (`A`, `S`, `R`), so it
+works in a fresh prompt. Playbook boxes save their output in a
+log under `~/vb`; Claude reads the log (`PLAY RECAP`), so you
+need not paste the result back. The other boxes Claude runs.
 `V` = the pinned commit the quickstart names, never `main`.
 
 ### 5a. Get the builder at the pinned version
@@ -62,6 +75,8 @@ Check: `ls ~/vb` shows the file `$V` and one directory.
 Undo: `rm -rf ~/vb`.
 
 ### 5b. Install the tools and point the inventory at this host
+**[customer box]**, paste it yourself:
+
     R='ansible-core rhel-system-roles'
     sudo dnf -y install $R
     I=~/.config/claude-setup
@@ -77,24 +92,40 @@ Check: `grep -c 'USER$' $F` prints `0`; `grep user: $F`
 shows your login, not root; `ansible --version` prints a
 version, and `rpm -q rhel-system-roles` a package name
 (the dry run and the real run need both).
-Undo: `sudo dnf -y remove ansible-core rhel-system-roles`,
-then `rm -rf $I`.
+Undo: **[customer box]**, paste it yourself:
+
+    R='ansible-core rhel-system-roles'
+    sudo dnf -y remove $R
+    rm -rf ~/.config/claude-setup
 
 ### 5c. Dry run
+**[customer box]**, paste it yourself:
+
     cd ~/vb/*/modules/vps-builder
     A=ansible-playbook
     S='--skip-tags deploy_user'
-    $A site.yml $S --check --diff
+    $A site.yml $S --check --diff \
+      --ask-become-pass 2>&1 \
+      | tee ~/vb/dry-run.log
 
-Read every change it lists. It makes none.
-Check: the last line (`PLAY RECAP`) shows `failed=0`.
+Claude reads `~/vb/dry-run.log` and every change it lists.
+The run makes none.
+Check: `PLAY RECAP` in the log shows `failed=0`.
 Undo: nothing to undo, the dry run changes nothing.
 
 ### 5d. Real run
 Only after the dry run is clean and you have read it. Keep this
 session open until it ends: the run changes how you log in.
+**[customer box]**, paste it yourself:
 
-    $A site.yml $S
+    cd ~/vb/*/modules/vps-builder
+    A=ansible-playbook
+    S='--skip-tags deploy_user'
+    $A site.yml $S --ask-become-pass \
+      2>&1 | tee ~/vb/real-run.log
+
+Claude reads `~/vb/real-run.log` (`PLAY RECAP`) after you
+restart it with `claude -c`.
 
 The key-only login starts as a 10-minute trial and undoes
 itself unless a key login is seen. Keep the Claude window open
@@ -102,7 +133,7 @@ and log in again with your key from a second login (quickstart
 step 7) before the trial ends. With one window only: exit, then
 log in again with the key within the trial.
 
-Then read the status:
+Then read the status, **[customer box]**:
 
     D=/usr/local/sbin
     F=$D/enable-ssh-key-only-login.sh
@@ -112,7 +143,12 @@ Check: it shows `password login: no` and either
 `trial: running, key login seen` or `trial: done, change kept`.
 Then run 5c again; it shows `changed=0`.
 If the new login fails: wait for the trial to end (it undoes
-itself), or run `sudo sh $F undo`.
+itself), or paste this **[customer box]**:
+
+    D=/usr/local/sbin
+    F=$D/enable-ssh-key-only-login.sh
+    sudo sh $F undo
+
 Undo: one component at a time, with its role's undo in the
 [vps-builder README](../../modules/vps-builder/README.md); a full
 rebuild from the provider's image is the last resort.
