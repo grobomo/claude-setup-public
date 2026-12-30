@@ -1,5 +1,6 @@
 #!/bin/bash
 # Test for tools/list-customer-stuck-points (#3772): fake gh with 4 comments.
+. "$(dirname "$0")/lib/hermetic-header.sh"
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cat >"$T/gh" <<'EOT'
