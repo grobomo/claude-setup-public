@@ -166,6 +166,7 @@ Scripts and data:
 - `start-work`: starts the manager by hand.
 - `stop-message.txt`: the text the Stop hook sends.
 - `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
+- `user-corrections.py`: library + CLI; a user correction needs an RCA page (`--facts`, `--open`), #4370.
 - `wake-idle-claude.sh`: wakes an idle Claude.
 - `write-session-state.py`: writes a summary of the current session.
 - `write-stop-rules-bundle.sh`: joins `stop-rules/*.yaml` into one file.
