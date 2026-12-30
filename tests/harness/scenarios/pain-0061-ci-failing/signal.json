@@ -1,0 +1,8 @@
+{
+ "source": "rca.0061",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "job run-local-tests",
+ "text": "deploy-main test red under run-local-tests on a host with no system gh; green in CI",
+ "evidence": "wiki/rca 0061: deploy-main test red under run-local-tests on a host with no system gh; green in CI"
+}
