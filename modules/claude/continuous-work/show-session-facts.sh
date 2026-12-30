@@ -89,12 +89,30 @@ esac
 PCC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limit}/cards-v2.json}
 [ -f "$PCC" ] && timeout 5 python3 -I -c '
 import json, sys
+ref = set()  # cards with a refused DONE ALREADY row (#4273)
+try:
+    for ln in open(sys.argv[2]):
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if r.get("kind") == "done" and r.get("refused"):
+            ref.add(r.get("card"))
+except OSError:
+    pass
 for c in json.load(open(sys.argv[1])).get("items") or []:
     labs = c.get("labels") or []
     if (c.get("state") == "OPEN" and c.get("number") and "manager" in labs
             and any(str(l).startswith(("assign-of-", "pin-of-")) for l in labs)):  # retired-ok
-        print("- assign card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
-' "$PCC" 2>/dev/null | head -n 10
+        # #4273: only Queued or Now cards; Verify, Pending approval and
+        # Waiting on user are waiting on someone else, not stuck
+        if c.get("status") not in ("Queued", "Now"):
+            continue
+        if c.get("status") == "Queued" and c["number"] in ref:
+            print("- assign card #%d: done claim refused: board verify %d" % (c["number"], c["number"]))
+        else:
+            print("- assign card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
+' "$PCC" "${ROUTE_FLAGS:-$ST/worker-flags.jsonl}" 2>/dev/null | head -n 10
 # Fleet busy share (#1484, from #1420): idle workers are the
 # manager's first job. Cached 10 min (remote ssh reads are slow), 20 s
 # limit; a failure is cached too and shown as unreadable, never 0.
