@@ -29,6 +29,14 @@ The tag existed (modules/comms-app/serve-comms-app.py `route_chat` title) but no
 
 Test: tests/test_secretary_new_tag_say.sh (A1-A7 cover the automatic check; a mutation that turns it off fails A1, A2, A6).
 
+## Follow-up (#4258): the check missed bare numbers
+
+Symptom: item 9032, the user wrote "work on 1199" and "progress on 1199"; the #4148 check refused a reply on #1199 because `new_tag_fits` matched only `#N`.
+
+Why: the check was written from the incident (a reply on a card the user never named) and tested with `#1199`. The user types on a phone and rarely adds the `#`. Nothing tested the user's real wording.
+
+Fix: a bare number of 3+ digits also names the card when word bounded and not part of a longer number, path, version or id (11990, a/1199/x, v1.1199 do not count). Two digits are too common ("top 12"). Test: tests/test_secretary_bare_issue_number.sh; dropping the bare branch fails B3 and B7.
+
 ## Still open
 
 No sensor yet (tests/pain/uncovered.d/0065). A say that answers a different, non-chat item while a new chat is given is refused too; it passes with `--item ID` for the item it answers.
