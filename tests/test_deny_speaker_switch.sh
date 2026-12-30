@@ -1,6 +1,7 @@
 #!/bin/bash
 # Card #4359 (#4298): the manager hook denies a speaker switch.
 # shellcheck disable=SC2016
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd)/modules/claude/continuous-work/deny-pipeline-actions.py
 S=$(mktemp -d)
