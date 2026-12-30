@@ -33,6 +33,14 @@ def log(msg):
         pass
 
 
+def load_corrections():
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("user_corrections", os.path.join(HERE, "user-corrections.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
 
@@ -44,6 +52,12 @@ def main():
         return
     if not isinstance(text, str) or not text.strip() or automated(text):
         return
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        when = datetime.now(ZoneInfo("America/Chicago")).strftime("%F %H:%M CST")
+    except Exception:
+        when = time.strftime("%F %H:%M %Z")
     status = os.environ.get("STATUS_CMD") or os.path.join(HERE, "record-claude-status.py")
     card = None
     try:
@@ -55,15 +69,15 @@ def main():
             card = out if out.isdigit() else None
     except (OSError, subprocess.SubprocessError) as e:
         log("find card failed: %s" % e)
+    try:  # #4370: a correction opens a case that needs an RCA
+        uc = load_corrections()
+        if uc.is_correction(text):
+            uc.record(text.strip(), when, card)
+    except Exception as e:
+        log("correction record failed: %r" % e)
     if not card:
         log("no target card; chat not posted")
         return
-    try:
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-        when = datetime.now(ZoneInfo("America/Chicago")).strftime("%F %H:%M CST")
-    except Exception:
-        when = time.strftime("%F %H:%M %Z")
     quoted = "\n".join("> " + l for l in text.strip().splitlines())
     body = "%s\n%s\n\n%s" % (HEADER, when, quoted)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
