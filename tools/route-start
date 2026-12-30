@@ -946,7 +946,7 @@ def board_status():
 
 
 def assign_tags(text):
-    """#4334: the M of each "(assign-of-M)" / "(pin-of-M)" tag or
+    """#4334: the M of each "(assign-of-M)" / "(pin-of-M)" tag or  (retired-ok)
     "assign_of": M field in a Plan or draft text."""
     return [int(x) for x in re.findall(
         r'\((?:assign|pin)-of-(\d+)\)|"assign_of"\s*:\s*(\d+)', text) for x in x if x]
