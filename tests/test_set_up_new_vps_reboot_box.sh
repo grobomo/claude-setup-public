@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4306: part 5d of the set-up-new-vps guide holds a manual reboot box
 # after the status box, named by the vps_updates reboot notice.
 # Usage: bash tests/test_set_up_new_vps_reboot_box.sh [GUIDE]
