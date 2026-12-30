@@ -74,6 +74,12 @@ class DeployLine(unittest.TestCase):
         self.assertIn("PR 57 (abc1234) live since", t)
         self.assertTrue(t.endswith(": files unknown"), t)
 
+    def test_empty_file_list_has_no_bare_behaviour_changed(self):
+        self.files = []
+        t = self.text()
+        self.assertTrue(t.endswith(": no files listed"), t)
+        self.assertNotIn("; behaviour changed", t)
+
     def test_files_cached(self):
         self.files = ["tools/x"]
         self.text()

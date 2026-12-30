@@ -483,7 +483,8 @@ class WriteQaNotes(unittest.TestCase):
                                         "created_at": ts(self.now - 3600)}]
         self.run_tool()
         note = read(self.p("said.70"))
-        self.assertIn("live since", note)  # first deploy AFTER the merge
+        self.assertIn("Deploy: PR ", note)
+        self.assertIn(" live since ", note)  # first deploy AFTER the merge
         self.assertIn("+1 x1", note)
         self.assertIn("comms-app.service 0", note)
         self.assertLess(len(note.splitlines()), 10)
@@ -496,7 +497,7 @@ class WriteQaNotes(unittest.TestCase):
     def test_prs_searched_in_code_repo_not_board_repo(self):
         # #1308: board.env PUBLIC_REPO; the board repo never gets pr list
         self.run_tool()
-        self.assertIn("live since", read(self.p("said.70")))
+        self.assertIn("Deploy: PR ", read(self.p("said.70")))
         log = open(self.p("gh.log")).read().splitlines()
         prl = [l for l in log if l.startswith("pr list")]
         self.assertTrue(prl)

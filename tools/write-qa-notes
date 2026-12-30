@@ -470,6 +470,8 @@ def deploy_time(repo, n, pr_out=None):
     pr = f"PR {num}" + (f" ({sha})" if sha else "")
     if files is None:
         what = "files unknown"
+    elif not files:
+        what = "no files listed"
     else:
         what = ", ".join(files[:5]) + (f" +{len(files) - 5} more" if len(files) > 5 else "")
         what += "; behaviour changed"
