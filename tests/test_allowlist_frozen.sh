@@ -3,6 +3,7 @@
 # wiki/queue/allowlist.txt (decision 0176, card #4188).
 # Removals pass. New paths go in wiki/queue/allowlist.d/CARD.txt.
 # REPO=dir tests another repo (used by the self-test below).
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 F=wiki/queue/allowlist.txt
