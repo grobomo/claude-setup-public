@@ -1,6 +1,7 @@
 # 0301: the auto reviewer replaces the manager's review
 <!-- Index: 0301 Auto reviewer replaces manager review (#4369) -->
 
+Topics: workers testing
 Status: accepted, 2026-12-30 (card #4369). The user: "stop reviewing workers, automate it". Supersedes step 3b-0 (shadow mode) of the route-cards-to-workers plan.
 
 ## Context
