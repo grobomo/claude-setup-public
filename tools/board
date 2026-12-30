@@ -1855,25 +1855,33 @@ ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels to
 # a listed N must show one of them as a whole word in its title or body
 # (links stripped first: repo names hold words like "setup"). Only
 # words of the two #1199 tracks (customer quickstart docs, assisted
-# console session). Not "host", "ssh", "server", "survey", "console":
-# they match router and test-tool cards too (#3590 says "survey").
+# console session). Not "host", "ssh", "server",
+# "survey": they match router and test-tool cards (#3590 says "survey").
 ASSIGN_TOPICS = {1199: ("vps", "vpses", "provision", "provisioning",
                         "bootstrap", "bootstrapping", "quickstart",
                         "customer", "customers", "consent", "intake",
                         "run_survey", "almalinux")}
+# Weak words: count in the title only (#3590 body says "console runner"
+# in a file path but is a router-test card).
+ASSIGN_TITLE_TOPICS = {1199: ("console", "provider", "terms")}
 URL_RE = re.compile(r"https?://\S+|\]\([^)]*\)")
 
 
 def off_topic_assign(labels, title, body):
     """#4271: the first assign-of-N label whose card N has a topic list
     that the title and body never touch, else None."""
-    text = URL_RE.sub(" ", f"{title} {body}").lower()
-    words = set(re.findall(r"[a-z0-9_]+", text))
-    words |= {w for x in words for w in x.split("_") if w}  # vps_claude_code
+    def split(t):
+        w = set(re.findall(r"[a-z0-9_]+", URL_RE.sub(" ", t).lower()))
+        return w | {x for y in w for x in y.split("_") if x}  # vps_claude_code
+    twords = split(title)
+    words = twords | split(body)
     for l in labels:
-        m = ASSIGN_OF_RE.fullmatch(l)
-        want = ASSIGN_TOPICS.get(int(l.rsplit("-", 1)[1])) if m else None
-        if want and not words & set(want):
+        if not ASSIGN_OF_RE.fullmatch(l):
+            continue
+        n = int(l.rsplit("-", 1)[1])
+        want = ASSIGN_TOPICS.get(n)
+        weak = ASSIGN_TITLE_TOPICS.get(n, ())
+        if want and not words & set(want) and not twords & set(weak):
             return l
     return None
 
