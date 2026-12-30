@@ -1,6 +1,9 @@
 #!/bin/bash
 # Clock user job (#2569): post the daily briefing,
-# once a day at 10:00 Chicago time (tz in the json).
+# once a day at 10:00 Chicago time (tz in the json); also the #1199 progress post.
 here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+# #4257: the daily progress post on the assigned card (one post a day, marker inside the tool;
+# a failure here must not stop the briefing)
+"$here/../../../tools/post-assign-progress" 1199 || true
 exec "$here/../../../tools/post-daily-briefing"

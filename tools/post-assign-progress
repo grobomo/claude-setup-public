@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""post-pin-progress [--dry] N: one short daily progress post on pinned card N (#4257).
+"""post-assign-progress [--dry] N: one short daily progress post on assigned card N (#4257).
 
 Counts, for the last 24 h, only cards and PRs on the topic of N
-(tools/pin-topics.conf; no topic line = nothing is posted):
-cards closed, PRs merged, the next step (oldest open pin-of-N card),
-steps waiting on approval (open PRs not yet approved). The text goes
+(tools/assign-topics.conf; no topic line = nothing is posted):
+cards closed, PRs merged, the next step (oldest open assign-of-N card),
+PRs waiting on review (open PRs not yet approved). The text goes
 through tools/claim-gate before gh posts it; one post per UTC day
 (marker in STATE_DIR). Env: GH (gh), REPO (OWNER/NAME), STATE_DIR,
-PIN_TOPICS_FILE, NOW (epoch, tests).
+ASSIGN_TOPICS_FILE, NOW (epoch, tests).
 """
 import datetime, json, os, re, subprocess, sys
 
@@ -21,12 +21,12 @@ GH = os.environ.get("GH", "gh")
 def gh(*a):
     r = subprocess.run([GH, *a], capture_output=True, text=True, timeout=60)
     if r.returncode:
-        sys.exit(f"post-pin-progress: gh {a[0]} failed: {r.stderr.strip()[:200]}")
+        sys.exit(f"post-assign-progress: gh {a[0]} failed: {r.stderr.strip()[:200]}")
     return r.stdout
 
 
 def topic(n):
-    path = os.environ.get("PIN_TOPICS_FILE") or os.path.join(HERE, "pin-topics.conf")
+    path = os.environ.get("ASSIGN_TOPICS_FILE") or os.path.join(HERE, "assign-topics.conf")
     try:
         for l in open(path).read().splitlines():
             k, _, rx = l.partition("\t")
@@ -49,23 +49,28 @@ def main(a):
     n = a[0]
     rx = topic(n)
     if not rx:
-        print(f"post-pin-progress: no topic line for #{n} in pin-topics.conf, nothing posted")
+        print(f"post-assign-progress: no topic line for #{n} in assign-topics.conf, nothing posted")
         return 0
     now = float(os.environ.get("NOW") or datetime.datetime.now().timestamp())
     day = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%d")
     sd = os.environ.get("STATE_DIR") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
-    mark = os.path.join(sd, f"pin-progress-{n}")
+    mark = os.path.join(sd, f"assign-progress-{n}")
     if not dry and os.path.exists(mark) and open(mark).read().strip() == day:
-        print(f"post-pin-progress: #{n} already posted for {day}")
+        print(f"post-assign-progress: #{n} already posted for {day}")
         return 0
     repo = os.environ.get("REPO") or json.loads(gh("repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
     cut = since(now)
-    on = lambda x: rx.search(x.get("title", "") + "\n" + x.get("body", "") or "")
-    closed = [x for x in json.loads(gh("issue", "list", "-R", repo, "--label", f"pin-of-{n}", "--state", "closed",
-              "--limit", "200", "--json", "number,title,body,closedAt")) if x["closedAt"] >= cut and on(x)]
-    opened = [x for x in json.loads(gh("issue", "list", "-R", repo, "--label", f"pin-of-{n}", "--state", "open",
-              "--limit", "200", "--json", "number,title,body")) if on(x)]
+    on = lambda x: rx.search((x.get("title") or "") + "\n" + (x.get("body") or ""))
+    def issues(state, fields):  # the assign-of-N label and the old one (#3950)
+        seen = {}
+        for lab in (f"assign-of-{n}", f"pin-of-{n}"):  # retired-ok: old label too
+            for x in json.loads(gh("issue", "list", "-R", repo, "--label", lab, "--state", state,
+                                   "--limit", "200", "--json", fields)):
+                seen[x["number"]] = x
+        return list(seen.values())
+    closed = [x for x in issues("closed", "number,title,body,closedAt") if x["closedAt"] >= cut and on(x)]
+    opened = [x for x in issues("open", "number,title,body") if on(x)]
     merged = [x for x in json.loads(gh("pr", "list", "-R", repo, "--state", "merged", "--limit", "200",
               "--json", "number,title,body,mergedAt")) if x["mergedAt"] >= cut and rx.search(x["title"])
               and f"#{n}" in x["title"] + x["body"]]
@@ -77,18 +82,18 @@ def main(a):
     text = (f"VPS setup progress, last 24 h (#{n}):\n"
             f"- Cards closed: {len(closed)}\n- PRs merged: {len(merged)}\n"
             f"- Next step: {('#%d %s' % (nxt['number'], nxt['title'])) if nxt else 'none queued'}\n"
-            f"- Steps waiting on approval: {len(waiting)}\n\nEvidence: {' '.join(ev)}\n")
+            f"- PRs waiting on review: {len(waiting)}\n\nEvidence: {' '.join(ev)}\n")
     try:
-        claim_gate.require(text, "post-pin-progress")
+        claim_gate.require(text, "post-assign-progress")
     except SystemExit as e:
-        sys.exit("post-pin-progress: refused by claim-gate (exit %s)" % e.code)
+        sys.exit("post-assign-progress: refused by claim-gate (exit %s)" % e.code)
     if dry:
         print(text, end="")
         return 0
     gh("issue", "comment", n, "-R", repo, "--body", text)
     os.makedirs(sd, exist_ok=True)
     write_atomic(mark, day + "\n")
-    print(f"post-pin-progress: posted on #{n}")
+    print(f"post-assign-progress: posted on #{n}")
     return 0
 
 
