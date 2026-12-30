@@ -296,3 +296,10 @@ Test: [test_no_retired_assign_words.sh](../tests/test_no_retired_assign_words.sh
 The card details sheet is a flex column: header, then the conversation (`#scr`, `min-height:0; overflow-y:auto`), then the answer buttons and the text box (`flex:none`). The sheet and the page do not scroll, so the scroll bar ends where the buttons begin and never runs beside them (a bar next to buttons is hard to tap and looks like it belongs to them). Gotcha: a flex child needs `min-height:0` or it grows to its content and the parent scrolls instead.
 
 Test: [test_details_scroll_pinned.py](../modules/comms-app/tests/test_details_scroll_pinned.py): at 390x844 with 30 comments the scroller's bottom is at or above the button bar's top and the document does not scroll. Mutation: removing `overflow:hidden` from `#box` FAILS it; the old layout fails all three static checks.
+
+## Every update in plain words: outcome first, #N, jargon explained (#4287)
+<!-- Index: UX principle: relayed updates and receptionist answers in plain words -->
+
+The user read "Handed to the planner: dl-728e13b5: covered, the janitor delegate holds the restic check and the jsonl log" and said "I don't understand". Every relayed update and every receptionist answer says first what happens next for the user, names a card as #N (never a bare dl- key), and explains each jargon word (restic, jsonl, RCA, gsu, P0, delegate, planner, worker) once in a few words. A short Haiku rewrite does it (a word list cannot explain a new word); the raw note is the fallback, so a failed rewrite never hides news.
+
+Test: [test_relay_line.py](../modules/comms-app/tests/test_relay_line.py) (rewrite keeps no dl- key, falls back to the raw note on error, empty, non-ASCII or a leftover key). Mutation: dropping the dl- key check FAILS "fallback: key kept".

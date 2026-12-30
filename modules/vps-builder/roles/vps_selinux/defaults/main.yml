@@ -2,3 +2,5 @@
 # Enforcing is a separate, supervised step: set-selinux-mode.sh trial
 # (modules/hardening/selinux), after the denials review.
 vps_selinux_reboot: true
+# The command that reads the mode; a test stubs it (#4299).
+vps_selinux_getenforce_cmd: getenforce

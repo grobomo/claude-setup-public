@@ -1,0 +1,6 @@
+- name: Print the SELinux manual reboot notice
+  ansible.builtin.debug:
+    msg: >-
+      reboot by hand: SELinux needs a reboot to relabel. Reboot after this
+      run, log in again, then run the dry run again.
+  when: (ansible_connection | default('ssh')) == 'local'

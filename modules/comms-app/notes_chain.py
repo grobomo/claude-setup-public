@@ -11,7 +11,7 @@ A note is open until an answer is written on it; "done" drops it.
 An answered note is archived ARCHIVE_AFTER s after its ack, or after the
 answer if nobody acks it (ignored) (#3919, step 4 of #3900).
 """
-import hashlib, json, os, re, threading, time
+import datetime, hashlib, json, os, re, sqlite3, threading, time
 
 NAME = "receptionist-notes"
 ASK_MAX = 400
@@ -148,7 +148,7 @@ def _fold(state):
     notes = {}
     for r in recs:
         if r["op"] == "add":
-            notes[r["id"]] = dict(r, last=r["at"], status="open", case=0,
+            notes[r["id"]] = dict(r, kind="question", last=r["at"], status="open", case=0,
                                   answer="", answered_at=0, acked_at=0, follows=r.get("follows", 0))
             continue
         n = notes.get(r["id"])
@@ -193,3 +193,61 @@ def thread(state, nid):
         out.append(all_[nid])
         nid = all_[nid]["follows"]
     return out[::-1]
+
+
+# Request items (#4286): a ROUTE item the receptionist sent is watched in
+# chat-watch.json (watch_add in serve-comms-app.py, #3888). That file and
+# the secretary DB are read here read-only; no second store. A request is
+# open until the secretary files its card, then follows that card
+# (case_open(case) -> bool) until it closes.
+WATCH = "chat-watch.json"
+FILED = re.compile(r"\b(?:filed|opened|new card)\b\D{0,20}#(\d+)", re.I)
+
+
+def _ts(text):
+    try:
+        t = datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=datetime.timezone.utc)
+    return t.timestamp()
+
+
+def requests(state, sec_db=None, case_open=None):
+    """kind=request items, one per watched secretary item, in item order."""
+    try:
+        w = json.load(open(os.path.join(state, WATCH), encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = {}
+    try:
+        db = sqlite3.connect("file:%s?mode=ro" % (sec_db or os.path.join(state, "secretary.db")),
+                             uri=True, timeout=5)
+        for e in w.values():
+            for i in e.get("items", []):
+                rows[i] = db.execute("SELECT status, note, created FROM items WHERE id=?",
+                                     (i,)).fetchone()
+        db.close()
+    except sqlite3.Error:
+        pass
+    out = []
+    for sid, e in sorted(w.items()):
+        for i in e.get("items", []):
+            st, note, created = rows.get(i) or ("waiting", "", "")
+            m = FILED.search(" ".join((note or "").split()))
+            case = int(m.group(1)) if m and st == "done" else 0
+            if case:
+                status = "open" if case_open and case_open(case) else "closed"
+            else:
+                status = "closed" if st in ("done", "deferred") else "open"
+            out.append({"kind": "request", "id": i, "sid": sid, "case": case,
+                        "status": status, "at": _ts(created)})
+    return out
+
+
+def items(state, now=None, sec_db=None, case_open=None):
+    """Both kinds: questions (notes()) then requests."""
+    return [dict(n, kind="question") for n in notes(state, now)] + \
+        requests(state, sec_db, case_open)
+

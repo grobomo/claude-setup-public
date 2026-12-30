@@ -261,6 +261,7 @@ RECEPTION_PROMPT = (
     "its case number). "
     "The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
+    "Plain words (#4287): say first what happens next for the user; write a card as #N, never a dl- key; explain each jargon word (restic, jsonl, RCA, gsu, P0, delegate, planner, worker) once in a few words. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
     "chats with the user, what each Claude is doing now, and the latest "
@@ -1745,6 +1746,7 @@ import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
 import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
 import wiki_comments  # noqa: E402  #1616: comment on selected wiki text
+import relay_line  # noqa: E402  #4287: plain-word relay notes
 import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
@@ -1912,11 +1914,56 @@ def watch_add(sid, item, issue, hub=""):
         watch_save(w)
 
 
+RELAY_MODEL = "haiku"                   # #4287: cheap rewrite model
+
+
+def relay_rewrite(prompt, note):
+    """#4287: Haiku rewrite of a relayed note (no tools); raises on failure."""
+    cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", "<note>\n" + note + "\n</note>",
+                       "--restricted", "--model", RELAY_MODEL, "--tools", "",
+                       "--disallowedTools", "mcp__*", "--strict-mcp-config",
+                       "--permission-mode", "dontAsk", "--max-turns", "1",
+                       "--output-format", "json", "--append-system-prompt", prompt]
+    os.makedirs(RECEPTION, exist_ok=True)
+    r = subprocess.run(cmd, cwd=RECEPTION, stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=30)
+    return json.loads(r.stdout).get("result") if r.returncode == 0 else None
+
+
+def relay_plain(note):
+    return relay_line.plain_note(note, relay_rewrite)
+
+
 RELAY_MAX = 1500                        # chars per relayed note (#80: was 400)
 
 
 def updates(sid):
-    """Check the watched items/issues of one chat; returns all its events."""
+    """Check the watched items/issues of one chat; returns all its events.
+    #4297: a relayed note is saved raw under WATCH_LOCK, then rewritten
+    in plain words (Haiku, up to 30 s) with the lock released, so a slow
+    rewrite never stalls the other chats' polls; the raw text stays if
+    the rewrite fails or the event is gone."""
+    plain = []                          # (prefix, raw note) to rewrite
+    events = _updates_locked(sid, plain)
+    if not plain:
+        return events
+    done = {p + n: p + relay_plain(n) for p, n in plain}
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.get(sid)
+        if not e:
+            return events
+        hit = False
+        for ev in e["events"]:
+            if ev.get("text") in done and done[ev["text"]] != ev["text"]:
+                ev["text"], hit = done[ev["text"]], True
+        if hit:
+            watch_save(w)
+        return e["events"]
+
+
+def _updates_locked(sid, plain):
+    """updates() under WATCH_LOCK; notes to rewrite go to plain."""
     with WATCH_LOCK:
         w = watch_load()
         e = w.get(sid)
@@ -1936,10 +1983,13 @@ def updates(sid):
                 # #3900: only answers and major updates reach the chat; no
                 # "working on", "handled it" or "noted it" lines
                 if r[0] == "done" and note:
+                    plain.append(("Claude: ", note[:RELAY_MAX]))
                     new.append((r[4], "Claude: " + note[:RELAY_MAX]))
                 elif r[0] == "deferred" and re.search(r"\bdl-[0-9a-f]{8}\b", note):
                     # #3574: a dl- key = the planner files it
-                    new.append((r[4], "Handed to the planner, which files the card: " + note[:RELAY_MAX]))
+                    raw = "Handed to the planner, which files the card: " + note[:RELAY_MAX]
+                    plain.append(("", raw))
+                    new.append((r[4], raw))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))

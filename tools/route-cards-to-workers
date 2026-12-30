@@ -3864,6 +3864,13 @@ class Router:
             print(f"#{card}: fix start unanswered ({e}); waiting for status")
             pid = st = 0
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            if "rc=2 " in str(e):  # #4288: route-start refused (die rc 2): no round used
+                self.c.execute("DELETE FROM fix_starts WHERE rowid=(SELECT max(rowid)"
+                               " FROM fix_starts WHERE pr=? AND at=?)", (url, now))
+                self.not_counted(card, worker, url, "start refused")
+                why = str(e).split("rc=2 ", 1)[1].strip()[:160]
+                print(f"#{card}: fix start refused: {why} (round kept)")
+                return
             print(f"#{card}: fix start failed: {e}")  # row stays review
             return
         self.c.execute("UPDATE routes SET state='running', started=?, miss=0, pid=?, st=?,"

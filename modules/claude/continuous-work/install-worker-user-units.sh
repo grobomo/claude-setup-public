@@ -6,7 +6,7 @@
 # NAME.service / NAME.timer to ~/.config/systemd/user/ only when the
 # content differs, daemon-reload once if any changed, then
 # `enable --now NAME.timer` (or NAME.service with no timer) when it is
-# not enabled yet. One log line per unit on stdout. Never fails the
+# not enabled yet (a failure shows the last stderr line, #1825). One log line per unit on stdout. Never fails the
 # caller: exit 0 always; problems are "FAIL" lines.
 # Also retires units in retired-units.d (#2548).
 # Run by route-start before each worker run. By hand: run it as the
@@ -66,10 +66,12 @@ for t in $todo; do
   name=${t%%:*}; rest=${t#*:}; unit=${rest%%:*}; c=${rest#*:}
   if $SC --user is-enabled --quiet "$unit" 2>/dev/null; then
     echo "user-units: $name ok${c:+ (copied $c)}"
-  elif $SC --user enable --now "$unit" >/dev/null 2>&1; then
+  elif err=$($SC --user enable --now "$unit" 2>&1 >/dev/null); then
     echo "user-units: $name enabled $unit${c:+ (copied $c)}"
   else
-    echo "user-units: FAIL $name: enable --now $unit"
+    # #1825: say why (last stderr line, 200 chars, one line)
+    err=$(printf '%s\n' "$err" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)
+    echo "user-units: FAIL $name: enable --now $unit${err:+: $err}"
   fi
 done
 exit 0

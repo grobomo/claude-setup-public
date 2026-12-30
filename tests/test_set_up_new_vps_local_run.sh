@@ -25,7 +25,7 @@ sed 's/USER/tester/' "$W/vb/inventory.local.example.yml" \
 # 5c: the guide's own lines (A=, S=, and the dry-run line)
 A=$(sed -n 's/^    A=\(ansible-playbook\)$/\1/p' "$G" | head -1)
 S=$(sed -n "s/^    S='\(.*\)'\$/\1/p" "$G" | head -1)
-L=$(grep -F -- '$A site.yml $S --check --diff' "$G" | head -1 | sed 's/^ *//')
+L=$(grep -F -- '$A site.yml $S --check --diff' "$G" | head -1 | sed 's/^ *//; s/ *\\$//')
 [ -n "$A" ] && [ -n "$S" ] && [ -n "$L" ] || { echo "FAIL no 5c line"; exit 1; }
 T=deploy_user,updates,admin_user,claude_ro,remote_workers,monitoring
 cd "$W/vb" || exit 1

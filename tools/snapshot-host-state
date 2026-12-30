@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# #4291: list what a quickstart run left on the host, before and after.
+# Usage: tools/snapshot-host-state snap > FILE
+#        tools/snapshot-host-state diff [--keep FILE] BEFORE AFTER
+# snap prints sorted lines: "user NAME", "group NAME", "unit NAME STATE", "pkg NAME",
+#   "etc PATH SHA256", "home PATH" (two levels under HOME). An item it cannot read
+#   prints "... unreadable" instead of a hash or a listing.
+# diff prints "+ LINE" / "- LINE" and exits 1 when a + line matches no extended regex
+#   (one per line, # comments and blank lines ignored) in the --keep file.
+# Test knobs: SNAP_GETENT (default getent), SNAP_UNITS (command printing "NAME STATE"
+#   lines; default systemctl list-unit-files), SNAP_RPM (default rpm), SNAP_ROOT
+#   (prefix for /etc and HOME; default empty).
+set -u
+export LC_ALL=C
+mode=${1:-}; [ $# -gt 0 ] && shift
+
+snap() {
+  local g=${SNAP_GETENT:-getent} r=${SNAP_ROOT:-} rpmc=${SNAP_RPM:-rpm}
+  {
+    $g passwd 2>/dev/null | cut -d: -f1 | sed 's/^/user /'
+    $g group 2>/dev/null | cut -d: -f1 | sed 's/^/group /'
+    if [ -n "${SNAP_UNITS:-}" ]; then $SNAP_UNITS
+    else systemctl list-unit-files --no-legend --no-pager 2>/dev/null | awk '{print $1, $2}'
+    fi | awk 'NF>=2 {print "unit " $1 " " $2}'
+    $rpmc -qa --qf '%{NAME}\n' 2>/dev/null | sed 's/^/pkg /'
+    if [ -d "$r/etc" ]; then
+      find "$r/etc" \( -type f -o -type l \) 2>/dev/null | while IFS= read -r f; do
+        p=${f#"$r"}
+        h=$(sha256sum -- "$f" 2>/dev/null | cut -d' ' -f1)
+        echo "etc $p ${h:-unreadable}"
+      done
+    fi
+    h=$r${HOME:-/nonexistent}
+    if [ -d "$h" ]; then
+      find "$h" -mindepth 1 -maxdepth 2 2>&1 >/dev/null | sed -n "s|^find: .\(.*\).: Permission denied\$|\1|p" |
+        while IFS= read -r f; do echo "home ${f#"$h"/} unreadable"; done
+      find "$h" -mindepth 1 -maxdepth 2 2>/dev/null | while IFS= read -r f; do echo "home ${f#"$h"/}"; done
+    fi
+  } | sort -u
+}
+
+case $mode in
+  snap) snap ;;
+  diff)
+    keep=
+    args=()
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --keep) [ $# -ge 2 ] || { echo "--keep needs a file" >&2; exit 2; }; keep=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+      esac
+    done
+    [ ${#args[@]} = 2 ] || { echo "usage: snapshot-host-state diff [--keep FILE] BEFORE AFTER" >&2; exit 2; }
+    [ -f "${args[0]}" ] && [ -f "${args[1]}" ] || { echo "snapshot file missing" >&2; exit 2; }
+    [ -z "$keep" ] || [ -f "$keep" ] || { echo "no such keep file: $keep" >&2; exit 2; }
+    pats=$(mktemp) || exit 2
+    trap 'rm -f "$pats"' EXIT
+    [ -z "$keep" ] || grep -Ev '^[[:space:]]*(#|$)' "$keep" > "$pats"
+    rc=0
+    comm -23 "${args[0]}" "${args[1]}" | sed 's/^/- /'
+    while IFS= read -r line; do
+      echo "+ $line"
+      grep -Eq -f "$pats" <<<"$line" 2>/dev/null && [ -s "$pats" ] || rc=1
+    done < <(comm -13 "${args[0]}" "${args[1]}")
+    exit $rc ;;
+  *) echo "usage: snapshot-host-state snap | diff [--keep FILE] BEFORE AFTER" >&2; exit 2 ;;
+esac

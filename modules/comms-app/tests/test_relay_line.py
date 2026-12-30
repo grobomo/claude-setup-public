@@ -57,5 +57,41 @@ check("word cut", not rl.topic("aaa " * 30).rstrip(".").endswith(" a"))
 ans = "Yes: the staging box is ready.\nSecond line."
 check("answer whole", rl.relay_line(5, TITLE, ans, "answer") == ans)
 
+# #4287: plain_note
+NOTE = ("dl-728e13b5: covered, the janitor delegate already "
+        "holds the git/restic check and the jsonl log")
+GOOD = ("No new work: the helper Claude that cleans up already "
+        "checks backups (restic, a backup tool) and writes a "
+        "jsonl log (a log file). A card is being filed.")
+seen = []
+
+
+def fake(out):
+    def f(prompt, note):
+        seen.append((prompt, note))
+        if isinstance(out, Exception):
+            raise out
+        return out
+    return f
+
+
+got = rl.plain_note(NOTE, fake(GOOD))
+check("plain: rewritten", got == GOOD, got)
+check("plain: no dl- key", "dl-" not in got, got)
+check("plain: restic explained", "restic, a backup" in got, got)
+check("plain: jsonl explained", "jsonl log (a log" in got, got)
+check("plain: prompt asks #N and jargon",
+      "#N" in seen[0][0] and "jargon" in seen[0][0])
+check("plain: raw note sent", seen[0][1] == NOTE)
+check("fallback: error", rl.plain_note(NOTE, fake(OSError())) == NOTE)
+check("fallback: empty", rl.plain_note(NOTE, fake("  ")) == NOTE)
+check("fallback: None", rl.plain_note(NOTE, fake(None)) == NOTE)
+check("fallback: key kept", rl.plain_note(
+    NOTE, fake("Covered by dl-728e13b5.")) == NOTE)
+check("fallback: non-ascii", rl.plain_note(
+    NOTE, fake("caf\u00e9")) == NOTE)
+check("plain: capped", len(rl.plain_note(
+    NOTE, fake("word " * 500))) <= rl.PLAIN_MAX)
+
 print(f"failed {failed}")
 sys.exit(1 if failed else 0)

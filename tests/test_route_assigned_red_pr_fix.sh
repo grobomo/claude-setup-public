@@ -75,5 +75,13 @@ chk "G1 own green PR: assign-step as before" '[[ $LOG == *"start claude2 --assig
 reset; ticks; opn 9 77 claude2; red 9 77; r
 chk "G2 red PR on an unrelated card: not this path" '[[ $OUT != *"before any assign-step"* ]]'
 
+# #4288: route-start refuses (rc 2): the round is kept, no fix_starts row
+sh_ start 'echo "route-start: #20 has a manager label" >&2; exit 2'
+chmod +x "$T"/bin/*
+reset; ticks; opn 9 20 claude2; red 9 20; r
+chk "R1 refused start: says round kept" '[[ $OUT == *"fix start refused: route-start: #20 has a manager label (round kept)"* ]]'
+chk "R2 refused start: fixes n back to 0" '[ "$(db "SELECT n FROM fixes WHERE pr='"'"'u/pull/9'"'"'")" = "(0,)" ]'
+chk "R3 refused start: no fix_starts row" '[ "$(db "SELECT count(*) FROM fix_starts")" = "(0,)" ]'
+
 echo "$P passed, $F failed"
 [ "$F" = 0 ]

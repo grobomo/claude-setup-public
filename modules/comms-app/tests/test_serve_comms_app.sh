@@ -25,6 +25,7 @@ q = sys.argv[sys.argv.index("-p") + 1]
 if "SLOW" in q: time.sleep(2)
 if "FAIL" in q: print("API Error: 401 fake auth", file=sys.stderr); sys.exit(1)
 res = "port 8080 (wiki/a.md)"
+if q.startswith("<note>"): res = q[7:-8]  # #4287: relay rewrite echoes the note
 if "UPDATE-CARD" in q: res = "sorry" if "BADSUM" in q else 'Here: {"line": "Asks you: a or b \u2713", "group": "needs-decision"}'
 if "ROUTEBAD" in q: res = "noted\nROUTE: soon"
 elif "ROUTENEW" in q: res = "I will pass this on.\nROUTE: new wants dark mode"
