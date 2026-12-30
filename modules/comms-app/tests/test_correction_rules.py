@@ -17,7 +17,8 @@ def check(name, ok):
         fails += 1
 
 
-d = tempfile.mkdtemp()
+_td = tempfile.TemporaryDirectory()
+d = _td.name
 p = os.path.join(d, "rules.md")
 check("empty/missing file loads empty", cr.load_rules(p) == "")
 check("add returns True", cr.add_rule(p, "dropped the pin", "Keep user pins", "#3498", "2026-12-29 14:48"))
