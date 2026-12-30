@@ -1,6 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
+. "$(dirname "$0")/lib/route-standing-fake.sh"
 # Offline tests for #3580 (plan 3498 Part C): a worker assigned to N whose
 # tick rows said "assigned" for ASSIGN_STEP_AFTER_MIN gets one assign-step run on
 # N, also during a P0; a run that ended with no PR and no ASSIGN-STEP line
@@ -47,6 +48,7 @@ printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/result
 export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+route_standing_fake "$T"  # #4277: never the real file-standing-card
 export ASSIGN_STEP_AFTER_MIN=10 ASSIGN_STEP_RETRY_MIN=60
 TK=$STATE_DIR/router-worker-ticks.jsonl
 echo 20 >"$STATE_DIR/ASSIGN/claude2"
