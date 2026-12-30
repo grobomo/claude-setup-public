@@ -667,7 +667,20 @@ class Sweep:
         return f"Done: merged PR {n} as {sha}\nEvidence: {sha}"
 
     def verify(self, who, n, card):
-        """Move the merged card to Verify with the PR's test steps (#451)."""
+        """Move the merged card to Verify with the PR's test steps (#451).
+        #4298: the posts are the sweep's own, not manager replies:
+        secretary skips its manager-only chat-item gate for them."""
+        old = os.environ.get("SECRETARY_SPEAKER")
+        os.environ["SECRETARY_SPEAKER"] = "router"
+        try:
+            return self._verify(who, n, card)
+        finally:
+            if old is None:
+                os.environ.pop("SECRETARY_SPEAKER", None)
+            else:
+                os.environ["SECRETARY_SPEAKER"] = old
+
+    def _verify(self, who, n, card):
         rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
         try:
             steps = test_section(json.loads(out).get("body")) if rc == 0 else ""
