@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # test_chat_stop_phases.sh (#4212, part of #1728): the chat Stop x ends
 # the turn in every phase: pre-work (before the model starts), the
@@ -21,7 +22,7 @@ cp "$H/modules/comms-app/tests/fake-gh.py" "$T/gh"
 chmod 700 "$T/claude" "$T/board" "$T/sec" "$T/gh"
 echo "page text" > "$T/page"
 PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
-STATE_DIR=$T/st COMMS_REPO=o/r CLAUDE_BIN=$T/claude SCOPE_CMD= \
+STATE_DIR=$T/st COMMS_REPO=o/r CLAUDE_BIN=$T/claude SCOPE_CMD='' \
   RECEPTION_DIR=$T/rec SECRETARY=$T/sec GH=$T/gh BOARD=$T/board \
   WIKI_MD=$H/wiki BIND=127.0.0.1 PORT=$PORT CLAUDE_STATUS_NAME=claude \
   COMMS_PEOPLE=127.0.0.1=user1 WG_PEOPLE_FILE=$T/no-wg \

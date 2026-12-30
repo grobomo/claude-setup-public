@@ -117,6 +117,7 @@
   "0070": {"kind": "ci_failing", "fixes_cause": "n"},
   "0071": {"kind": "ci_failing", "fixes_cause": "y"},
   "0072": {"kind": "idle_with_work", "fixes_cause": "y"},
-  "0073": {"kind": "ci_failing", "fixes_cause": "y"}
+  "0073": {"kind": "ci_failing", "fixes_cause": "y"},
+  "0074": {"kind": "guard_refused", "fixes_cause": "y"}
  }
 }
