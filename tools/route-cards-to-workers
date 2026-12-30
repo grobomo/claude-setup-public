@@ -2785,10 +2785,12 @@ class Router:
 
     def hold_for_handback(self, card, n, now):
         """#4308: failure n of MAX_FAILS sent the card to the manager.
-        Note the time once; fail_handback gives it back later. The row
-        is kept after the handback, so a later failure finds it done."""
+        Note the time; fail_handback gives it back later. A done=0 row
+        left from an older failure 2 (fails cleared since) is reset to
+        now. A done=1 row is kept, so a later failure finds it done."""
         if n == MAX_FAILS and not self.dry:
-            self.c.execute("INSERT OR IGNORE INTO handbacks VALUES(?,?,0)", (card, now))
+            self.c.execute("INSERT INTO handbacks VALUES(?,?,0) ON CONFLICT(card)"
+                           " DO UPDATE SET since=excluded.since WHERE done=0", (card, now))
 
     def fail_handback(self, now):
         """#4308 (RCA): 5 P0 cards sat ~40 h with the manager label after

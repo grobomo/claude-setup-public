@@ -61,5 +61,13 @@ fail(9, 2, 1000)
 fail(9, 3, 2000)  # manager relabelled by hand, failed again before 60 min
 r.fail_handback(99999)
 chk("failure 3 before the handback: none", not relabels(9))
+fail(10, 2, 1000)  # stale done=0 row: fails cleared, then 1 and 2 again
+r.c.execute("DELETE FROM fails WHERE card=10")
+fail(10, 1, 50000)
+fail(10, 2, 50000)
+r.fail_handback(50000 + 60)
+chk("stale row reset: no handback at once", not relabels(10))
+r.fail_handback(50000 + 3600)
+chk("stale row reset: handback 60 min later", len(relabels(10)) == 1)
 print(f"{len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)
