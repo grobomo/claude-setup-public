@@ -1,5 +1,5 @@
-# 0100: the claim gate checked a planner item's plan lines as claims
-<!-- Index: RCA 0100: planner plan lines checked as claims || the Plan: exemption ends at the blank line after "Plan:", so title, Approach, Unknowns, Files and Acceptance lines reached the extractor (#4356, part of #1728) -->
+# 0101: the claim gate checked a planner item's plan lines as claims
+<!-- Index: RCA 0101: planner plan lines checked as claims || the Plan: exemption ends at the blank line after "Plan:", so title, Approach, Unknowns, Files and Acceptance lines reached the extractor (#4356, part of #1728) -->
 
 Found: 2026-12-30, planner draft dl-598b9af0, card #4356. Part of #1728.
 

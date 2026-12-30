@@ -85,7 +85,7 @@ def residue_of(block):
     return " " + " ".join(keep) + " "
 
 
-# #4356 (wiki/rca/0100): the planner
+# #4356 (wiki/rca/0101): the planner
 # posts "Plan:" then a blank line, so PLAN ends at once and each item's
 # title, Approach:, Unknowns:, Files: and Acceptance: line (instructions)
 # went to the extractor. For the planner voice those lines keep only
