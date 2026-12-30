@@ -51,6 +51,6 @@ for p in $rn; do
   bad "step 10 role installs $p: no Uninstall box removes it and Stays does not name it"
 done
 ab=$(awk '/^## Uninstall/{k=1;next} /^## /{k=0} k' "$Q")
-case $ab in *'rm -rf ~/.ansible'*) ;; *) case $stays in *'~/.ansible'*) ;; *) bad "~/.ansible: no Uninstall box removes it and Stays does not name it" ;; esac ;; esac
+case $ab in *'rm -rf ~/.ansible'*) ;; *) case $stays in *'~/.ansible'*) ;; *) bad "the .ansible folder: no Uninstall box removes it and Stays does not name it" ;; esac ;; esac
 [ $f = 0 ] && echo "ok quickstart Uninstall removes the packages step 5b and the step 10 roles install"
 exit $f
