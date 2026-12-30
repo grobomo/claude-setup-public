@@ -3019,8 +3019,10 @@ def header_taps(browser):
     """#3978 (#3913): the one header on the list, a case, chat, sketch,
     alerts and a wiki page, at 390x844 (the plan's phone) and 375: home
     link there, the row on one line and left of "?", a home tap goes
-    to the app root. The list has no theme button (#281, #196); the
-    other pages have one: on screen, and a tap flips its label.
+    to the app root. Every page has a theme button: on screen, and a
+    tap flips its label. On the list it sits in the #links row under
+    the title (#4227: in the title it covered #new, #281, and moved
+    the rows, #196): it must cover neither #new, "?" nor a row.
     Picture of each: hdr-390-NAME.png."""
     import mimetypes
     from urllib.parse import urlparse
@@ -3056,8 +3058,9 @@ def header_taps(browser):
                     page.click("#list li:not(.grp):has-text('needs you')")
                     page.wait_for_selector("#modal:not([hidden])")
                 page.wait_for_selector("#apphdr #home")
-                has_theme = name not in ("list", "case")
-                if has_theme and not page.is_visible("#apphdr #theme"):
+                has_theme = name != "case"
+                sel = "#links #theme" if name == "list" else "#apphdr #theme"
+                if has_theme and not page.is_visible(sel):
                     fail(f"{where}: no theme button")
                     continue
                 g = page.evaluate("""(()=>{const r=s=>{const e=document.querySelector(s);
@@ -3076,6 +3079,19 @@ def header_taps(browser):
                     fail(f"{where}: theme button runs under ?: {g}")
                 if name == "list" and (abs(g["hy"] - g["ty"]) > 8 or g["hh"] > 70):
                     fail(f"{where}: header row not one line: {g}")
+                if name == "list":
+                    # #4227: the theme button overlaps none of #new,
+                    # "?", the home link or the first row.
+                    o = page.evaluate("""(()=>{const b=s=>{const e=
+                        document.querySelector(s);return e&&e.offsetParent?
+                        e.getBoundingClientRect():null};const t=b('#links #theme'),
+                        x=(a,c)=>a&&c&&a.left<c.right&&c.left<a.right&&
+                        a.top<c.bottom&&c.top<a.bottom;
+                        return {t:t&&[t.left,t.top,t.right,t.bottom],
+                        n:x(t,b('#new')),q:x(t,b('#help')),h:x(t,b('#home')),
+                        r:x(t,b('#list>li'))}})()""")
+                    if not o["t"] or o["n"] or o["q"] or o["h"] or o["r"]:
+                        fail(f"{where}: theme button covers something: {o}")
                 if w == 390:
                     page.wait_for_timeout(300)
                     page.screenshot(path=os.path.join(out, f"hdr-390-{name}.png"))
@@ -3083,6 +3099,8 @@ def header_taps(browser):
                     a = page.inner_text("#theme")
                     page.click("#theme")
                     page.wait_for_timeout(200)
+                    if name == "list" and page.is_checked("#darkmode") != (a == "Dark mode"):
+                        fail(f"{where}: Settings Dark mode switch not in step")
                     if page.inner_text("#theme") == a:
                         fail(f"{where}: theme tap did not change the button ({a!r})")
                     page.click("#theme")  # back, so the next page starts alike
