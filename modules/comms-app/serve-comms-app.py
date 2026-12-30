@@ -217,7 +217,8 @@ def board_list_warn(r, err=None):
         why = f"rc {r.returncode}: {(r.stderr or '')[:200]}"
     print(f"<4>comms-app: WARNING board list failed: {why}", file=sys.stderr)
 CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
-CHAT_PROC = {"p": None, "cancel": False}  # #3728: the running turn, for the Stop x
+CHAT_PROC = {"p": None, "cancel": False, "busy": False}  # #3728: the running turn, for the Stop x;
+# #4212: busy = CHAT_LOCK held, so Stop works before the model call starts too
 CHAT_PROC_LOCK = threading.Lock()
 WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
 ACTIVE_LOCK = threading.Lock()          # app-active.json (#139)
@@ -1484,7 +1485,9 @@ def web_turn(text, url):
                                 "url": url[:500], "web": True, "ok": ok,
                                 "why": why[:300]}) + "\n")
     note(True, "chat")  # counted before the fetch
+    chat_check()
     code, res = web_fetch(url)
+    chat_check()  # #4212: Stop during the fetch
     warn = res.get("warn") or []
     if code != 200:
         return code, {"error": str(res.get("error", "lookup failed"))[:300]}
@@ -1500,8 +1503,7 @@ def web_turn(text, url):
                        "--no-session-persistence",
                        "--append-system-prompt", WEB_PROMPT]
     try:
-        r = subprocess.run(cmd, cwd=RECEPTION, stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=150)
+        r = chat_run(cmd, timeout=150)  # #4212: killable by Stop
         d = json.loads(r.stdout) if r.returncode == 0 else None
     except subprocess.TimeoutExpired:
         return 504, {"error": "no answer in 150 s"}
@@ -1529,11 +1531,18 @@ class ChatCancelled(Exception):
     """The user tapped Stop x on the thinking line (#3728)."""
 
 
+def chat_check():
+    """#4212: end the turn here if Stop was tapped (checked between steps)."""
+    if CHAT_PROC["cancel"]:
+        raise ChatCancelled()
+
+
 def chat_run(c, timeout):
     """Run one receptionist turn (#3728: a Popen, so Stop can kill it)."""
-    p = subprocess.Popen(c, cwd=RECEPTION, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, start_new_session=True)
-    with CHAT_PROC_LOCK:
+    with CHAT_PROC_LOCK:  # #4212: check and start in one step, so a Stop
+        chat_check()       # in the pre-work (or just now) never starts the model
+        p = subprocess.Popen(c, cwd=RECEPTION, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
         CHAT_PROC["p"] = p
     try:
         out, err = p.communicate(timeout=timeout)
@@ -1557,13 +1566,16 @@ def chat_kill(p):
 
 
 def chat_cancel():
-    """Kill the running turn. True if one was running (#3728)."""
+    """Stop the running turn. True if one was running (#3728).
+    #4212: a turn runs from CHAT_LOCK to its release, not only while the
+    model process lives; between steps the turn checks the flag."""
     with CHAT_PROC_LOCK:
-        p = CHAT_PROC["p"]
-        if p is None or p.poll() is not None:
+        if not CHAT_PROC["busy"]:
             return False
         CHAT_PROC["cancel"] = True
-        chat_kill(p)
+        p = CHAT_PROC["p"]
+        if p is not None and p.poll() is None:
+            chat_kill(p)
         return True
 
 
@@ -1573,7 +1585,7 @@ def chat(text, sid, pics=()):
     if not CHAT_LOCK.acquire(blocking=False):
         return 429, {"error": "busy: one chat at a time, try again"}
     with CHAT_PROC_LOCK:
-        CHAT_PROC["cancel"] = False
+        CHAT_PROC["cancel"], CHAT_PROC["busy"] = False, True
     try:
         m = WEB_URL.search(text)
         # #1276: on by default, a sent link is read in this turn.
@@ -1631,8 +1643,6 @@ def chat(text, sid, pics=()):
                 r, d = run_turn(base_cmd)
         except subprocess.TimeoutExpired:
             return 504, {"error": "no answer in 150 s"}
-        except ChatCancelled:  # #3728: nothing logged, nothing routed
-            return 200, {"cancelled": True, "text": text}
         if not isinstance(d, dict) or "result" not in d:
             # #83: say why (the error text was dropped before).
             why = chat_error(r)
@@ -1653,7 +1663,7 @@ def chat(text, sid, pics=()):
                 i = len(SCOPE_CMD) + 2  # the prompt after CLAUDE_BIN -p (SCOPE_CMD may hold -p)
                 r2, d2 = run_turn(base_cmd[:i] + [TITLE_ASK] + base_cmd[i + 1:]
                                   + ["--resume", d["session_id"]])
-            except (subprocess.TimeoutExpired, ChatCancelled):
+            except subprocess.TimeoutExpired:  # #4212: Stop here ends the turn too
                 d2 = None
             if isinstance(d2, dict) and "result" in d2:
                 answer += "\n" + ROUTE.sub("", d2["result"]).strip()
@@ -1664,6 +1674,7 @@ def chat(text, sid, pics=()):
                         d["usage"][k] = int(d["usage"].get(k) or 0) + v
             if not TITLE_LINE.search(answer):
                 print("comms-app: route: new without Title (queued anyway)", file=sys.stderr)
+        chat_check()  # #4212: last chance, before anything is logged or routed
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
                   "cache_read_input_tokens", "cache_creation_input_tokens"))
@@ -1685,8 +1696,12 @@ def chat(text, sid, pics=()):
                      "routed": routed,
                      # #117: the turn cap, so the app can say it.
                      "fresh": CHAT_MAX_TURNS if fresh else False}
+    except ChatCancelled:  # #3728, #4212: any step; nothing logged, nothing routed
+        return 200, {"cancelled": True, "text": text}
     finally:
         shutil.rmtree(os.path.join(RECEPTION, "pics"), ignore_errors=True)
+        with CHAT_PROC_LOCK:
+            CHAT_PROC["busy"] = False
         CHAT_LOCK.release()
 
 
@@ -6668,7 +6683,7 @@ function ctxsend(n,t){if($("qsend").disabled)return;var b=add("context","Case #"
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:Number(n),text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
   if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){qbusy(false);$("msg").textContent="not sent (app restarting?)"})}
 window.ctxsend=ctxsend;
-$("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
+$("cstop").onclick=function(){$("msg").textContent="stopping...";fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(!r.ok)return r.json().then(function(d){$("msg").textContent="stop: "+(d.error||r.status)})}).catch(function(){$("msg").textContent="stop: not sent (app restarting?)"})};// #3728; #4212: the server's answer shows
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
