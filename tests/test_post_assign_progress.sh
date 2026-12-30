@@ -1,9 +1,9 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# Test for tools/post-pinned-progress (#4270): text, once-a-day marker,
+# Test for tools/post-assign-progress (#4270): text, once-a-day marker,
 # VPS-only filter, failed post retried. Board, gh, secretary stubbed.
 D=$(cd "$(dirname "$0")/.." && pwd)
-P=${PP:-$D/tools/post-pinned-progress}
+P=${PP:-$D/tools/post-assign-progress}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
 t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
@@ -41,18 +41,21 @@ out=$("$P" --dry-run)
 t "text counts closed 1 open 3 verify 1" "echo '$out' | grep -q 'Cards closed: 1, open: 3 (Verify 1)'"
 t "text counts 1 merged PR (old and non-VPS skipped)" "echo '$out' | grep -q 'merged in the last 24 h: 1\.'"
 t "text names next card and approval" "echo '$out' | grep -q 'next: #13' && echo '$out' | grep -q 'approval: 1\. #12'"
-t "dry run posts nothing, no marker" "[ ! -e $T/st/posts ] && [ ! -e $T/st/pinned-progress.last ]"
+t "dry run posts nothing, no marker" "[ ! -e $T/st/posts ] && [ ! -e $T/st/assign-progress.last ]"
 t "text lines fit a phone (38)" "! echo '$out' | awk 'length>38' | grep -q ."
 touch "$T/fail"; "$P" >/dev/null 2>&1
-t "failed post: no marker (retried next call)" "[ ! -e $T/st/pinned-progress.last ]"
+t "failed post: no marker (retried next call)" "[ ! -e $T/st/assign-progress.last ]"
 rm "$T/fail"
 "$P" >/dev/null
-t "post goes to the pinned card" "grep -q 'o/b#1199' $T/st/posts"
-t "marker written" "[ -s $T/st/pinned-progress.last ]"
+t "post goes to the assign card" "grep -q 'o/b#1199' $T/st/posts"
+t "marker written" "[ -s $T/st/assign-progress.last ]"
 "$P" >/dev/null
 t "second call same day: still one post" "[ \$(grep -c ^say $T/st/posts) = 1 ]"
 "$P" --force >/dev/null
 t "--force posts again" "[ \$(grep -c ^say $T/st/posts) = 2 ]"
+rm -f "$T/st/assign-progress.last"; echo 2026-12-31 >"$T/st/pinned-progress.last"
+"$P" >/dev/null
+t "old state file for today: no double post" "[ \$(grep -c ^say $T/st/posts) = 2 ]"
 "$P" --bogus >/dev/null 2>&1
 t "bad arg exits 2" "[ \$? = 2 ]"
 exit $fail

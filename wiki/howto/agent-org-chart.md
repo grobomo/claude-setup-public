@@ -670,8 +670,8 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
-### post-pinned-progress (clock job)
-- Does: post one short progress post a day on the pinned card, at 10:15 Chicago time (tz in the json); counts VPS setup cards (RCA 0087, decision 0290).
+### post-assign-progress (clock job)
+- Does: post one short progress post a day on the assign card, at 10:15 Chicago time (tz in the json); counts VPS setup cards (RCA 0087, decision 0290).
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (daily at 10:15)
 - Restarts: not restarted: the next due tick runs it again (timeout 300 s)
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line

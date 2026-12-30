@@ -199,7 +199,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `planner-input-check`: check the planner's inputs (wrapper for modules/phase5/planner_inputs.py)
 - `planner-would-file`: what the planner would file (wrapper for modules/phase5/planner_inputs.py)
 - `post-daily-briefing`: build the daily briefing and post it once a day
-- `post-pinned-progress`: one short progress post a day on the pinned card
+- `post-assign-progress`: one short progress post a day on the assign card
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
 - `prune-unpinned-images`: remove podman images no module or tool names; dry run unless --apply (#4151)
