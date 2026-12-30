@@ -146,8 +146,10 @@ KEY=$(cut -d' ' -f2 "$H/.ssh/vps.pub")
 printf '%s\n' "$AK" | grep -qF "$KEY" || { echo "FAIL uninstall: the key is not in the container authorized_keys before the uninstall"; exit 1; }
 ssh-keygen -F 127.0.0.1 -f "$H/.ssh/known_hosts" >/dev/null 2>&1 || { echo "FAIL uninstall: no 127.0.0.1 host key in the throwaway known_hosts before the uninstall"; exit 1; }
 cat "$@" > "$W/uninstall.sh"
+# No terminal here, a real phone has one: -tt gives sudo the pty it would have (#4239).
+sed -i 's/^R="ssh -t /R="ssh -tt /' "$W/uninstall.sh"
 echo "== uninstall boxes" >> "$OUT"
-( cd "$H" && setsid -w bash -c "S=$NL@127.0.0.1; set -e; $(cat "$W/uninstall.sh")" < /dev/null ) > "$W/un.out" 2>&1 || { echo "FAIL uninstall: a box failed as written"; tail -8 "$W/un.out"; exit 1; }
+( cd "$H" && setsid -w bash -c "S=$NL@127.0.0.1; set -e; $(cat "$W/uninstall.sh")" < /dev/null ) > "$W/un.out" 2>&1 || { echo "FAIL uninstall: a box failed as written: $(tail -4 "$W/un.out" | tr '\n' ' ' | cut -c1-400)"; tail -8 "$W/un.out"; exit 1; }
 AK=$(HOME=$OHOME podman exec "$C" cat /root/.ssh/authorized_keys 2>/dev/null)
 if printf '%s\n' "$AK" | grep -qF "$KEY"; then echo "FAIL uninstall: the key line is still in the container authorized_keys of root"; exit 1; fi
 AK=$(HOME=$OHOME podman exec "$C" cat "/home/$NL/.ssh/authorized_keys" 2>/dev/null)
