@@ -159,7 +159,7 @@ Undo: type `exit` and tap Enter to go back to the phone.
 
 ### Step 7b: make your own login on the VPS
 Claude must not run as `root` (the all-powerful account). Here you make your own login, which can use `sudo` (run one command as root, after typing your password). Paste these boxes in the same login as step 7 (the prompt still has `root@` in it), one at a time, each followed by Enter.
-This is the one box you edit before pasting: replace the word LOGIN with the name you want (small letters only, not `root`; long-press the text to move the cursor), then tap Enter.
+This is the one box you edit before pasting: replace the word LOGIN with the name you want (small letters only, not `root` and not `claude`, which is the separate account Claude runs in and the setup stops if you take it; long-press the text to move the cursor), then tap Enter.
 <!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
 ```
 N=LOGIN
