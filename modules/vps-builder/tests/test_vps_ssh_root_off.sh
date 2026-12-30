@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC1091,SC2016,SC2034
+# shellcheck disable=SC1091,SC2016,SC2034,SC2120
 . "$(dirname "$0")/../../../tests/lib/hermetic-header.sh"
 # Role vps_ssh_root_off (#4266): --check must not stop the rollback timer
 # (it does not exist in a dry run). Needs ansible-playbook (ANSIBLE_PLAYBOOK
