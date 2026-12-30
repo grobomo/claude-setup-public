@@ -3413,9 +3413,11 @@ def scrolled_refresh(browser):
             page.evaluate("t=>document.getAnimations().forEach(a=>"
                           "a.currentTime=t)", f * 100)
             page.screenshot(path=os.path.join(out, f"196-frame-{f:02d}.png"))
+            # Exact top, not rounded: a row at -0.3 is above the screen
+            # but Math.round gives -0, which fails "top < 0" (#4274).
             tops.append(page.evaluate(rows + "(%s).map(e=>[e.textContent,"
-                                      "e.classList.contains('drop'),Math.round("
-                                      "e.getBoundingClientRect().top)])"
+                                      "e.classList.contains('drop'),"
+                                      "e.getBoundingClientRect().top])"
                                       % json.dumps([t for t, _ in before])))
         f0, fe = tops[0], tops[-1]
         want = dict(before)
