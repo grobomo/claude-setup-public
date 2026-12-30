@@ -308,6 +308,14 @@ sudo dnf -y remove claude-code
 ```
 <!-- ci-skip: step 10 only, needs a real VPS -->
 ```
+R='ansible-core rhel-system-roles'
+```
+<!-- ci-skip: step 10 only, needs a real VPS -->
+```
+sudo dnf -y remove $R
+```
+<!-- ci-skip: step 10 only, needs a real VPS -->
+```
 Y=/etc/yum.repos.d/claude-code.repo
 ```
 <!-- ci-skip: step 10 only, needs a real VPS -->
@@ -355,7 +363,7 @@ ssh-keygen -R ${S#*@}
 ```
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
-Does: removes Claude Code, its settings, the two downloaded files, (step 10 only) the Claude Code package, its repo file and the `claude` account with its home, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` of your login and from the one of `root` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
+Does: removes Claude Code, its settings, the two downloaded files, (step 10 only) the Claude Code package, its repo file, the `ansible-core` and `rhel-system-roles` packages that the guide installed and the `claude` account with its home, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` of your login and from the one of `root` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
 Stays: your own login from step 7b (and its password; remove it with `userdel -r` as in step 7b) and the step 10 hardening, which is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
 Check: on the VPS, `command -v claude` does not print a path under your home (`/home/...`). In both cases (with or without step 10) it prints nothing (an empty line is the good result) once the boxes above are done; `/usr/bin/claude` would mean the step 10 package is still there. The imported Claude Code signing key stays in the rpm key list (harmless, it only checks packages).
 Undo: none; reinstall from step 8.
