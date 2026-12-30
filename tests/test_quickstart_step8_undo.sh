@@ -9,7 +9,7 @@ f=0
 bad() { echo "FAIL $1"; f=1; }
 u=$(awk '/^### Step 8:/{k=1;next} /^### /{k=0} k && /^Undo:/' "$Q")
 [ -n "$u" ] || bad "no Undo line in step 8"
-for p in '~/.local/bin/claude' '~/.local/share/claude' '~/i.sh'; do
+for p in '/.local/bin/claude' '/.local/share/claude' '/i.sh'; do
   case $u in *"$p"*) ;; *) bad "step 8 Undo does not remove $p" ;; esac
 done
 [ $f = 0 ] && echo "ok quickstart step 8 Undo removes what step 8 made"
