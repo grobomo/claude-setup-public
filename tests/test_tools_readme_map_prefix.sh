@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # A new tools/ file selects test_tools_readme.sh in the map, and
 # that test fails when the file has no README line (#4213, part of
 # #1728). The map is by the tools/ prefix, not a file list.
