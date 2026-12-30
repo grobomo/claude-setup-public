@@ -80,6 +80,8 @@ esac
 FAKE_SYSTEMCTL = r"""#!/usr/bin/env python3
 import json, os, sys
 T = os.path.dirname(os.path.abspath(__file__))
+if "--user" in sys.argv and os.environ.get("FAKE_BUS_DOWN"):  # #1841
+    sys.stderr.write("Failed to connect to bus: No medium found\\n"); sys.exit(1)
 a = [x for x in sys.argv[1:] if x != "--user"]
 u = json.load(open(os.path.join(T, "units.json"))).get(a[1])
 if not u:
@@ -723,6 +725,18 @@ class WriteQaNotes(unittest.TestCase):
         self.units = {}
         self.run_tool()
         self.assertIn("#70: comms-app.service is not installed here", self.alerts())
+
+    def test_dead_user_bus_is_not_not_installed(self):  # #1841
+        self.units = {}  # system scope answers not-found
+        r = self.run_tool(FAKE_BUS_DOWN="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("not installed here", self.alerts())
+        self.assertNotIn("something new", self.alerts())
+        self.assertIn("unknown (systemctl --user rc 1: Failed to connect",
+                      r.stdout)
+        self.assertFalse(os.path.exists(self.p("said.70")))
+        self.assertEqual(self.alerts().count("cannot read units"), 1)
+        self.assertFalse(self.marked("70"))
 
     def test_failed_secretary_logs_traceback_last_line(self):  # #2068
         self.comment("70", "hello?")

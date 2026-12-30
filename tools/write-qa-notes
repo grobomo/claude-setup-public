@@ -378,13 +378,22 @@ def unit_state(unit):
         ok, w = unit_state(runner)
         via = f" via clock job {job}" if job else ""
         return ok, f"runs inside {runner}{via} (#{new[1]}): {w}"
+    unknown = None
     for scope in (["--user"], []):
         r = call([SYSTEMCTL, *scope, "show", unit, "-p", "LoadState",
                   "-p", "ActiveState", "-p", "Type"])
         p = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
         if r.returncode == 0 and p.get("LoadState") not in (None, "", "not-found"):
             break
+        err = (r.stderr or "").strip()
+        if r.returncode != 0 and not re.search(r"not[- ]found|not loaded", err, re.I):
+            # #1841: systemctl could not answer (dead bus ...): not "absent"
+            unknown = unknown or "unknown (systemctl%s rc %d: %s)" % (
+                " " + scope[0] if scope else "", r.returncode,
+                (err.splitlines() or ["no output"])[0][:80])
     else:
+        if unknown:
+            return None, unknown
         return False, "not installed here"
     st = p.get("ActiveState", "?")
     if unit.endswith(".timer"):
@@ -637,6 +646,7 @@ def run(dry=False):
     waits, wstate = not_installed_units(), {}
     alerted = load_alerted()
     alerts, keep = [], {}
+    reads = unreadable = 0  # #1841: unit reads, and those systemctl could not answer
     for n, hours, since, due in cards:
         if BUDGET - (time.monotonic() - t0) <= BUDGET * CARD_MARGIN:  # #3741: time left
             print(f"#{n}: left for next run (budget)")
@@ -656,6 +666,15 @@ def run(dry=False):
             continue
         units = [(u, *unit_state(u)) for u in card_units(card[0]["title"],
                                                          card[0]["body"] or "", known)]
+        if any(ok is None for _, ok, _ in units):  # #1841: not a finding
+            reads += len(units)
+            unreadable += sum(ok is None for _, ok, _ in units)
+            print(f"#{n}: skipped this run, " + "; ".join(
+                f"{u} {w}" for u, ok, w in units if ok is None))
+            if n in alerted:
+                keep[n] = alerted[n]
+            continue
+        reads += len(units)
         for k, (u, ok, w) in enumerate(units):  # #2410: off on purpose
             gate = off_until.get(u)
             if (not ok and w == "inactive" and gate
@@ -756,6 +775,18 @@ def run(dry=False):
                 count_failed(failed)
                 return 1, left  # keys not saved: the next run tries again
             print(r.stdout.strip())  # "alert queued: item N"
+    if reads and unreadable == reads:  # #1841: one alert, not one per card
+        if "units" not in alerted:
+            t, b = ("QA watch: cannot read units (bus?)",
+                    "systemctl could not answer for any unit this run, so no"
+                    " card was judged. Check the user bus (systemctl --user).")
+            if dry:
+                print(f"would alert: {t}\n{b}")
+            else:
+                r = call([SEC, "add-local", "alert", t, b])
+                print(r.stdout.strip() if r.returncode == 0 else
+                      f"alert not queued: {error_tail(r.stderr, r.stdout)}", file=sys.stderr if r.returncode else sys.stdout)
+        keep["units"] = ["unreadable"]
     if not dry:
         save_json(ALERTED, keep)
     count_failed(failed)
