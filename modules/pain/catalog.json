@@ -140,7 +140,7 @@
   "0096": {"kind": "bad_post", "fixes_cause": "y"},
   "0097": {"kind": "idle_with_work", "fixes_cause": "y"},
   "0098": {"kind": "ci_failing", "fixes_cause": "y"},
-  "0099": {"kind": "guard_refused", "fixes_cause": "y"},
+  "0099": {"kind": "past_due", "fixes_cause": "y"},
   "0100": {"kind": "producer_stale", "fixes_cause": "y"},
   "0102": {"kind": "idle_with_work", "fixes_cause": "y"}
  }
