@@ -18,3 +18,9 @@ For the poster `secretary say --as L4 planner`, `check()` cuts each title, Appro
 
 ## Why this fix
 Keyed on the poster, not on text shape: another poster that writes "Files:" in a reply keeps today's checks. Reuses plan_residue (#4124) so there is one rule for "a plan line that still states a result".
+
+## Research (rule 7)
+- Stack Exchange (datascience, stats, linguistics, ai, softwareengineering), query "check-worthy claim detection imperative sentences instructions false positives": no results. stackoverflow.com is blocked for the search tool, so it was not checked.
+- Reddit: not checked; reddit.com is blocked for the search and fetch tools.
+- Web search "claim gate plan exemption lines extractor github": no project with this problem. Nearest is Microsoft GraphRAG's claim extractor (https://huggingface.co/spaces/retopara/ragflow/blame/853826a470be9bde44ca2d4707c4f4efc56452b5/graphrag/claim_extractor.py), an LLM prompt for factual claims, not a line-based gate; nothing to reuse.
+- From memory, not verified: check-worthiness work (CheckThat! tasks) treats imperatives and questions as non-claims. That matches this fix: plan lines are instructions, so only their factual residue is checked.
