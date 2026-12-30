@@ -1,9 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034,SC1090,SC2154  # eval strings, sourced setup
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline test for dl-c597aa31 (#3761, part of #1728): a split run that
 # ends with 'Step key done: KEY (SHA or #N)' for its own step key makes
 # the router run 'delegate --done KEY' once and store no empty split.
-# shellcheck disable=SC2016,SC2034,SC1090,SC2154  # eval strings, sourced setup
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
