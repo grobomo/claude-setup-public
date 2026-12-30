@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Measure where the CPU goes over a window (#4185, part of #4160).
+
+Usage: tools/measure-cpu-load [SECONDS [LABEL]]   (default 600)
+
+Read only, no sudo. Over the window it takes:
+ - cgroup CPU: usage_usec delta of each leaf cgroup (cpu.stat), top 10
+ - exec counts: /proc is scanned every CPU_SCAN_INTERVAL s (default
+   0.5); a process is new if its (pid, starttime) was not seen at
+   the start. Processes shorter than one interval are missed, so
+   counts are a lower bound (no perf, no root needed).
+ - PSI: /proc/pressure/cpu "some" avg10 and avg300, before/after
+ - sys%: system share of /proc/stat CPU time over the window
+Prints a table (<= 38 columns) and appends one CSV row to
+$HOME/.local/state/claude-setup/cpu-experiments.csv (CPU_CSV).
+Env for tests: CPU_PROC_ROOT, CPU_CGROUP_ROOT, CPU_SCAN_INTERVAL.
+"""
+import os
+import sys
+import time
+
+PROC = os.environ.get("CPU_PROC_ROOT", "/proc")
+CG = os.environ.get("CPU_CGROUP_ROOT", "/sys/fs/cgroup")
+STEP = float(os.environ.get("CPU_SCAN_INTERVAL", "0.5"))
+CSV = os.environ.get("CPU_CSV") or os.path.join(
+    os.path.expanduser("~"), ".local/state/claude-setup/cpu-experiments.csv")
+W = 38
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def cgroups():
+    """leaf cgroup (relative path) -> usage_usec"""
+    out = {}
+    for d, subs, files in os.walk(CG):
+        if subs or "cpu.stat" not in files:
+            continue
+        for line in read(os.path.join(d, "cpu.stat")).splitlines():
+            k, _, v = line.partition(" ")
+            if k == "usage_usec" and v.strip().isdigit():
+                out[os.path.relpath(d, CG)] = int(v)
+    return out
+
+
+def procs():
+    """(pid, starttime) -> comm"""
+    out = {}
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return out
+    for n in names:
+        if not n.isdigit():
+            continue
+        s = read(os.path.join(PROC, n, "stat"))
+        a, b = s.find("("), s.rfind(")")
+        if a < 0 or b < a:
+            continue
+        rest = s[b + 2:].split()
+        if len(rest) > 19:
+            out[(n, rest[19])] = s[a + 1:b]
+    return out
+
+
+def psi():
+    for line in read(os.path.join(PROC, "pressure/cpu")).splitlines():
+        if line.startswith("some"):
+            d = dict(p.split("=") for p in line.split()[1:])
+            return float(d.get("avg10", 0)), float(d.get("avg300", 0))
+    return 0.0, 0.0
+
+
+def cpustat():
+    for line in read(os.path.join(PROC, "stat")).splitlines():
+        if line.startswith("cpu "):
+            v = [int(x) for x in line.split()[1:]]
+            return v[2] if len(v) > 2 else 0, sum(v[:8])
+    return 0, 0
+
+
+def short(name, n):
+    return name if len(name) <= n else "~" + name[-(n - 1):]
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    try:
+        secs = float(args[0]) if args else 600.0
+    except ValueError:
+        print("SECONDS must be a number", file=sys.stderr)
+        return 2
+    label = args[1] if len(args) > 1 else ""
+    cg0, p0, ps0, st0 = cgroups(), procs(), psi(), cpustat()
+    seen = set(p0)
+    execs = {}
+    end = time.time() + secs
+    while True:
+        left = end - time.time()
+        if left <= 0:
+            break
+        time.sleep(min(STEP, left))
+        for k, comm in procs().items():
+            if k not in seen:
+                seen.add(k)
+                execs[comm] = execs.get(comm, 0) + 1
+    cg1, ps1, st1 = cgroups(), psi(), cpustat()
+    delta = sorted(((cg1[k] - cg0.get(k, 0), k) for k in cg1), reverse=True)
+    delta = [(d, k) for d, k in delta if d > 0][:10]
+    top_ex = sorted(execs.items(), key=lambda x: (-x[1], x[0]))[:10]
+    dt, dtot = st1[0] - st0[0], st1[1] - st0[1]
+    sys_pct = 100.0 * dt / dtot if dtot > 0 else 0.0
+    cpus = os.cpu_count() or 1
+    try:
+        load1 = float(read(os.path.join(PROC, "loadavg")).split()[0])
+    except (IndexError, ValueError):
+        load1 = 0.0
+
+    out = ["CPU load %ds cpus=%d load=%.1f" % (secs, cpus, load1)]
+    if label:
+        out.append("label: " + short(label, 30))
+    out.append("-" * W)
+    out.append("cgroup CPU s (top 10)")
+    for d, k in delta:
+        out.append("%7.1f %s" % (d / 1e6, short(k, W - 8)))
+    out.append("new procs (lower bound)")
+    for c, n in [(c, n) for c, n in top_ex]:
+        out.append("%7d %s" % (n, short(c, W - 8)))
+    out.append("-" * W)
+    out.append("PSI some    avg10  avg300")
+    out.append("before   %7.2f %7.2f" % ps0)
+    out.append("after    %7.2f %7.2f" % ps1)
+    out.append("sys%% of cpu time: %.1f" % sys_pct)
+    print("\n".join(out))
+
+    os.makedirs(os.path.dirname(CSV), exist_ok=True)
+    new = not os.path.exists(CSV)
+    with open(CSV, "a") as f:
+        if new:
+            f.write("time,label,secs,cpus,load1,sys_pct,psi10_before,"
+                    "psi10_after,psi300_before,psi300_after,"
+                    "top_cgroup,top_cgroup_s,top_exec,top_exec_n\n")
+        row = [time.strftime("%Y-%m-%dT%H:%M:%S"), label.replace(",", ";"),
+               "%d" % secs, cpus, "%.2f" % load1, "%.1f" % sys_pct,
+               ps0[0], ps1[0], ps0[1], ps1[1],
+               delta[0][1] if delta else "",
+               "%.1f" % (delta[0][0] / 1e6) if delta else "",
+               top_ex[0][0] if top_ex else "",
+               top_ex[0][1] if top_ex else ""]
+        f.write(",".join(str(x).replace(",", ";") for x in row) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
