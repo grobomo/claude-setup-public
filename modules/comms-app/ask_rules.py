@@ -46,6 +46,15 @@ TEST_RX = re.compile(r"\b(please (check|try|test)|try it|test it|ready to test"
 NOT_READY_RX = re.compile(r"\b(blocked|not (yet )?ready|(waits?|waiting) (on|for) (the )?(ci|checks?|merge)"
                           r"|until (the )?(ci|checks?)\b)", re.I)
 
+# #4155/#4176: the prompt rule for a quoted question ("> [AUTHOR, TIME] text").
+# serve-comms-app.py RECEPTION_PROMPT must stay a plain literal (tools/
+# write-receptionist-rules reads it with ast.literal_eval), so it holds a
+# copy; tests/test_reply_quote_author.py fails if the copy drifts from this.
+QUOTE_RULE = ("A question that starts with a line '> [AUTHOR, TIME] text' is "
+              "about that quoted message: answer about what its author "
+              "claimed. Do not apologize for a message you did not write "
+              "(an update is from the router or a worker, not from you). ")
+
 Pick = namedtuple("Pick", "state buttons k total")
 NONE = Pick("none", [], 0, 0)
 
