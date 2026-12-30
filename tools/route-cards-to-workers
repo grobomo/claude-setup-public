@@ -1568,6 +1568,8 @@ def db():
               " started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS fails(card INTEGER PRIMARY KEY, n INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS timeouts(card INTEGER PRIMARY KEY, n INTEGER)")  # #1782
+    c.execute("CREATE TABLE IF NOT EXISTS handbacks(card INTEGER PRIMARY KEY, since INTEGER,"
+              " done INTEGER)")  # #4308
     c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS rebases(pr TEXT PRIMARY KEY, n INTEGER)")
@@ -2781,6 +2783,34 @@ class Router:
             if not self.dry:
                 flag_retry.mark_retried(flag_retry_path(), card)
 
+    def hold_for_handback(self, card, n, now):
+        """#4308: failure n of MAX_FAILS sent the card to the manager.
+        Note the time; fail_handback gives it back later. A done=0 row
+        left from an older failure 2 (fails cleared since) is reset to
+        now. A done=1 row is kept, so a later failure finds it done."""
+        if n == MAX_FAILS and not self.dry:
+            self.c.execute("INSERT INTO handbacks VALUES(?,?,0) ON CONFLICT(card)"
+                           " DO UPDATE SET since=excluded.since WHERE done=0", (card, now))
+
+    def fail_handback(self, now):
+        """#4308 (RCA): 5 P0 cards sat ~40 h with the manager label after
+        2 failures caused by the host, not the card, while workers idled.
+        HANDBACK_S (60 min) after the handoff, a card still at failure
+        MAX_FAILS gets worker-ok back exactly once, with a note. A third
+        failure unlabels again and never comes back (done=1)."""
+        wait = int(env("HANDBACK_S", "3600"))
+        for card, since in self.c.execute(
+                "SELECT h.card, h.since FROM handbacks h JOIN fails f ON f.card=h.card"
+                " WHERE h.done=0 AND f.n=?", (MAX_FAILS,)).fetchall():
+            if now - since < wait:
+                continue
+            print(f"#{card}: failure {MAX_FAILS} of {MAX_FAILS} {now - since} s ago -> workers once")
+            self.act("relabel", card)
+            self.act("note", card, f"back to workers once, {wait // 60} min after failure"
+                     f" {MAX_FAILS} of {MAX_FAILS} (#4308); one more failure keeps the manager label")
+            if not self.dry:
+                self.c.execute("UPDATE handbacks SET done=1 WHERE card=?", (card,))
+
     def move_ended(self, card, worker, where):
         """#917: end the worker's route (task line off, ended mark) BEFORE
         the card moves back. Moving first left the line fresh for a few
@@ -3399,6 +3429,7 @@ class Router:
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
                     self.act("unlabel", card)
+                    self.hold_for_handback(card, n, now)  # #4308
                 if not self.dry:
                     self.c.execute("INSERT OR REPLACE INTO fails VALUES(?,?)", (card, n))
                 self.free(card, worker)
@@ -6525,6 +6556,7 @@ def main(a):
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
         untri = u if ok_u else []
     step("retry_flags", r.retry_flags, int(time.time()))  # #1326
+    step("fail_handback", r.fail_handback, int(time.time()))  # #4308
     step("orphans", r.orphans, int(time.time()))  # #699: after check()
     step("manager_prs", r.manager_prs, int(time.time()))  # #1629
     step("prune_waits", r.prune_waits)
