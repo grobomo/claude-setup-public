@@ -262,6 +262,7 @@ RECEPTION_PROMPT = (
     "The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Plain words (#4287): say first what happens next for the user; write a card as #N, never a dl- key; explain each jargon word (restic, jsonl, RCA, gsu, P0, delegate, planner, worker) once in a few words. "
+    "Before you quote a decision (wiki/decisions), read wiki/decisions/superseded-by.md: if the record is listed, follow the chain and quote the newest one (#2091). "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
     "chats with the user, what each Claude is doing now, and the latest "
