@@ -141,6 +141,16 @@ Then read the status, **[customer box]**:
 
 Check: it shows `password login: no` and either
 `trial: running, key login seen` or `trial: done, change kept`.
+
+If `~/vb/real-run.log` says `reboot by hand: a reboot is needed`,
+reboot only once the status says `trial: done, change kept`.
+Paste this **[customer box]**:
+
+    sudo systemctl reboot
+
+Then log in again (quickstart step 7) and start Claude with
+`claude -c`.
+
 Then run 5c again; it shows `changed=0`.
 If the new login fails: wait for the trial to end (it undoes
 itself), or paste this **[customer box]**:
