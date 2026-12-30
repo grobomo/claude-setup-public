@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""approve-ok-draft: approve a PR whose review-agent draft is "ok" (#4223).
+
+Stage 2 of the review agent (plan 3957 card 8, RCA 0037). Not wired into
+a clock job: run by hand until the gate below has passed.
+
+For each PR whose newest draft in review-agent/drafts.jsonl is "ok", has
+no final yet in verdicts.jsonl, was queued for the manager (an inbox.jsonl
+line for that head: refused auto-review or guarded PR) and was not
+approved before, it calls `tools/approve-pr N --head DRAFTHEAD` only when
+ALL hold. Each skip logs one line "skip PR N: REASON".
+
+  gate    at least MIN_FINALS (50) final rows in verdicts.jsonl and no ok
+          draft overruled (draft ok, final changes or close). Else the
+          whole run does nothing.
+  kill    KILL_FILE (default STATE/STOP-ALL) is absent.
+  head    the PR is open and its head is still the draft head.
+  ci      every check at that head is green, and there is at least one.
+  paths   check-protected-paths exits 0 on the diff files: tier S (exit 1)
+          and tier P (exit 4) both refuse. Tier S stays a manager OK
+          (decisions 0133, 0136).
+  size    additions + deletions <= MAX_DIFF_LINES (default 400).
+
+Limit: gh lists only the new path of a rename, as in the other tools.
+Env (tests inject all of them): STATE_DIR, GH, APPROVE_PR,
+CHECK_PROTECTED, VERDICTS, KILL_FILE, MAX_DIFF_LINES, MIN_FINALS.
+Exit 0 always on a normal run (skips are not errors); 2 usage.
+"""
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TOOLS = os.path.join(HERE, "..", "..", "tools")
+STATE = os.environ.get("STATE_DIR") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+    "claude-setup")
+D = os.path.join(STATE, "review-agent")
+GH = os.environ.get("GH") or "gh"
+APPROVE = os.environ.get("APPROVE_PR") or os.path.join(TOOLS, "approve-pr")
+CHECK = os.environ.get("CHECK_PROTECTED") or os.path.join(TOOLS, "check-protected-paths")
+VERDICTS = os.environ.get("VERDICTS") or os.path.join(D, "verdicts.jsonl")
+KILL = os.environ.get("KILL_FILE") or os.path.join(STATE, "STOP-ALL")
+GOOD = ("SUCCESS", "NEUTRAL", "SKIPPED")
+
+
+def envint(name, default):
+    try:
+        return int(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+MAX_LINES = envint("MAX_DIFF_LINES", 400)
+MIN_FINALS = envint("MIN_FINALS", 50)
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def rows(path):
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    e = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(e, dict) and "pr" in e and "head" in e:
+                    out.append(e)
+    except OSError:
+        pass
+    return out
+
+
+def gate_ok(vrows):
+    """None when the learning gate passed, else the reason."""
+    if len(vrows) < MIN_FINALS:
+        return f"gate: {len(vrows)} finals, need {MIN_FINALS}"
+    for e in vrows:
+        if e.get("draft") == "ok" and e.get("final") in ("changes", "close", "closed"):
+            return f"gate: ok draft overruled on PR {e['pr']}"
+    return None
+
+
+def checks_green(rollup):
+    if not rollup:
+        return "no checks"
+    for c in rollup:
+        res = c.get("conclusion") or c.get("state") or ""
+        if str(res).upper() not in GOOD:
+            return f"CI not green ({c.get('name') or c.get('context') or '?'}: {res or 'pending'})"
+    return None
+
+
+def judge(n, head):
+    """None to approve, else the skip reason."""
+    r = subprocess.run([GH, "pr", "view", str(n), "--json",
+                        "state,headRefOid,additions,deletions,files,statusCheckRollup"],
+                       capture_output=True, text=True)
+    try:
+        pr = json.loads(r.stdout)
+        cur = pr["headRefOid"]
+    except (ValueError, KeyError, TypeError):
+        return "gh pr view failed"
+    if pr.get("state") != "OPEN":
+        return f"PR is {str(pr.get('state')).lower()}"
+    if cur != head:
+        return f"head moved: draft {head[:7]}, now {cur[:7]}"
+    bad = checks_green(pr.get("statusCheckRollup"))
+    if bad:
+        return bad
+    size = int(pr.get("additions") or 0) + int(pr.get("deletions") or 0)
+    if size > MAX_LINES:
+        return f"diff {size} lines, cap {MAX_LINES}"
+    paths = [f.get("path", "") for f in pr.get("files") or []]
+    if not paths:
+        return "no files listed"
+    c = subprocess.run([CHECK] + paths, capture_output=True, text=True)
+    if c.returncode == 1:
+        return "tier S: manager OK only"
+    if c.returncode != 0:
+        return f"protected path (check exit {c.returncode})"
+    return None
+
+
+def main():
+    if len(sys.argv) > 1:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    if os.path.exists(KILL):
+        log(f"skip all: kill switch {os.path.basename(KILL)} present")
+        return 0
+    vrows = rows(VERDICTS)
+    why = gate_ok(vrows)
+    if why:
+        log(f"skip all: {why}")
+        return 0
+    finals = {(str(e["pr"]), e["head"]) for e in vrows}
+    queued = {(str(e["pr"]), e["head"]) for e in rows(os.path.join(D, "inbox.jsonl"))}
+    donep = os.path.join(D, "approved-ok.jsonl")
+    done = {(str(e["pr"]), e["head"]) for e in rows(donep)}
+    newest = {}
+    for e in rows(os.path.join(D, "drafts.jsonl")):
+        newest[str(e["pr"])] = e
+    for n, e in newest.items():
+        head, key = e["head"], (n, e["head"])
+        if e.get("draft") != "ok" or key in finals or key in done:
+            continue
+        if key not in queued:
+            log(f"skip PR {n}: not queued for the manager")
+            continue
+        why = judge(n, head)
+        if why:
+            log(f"skip PR {n}: {why}")
+            continue
+        r = subprocess.run([APPROVE, n, "--head", head], capture_output=True, text=True)
+        if r.returncode != 0:
+            log(f"skip PR {n}: approve-pr exit {r.returncode}")
+            continue
+        with open(donep, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"pr": int(n), "head": head}) + "\n")
+        log(f"approved PR {n} head {head[:7]}")
+    return 0
+
+
+if __name__ == "__main__":
+    os.makedirs(D, exist_ok=True)
+    sys.exit(main())
