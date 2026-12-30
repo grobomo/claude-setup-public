@@ -56,7 +56,7 @@ out=$($S say '#9' 'the `pin` command is gone' 2>&1); rc=$?
 check "backticked pin passes" '[ $rc -eq 0 ]'
 out=$($S say '#9' 'you wrote "pin it" earlier' 2>&1); rc=$?
 check "double-quoted pin passes" '[ $rc -eq 0 ]'
-out=$($S say '#9' "label pin-of-3 stays" 2>&1); rc=$?
-check "hyphenated pin-of-N passes" '[ $rc -eq 0 ]'
+out=$($S say '#9' "label pin-sha-3 stays" 2>&1); rc=$?
+check "hyphenated pin-sha-N passes" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
