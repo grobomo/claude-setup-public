@@ -5,12 +5,17 @@
 # exists (was the unit's ConditionPathExists). flock -n: a walk still
 # going makes the next run exit at once. Off switches (#1291):
 # UX_WALKER_ENABLED=0 skips every run; UX_MAX_CARDS=0 files nothing.
+# No argument: start detached (#4234, like render-private-wiki): the
+# chain's subprocess caps are 1200+1200+300 s, past the clock budget.
 here=$(cd "$(dirname "$0")" && pwd)
 ra="$here/../../claude/role-agents"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 export UX_WALKER_ENABLED=1
 export UX_MAX_CARDS=3
 [ -f "$ra/roles/ux.md" ] || exit 0
+if [ "${1:-}" != "--run" ]; then
+  exec "$here/../start-detached-job" ux-walk-trigger 3000 /bin/bash "$here/ux-walk-trigger" --run
+fi
 mkdir -p "$HOME/.cache"
 cd "$ra" || exit 1
 exec flock -n "$HOME/.cache/role-agent-ux-run.lock" python3 -I "$ra/trigger-role-agent.py" ux

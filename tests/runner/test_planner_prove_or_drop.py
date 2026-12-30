@@ -86,8 +86,8 @@ class T(unittest.TestCase):
         self.assertIn(line[0].split(" I think")[0].strip(), posted)
         self.assertNotRegex(posted, r"(?i)\bI think\b")
         self.assertNotIn("router is idle", posted)
-        self.assertNotIn("this is slow", posted)
         self.assertIn("Problem: p", posted)
+        self.assertIn(KEEP.strip(), posted)
 
     def test_brief_claim_gate_part(self):
         text = open(BRIEF).read()

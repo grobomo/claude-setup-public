@@ -26,6 +26,14 @@ A key is free when it is a delegate row of the planner feed and:
     ("p0_step: KEY retired after N claims" on stderr). The counts
     live in CLAIMS.counts (JSON {key: n}), so the claims file keeps
     its format.
+    dl-f956ce9d (part of #1728): a retired key leaves a record. The
+    first time pick sees it retired it appends one row {key, kind,
+    claims, priority, t} to CLAIMS.retired (JSON lines, never
+    rewritten); tools/worker-alarm reads it and raises RETIRED-KEY,
+    so the manager wake sees it. A key marked "priority": "user" is
+    never retired: it stays free after N claims and each claim past
+    N adds a kind "user-overclaimed" row (escalation) to the same
+    file.
 Expired claims are dropped when the file is rewritten, so a key is
 never in the claims file twice. The whole read-pick-write runs under
 an flock on CLAIMS.lock, so runs started together never share a key.
@@ -85,6 +93,21 @@ def posted_keys(ticks, now=None, hold=None):
     return {k for k in count if count[k] >= 2 or now - newest[k] < hold}
 
 
+def record_retired(path, key, kind, claims, priority, now):
+    """dl-f956ce9d: one row per retired key (kind "retired"), one per
+    claim past the limit for a user key (kind "user-overclaimed").
+    Append-only; a retired key already in the file is not written
+    again (same key, kind and count), so a key retired for days is one
+    row, not one per pick."""
+    if any(r.get("key") == key and r.get("kind") == kind and
+           r.get("claims") == claims for r in read_jsonl(path)):
+        return
+    row = {"key": key, "kind": kind, "claims": claims,
+           "priority": priority, "t": int(now)}
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
          max_claims=2, write=True):
     """write=False (#3737): return the free keys, touch no file."""
@@ -128,9 +151,19 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
             if (k in taken or k in posted or k in others or k in log):
                 continue
             if counts.get(k, 0) >= max_claims:
-                print("p0_step: %s retired after %d claims"
-                      % (k, counts[k]), file=sys.stderr)
-                continue
+                if k in pri:
+                    # dl-f956ce9d: a user key is offered again, not retired
+                    if write:
+                        record_retired(claims + ".retired", k,
+                                       "user-overclaimed", counts[k],
+                                       "user", now)
+                else:
+                    print("p0_step: %s retired after %d claims"
+                          % (k, counts[k]), file=sys.stderr)
+                    if write:
+                        record_retired(claims + ".retired", k, "retired",
+                                       counts[k], "", now)
+                    continue
             free.append(k)
         if not write:
             return free

@@ -217,7 +217,8 @@ def board_list_warn(r, err=None):
         why = f"rc {r.returncode}: {(r.stderr or '')[:200]}"
     print(f"<4>comms-app: WARNING board list failed: {why}", file=sys.stderr)
 CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
-CHAT_PROC = {"p": None, "cancel": False}  # #3728: the running turn, for the Stop x
+CHAT_PROC = {"p": None, "cancel": False, "busy": False}  # #3728: the running turn, for the Stop x;
+# #4212: busy = CHAT_LOCK held, so Stop works before the model call starts too
 CHAT_PROC_LOCK = threading.Lock()
 WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
 ACTIVE_LOCK = threading.Lock()          # app-active.json (#139)
@@ -1484,7 +1485,9 @@ def web_turn(text, url):
                                 "url": url[:500], "web": True, "ok": ok,
                                 "why": why[:300]}) + "\n")
     note(True, "chat")  # counted before the fetch
+    chat_check()
     code, res = web_fetch(url)
+    chat_check()  # #4212: Stop during the fetch
     warn = res.get("warn") or []
     if code != 200:
         return code, {"error": str(res.get("error", "lookup failed"))[:300]}
@@ -1500,8 +1503,7 @@ def web_turn(text, url):
                        "--no-session-persistence",
                        "--append-system-prompt", WEB_PROMPT]
     try:
-        r = subprocess.run(cmd, cwd=RECEPTION, stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=150)
+        r = chat_run(cmd, timeout=150)  # #4212: killable by Stop
         d = json.loads(r.stdout) if r.returncode == 0 else None
     except subprocess.TimeoutExpired:
         return 504, {"error": "no answer in 150 s"}
@@ -1529,11 +1531,18 @@ class ChatCancelled(Exception):
     """The user tapped Stop x on the thinking line (#3728)."""
 
 
+def chat_check():
+    """#4212: end the turn here if Stop was tapped (checked between steps)."""
+    if CHAT_PROC["cancel"]:
+        raise ChatCancelled()
+
+
 def chat_run(c, timeout):
     """Run one receptionist turn (#3728: a Popen, so Stop can kill it)."""
-    p = subprocess.Popen(c, cwd=RECEPTION, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, start_new_session=True)
-    with CHAT_PROC_LOCK:
+    with CHAT_PROC_LOCK:  # #4212: check and start in one step, so a Stop
+        chat_check()       # in the pre-work (or just now) never starts the model
+        p = subprocess.Popen(c, cwd=RECEPTION, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
         CHAT_PROC["p"] = p
     try:
         out, err = p.communicate(timeout=timeout)
@@ -1557,13 +1566,16 @@ def chat_kill(p):
 
 
 def chat_cancel():
-    """Kill the running turn. True if one was running (#3728)."""
+    """Stop the running turn. True if one was running (#3728).
+    #4212: a turn runs from CHAT_LOCK to its release, not only while the
+    model process lives; between steps the turn checks the flag."""
     with CHAT_PROC_LOCK:
-        p = CHAT_PROC["p"]
-        if p is None or p.poll() is not None:
+        if not CHAT_PROC["busy"]:
             return False
         CHAT_PROC["cancel"] = True
-        chat_kill(p)
+        p = CHAT_PROC["p"]
+        if p is not None and p.poll() is None:
+            chat_kill(p)
         return True
 
 
@@ -1573,7 +1585,7 @@ def chat(text, sid, pics=()):
     if not CHAT_LOCK.acquire(blocking=False):
         return 429, {"error": "busy: one chat at a time, try again"}
     with CHAT_PROC_LOCK:
-        CHAT_PROC["cancel"] = False
+        CHAT_PROC["cancel"], CHAT_PROC["busy"] = False, True
     try:
         m = WEB_URL.search(text)
         # #1276: on by default, a sent link is read in this turn.
@@ -1631,8 +1643,6 @@ def chat(text, sid, pics=()):
                 r, d = run_turn(base_cmd)
         except subprocess.TimeoutExpired:
             return 504, {"error": "no answer in 150 s"}
-        except ChatCancelled:  # #3728: nothing logged, nothing routed
-            return 200, {"cancelled": True, "text": text}
         if not isinstance(d, dict) or "result" not in d:
             # #83: say why (the error text was dropped before).
             why = chat_error(r)
@@ -1653,7 +1663,7 @@ def chat(text, sid, pics=()):
                 i = len(SCOPE_CMD) + 2  # the prompt after CLAUDE_BIN -p (SCOPE_CMD may hold -p)
                 r2, d2 = run_turn(base_cmd[:i] + [TITLE_ASK] + base_cmd[i + 1:]
                                   + ["--resume", d["session_id"]])
-            except (subprocess.TimeoutExpired, ChatCancelled):
+            except subprocess.TimeoutExpired:  # #4212: Stop here ends the turn too
                 d2 = None
             if isinstance(d2, dict) and "result" in d2:
                 answer += "\n" + ROUTE.sub("", d2["result"]).strip()
@@ -1664,6 +1674,7 @@ def chat(text, sid, pics=()):
                         d["usage"][k] = int(d["usage"].get(k) or 0) + v
             if not TITLE_LINE.search(answer):
                 print("comms-app: route: new without Title (queued anyway)", file=sys.stderr)
+        chat_check()  # #4212: last chance, before anything is logged or routed
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
                   "cache_read_input_tokens", "cache_creation_input_tokens"))
@@ -1685,8 +1696,12 @@ def chat(text, sid, pics=()):
                      "routed": routed,
                      # #117: the turn cap, so the app can say it.
                      "fresh": CHAT_MAX_TURNS if fresh else False}
+    except ChatCancelled:  # #3728, #4212: any step; nothing logged, nothing routed
+        return 200, {"cancelled": True, "text": text}
     finally:
         shutil.rmtree(os.path.join(RECEPTION, "pics"), ignore_errors=True)
+        with CHAT_PROC_LOCK:
+            CHAT_PROC["busy"] = False
         CHAT_LOCK.release()
 
 
@@ -1694,7 +1709,7 @@ def chat(text, sid, pics=()):
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
 import agent_firewall  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from page_header import page_header, THEME_JS, CSS as HEADER_CSS  # noqa: E402 #3913
+from page_header import page_header, THEME_JS, CSS as HEADER_CSS, DARK_CSS, LIST_THEME  # noqa: E402 #3913
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
@@ -5462,7 +5477,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, theme=False) + """<nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
+<body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, theme=False) + """<nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a>""" + LIST_THEME + """</nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="scr"><div id="comments"></div></div><div id="ask"></div>
@@ -5472,7 +5487,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 
 CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}.ulb{font-size:var(--fs-s);margin-left:.3em}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.srch #schedsec,body.upd #schedsec,body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}#chatlog button.quote,#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#lbanner{position:fixed;top:.5em;left:.5em;right:.5em;z-index:9100;min-height:44px;padding:.6em .9em;border:1px solid var(--line);border-radius:var(--r-m);background:var(--fg);color:var(--bg);font:inherit;text-align:left;animation:lbin .25s}#lbanner[hidden]{display:none}@keyframes lbin{from{transform:translateY(-100%)}}@media (prefers-reduced-motion:reduce){#lbanner{animation:none}}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:9100}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #schedsec,body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}#devbanner{margin:0 -.5em .3em;padding:.2em .5em;background:var(--stop);color:var(--on-accent);font-size:var(--fs-s);font-weight:bold;text-align:center}
 body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-up2pt:calc(1em + 2pt);--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020;--w-gold:#fbf0c4;--w-gold-sh:#7a5c00;--w-blue:#e1ebfc;--w-blue-sh:#1a56b0;--w-green:#dff3e2;--w-green-sh:#22702b;--w-purple:#eee4fb;--w-purple-sh:#6a3aaf;--w-black:#f2f2f2;--w-black-sh:#111}
-body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-gold:#3a3010;--w-gold-sh:#d9b43a;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8;--w-black:#0b0b0b;--w-black-sh:#9aa0a8}
+@DARKVARS@
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
 input,textarea,select{font-size:var(--fs-input)!important}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize,#pushon{width:100%;min-height:44px}#tsreset,#cpic,#chatlog button.quote{padding:0 1em}
@@ -5569,6 +5584,7 @@ EXTRA_WCOLORS = [  # name, light bg, light edge, dark bg, dark edge
     ("magenta", "#f8e0f8", "#8e1a8e", "#3a1a3a", "#d46ad4"),
     ("lime", "#e8f3d6", "#3f6b0f", "#243014", "#8fc53a"),
 ]
+CSS = CSS.replace("@DARKVARS@", DARK_CSS)  # #3978: one dark palette, in page_header.py
 CSS += ("\nbody{" + "".join("--w-%s:%s;--w-%s-sh:%s;" % (n, lb, n, le) for n, lb, le, _, _ in EXTRA_WCOLORS) + "}"
         "body.dark{" + "".join("--w-%s:%s;--w-%s-sh:%s;" % (n, db, n, de) for n, _, _, db, de in EXTRA_WCOLORS) + "}"
         + "".join("[data-w=claude%d]{--wbg:var(--w-%s);--wsh:var(--w-%s-sh)}" % (
@@ -6668,7 +6684,7 @@ function ctxsend(n,t){if($("qsend").disabled)return;var b=add("context","Case #"
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"",context:{case:Number(n),text:t},sid:sid,token:T})}).then(function(r){return r.json().then(function(d){qbusy(false);
   if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){qbusy(false);$("msg").textContent="not sent (app restarting?)"})}
 window.ctxsend=ctxsend;
-$("cstop").onclick=function(){fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})};// #3728
+$("cstop").onclick=function(){$("msg").textContent="stopping...";fetch("api/chat/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(!r.ok)return r.json().then(function(d){$("msg").textContent="stop: "+(d.error||r.status)})}).catch(function(){$("msg").textContent="stop: not sent (app restarting?)"})};// #3728; #4212: the server's answer shows
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}

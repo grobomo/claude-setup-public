@@ -3015,6 +3015,103 @@ def page_scripts_load(browser):
         ctx.close()
 
 
+def header_taps(browser):
+    """#3978 (#3913): the one header on the list, a case, chat, sketch,
+    alerts and a wiki page, at 390x844 (the plan's phone) and 375: home
+    link there, the row on one line and left of "?", a home tap goes
+    to the app root. Every page has a theme button: on screen, and a
+    tap flips its label. On the list it sits in the #links row under
+    the title (#4227: in the title it covered #new, #281, and moved
+    the rows, #196): it must cover neither #new, "?" nor a row.
+    Picture of each: hdr-390-NAME.png."""
+    import mimetypes
+    from urllib.parse import urlparse
+    here = os.path.dirname(os.path.abspath(__file__))
+    wv = os.path.join(here, "..", "..", "wiki-viewer")
+    sys.path.insert(0, os.path.join(here, ".."))
+    from page_header import page_header
+    wiki_page = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
+                 '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                 '<link rel="stylesheet" href="wiki.css"><script src="theme.js"></script></head>'
+                 '<body><div id="topbar">' + page_header("Wiki", home="../")
+                 + '</div><h1 class="title">A</h1><p>hi</p></body></html>')
+    def wiki_route(r):
+        n = r.request.url.split("?")[0].rsplit("/", 1)[1]
+        if n in ("wiki.css", "theme.js"):
+            return r.fulfill(path=os.path.join(wv, n),
+                             content_type=mimetypes.guess_type(n)[0] or "text/plain")
+        r.fulfill(body=wiki_page, content_type="text/html")
+    for w in (390, PHONE_W):
+        ctx = browser.new_context(viewport={"width": w, "height": PHONE_H}, locale="en-US")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(f"hdr: {e}"))
+        page.route("**/wiki/**", wiki_route)
+        try:
+            for name, path in (("list", "/"), ("case", "/"), ("chat", "/chat"),
+                               ("sketch", "/sketch"), ("alerts", "/alerts"),
+                               ("wiki", "/wiki/a.html")):
+                where = f"#3978 {name} at {w}"
+                page.goto(base + path)
+                if name in ("list", "case"):
+                    page.wait_for_selector("#list li")
+                if name == "case":
+                    page.click("#list li:not(.grp):has-text('needs you')")
+                    page.wait_for_selector("#modal:not([hidden])")
+                page.wait_for_selector("#apphdr #home")
+                has_theme = name != "case"
+                sel = "#links #theme" if name == "list" else "#apphdr #theme"
+                if has_theme and not page.is_visible(sel):
+                    fail(f"{where}: no theme button")
+                    continue
+                g = page.evaluate("""(()=>{const r=s=>{const e=document.querySelector(s);
+                    return e&&e.offsetParent?e.getBoundingClientRect():null};
+                    const h=document.getElementById('apphdr'),t=r('#apphdr #theme')||r('#new')||r('#home'),
+                    q=r('#help'),hm=r('#home');
+                    return {over:h.scrollWidth>h.clientWidth,tr:t.right,tl:t.left,
+                    hh:h.getBoundingClientRect().height,
+                    hq:q?q.left:null,hy:hm.top+hm.height/2,ty:t.top+t.height/2,
+                    ky:document.documentElement.scrollWidth}})()""")
+                if g["over"] or g["ky"] > w:
+                    fail(f"{where}: header row overflows: {g}")
+                if g["tl"] < 0 or g["tr"] > w:
+                    fail(f"{where}: theme button off screen: {g}")
+                if g["hq"] is not None and g["tr"] > g["hq"] + 1:
+                    fail(f"{where}: theme button runs under ?: {g}")
+                if name == "list" and (abs(g["hy"] - g["ty"]) > 8 or g["hh"] > 70):
+                    fail(f"{where}: header row not one line: {g}")
+                if name == "list":
+                    # #4227: the theme button overlaps none of #new,
+                    # "?", the home link or the first row.
+                    o = page.evaluate("""(()=>{const b=s=>{const e=
+                        document.querySelector(s);return e&&e.offsetParent?
+                        e.getBoundingClientRect():null};const t=b('#links #theme'),
+                        x=(a,c)=>a&&c&&a.left<c.right&&c.left<a.right&&
+                        a.top<c.bottom&&c.top<a.bottom;
+                        return {t:t&&[t.left,t.top,t.right,t.bottom],
+                        n:x(t,b('#new')),q:x(t,b('#help')),h:x(t,b('#home')),
+                        r:x(t,b('#list>li'))}})()""")
+                    if not o["t"] or o["n"] or o["q"] or o["h"] or o["r"]:
+                        fail(f"{where}: theme button covers something: {o}")
+                if w == 390:
+                    page.wait_for_timeout(300)
+                    page.screenshot(path=os.path.join(out, f"hdr-390-{name}.png"))
+                if has_theme:
+                    a = page.inner_text("#theme")
+                    page.click("#theme")
+                    page.wait_for_timeout(200)
+                    if name == "list" and page.is_checked("#darkmode") != (a == "Dark mode"):
+                        fail(f"{where}: Settings Dark mode switch not in step")
+                    if page.inner_text("#theme") == a:
+                        fail(f"{where}: theme tap did not change the button ({a!r})")
+                    page.click("#theme")  # back, so the next page starts alike
+                page.click("#home", force=True)
+                page.wait_for_timeout(500)
+                if name not in ("list", "case") and urlparse(page.url).path != "/":
+                    fail(f"{where}: home tap went to {page.url}")
+        finally:
+            ctx.close()
+
+
 def idle_worker(browser):
     """#463: a worker whose card left Now (claude2 on #2, Waiting on
     user in the fake board) shows as idle at the top, with no task or
@@ -3860,6 +3957,10 @@ with sync_playwright() as p:
         claude_card(browser)
     except Exception as e:
         fail(f"#387: stopped: {str(e)[:400]}")
+    try:
+        header_taps(browser)
+    except Exception as e:
+        fail(f"#3978: stopped: {str(e)[:400]}")
     try:
         idle_worker(browser)
     except Exception as e:

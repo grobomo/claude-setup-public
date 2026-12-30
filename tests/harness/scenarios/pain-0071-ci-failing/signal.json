@@ -1,0 +1,8 @@
+{
+ "source": "rca.0071",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "job run-local-tests",
+ "text": " new tests/*.sh without the hermetic header went red in CI run-local-tests",
+ "evidence": "wiki/rca 0071: new tests/*.sh without the hermetic header went red in CI run-local-tests"
+}

@@ -1062,11 +1062,11 @@ def p0_step_keys(worker, n=1):
 
 
 P0_STEP_LINE = """
-Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). Other keys belong to the other split runs; do not file cards for them.
+Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If main already has it, end your result with the line 'Step key done: {key} (SHA or #N)' (the commit or PR that has it) and an empty cards list (#3761); the router then closes the key. Other keys belong to the other split runs; do not file cards for them.
 """
 
 P0_STEP_DRAFT_LINE = """
-Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). Other keys belong to the other split runs; do not file cards for them.
+Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If main already has it, end your result with the line 'Step key done: {key} (SHA or #N)' (the commit or PR that has it) and an empty cards list (#3761); the router then closes the key. Other keys belong to the other split runs; do not file cards for them.
 """
 
 P0_STEP_MULTI_HEAD = """

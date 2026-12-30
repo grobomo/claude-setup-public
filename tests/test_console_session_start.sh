@@ -51,6 +51,30 @@ for mode in survey change; do
     bad "$mode: session dir is 0700"
 done
 
+# --credential FILE (#4207): mounted read-only, flag rewritten
+CF=$T/cred; echo pw > "$CF"; chmod 600 "$CF"
+ln -s "$CF" "$T/credlink"; mkdir "$T/creddir"
+for mode in survey change; do
+  : > "$T/log"
+  CR_ROOT=$T/root sh "$S" $mode --target t1 --credential "$CF" >"$T/out" 2>"$T/err"; rc=$?
+  s=$(sed -n "s/^start-console-session: session dir //p" "$T/out")
+  if [ $rc = 0 ] && [ "$(grep -c 'podman run' "$T/log")" = 2 ] &&
+    grep -q -- "--volume $CF:/run/console-cred:ro " "$T/log" &&
+    grep -q -- "python3 -I run_$mode.py --out /out --target t1 --credential /run/console-cred\$" "$T/log" &&
+    [ "$(grep -c -- "$CF" "$T/log")" = 2 ] && ! grep -q -- "--credential $CF" "$T/log"
+  then ok "$mode --credential: one :ro mount, script gets /run/console-cred"
+  else bad "$mode --credential: one :ro mount, script gets /run/console-cred"; cat "$T/log" "$T/err"; fi
+  for form in "--credential=$CF" "--credential $T/nofile" "--credential $T/credlink" \
+    "--credential $T/creddir" "--credential $CF --credential $CF" "--credential" \
+    "--credential rel/path"; do
+    : > "$T/log"
+    CR_ROOT=$T/root sh "$S" $mode $form >/dev/null 2>"$T/err"; rc=$?
+    if [ $rc = 2 ] && [ ! -s "$T/log" ]
+    then ok "$mode $form: exit 2, no podman call"
+    else bad "$mode $form: exit 2, no podman call"; fi
+  done
+done
+
 for kind in missing file; do
   rm -rf "$T/nd"; cp -r "$T/root" "$T/nd"; rm -f "$T/nd/dev/log"
   [ $kind = file ] && echo x > "$T/nd/dev/log"
@@ -148,6 +172,16 @@ if [ $rc = 0 ] && grep -q 'podman stop -t 5 console-session-AAAAAA$' "$T/log" &&
 then ok "stop NAME: stops that one without listing"
 else bad "stop NAME: stops that one without listing"; fi
 grep -q 'survey|change.*stop' "$S" && ok "usage lists stop" || bad "usage lists stop"
+
+# a caller-supplied --out (any spelling argparse accepts) is refused before any call
+for o in "--out /tmp/x" --out=/tmp/x "--ou /tmp/x" "--o=/tmp/x"; do
+  : > "$T/log"; n=$(ls "$T/root/var/lib/console-runner" | wc -l)
+  CR_ROOT=$T/root sh "$S" survey --target t1 $o >/dev/null 2>"$T/err"; rc=$?
+  if [ $rc = 2 ] && [ ! -s "$T/log" ] && grep -q -- --out "$T/err" &&
+    [ "$(ls "$T/root/var/lib/console-runner" | wc -l)" = "$n" ]
+  then ok "survey $o: exit 2, no call, no session dir"
+  else bad "survey $o: exit 2, no call, no session dir"; fi
+done
 
 CR_ROOT=$T/root sh "$S" bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad mode: exit 2" || bad "bad mode: exit 2"

@@ -1,0 +1,11 @@
+# For Claude running on the VPS it builds (guide part 5, step 5b).
+# Copy to ~/.config/claude-setup/vps-inventory.yml, then replace
+# the word USER (twice) with your own login. Not root.
+# No deploy account is built here, so no vps_deploy_from.
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_user: USER        # your own login
+  vars:
+    vps_admin_user: USER        # the same login

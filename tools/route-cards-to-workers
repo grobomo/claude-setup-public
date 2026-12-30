@@ -202,6 +202,8 @@ route-start with ROUTE_PROMPT_ONLY=1), status, result, stop, sweep.
 - #1217: a card with the label this-host (about the manager host: disk,
   services, timers, /tmp) is started only by a local worker; a remote one
   skips it with the log line "#N this-host: local only".
+- #3775: the mirror: a card with the label remote-host is started only by
+  a remote worker; a local one skips it with "#N remote-host: remote only".
 
 Env (tests and config):
   ROUTE_DB        sqlite file (default state dir/routes.db)
@@ -341,6 +343,7 @@ def for_workers(x):
     return worker_card.held_back(x.get("labels", [])) != MANAGER  # #870: shared rule
 BLOCKED = "blocked"  # #445: a blocked card is not started
 THIS_HOST = "this-host"  # #1217: card about the manager host: local workers only
+REMOTE_HOST = "remote-host"  # #3775: mirror of this-host: remote workers only
 MAX_FAILS = 2
 # #1782: route-start kills a run at its LIMIT_S (3600); a run that ended
 # this close to it was cut off. Up to MAX_TIMEOUTS cut-off runs per card
@@ -1927,6 +1930,11 @@ FULL_MAX = 20000  # #352: sanity cap for the stored whole flag text
 LINK_RX = r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+"
 
 
+# #4228: "Why: planner draft KEY" or "... STEP N (KEY)" in a split item body
+WHY_KEY_RX = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
+                        r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))", re.I | re.M)
+
+
 def clean(res, limit=500, keep=()):
     """Worker-shaped text made safe for a card note: 500 chars, no
     links, @ mentions or hidden markers. #2866: a link stays only when
@@ -2595,6 +2603,7 @@ class Router:
         self.hints = {}  # #408: card -> sensitive word ("" none), per run
         self.browser = {}  # #993: card -> needs the browser check, per run
         self.local_only = set()  # #1217: this-host cards logged this run
+        self.remote_only = set()  # #3775: remote-host cards logged this run
         self.small = set()  # #993: (worker, card) held as host too small, logged once
         self.mem = {}  # #993: remote HOST -> total RAM MB from its status
         self.c, _ = db()
@@ -3583,6 +3592,49 @@ class Router:
                 return card
         return 0
 
+    def pin_fix(self, w, n, now, cards=()):
+        """#4209 (RCA 0073): worker w is pinned to n. Its own open PR on n
+        or on a pin-of-n card that is red, conflicting or sent back gets
+        one fix run (normal caps, one at a time) before any new pin-step:
+        pin-step PRs had no route row, so check() never fixed them and
+        they piled up red. Makes or reopens the route row so the normal
+        review/fix flow takes over. Returns the card or 0."""
+        if self.has_running(w):
+            return 0
+        mine = {n} | {x["number"] for x in cards if pin_card(x, n)}
+        cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
+        opens = json.loads(run(cmd, "--open") or "[]")
+        for o in sorted(opens, key=lambda o: o.get("number") or 0):
+            card = o.get("card")
+            if o.get("worker") != w or card not in mine:
+                continue
+            row = self.c.execute("SELECT worker, state FROM routes WHERE card=?",
+                                 (card,)).fetchone()
+            if row and (row[0] != w or row[1] in ("running", "review")):
+                continue  # another worker's row, or check() already walks it
+            rows = json.loads(run(cmd, w, card) or "[]")
+            p = next((x for x in rows if x.get("state") == "OPEN"
+                      and x.get("number") == o.get("number")), None)
+            if not p or not (p.get("fix") or p.get("changes")):
+                continue
+            print(f"{w}: pinned to #{n}: own PR {p['number']} (#{card}) needs a fix"
+                  " -> fix run before any pin-step (#4209)")
+            if self.dry:
+                print("  would start a fix run")
+                return card
+            if row:
+                self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
+                               (p["url"], card))
+            else:
+                self.c.execute("INSERT INTO routes(card, worker, started, pid,"
+                               " state, pr, st, miss) VALUES(?,?,?,0,'review',?,0,0)",
+                               (card, w, now, p["url"]))
+            x = next((c for c in cards if c.get("number") == card), None)
+            self.fix(card, w, p, now, x, standby=True)
+            if self.has_running(w):
+                return card
+        return 0
+
     def update_stale(self, card, worker, p, n):
         """#1486: red CI (no manager ask) on a branch behind a green
         main: merge main into it (ROUTE_UPDATE_CMD, default
@@ -4475,6 +4527,8 @@ class Router:
             print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
             return
         if not items:
+            if self.split_key_done(n, worker, res):  # dl-c597aa31 (#3761)
+                return
             self.split_nothing(n, worker, cards)
             return
         label = f"p0-of-{n}"
@@ -4501,8 +4555,11 @@ class Router:
         refused = []  # #2447: (title, twin number) the board refused as a twin
         overlaps = []  # #2660: (title, PR numbers) skipped for an open-PR overlap
         filed = {}  # #3598: item title (no suffix) -> "#N" or ("twin", "W")
+        replaced = set()  # #4228: PRs a filed item replaces (closed when all are filed)
+        cut = False  # #4228: the cap stopped the loop before every item
         for it in items:
             if len(made) >= room:
+                cut = True
                 break
             if not isinstance(it, dict) or not isinstance(it.get("title"), str) \
                     or not isinstance(it.get("body"), str):
@@ -4537,13 +4594,22 @@ class Router:
             if not body.startswith("Plan:"):
                 body = "Plan: " + body
             body = plan_card_body(plan_txt, title[:-len(suffix)]) or body  # #2800
-            hit = sorted({f"{p} (PR {pr})" for pr, fs in busy.items()
+            # #4228: the PR this item replaces is no overlap for it
+            rep = it.get("replaces_pr")
+            rep = rep if isinstance(rep, int) and not isinstance(rep, bool) and rep > 0 else None
+            mine = {pr: fs for pr, fs in busy.items() if pr != rep}
+            hit = sorted({f"{p} (PR {pr})" for pr, fs in mine.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
             if hit:  # #1593: two PRs in one file = a merge conflict later
-                print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}")
-                overlaps.append((title, ", ".join(sorted({str(pr) for pr, fs in busy.items()
+                wm = WHY_KEY_RX.search(it["body"])  # #4228: the hold reads this key
+                dk = (wm.group(1) or wm.group(2)).rstrip(".,;:") if wm else ""
+                print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}"
+                      + (f" [draft {dk}]" if dk else ""))
+                overlaps.append((title, ", ".join(sorted({str(pr) for pr, fs in mine.items()
                                  if plan_files.overlap(plan_files.plan_files(body), fs)}))))
                 continue
+            if rep:
+                replaced.add(rep)
             print(f"split #{n}: " + ("would add " if self.dry else "add ") + title)
             if self.dry:
                 made.append("?")
@@ -4578,6 +4644,15 @@ class Router:
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
+        if replaced and not self.dry and not overlaps and not refused \
+                and not cut:  # #4228: every item filed
+            for pr in sorted(replaced):
+                try:
+                    run(env("ROUTE_PRCLOSE_CMD", "gh pr close"), pr, "-R", public_repo() or "",
+                        "--comment", f"Replaced by the split cards of #{n} ({' '.join(made)}).")
+                    print(f"split #{n}: closed replaced PR {pr}")
+                except RuntimeError as e:
+                    print(f"  WARNING: close PR {pr} failed: {e}")
         if not made:  # #1745: all dropped or over the cap
             self.split_nothing(n, worker, cards, refused, len(items), overlaps)
         if made and refused and not self.dry:
@@ -5071,6 +5146,47 @@ class Router:
             return "none"
         return hashlib.sha1(txt.strip().encode("utf-8", "replace")).hexdigest()[:12]
 
+    def split_key_done(self, n, worker, res):
+        """dl-c597aa31 (#3761, part of #1728): an empty split whose last
+        line is 'Step key done: KEY (SHA or #N)', KEY being a step key this
+        run claimed (a row of the claims file for this worker, made since
+        the run started), means main already has the request: close the
+        key with 'delegate --done KEY' once. True when it did (nothing is
+        stored as an empty split); False for any other result."""
+        m = re.findall(r"(?m)^\s*Step key done: (dl-[0-9a-f]{8}) \((?:[0-9a-f]{7,40}|#[0-9]+)\)\s*$", res or "")
+        if not m:
+            return False
+        d = env("PLANNER_STATE_DIR", "") or os.path.expanduser("~/.local/state/planner-run")
+        claims = env("P0_STEP_CLAIMS", "") or os.path.join(d, "p0-step-claims.jsonl")
+        row = self.c.execute("SELECT started FROM splits WHERE id=(SELECT max(id) FROM splits"
+                             " WHERE card=? AND worker=?)", (n, worker)).fetchone()
+        since = (row[0] if row and row[0] else 0) - 60
+        own = set()
+        try:
+            with open(claims, encoding="utf-8") as f:
+                for ln in f:
+                    try:
+                        c = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if isinstance(c, dict) and c.get("worker") == worker \
+                            and isinstance(c.get("t"), (int, float)) and c["t"] >= since:
+                        own.add(c.get("key"))
+        except OSError:
+            return False
+        key = next((k for k in m if k in own), None)
+        if not key:
+            print(f"split #{n} {worker}: 'Step key done' names no key of this run; ignored")
+            return False
+        print(f"split #{n} {worker}: step key {key} done on main; " + ("would close" if self.dry else "close"))
+        if not self.dry:
+            try:
+                run(env("ROUTE_DELEGATE_CMD", os.path.join(HERE, "delegate")), "--done", key)
+            except RuntimeError as e:
+                print(f"  WARNING: delegate --done {key} failed: {e}")
+                return False
+        return True
+
     def split_mem(self, n=None, new=None):
         """#1745: STATE/split-empty.json {card: {plan, t, item}}: the Plan
         comment an empty split read, when, and the one it queued an item
@@ -5535,7 +5651,7 @@ class Router:
             return False
         return (not worker_card.not_for(x.get("labels", []), w)
                 and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
-                and not self.remote_for_local(w, x))
+                and not self.remote_for_local(w, x) and not self.local_for_remote(w, x))
 
     def borrow_ok(self, w, p0):
         """#3655 (decision 0254): True when w has been in p0-standby for
@@ -5594,6 +5710,18 @@ class Router:
         if n not in self.local_only:
             self.local_only.add(n)
             print(f"#{n} this-host: local only")
+        return True
+
+    def local_for_remote(self, w, x):
+        """#3775: mirror of remote_for_local: True when card x has the
+        remote-host label and w is a local worker. One log line per card
+        and run."""
+        if REMOTE_HOST not in x.get("labels", []) or self.where(w):
+            return False
+        n = x["number"]
+        if n not in self.remote_only:
+            self.remote_only.add(n)
+            print(f"#{n} remote-host: remote only")
         return True
 
     def host_mb(self, w):
@@ -5767,7 +5895,8 @@ class Router:
         queued, B manager label, C blocked, D parent of open sub-cards,
         E hint and no exam, F file overlap, G P0 on and not a P0 card,
         H taken or freed, J needs the browser check and the host is too
-        small (#993), K this-host card and w is remote (#1217). Logging only: built from the lists assign()
+        small (#993), K this-host card and w is remote (#1217), L remote-host
+        card and w is local (#3775). Logging only: built from the lists assign()
         has; fits() and file_overlap() answers are cached (no new calls)."""
         out = {}
 
@@ -5802,6 +5931,8 @@ class Router:
                 add("J", x["number"])
             elif self.remote_for_local(w, x):
                 add("K", x["number"])
+            elif self.local_for_remote(w, x):
+                add("L", x["number"])
         return out
 
     def pool(self, cards, taken):
@@ -5930,6 +6061,10 @@ class Router:
                     v["why"] = f"standby-fix #{c_}"
                     continue
             if not any(self.may(w, x, p0) for x in pool):
+                if pin is not None and self.pin_fix(w, pin, now, cards):  # #4209
+                    v["state"] = "busy"
+                    v["why"] = f"pin-fix #{pin}"
+                    continue
                 if pin is not None and self.pin_step(w, pin, now, cards):  # #3580
                     v["why"] = f"pin-step #{pin}"
                     continue

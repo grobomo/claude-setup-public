@@ -148,6 +148,18 @@ check_page() {
   rp=$(sed -n 's/^  --recap \(.*\) .*/\1/p' "$dir/s14" 2>/dev/null | head -1)
   { [ -n "$rp" ] && grep -qF -- "| tee $rp" "$dir/s13" 2>/dev/null; } ||
     { echo "FAIL step 13: real run does not tee the recap into '$rp'"; rc=1; }
+  # #1199: steps 5 and 8 sign in with the step 3 file; step 14 checks
+  # that same path
+  local cp
+  for sf in s05 s08; do
+    for fl in --credential --sign-in-user; do
+      grep -q -- "^  $fl " "$dir/$sf" 2>/dev/null ||
+        { echo "FAIL step ${sf#s0}: block lacks $fl"; rc=1; }
+    done
+  done
+  cp=$(sed -n 's/^  --credential \(.*\) .*/\1/p' "$dir/s05" 2>/dev/null | head -1)
+  { [ -n "$cp" ] && grep -qF -- "--path $cp" "$dir/s03" 2>/dev/null; } ||
+    { echo "FAIL step 5: --credential '$cp' is not the step 3 --path"; rc=1; }
   [ "$n" -eq 16 ] || { echo "FAIL expected 16 steps, found $n"; rc=1; }
   return $rc
 }
@@ -197,6 +209,8 @@ if [ -z "${PAGE:-}" ]; then
   neg "no Where: line in step 7" '/^### 7\./,/^### 8\./s/^Where: /Note: /'
   neg "step 10 without the fetch line" '/^\.\.\/vps-builder\/fetch-received-log.sh /,/^  <dir>\/received.log/d'
   neg "step 4 without the record line" '/^tools\/record-consent-acceptance /,/^  --line /d'
+  neg "step 5 without --sign-in-user" '/^### 5\./,/^### 6\./{/--sign-in-user/d}'
+  neg "step 8 without --credential" '/^### 8\./,/^### 9\./{/--credential/d}'
   neg "step 14 without the clock job" 's#modules/clock/jobs.d/console-runner-prune#modules/clock/jobs.d/x#g'
   neg "--received placeholder renamed" 's#--received <dir>/received.log#--received <copy>#'
   neg "step 14 without consent-profiles" 's#consent-profiles/NAME#profiles/NAME#'
