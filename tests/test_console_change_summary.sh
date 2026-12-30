@@ -166,6 +166,73 @@ try:
     t("wrong IP: exit 2, no done line", r.returncode == 2
       and "change done" not in r.stdout, (r.returncode, r.stdout))
 
+    # sign-in block (#4196): taken exactly, other extras still refused
+    import threading, time
+    PW = "Fake-Sign1n-pw-91"
+    cred = os.path.join(T, "cred")
+    open(cred, "w").write(PW + "\n")
+    os.chmod(cred, 0o600)
+    lc = FakeConsole(password=PW, require_login=True)
+    stop = threading.Event()
+
+    def appr():
+        while not stop.is_set():
+            lc.approve_mfa()
+            time.sleep(0.1)
+    th = threading.Thread(target=appr, daemon=True)
+    th.start()
+    SI = os.path.join(T, "si")
+    r = run("run_change.py", "--driver", "fake", "--provider", prov,
+            "--server-id", "srv-1", "--ip", "203.0.113.10",
+            "--hostname", HOST, "--base", lc.base, "--pubkey-file", kf,
+            "--survey", SD, "--survey-ok",
+            "survey ok srv-1 " + last_hash(SD)[:12], "--approved", want,
+            "--credential", cred, "--sign-in-user", "alice", "--out", SI)
+    stop.set(); th.join(); lc.close()
+    t("signed-in change setup exits 0", r.returncode == 0, r.stderr)
+    r = summary(SI)
+    t("signed-in log: change done line, exit 0",
+      r.returncode == 0 and r.stdout.splitlines()[-1]
+      == "change done srv-1 " + last_hash(SI)[:12], (r.stdout, r.stderr))
+    t("signed-in log: approved line is the change line, not sign-in",
+      "approved " + want in r.stdout.splitlines(), r.stdout)
+
+    def rebuilt(name, src, edit):
+        d = os.path.join(T, name)
+        os.makedirs(d)
+        lg = AuditLog(d, lambda l: None)
+        for r_ in edit([json.loads(x) for x in open(os.path.join(
+                src, "actions.jsonl")).read().splitlines()]):
+            lg.add(r_["url"], r_["action"], r_["approval"])
+        return d
+
+    def ins(at, rec):
+        def f(rs):
+            return rs[:at] + [rec] + rs[at:]
+        return f
+    ex = lambda a, p: {"url": "", "action": a, "approval": p}
+    r = summary(rebuilt("si_same", SI, lambda rs: rs))
+    t("rebuilt signed-in log: exit 0 (fixture check)",
+      r.returncode == 0, (r.returncode, r.stderr))
+    r = summary(rebuilt("si_xclick", SI, ins(7, ex("click Reboot", want))))
+    t("sign-in block plus extra click: exit 2, no done line",
+      r.returncode == 2 and "change done" not in r.stdout, r.stderr)
+    r = summary(rebuilt("si_xtype", SI, ins(
+        7, ex("type into note (value masked)", want))))
+    t("sign-in block plus extra type: exit 2, no done line",
+      r.returncode == 2 and "change done" not in r.stdout, r.stderr)
+    r = summary(rebuilt("si_xsign", SI, ins(
+        6, ex("click Sign in", "sign-in"))))
+    t("a second sign-in click after the block: exit 2",
+      r.returncode == 2 and "change done" not in r.stdout, r.stderr)
+    r = summary(rebuilt("si_badappr", SI, lambda rs: [
+        dict(x, approval=want) if i == 2 else x for i, x in enumerate(rs)]))
+    t("sign-in block with a wrong approval: exit 2",
+      r.returncode == 2 and "sign-in block" in r.stderr, r.stderr)
+    r = summary(rebuilt("si_nopw", SI, lambda rs: rs[:5] + rs[6:]))
+    t("sign-in block cut short: exit 2",
+      r.returncode == 2 and "change done" not in r.stdout, r.stderr)
+
     r = summary(os.path.join(T, "nope"))
     t("missing log: exit 2", r.returncode == 2, r.returncode)
 finally:
