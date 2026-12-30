@@ -552,6 +552,34 @@ def note_built(found):
         print("built-keys: not saved (%s)" % e, file=sys.stderr)
 
 
+PAIN_ON_MAIN = re.compile(r"\bon main\b", re.I)
+PAIN_FILE_LINE = re.compile(r"[\w./-]+\.\w+:\d+")
+DL_KEY = re.compile(r"\bdl-[0-9a-f]{8}\b")
+
+
+def pains_built():
+    """Keys a planner-pains row says are already on main with file:line
+    (#4379): recorded built through note_built, the one writer."""
+    out = set()
+    try:
+        with open(os.path.join(planner_dir(), "planner-pains.jsonl"),
+                  encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict):
+                    continue
+                text = str(r.get("pain") or "")
+                if PAIN_ON_MAIN.search(text) and PAIN_FILE_LINE.search(text):
+                    out.update(DL_KEY.findall(
+                        text + " " + str(r.get("key") or "")))
+    except OSError:
+        pass
+    return out
+
+
 def posted_keys():
     """{key: [count, newest t]} of the posted rows of planner-ticks.jsonl,
     read from PLANNER_STATE_DIR (default ~/.local/state/planner-run)."""
@@ -791,9 +819,13 @@ def collect(state, now):
         w = built_by(r)
         if w:
             found.setdefault(dkey(r), w)
+    pb = pains_built()
+    for k in sorted(pb):
+        found.setdefault(k, "pains")
     note_built(found)
     return [r for r in rows if r["kind"] == "feed-error"
-            or not named(r["key"], titles) and not built_by(r)]
+            or not named(r["key"], titles) and not built_by(r)
+            and dkey(r).lower() not in pb]
 
 
 def lookup_why(state, wanted):
