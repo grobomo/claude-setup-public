@@ -72,6 +72,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-plan-phases.py`: open plans need a "## Phases" section
 - `check-process-evidence`: does a PR body show the process it was started with
 - `check-protected-paths`: does a change touch a protected path
+- `check-added-pin-words`: fails a diff that adds a worker-sense "pin" word; we say "assign" (#4338)
 - `check-queued-cards`: watch the Queued column
 - `check-remote-worker-status`: is every remote worker's status set
 - `check-steps-pins`: pinned python files may import only pinned repo modules
