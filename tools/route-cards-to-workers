@@ -2904,11 +2904,14 @@ class Router:
     def stop(self, worker, card, pid, st):
         """Stop the run. Remote: HostDown if the host cannot be reached
         (the caller keeps the row)."""
-        h = self.where(worker)
-        if not self.dry:  # #4141: a router stop of a pin-step run is 'stopped'
+        self._stop_run(worker, card, pid, st)
+        if not self.dry:  # #4141: only after the stop worked (HostDown skips this)
             self.c.execute("UPDATE pin_steps SET state='stopped', ended=? WHERE worker=?"
                            " AND card=? AND state='running'",
                            (int(time.time()), worker, str(card).replace("pin-step-", "")))
+
+    def _stop_run(self, worker, card, pid, st):
+        h = self.where(worker)
         if h:
             if self.dry or not self.remote_alive(worker, card, pid, st):
                 return

@@ -2,8 +2,6 @@
 # #4141: sweep_remote counts running pin_steps rows as known (a pin-step
 # run is not stopped as a leftover); a router stop records "stopped" and
 # "stopped" does not hold the next pin-step. S=router path (mutations).
-# holds the next one for PIN_STEP_RETRY_MIN. Plus the route-start prompt.
-# S=path overrides the router, RS= route-start (mutations).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 D=$(cd "$(dirname "$0")/.." && pwd)

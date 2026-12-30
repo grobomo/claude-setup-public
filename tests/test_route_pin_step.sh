@@ -99,6 +99,11 @@ chk "R4 the line: waiting" '[ "$(db "SELECT state FROM pin_steps")" = "('"'"'wai
 reset; ticks 11; r; rm -rf "$T/proc"/*
 printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; r; rm -f "$T/prs/20"
 chk "R5 a PR: done, and a new pin-step may start" '[ "$(db "SELECT state FROM pin_steps WHERE id=1")" = "('"'"'done'"'"',)" ]'
+# #4141: a 'stopped' row (router stop) does not hold the next try
+reset; ticks 11; r; rm -rf "$T/proc"/*; : >"$T/log"
+python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE pin_steps SET state=\"stopped\", ended=?",(int(sys.argv[2]),));c.commit()' "$T/routes.db" "$(date +%s)"
+ticks 11; r
+chk "R6 after a stopped row: a new pin-step starts" '[ "$(grep -c -- "--pin-step" "$T/log")" = 1 ]'
 
 # #3639: the pinned worker on a remote host (roster). Fake ssh =
 # worker-ctl with its state in remote.json; rstart = route-start
