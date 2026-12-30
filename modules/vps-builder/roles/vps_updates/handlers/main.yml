@@ -1,0 +1,5 @@
+- name: Print the manual reboot notice
+  ansible.builtin.debug:
+    msg: >-
+      reboot by hand: a reboot is needed. Reboot after this run,
+      log in again, then run the dry run again.
