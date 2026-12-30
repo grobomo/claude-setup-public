@@ -204,14 +204,16 @@ One line per role (#4386). Each command line is at most 38 columns and a command
 - `vps_journald`: Undo: the system role owns the files; list them, remove by hand what is marked Ansible managed, then restart **[customer box]**:
 
       D=/etc/systemd/journald.conf.d
-      sudo grep -rl 'Ansible managed' $D
+      sudo grep -rl \
+        'Ansible managed' $D
       sudo systemctl restart \
         systemd-journald
 
 - `vps_auditd`: Undo: the system role owns the rules file; list it, remove by hand, reload; auditd stays **[customer box]**:
 
       D=/etc/audit/rules.d
-      sudo grep -rl 'Ansible managed' $D
+      sudo grep -rl \
+        'Ansible managed' $D
       sudo augenrules --load
 
 - `vps_firewall`: Undo: open nothing new; put back the removed services you need **[customer box]**:
@@ -230,7 +232,8 @@ One line per role (#4386). Each command line is at most 38 columns and a command
 
 - `vps_deploy_user`: Undo: remove the deploy account and its sudo rule **[customer box]**:
 
-      sudo rm -f /etc/sudoers.d/90-dep*
+      D=/etc/sudoers.d
+      sudo rm -f $D/90-dep*
       sudo userdel -r deploy
 
 - `vps_ssh_root_off`: Undo: root ssh login back on (not advised) **[customer box]**:
@@ -241,7 +244,8 @@ One line per role (#4386). Each command line is at most 38 columns and a command
 
 - `vps_cis_baseline`: Undo: no safe undo for the fixes it made; the scan tools can go **[customer box]**:
 
-      sudo dnf remove openscap-scanner \
+      sudo dnf remove \
+        openscap-scanner \
         scap-security-guide
 
 - `vps_claude_code`: Undo: remove the package, the repo and the claude account **[customer box]**:
@@ -265,8 +269,10 @@ One line per role (#4386). Each command line is at most 38 columns and a command
 
       sudo userdel -r NAME
       sudo userdel -r ctl
-      sudo rm -f /etc/sudoers.d/worker-ctl
-      sudo rm -f /etc/claude-setup/*.allow
+      D=/etc/sudoers.d
+      sudo rm -f $D/worker-ctl
+      A=/etc/claude-setup
+      sudo rm -f $A/*.allow
 
 - `vps_monitoring`: Undo: stop the heartbeat timer and remove its files **[customer box]**:
 
@@ -285,7 +291,8 @@ One line per role (#4386). Each command line is at most 38 columns and a command
 
 - `vps_log_receiver`: Undo: stop receiving logs and drop the daily prune **[customer box]**:
 
-      sudo rm -f /etc/cron.d/vps-log-ret*
+      D=/etc/cron.d
+      sudo rm -f $D/vps-log-ret*
       sudo firewall-cmd --permanent \
         --remove-port=6514/tcp
       sudo firewall-cmd --reload
@@ -293,5 +300,6 @@ One line per role (#4386). Each command line is at most 38 columns and a command
 - `vps_log_sender`: Undo: the system role owns its rsyslog files; list them, remove by hand what is marked Ansible managed, then restart **[customer box]**:
 
       D=/etc/rsyslog.d
-      sudo grep -rl 'Ansible managed' $D
+      sudo grep -rl \
+        'Ansible managed' $D
       sudo systemctl restart rsyslog
