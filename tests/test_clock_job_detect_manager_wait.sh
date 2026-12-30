@@ -22,6 +22,12 @@ chk "(b) second run raises nothing new" \
 rm -f "$T/calls"
 chk "(c) no events file: exit 0, no call" \
   "run '$T/none' && [ ! -e '$T/calls' ]"
+chk "manifest: timeout 30 (clock budget is full)" \
+  "python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))[\"timeout\"]==30 else 1)' '$J/detect-manager-wait.json'"
+rm -f "$T/calls"; mkdir -p "$T/st2"
+echo "manager-wait:PR9" >"$T/st2/detect-manager-wait-raised"
+chk "(d) existing state file: subject not raised again" \
+  "env PHASE5_EVENTS='$T/ev' PAIN_CMD='$T/fake' STATE_DIR='$T/st2' MANAGER_WAIT_NOW=$NOW '$J/detect-manager-wait' >/dev/null && [ ! -e '$T/calls' ]"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^detect-manager-wait'"
 echo "passed $P, failed $F"
