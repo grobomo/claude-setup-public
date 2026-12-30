@@ -3065,7 +3065,7 @@ def header_taps(browser):
                     continue
                 g = page.evaluate("""(()=>{const r=s=>{const e=document.querySelector(s);
                     return e&&e.offsetParent?e.getBoundingClientRect():null};
-                    const h=document.getElementById('apphdr'),t=r('#theme')||r('#home'),
+                    const h=document.getElementById('apphdr'),t=r('#apphdr #theme')||r('#new')||r('#home'),
                     q=r('#help'),hm=r('#home');
                     return {over:h.scrollWidth>h.clientWidth,tr:t.right,tl:t.left,
                     hh:h.getBoundingClientRect().height,
