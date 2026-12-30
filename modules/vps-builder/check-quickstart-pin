@@ -16,6 +16,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402
+
 PATHS = ["wiki/howto/set-up-new-vps.md", "modules/vps-builder/", "modules/hardening/"]
 QUICKSTART = "wiki/howto/customer-quickstart.md"
 GUIDE = "wiki/howto/set-up-new-vps.md"
@@ -67,8 +70,7 @@ def main(argv):
         new = text
         for k, v in (("V", tsha[:20]), ("W", tsha[20:])):
             new = re.sub(r"^%s=[0-9a-f]+$" % k, k + "=" + v, new, count=1, flags=re.M)
-        with open(qpath, "w") as f:
-            f.write(new)
+        write_atomic(qpath, new)
         print("pin bumped %s -> %s" % (pin, tsha))
         return 0
     rc, out, err = git("diff", "--name-only", pin, tsha, "--", *PATHS)

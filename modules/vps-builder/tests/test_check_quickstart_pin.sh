@@ -14,7 +14,7 @@ echo one > "$R/modules/vps-builder/roles/a/t.yml"; echo x > "$R/modules/other/f"
 printf 'V=0\nW=0\n' > "$R/wiki/howto/customer-quickstart.md"
 g add -A; g commit -qm c1
 P=$(g rev-parse HEAD)
-printf 'V=%s\nW=%s\n' "${P:0:20}" "${P:20}" > "$R/wiki/howto/customer-quickstart.md"
+printf 'V=%s\nW=%s\n' "$(echo "$P" | cut -c1-20)" "$(echo "$P" | cut -c21-)" > "$R/wiki/howto/customer-quickstart.md"
 g commit -qam c2
 run() { out=$(QP_REPO=$R python3 -I "$S" "$@" 2>&1); rc=$?; }
 g update-ref refs/remotes/origin/main HEAD
