@@ -12,6 +12,9 @@ PIN_TOPICS_FILE, NOW (epoch, tests).
 import datetime, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import claim_gate  # noqa: E402
+from atomic_write import write_atomic  # noqa: E402
 GH = os.environ.get("GH", "gh")
 
 
@@ -75,16 +78,16 @@ def main(a):
             f"- Cards closed: {len(closed)}\n- PRs merged: {len(merged)}\n"
             f"- Next step: {('#%d %s' % (nxt['number'], nxt['title'])) if nxt else 'none queued'}\n"
             f"- Steps waiting on approval: {len(waiting)}\n\nEvidence: {' '.join(ev)}\n")
-    g = subprocess.run([os.path.join(HERE, "claim-gate"), "post-pin-progress"], input=text,
-                       capture_output=True, text=True)
-    if g.returncode:
-        sys.exit("post-pin-progress: refused by claim-gate: " + g.stderr.strip()[:300])
+    try:
+        claim_gate.require(text, "post-pin-progress")
+    except SystemExit as e:
+        sys.exit("post-pin-progress: refused by claim-gate (exit %s)" % e.code)
     if dry:
         print(text, end="")
         return 0
     gh("issue", "comment", n, "-R", repo, "--body", text)
     os.makedirs(sd, exist_ok=True)
-    open(mark, "w").write(day + "\n")
+    write_atomic(mark, day + "\n")
     print(f"post-pin-progress: posted on #{n}")
     return 0
 
