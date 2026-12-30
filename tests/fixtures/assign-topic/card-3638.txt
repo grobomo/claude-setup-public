@@ -51,4 +51,4 @@ This tool is on the merge path (MERGE_PATH): the main Claude reviews it by hand.
 Tap ok if it works, problem if not.
 
 
-Files: [tools/board](https://github.com/grobomo/claude-setup-public/blob/main/tools/board), [wiki](https://github.com/grobomo/claude-setup-public/blob/main/wiki/howto/set-up-new-vps.md)
+Files: [tools/board](https://github.com/OWNER/claude-setup-public/blob/main/tools/board), [wiki](https://github.com/OWNER/claude-setup-public/blob/main/wiki/howto/set-up-new-vps.md)
