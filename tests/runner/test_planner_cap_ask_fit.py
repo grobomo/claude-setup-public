@@ -34,6 +34,17 @@ class T(unittest.TestCase):
         self.rows(r)
         self.assertGreaterEqual(mod.cap_ask(10, self.sd), 8)
 
+    def test_evidence_rows_cap_is_budget_bound(self):
+        """#4189: the RCA 0068 rows (1 item 766 s, 3-9 items 920-1280 s)
+        fit about 700 s + 60 s per item. ASK_BUDGET * DRAFT_TIMEOUT_S is
+        1050 s, so the fit gives 5, not 8: the card's cap >= 8 target is
+        NOT met at ASK_BUDGET 0.7 (8 items would plan for about 1200 s,
+        80 percent of the timeout; raising the budget is a decision).
+        The cap still escapes the ratchet at 1."""
+        self.rows([row(1, 766), row(3, 920), row(5, 1000), row(7, 1100),
+                   row(9, 1280), row(1, 780)])
+        self.assertIn(mod.cap_ask(10, self.sd), (5, 6))
+
     def test_only_ones_probes_two(self):
         self.rows([row(1, 800) for _ in range(5)])
         self.assertEqual(mod.cap_ask(10, self.sd), 2)
