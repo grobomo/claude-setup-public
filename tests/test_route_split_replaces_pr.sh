@@ -38,7 +38,7 @@ A='{\"title\": \"Part A\", \"replaces_pr\": 55, \"body\": \"Plan: edit tools/bus
 B='{\"title\": \"Part B\", \"replaces_pr\": 55, \"body\": \"Plan: edit tools/busy-b\"}'
 C='{\"title\": \"Part C\", \"body\": \"Plan: edit tools/busy-c\\nWhy: planner draft dl-k2\"}'
 echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
-go() { : >"$T/closed.log"; echo "$2" >"$T/prfiles.json"; split_with "$1"; export OUT=$(cat "$T/sec.log" "$T/run.log" 2>/dev/null); }
+go() { : >"$T/closed.log"; echo "$2" >"$T/prfiles.json"; split_with "$1"; OUT=$(cat "$T/sec.log" "$T/run.log" 2>/dev/null); export OUT; }
 PR55='[{"number":55,"files":[{"path":"tools/busy-a"},{"path":"tools/busy-b"}]}]'
 go "$A, $B" "$PR55"
 chk "R1 both items file despite PR 55" '[[ $OUT == *"add Part A"* && $OUT == *"add Part B"* && $OUT != *skipped* ]]'
