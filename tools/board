@@ -1849,6 +1849,25 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
 ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
 
 
+def pin_topic_problem(labels, title, body):
+    """#4257: a pin-of-N label on a card outside the pinned topic is refused.
+    tools/pin-topics.conf (PIN_TOPICS_FILE): N<TAB>regex; no line = no check."""
+    path = os.environ.get("PIN_TOPICS_FILE") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "pin-topics.conf")
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return None
+    topics = dict(l.split("\t", 1) for l in lines if "\t" in l and not l.startswith("#"))
+    for l in labels:
+        n = l[7:] if PIN_OF_RE.fullmatch(l) else None
+        rx = topics.get(n) if n else None
+        if rx and not re.search(rx, f"{title}\n{body}", re.I):
+            return (f"{l} is for the topic of #{n} ({path}); this card matches none of "
+                    f"its words. Drop the label or file it without it.")
+    return None
+
+
 def label_marker(repo, name):
     """#3444, #3573: marker file for one label in one repo (STATE_DIR)."""
     d = os.environ.get("STATE_DIR") or os.path.join(
@@ -2933,6 +2952,9 @@ def main(a):
         pos, labels = add_args(a[1:])
         duty("board-add")  # #1134
         body = pos[2] if len(pos) == 3 else ""
+        bad = pin_topic_problem(labels, pos[1], body)  # #4257
+        if bad:
+            die(bad, 2)
         pos[1] = plan_key_title(pos[1], body)  # #3472
         if NOT_TWIN:  # #1641: the override and its reason stay on the card
             body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"

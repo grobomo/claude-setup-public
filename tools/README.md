@@ -154,6 +154,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `list-unenforced-memories`: print each feedback memory file with no 'Enforced by:' line (#4004)
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
+- `post-pin-progress`: one daily progress post on a pinned card: cards closed, PRs merged, next step, steps waiting on approval (#4257)
+- `pin-topics.conf`: per pinned card N, the topic words; `board add` refuses a pin-of-N label outside them (#4257)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
