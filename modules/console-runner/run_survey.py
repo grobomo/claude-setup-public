@@ -37,6 +37,7 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -141,6 +142,25 @@ def sign_in_first(run, prov, user):
     sign_in(run, spec, user, [re.escape(spec["page"])], prov["server_url"])
 
 
+def credential_refusal(path):
+    """Fail closed (#4143): why the credential file is not usable, or "".
+    It must be a regular file (no symlink) owned by us, mode 0600 or
+    stricter. lstat, so a link is judged as a link."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return "missing or unreadable"
+    if stat.S_ISLNK(st.st_mode):
+        return "is a symlink"
+    if not stat.S_ISREG(st.st_mode):
+        return "not a regular file"
+    if st.st_mode & 0o077:
+        return "group or other can access it (needs 0600)"
+    if st.st_uid != os.getuid():
+        return "owned by another user"
+    return ""
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for a in ("driver", "provider", "profile", "accepted", "server-id",
@@ -182,11 +202,14 @@ def main(argv):
         print("--credential and --sign-in-user go together",
               file=sys.stderr)
         return 2
-    if a.credential and not (isinstance(prov.get("sign_in"), dict)
-                             and os.path.isfile(a.credential)):
-        print("no sign_in block in the profile, or no credential file",
-              file=sys.stderr)
+    if a.credential and not isinstance(prov.get("sign_in"), dict):
+        print("no sign_in block in the profile", file=sys.stderr)
         return 2
+    if a.credential:
+        why = credential_refusal(a.credential)
+        if why:
+            print("credential file refused: %s" % why, file=sys.stderr)
+            return 2
     target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
     driver = make_driver(a.driver, a.base, prov)
     log = AuditLog(a.out, make_sink(a.sink_file))

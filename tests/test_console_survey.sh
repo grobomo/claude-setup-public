@@ -93,6 +93,7 @@ try:
     json.dump(prov, open(nosi, "w"))
     cred = os.path.join(T, "cred")
     open(cred, "w").write(PW + "\n")
+    os.chmod(cred, 0o600)
 
     def signed(name, approve, provider, extra=("--credential", cred,
                                                "--sign-in-user", "alice")):
@@ -167,6 +168,48 @@ try:
                                     ("--credential", cred))
     t("--credential without --sign-in-user exits 2, no log",
       r.returncode == 2 and lines is None, (r.returncode, lines))
+    # credential file checks (#4143): fail closed, exit 2, no log
+    real = os.path.join(T, "cred_real")
+    open(real, "w").write(PW + "\n")
+    os.chmod(real, 0o644)
+    link = os.path.join(T, "cred_link")
+    os.symlink(real, link)
+    link6 = os.path.join(T, "cred_link6")
+    os.chmod(real, 0o600)
+    os.symlink(real, link6)
+    os.chmod(real, 0o644)
+    for nm, path in (("symlink to a 0644 file", link),
+                     ("symlink to a 0600 file", link6),
+                     ("mode 0644 file", real),
+                     ("directory", T),
+                     ("missing file", os.path.join(T, "nope"))):
+        r, lines, every, lc, d = signed("cr_" + str(abs(hash(nm))), True,
+                                        prv, ("--credential", path,
+                                              "--sign-in-user", "alice"))
+        t("credential %s exits 2, no log, no sign-in" % nm,
+          r.returncode == 2 and lines is None and lc.clicks == []
+          and not os.path.exists(d), (r.returncode, r.stderr))
+    os.chmod(real, 0o640)
+    r, lines, every, lc, d = signed("cr_640", True, prv,
+                                    ("--credential", real,
+                                     "--sign-in-user", "alice"))
+    t("credential mode 0640 exits 2, no log",
+      r.returncode == 2 and lines is None, (r.returncode, r.stderr))
+    if os.getuid() == 0:
+        os.chmod(real, 0o600)
+        os.chown(real, 1, 1)
+        r, lines, every, lc, d = signed("cr_other", True, prv,
+                                        ("--credential", real,
+                                         "--sign-in-user", "alice"))
+        t("credential owned by another user exits 2, no log",
+          r.returncode == 2 and lines is None, (r.returncode, r.stderr))
+    else:
+        print("skip: credential owned by another user (needs root to chown)")
+    r, lines, every, lc, d = signed("cr_good", True, prv)
+    t("good 0600 credential still signs in",
+      r.returncode == 0 and "signed in (MFA approved)" in
+      [json.loads(x)["action"] for x in lines or []], (r.returncode,
+                                                       r.stderr))
 finally:
     c.close()
 sys.exit(1 if fails else 0)
