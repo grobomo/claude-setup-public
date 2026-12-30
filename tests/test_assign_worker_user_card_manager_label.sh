@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2016,SC1091  # rc is read inside eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests #4292: assign-worker removes the manager label from a user card and
 # still refuses a manager card; show-session-facts lists assigned+manager.
