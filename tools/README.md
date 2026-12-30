@@ -118,6 +118,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `forget-customer-records`: delete one issue's lines from acceptance logs, or a customer's sessions (#3746)
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `follow-up`: check an announced fix after a delay (#3522)
+- `journal-flag-waits`: journal worker FLAGs as manager_wait / manager_done hub rows (#4378)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
