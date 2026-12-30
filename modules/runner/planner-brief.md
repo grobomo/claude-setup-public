@@ -64,6 +64,7 @@ a refused post is lost. In those fields:
   double quote, and carries no tag. The starter reads the line
   itself, gives it an Evidence entry and adds the tag (#4122). A
   quote that is short or not on its line gets no entry.
+- Write found as only PATH:LINE says: QUOTE spans, one after another with a period and a space between them, with no label, count or other word on the line; write problem the same way, or as one goal sentence with no fact in it; in approach and unknowns never restate a quoted fact and never point back at a quote, name the file to change instead (#4276, RCA 0055).
 - No bare claims about board state ("no card is startable", "the
   router is idle"): the gate cannot check them.
 - No "it" or "this" for a thing named in an earlier sentence.
