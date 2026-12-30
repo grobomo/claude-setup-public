@@ -4501,43 +4501,49 @@ def now_workers():
 GROUP_RANK = {NEEDS_APPROVAL: 0, NEEDS_DECISION: 1}  # approval first
 
 
-def worker_pins():
-    """#3949: {worker: "N" or "N@HH:MM"} from STATE/PIN/WORKER (the
-    card number, tools/pin-worker; read as tools/route-cards-to-workers
-    does) and STATE/PIN-UNTIL/WORKER (epoch seconds, #3950; shown in
-    America/Chicago). A file that is not a number is ignored."""
-    out, d = {}, os.path.join(STATE, "PIN")
-    try:
-        names = os.listdir(d)
-    except OSError:
-        return out
-    for w in names:
+def worker_assigns():
+    """#3949: {worker: "N" or "N@HH:MM"} from STATE/ASSIGN/WORKER (the
+    card number, tools/assign-worker; read as tools/route-cards-to-workers
+    does) and STATE/ASSIGN-UNTIL/WORKER (epoch seconds, #3950; shown in
+    America/Chicago). A file that is not a number is ignored. #3950:
+    until tools/migrate-assign-names has run, the retired dirs PIN and
+    the old pin-until dir are read too (the new dir wins)."""
+    out, ends = {}, {}
+    for d, e in (("PIN", "PIN-UNTIL"), ("ASSIGN", "ASSIGN-UNTIL")):  # retired-ok
         try:
-            with open(os.path.join(d, w), encoding="utf-8") as f:
-                n = int(f.read().strip().lstrip("#"))
-        except (OSError, ValueError):
+            names = os.listdir(os.path.join(STATE, d))
+        except OSError:
             continue
-        out[w] = str(n)
-        try:
-            with open(os.path.join(STATE, "PIN-UNTIL", w), encoding="utf-8") as f:
-                t = int(f.read().strip())
-            from zoneinfo import ZoneInfo
-            z = ZoneInfo("America/Chicago")
-            out[w] += "@" + datetime.datetime.fromtimestamp(t, z).strftime("%H:%M")
-        except Exception:  # noqa: BLE001 - no end time: chip without it
-            pass
+        for w in names:
+            try:
+                with open(os.path.join(STATE, d, w), encoding="utf-8") as f:
+                    out[w] = str(int(f.read().strip().lstrip("#")))
+            except (OSError, ValueError):
+                continue
+            ends[w] = e
+    for w in list(out):
+        for e in (ends[w], "ASSIGN-UNTIL"):
+            try:
+                with open(os.path.join(STATE, e, w), encoding="utf-8") as f:
+                    t = int(f.read().strip())
+                from zoneinfo import ZoneInfo
+                z = ZoneInfo("America/Chicago")
+                out[w] += "@" + datetime.datetime.fromtimestamp(t, z).strftime("%H:%M")
+                break
+            except Exception:  # noqa: BLE001 - no end time: chip without it
+                pass
     return out
 
 
-def p0_chip(i, card, status, worker, pins=None):
+def p0_chip(i, card, status, worker, assigns=None):
     """#544: the P0 chip of a Now card while STATE/P0 names card:
     "N" = the card is N or labelled p0-of-N (red "P0 #N"); "off" = a
     worker sits on a card that is not part of the P0 (red "not on
     P0"); "" = no chip. No P0, or not a Now card: "".
-    #3949: a pinned worker (pins from worker_pins) gets "pin:N" or
-    "pin:N@HH:MM" ("assigned to #N"), with or without a P0."""
-    if status == "Now" and worker and worker in (pins or {}):
-        return "pin:" + pins[worker]
+    #3949: an assigned worker (assigns from worker_assigns) gets "assign:N" or
+    "assign:N@HH:MM" ("assigned to #N"), with or without a P0."""
+    if status == "Now" and worker and worker in (assigns or {}):
+        return "assign:" + assigns[worker]
     if card is None or status != "Now":
         return ""
     names = [lb.get("name") for lb in i.get("labels", [])]
@@ -4581,7 +4587,7 @@ def issue_list(fresh=False, done=False):
     p0 = p0_read()
     p0c = p0["card"] if p0 else None
     who = now_workers()
-    pins = worker_pins()  # #3949
+    assigns = worker_assigns()  # #3949
     routes = heartbeat_routes()  # #650
     blocks = status_blocks() if routes or who else []
     asks, issues = github_lists(fresh)
@@ -4601,7 +4607,7 @@ def issue_list(fresh=False, done=False):
                      "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", "")) if s == "Now" else "",  # #265, #650
-                     "z": p0_chip(i, p0c, s, who.get(i["number"], ""), pins),  # #544, #3949
+                     "z": p0_chip(i, p0c, s, who.get(i["number"], ""), assigns),  # #544, #3949
                      "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
@@ -5779,7 +5785,7 @@ function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
  var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
-function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z.indexOf("pin:")==0){var a=z.slice(4).split("@");p.after(el("span","asg","assigned to #"+a[0]+(a[1]?" until "+a[1]:"")));return}if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
+function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z.indexOf("assign:")==0){var a=z.slice(7).split("@");p.after(el("span","asg","assigned to #"+a[0]+(a[1]?" until "+a[1]:"")));return}if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
 // #542: drag handle on Queued rows; drop = POST api/queue-order
 // #615: a drag message in #cstat clears after 4 s (only if still that text)
 function dnote(m){var S=$("cstat");S.textContent=m;setTimeout(function(){if(S.textContent==m)S.textContent=""},4000)}

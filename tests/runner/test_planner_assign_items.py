@@ -1,6 +1,6 @@
-"""Test (#3439, part of #1728): a worker pinned on card N with no
-startable pin-of-N card gets one planner item tagged pin-of-N.
-Run: python3 -I tests/runner/test_planner_pin_items.py"""
+"""Test (#3439, part of #1728): a worker assigned on card N with no
+startable assign-of-N card gets one planner item tagged assign-of-N.
+Run: python3 -I tests/runner/test_planner_assign_items.py"""
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -42,13 +42,13 @@ ITEMS = [{"step": "S1", "title": "first thing", "files": ["a"],
 
 
 def tagged(n, k=2):
-    """#3656: the draft items, the first k tagged pin_of n."""
-    return [dict(it, pin_of=n) if i < k else dict(it)
+    """#3656: the draft items, the first k tagged assign_of n."""
+    return [dict(it, assign_of=n) if i < k else dict(it)
             for i, it in enumerate(ITEMS)]
 
 
 class PinItems(unittest.TestCase):
-    def tick(self, cards, pinned=20, items=ITEMS, standby=0, routes=(),
+    def tick(self, cards, assigned=20, items=ITEMS, standby=0, routes=(),
              pinfile=None, busy=None, calls=None, post=None):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
@@ -56,8 +56,8 @@ class PinItems(unittest.TestCase):
         wj(cf, cards)
         itf = os.path.join(d, "items.json")
         wj(itf, items)
-        w = {"claude2": {"state": "pinned", "pin": pinned}} if pinned else {}
-        if busy:  # #3576: the pinned worker is busy, not in state pinned
+        w = {"claude2": {"state": "assigned", "assign": assigned}} if assigned else {}
+        if busy:  # #3576: the assigned worker is busy, not in state assigned
             w = {busy: {"state": "busy"}}
         if pinfile:
             os.makedirs(os.path.join(d, "PIN"))
@@ -98,128 +98,128 @@ class PinItems(unittest.TestCase):
                 m.tick(1728, d, False, now=time.time() + 9999)
         return buf.getvalue()
 
-    def test_pinned_no_startable_gets_one_tagged_item(self):
+    def test_assignned_no_startable_gets_one_tagged_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now")],
                         items=tagged(20))
-        self.assertEqual(out.count("(pin-of-20)"), 2, out)  # #3576
+        self.assertEqual(out.count("(assign-of-20)"), 2, out)  # #3576
 
-    def test_startable_pin_card_gives_no_item(self):
+    def test_startable_assign_card_gives_no_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
-                         card(30, ["worker-ok", "pin-of-20"]),
-                         card(36, ["worker-ok", "pin-of-20"]),
+                         card(30, ["worker-ok", "assign-of-20"]),
+                         card(36, ["worker-ok", "assign-of-20"]),
                          card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"]),
                          card(33, ["p0-of-1728"]), card(34, ["p0-of-1728"]),
                          card(35, ["p0-of-1728"])])
-        self.assertNotIn("pin-of-20)", out)
+        self.assertNotIn("assign-of-20)", out)
         self.assertIn("not starved", out)
 
-    def test_one_startable_pin_card_still_missing(self):  # #3530
+    def test_one_startable_assign_card_still_missing(self):  # #3530
         out = self.tick([card(20, ["worker-ok"], "Now"),
-                         card(30, ["worker-ok", "pin-of-20"])],
+                         card(30, ["worker-ok", "assign-of-20"])],
                         items=tagged(20))
-        self.assertEqual(out.count("(pin-of-20)"), 1, out)
+        self.assertEqual(out.count("(assign-of-20)"), 1, out)
 
-    def test_two_startable_pin_cards_not_missing(self):  # #3530
+    def test_two_startable_assign_cards_not_missing(self):  # #3530
         out = self.tick([card(20, ["worker-ok"], "Now"),
-                         card(30, ["worker-ok", "pin-of-20"]),
-                         card(36, ["worker-ok", "pin-of-20"])])
-        self.assertNotIn("(pin-of-20)", out)
+                         card(30, ["worker-ok", "assign-of-20"]),
+                         card(36, ["worker-ok", "assign-of-20"])])
+        self.assertNotIn("(assign-of-20)", out)
 
-    def test_routed_pin_card_does_not_count(self):  # #3530
+    def test_routed_assign_card_does_not_count(self):  # #3530
         out = self.tick([card(20, ["worker-ok"], "Now"),
-                         card(30, ["worker-ok", "pin-of-20"]),
-                         card(36, ["worker-ok", "pin-of-20"])],
+                         card(30, ["worker-ok", "assign-of-20"]),
+                         card(36, ["worker-ok", "assign-of-20"])],
                         routes=[36], items=tagged(20))
-        self.assertEqual(out.count("(pin-of-20)"), 1, out)
+        self.assertEqual(out.count("(assign-of-20)"), 1, out)
 
-    def test_not_starved_posts_only_the_pin_item(self):
+    def test_not_starved_posts_only_the_assign_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
                          card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"]),
                          card(33, ["p0-of-1728"]), card(34, ["p0-of-1728"]),
                          card(35, ["p0-of-1728"])], items=tagged(20))
-        self.assertEqual(out.count("(pin-of-20)"), 2, out)  # #3576
+        self.assertEqual(out.count("(assign-of-20)"), 2, out)  # #3576
 
     def test_model_tag_for_other_card_is_dropped(self):
-        items = [dict(ITEMS[0], pin_of=99), dict(ITEMS[1], pin_of=20)]
+        items = [dict(ITEMS[0], assign_of=99), dict(ITEMS[1], assign_of=20)]
         out = self.tick([card(20, ["worker-ok"], "Now")], items=items)
-        self.assertNotIn("pin-of-99", out)
-        self.assertEqual(out.count("(pin-of-20)"), 1, out)  # #3656
+        self.assertNotIn("assign-of-99", out)
+        self.assertEqual(out.count("(assign-of-20)"), 1, out)  # #3656
 
-    def test_no_pinned_worker_no_tag(self):
-        out = self.tick([card(5, [])], pinned=None, standby=1)
-        self.assertNotIn("pin-of", out.replace("pinned with no pin-of-N", ""))
+    def test_no_assignned_worker_no_tag(self):
+        out = self.tick([card(5, [])], assigned=None, standby=1)
+        self.assertNotIn("pin-of", out.replace("assigned with no assign-of-N", ""))
 
-    def test_pin_line_ends_in_round_bracket_tag(self):
-        # #3469: the router labels a title ending '(pin-of-N)'
+    def test_assign_line_ends_in_round_bracket_tag(self):
+        # #3469: the router labels a title ending '(assign-of-N)'
         out = self.tick([card(5, [])], standby=1, items=tagged(20))
-        lines = [ln for ln in out.splitlines() if "pin-of-20" in ln
+        lines = [ln for ln in out.splitlines() if "assign-of-20" in ln
                  and not ln.startswith(("Files:", "Acceptance:"))]
         self.assertTrue(lines, out)
         for ln in lines:
-            self.assertTrue(ln.rstrip().endswith("(pin-of-20)"), ln)
-        self.assertNotIn("[pin-of-", out)
+            self.assertTrue(ln.rstrip().endswith("(assign-of-20)"), ln)
+        self.assertNotIn("[assign-of-", out)
 
-    def test_pin_file_busy_worker_asks_for_two(self):  # #3576
+    def test_assign_file_busy_worker_asks_for_two(self):  # #3576
         calls = []
-        out = self.tick([card(1199, ["worker-ok"], "Now")], pinned=None,
+        out = self.tick([card(1199, ["worker-ok"], "Now")], assigned=None,
                         busy="claude6", pinfile={"claude6": 1199},
                         calls=calls, items=tagged(1199))
         self.assertIn("2 item(s) for #1199", calls[0])
-        self.assertEqual(out.count("(pin-of-1199)"), 2, out)
+        self.assertEqual(out.count("(assign-of-1199)"), 2, out)
 
-    def test_pin_file_one_startable_asks_for_one(self):  # #3576
+    def test_assign_file_one_startable_asks_for_one(self):  # #3576
         calls = []
         out = self.tick([card(1199, ["worker-ok"], "Now"),
-                         card(30, ["worker-ok", "pin-of-1199"])],
-                        pinned=None, busy="claude6",
+                         card(30, ["worker-ok", "assign-of-1199"])],
+                        assigned=None, busy="claude6",
                         pinfile={"claude6": 1199}, calls=calls,
                         items=tagged(1199))
         self.assertIn("1 item(s) for #1199", calls[0])
-        self.assertEqual(out.count("(pin-of-1199)"), 1, out)
+        self.assertEqual(out.count("(assign-of-1199)"), 1, out)
 
-    def test_heartbeat_pinned_without_file_asks_for_two(self):  # #3576
+    def test_heartbeat_assignned_without_file_asks_for_two(self):  # #3576
         calls = []
-        self.tick([card(1199, ["worker-ok"], "Now")], pinned=1199,
+        self.tick([card(1199, ["worker-ok"], "Now")], assigned=1199,
                   calls=calls)
         self.assertIn("2 item(s) for #1199", calls[0])
 
-    def test_refused_pin_item_asked_again(self):  # #3576
+    def test_refused_assign_item_asked_again(self):  # #3576
         calls = []
-        self.tick([card(1199, ["worker-ok"], "Now")], pinned=None,
+        self.tick([card(1199, ["worker-ok"], "Now")], assigned=None,
                   busy="claude6", pinfile={"claude6": 1199}, calls=calls,
                   post=True)
         self.assertEqual(len(calls), 2, calls)
         for c in calls:
             self.assertIn("2 item(s) for #1199", c)
 
-    def pin_lines(self, out, n=20):
+    def assign_lines(self, out, n=20):
         return [ln for ln in out.splitlines()
-                if ln.rstrip().endswith(f"(pin-of-{n})")]
+                if ln.rstrip().endswith(f"(assign-of-{n})")]
 
     def test_untagged_items_never_take_the_tag(self):  # #3656
         out = self.tick([card(20, ["worker-ok"], "Now")])
-        self.assertEqual(self.pin_lines(out), [], out)
+        self.assertEqual(self.assign_lines(out), [], out)
 
     def test_one_model_tag_only_that_item(self):  # #3656
         out = self.tick([card(20, ["worker-ok"], "Now")],
                         items=tagged(20, 1))
-        lines = self.pin_lines(out)
+        lines = self.assign_lines(out)
         self.assertEqual(len(lines), 1, out)
         self.assertIn("first thing", lines[0])
 
     def test_three_tags_two_missing_two_keep(self):  # #3656
         items = tagged(20) + [{"step": "S3", "title": "third thing",
                                "files": ["c"], "problem": "p", "found": "f", "approach": "a", "accept": "z",
-                               "pin_of": 20}]
+                               "assign_of": 20}]
         out = self.tick([card(20, ["worker-ok"], "Now")], items=items)
-        self.assertEqual(len(self.pin_lines(out)), 2, out)
+        self.assertEqual(len(self.assign_lines(out)), 2, out)
 
     def test_not_starved_posts_only_model_tagged(self):  # #3656
         out = self.tick([card(20, ["worker-ok"], "Now"),
                          card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"]),
                          card(33, ["p0-of-1728"]), card(34, ["p0-of-1728"]),
                          card(35, ["p0-of-1728"])], items=tagged(20, 1))
-        self.assertEqual(len(self.pin_lines(out)), 1, out)
+        self.assertEqual(len(self.assign_lines(out)), 1, out)
         self.assertIn("first thing", out)
         self.assertNotIn("second thing", out)
 

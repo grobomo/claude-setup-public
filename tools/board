@@ -934,8 +934,8 @@ class Board:
         ensure_by_claude(repo)  # #3444: once per repo (marker)
         labels = (*labels, *parent_p0_labels(repo, title, labels))  # #2310
         for l in labels:
-            if P0_OF_RE.fullmatch(l) or PIN_OF_RE.fullmatch(l):
-                ensure_label(repo, l)  # #456, #3444: pin-of-N too
+            if P0_OF_RE.fullmatch(l) or ASSIGN_OF_RE.fullmatch(l):
+                ensure_label(repo, l)  # #456, #3444: assign-of-N too
             if l == "this-host":  # #1217: the label must exist (gh fails on a missing one)
                 ensure_label(repo, l, "Card about the manager host: local workers only")
         url = gh("issue", "create", "-R", repo, "--title", title,
@@ -1846,7 +1846,7 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
     return out
 
 
-PIN_OF_RE = re.compile(r"pin-of-\d+")
+ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
 
 
 def label_marker(repo, name):
@@ -2495,7 +2495,7 @@ def twin_terms(title):
     """#1641: key terms of a title: lower-case words (hyphenated names stay
     whole), no stopwords, no "#N" numbers; "exit 4" gives {"exit", "4"}."""
     t = re.sub(r"#\d+", " ", (title or "").lower())
-    # #3499: no file extensions, no "pin-of-1199" style numbered names
+    # #3499: no file extensions, no "assign-of-1199" style numbered names
     return {w for w in re.findall(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", t)
             if w not in TWIN_STOP and w not in TWIN_EXT and not re.search(r"-\d+$", w)}
 

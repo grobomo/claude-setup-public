@@ -314,23 +314,25 @@ def owner(n, now=None):
                  if k == int(n) and who != me), None)
 
 
-def pinned_holder(n):
-    """#4163: the worker (other than me) STATE_DIR/PIN/WORKER pins to
-    card n, else None. A pinned card is that worker's alone (RCA 0066)."""
+def assigned_holder(n):
+    """#4163: the worker (other than me) STATE_DIR/ASSIGN/WORKER assigns
+    to card n, else None. An assigned card is that worker's alone (RCA
+    0066). The retired PIN dir is read too until it is migrated (#3950)."""
     me = (os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser())[:20]
-    d = os.path.join(state_dir(), "PIN")
-    try:
-        names = sorted(os.listdir(d))
-    except OSError:
-        return None
-    for w in names:
+    for sub in ("ASSIGN", "PIN"):  # retired-ok: old dir until migrated
+        d = os.path.join(state_dir(), sub)
         try:
-            with open(os.path.join(d, w), encoding="utf-8") as f:
-                pin = f.read().strip()
+            names = sorted(os.listdir(d))
         except OSError:
             continue
-        if not w.startswith(".") and pin == str(int(n)) and w != me:
-            return w
+        for w in names:
+            try:
+                with open(os.path.join(d, w), encoding="utf-8") as f:
+                    card = f.read().strip()
+            except OSError:
+                continue
+            if not w.startswith(".") and card == str(int(n)) and w != me:
+                return w
     return None
 
 
@@ -361,8 +363,8 @@ if __name__ == "__main__":
             if os.path.exists(r):
                 os.remove(r)
         sys.exit(rc)
-    if sys.argv[1:2] == ["--pinned"] and len(sys.argv) == 3:
-        print(pinned_holder(sys.argv[2]) or "")  # #4163
+    if sys.argv[1:2] == ["--assigned"] and len(sys.argv) == 3:
+        print(assigned_holder(sys.argv[2]) or "")  # #4163
         sys.exit(0)
     if sys.argv[1:2] == ["--hand"] and len(sys.argv) == 3:
         sys.exit(hand(sys.argv[2]))

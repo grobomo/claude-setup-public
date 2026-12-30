@@ -1,7 +1,7 @@
 #!/bin/bash
-# #4141: sweep_remote counts running pin_steps rows as known (a pin-step
+# #4141: sweep_remote counts running assign_steps rows as known (a assign-step
 # run is not stopped as a leftover); a router stop records "stopped" and
-# "stopped" does not hold the next pin-step. S=router path (mutations).
+# "stopped" does not hold the next assign-step. S=router path (mutations).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,7 +10,7 @@ RS=${RS:-"$D/tools/route-start"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: ${OUT: -1500}"; F=$((F+1)); fi; }
-mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/PIN" "$T/out"
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state/ASSIGN" "$T/out"
 sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
 sh_ cards 'cat "$RT/cards.json"'
 sh_ prs 'if [ "$1" = --open ]; then echo "[]"; exit; fi
@@ -39,22 +39,22 @@ printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/result
 export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
-export PIN_STEP_AFTER_MIN=10 PIN_STEP_RETRY_MIN=60
+export ASSIGN_STEP_AFTER_MIN=10 ASSIGN_STEP_RETRY_MIN=60
 TK=$STATE_DIR/router-worker-ticks.jsonl
-echo 20 >"$STATE_DIR/PIN/claude2"
+echo 20 >"$STATE_DIR/ASSIGN/claude2"
 
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 reset() { rm -rf "$T/routes.db" "$T/proc"/* "$T/out"/* "$STATE_DIR/P0"; : >"$T/log"; }
-# ticks M: claude2 "pinned to #20" rows from M min ago to 1 min ago
+# ticks M: claude2 "assigned to #20" rows from M min ago to 1 min ago
 ticks() { now=$(date +%s); : >"$TK"; for a in "$1" 1; do
-  printf '{"t":%s,"w":"claude2","state":"pinned","why":"pinned to #20"}\n' $((now - a*60)) >>"$TK"; done; }
+  printf '{"t":%s,"w":"claude2","state":"assigned","why":"assigned to #20"}\n' $((now - a*60)) >>"$TK"; done; }
 db() { python3 -I -c 'import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone())' "$T/routes.db" "$1"; }
 q='"prio":0,"pin":false,"state":"OPEN"'
 C20="{\"number\":20,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]}"
 P0C="{\"number\":1728,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]},{\"number\":21,\"status\":\"Queued\",$q,\"labels\":[\"worker-ok\",\"p0-of-1728\"]}"
 p0() { printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"; }
 
-# #3639: the pinned worker on a remote host (roster). Fake ssh =
+# #3639: the assigned worker on a remote host (roster). Fake ssh =
 # worker-ctl with its state in remote.json; rstart = route-start
 # (ROUTE_PROMPT_ONLY=1: a prompt, as the remote path asks).
 cat >"$T/bin/fakessh" <<'EOF'
@@ -79,7 +79,7 @@ elif t[0] == "result":
                       "rc": 0, "out": r.get("out", ""), "err_tail": ""}))
 EOF
 sh_ rstart 'echo "start $* only=$ROUTE_PROMPT_ONLY" >>"$RT/log"
-echo "PIN PROMPT $*"'
+echo "ASSIGN PROMPT $*"'
 chmod +x "$T/bin/fakessh" "$T/bin/rstart"
 rr() { OUT=$(ROUTE_START_CMD=$T/bin/rstart ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster \
   ROUTE_SSH=$T/bin/fakessh ROUTE_SSH_TIMEOUT=5 python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
@@ -87,28 +87,28 @@ printf 'vps2 claude2 1\n' >"$T/roster"
 echo "[$C20]" >"$T/cards.json"
 sqlx() { python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute(sys.argv[2]);c.commit()' "$T/routes.db" "$1"; }
 reset; rm -f "$T/remote.json" "$T/ssh.log"; ticks 11; rr; rr
-chk "X1 live pin-step run: sweep does not stop it" '! grep -q " stop claude2" "$T/ssh.log" && [[ $OUT != *"leftover claude2"* ]] && [ "$(db "SELECT state FROM pin_steps")" = "('"'"'running'"'"',)" ]'
-sqlx "DELETE FROM pin_steps"; rr
+chk "X1 live assign-step run: sweep does not stop it" '! grep -q " stop claude2" "$T/ssh.log" && [[ $OUT != *"leftover claude2"* ]] && [ "$(db "SELECT state FROM assign_steps")" = "('"'"'running'"'"',)" ]'
+sqlx "DELETE FROM assign_steps"; rr
 chk "X2 run with no row at all: still a leftover" '[[ $OUT == *"leftover claude2 run on vps2 with no row"* ]]'
-# X3: Router.stop on a pin-step run records stopped
+# X3: Router.stop on a assign-step run records stopped
 python3 -I - "$S" "$T/routes.db" >"$T/x3.out" 2>&1 <<'P'
 import sys, importlib.machinery, importlib.util, sqlite3, time
 l = importlib.machinery.SourceFileLoader("rt", sys.argv[1])
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("rt", l)); l.exec_module(m)
 c = sqlite3.connect(sys.argv[2])
-c.execute("INSERT INTO pin_steps(card,worker,started,pid,st,state) VALUES(20,'claude2',1,0,0,'running')"); c.commit()
+c.execute("INSERT INTO assign_steps(card,worker,started,pid,st,state) VALUES(20,'claude2',1,0,0,'running')"); c.commit()
 r = m.Router.__new__(m.Router); r.c = c; r.dry = False
 r.where = lambda w: None
 m.alive = lambda *a: False
-r.stop("claude2", "pin-step-20", 0, 0); c.commit()
-print(c.execute("SELECT state FROM pin_steps").fetchone()[0])
+r.stop("claude2", "assign-step-20", 0, 0); c.commit()
+print(c.execute("SELECT state FROM assign_steps").fetchone()[0])
 P
-chk "X3 a router stop of a pin-step run: stopped" '[ "$(tail -1 "$T/x3.out")" = stopped ]'
+chk "X3 a router stop of a assign-step run: stopped" '[ "$(tail -1 "$T/x3.out")" = stopped ]'
 # X4: stopped does not hold the next try (stuck does)
 reset; ticks 3; rm -f "$T/remote.json" "$T/ssh.log"; rr; ticks 11
-sqlx "INSERT INTO pin_steps(card,worker,started,pid,st,state,ended) VALUES(20,'claude2',1,0,0,'stopped',$(date +%s))"; rr
-chk "X4 after stopped: next pin-step starts" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 1 ]'
+sqlx "INSERT INTO assign_steps(card,worker,started,pid,st,state,ended) VALUES(20,'claude2',1,0,0,'stopped',$(date +%s))"; rr
+chk "X4 after stopped: next assign-step starts" '[ "$(grep -c "start claude2 --assign-step 20" "$T/log")" = 1 ]'
 reset; ticks 3; rm -f "$T/remote.json" "$T/ssh.log"; rr; ticks 11
-sqlx "INSERT INTO pin_steps(card,worker,started,pid,st,state,ended) VALUES(20,'claude2',1,0,0,'stuck',$(date +%s))"; rr
-chk "X5 after stuck: still held" '[ "$(grep -c "start claude2 --pin-step 20" "$T/log")" = 0 ]'
+sqlx "INSERT INTO assign_steps(card,worker,started,pid,st,state,ended) VALUES(20,'claude2',1,0,0,'stuck',$(date +%s))"; rr
+chk "X5 after stuck: still held" '[ "$(grep -c "start claude2 --assign-step 20" "$T/log")" = 0 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

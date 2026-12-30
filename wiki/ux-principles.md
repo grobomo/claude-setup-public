@@ -283,6 +283,13 @@ Every wiki page carries one fixed top bar: the "Claude todo" header (a link back
 
 Test: [test_render_wiki_as_html.sh](../modules/wiki-viewer/tests/test_render_wiki_as_html.sh) cases 20-23. Mutation: `run-mutation` making every page public FAILS case 20; dropping the localStorage write FAILS case 23.
 
+## One word for one thing: say "assign", never "pin", for a worker on a card (#3950)
+<!-- Index: UX principle: one word for one thing (assign, not pin) -->
+
+The user sees a word in the app, then the same word in a file name, a log line, a label, a function and a wiki page; when two words mean one thing, or one word means two things ("pin" was both a worker kept on a card and a card kept on top), they cannot tell what a message is about. A worker kept on a card is "assigned" everywhere (button, bar, log, label `assign-of-N`, state dir `ASSIGN`, tool `assign-worker`). "Pin" keeps its other two meanings only: a hash pin (steps files, gsu-file) and the app's card pin (api/pin, #145). A word that changes names a migration, so the old name is read until a one-time step moved the data, then removed.
+
+Test: [test_no_retired_assign_words.sh](../tests/test_no_retired_assign_words.sh) fails when a retired worker-pin word is in a tracked file outside the allow list (lessons, plans, decisions, the migration files, lines marked `retired-ok`); [test_migrate_assign_names.sh](../tests/test_migrate_assign_names.sh) checks the old names still read and move. Mutation: planting `pin-of-` in a new file FAILS the lint.
+
 ## In the details view only the conversation scrolls (#3993)
 <!-- Index: UX principle: details view scrolls only the chat, buttons stay pinned -->
 

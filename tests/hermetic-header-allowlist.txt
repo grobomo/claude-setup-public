@@ -445,7 +445,6 @@ tests/test_phase5_ready.sh
 tests/test_phase5_tests_read_mapped.sh
 tests/test_phase_plan_status.sh
 tests/test_pick_effort.sh
-tests/test_pin_worker.sh
 tests/test_plan_files.sh
 tests/test_plan_missing_files.sh
 tests/test_planner_builds_switch.sh
@@ -561,7 +560,6 @@ tests/test_route_p0_orphan_standby.sh
 tests/test_route_p0_overflow.sh
 tests/test_route_p0_standby_rebase.sh
 tests/test_route_p0_sub.sh
-tests/test_route_pin_step.sh
 tests/test_route_plan_log.sh
 tests/test_route_planner_default_cmd.sh
 tests/test_route_plan_read_once.sh
@@ -744,7 +742,6 @@ tests/test_worker_alarm_master_log.sh
 tests/test_worker_alarm_oldpr.sh
 tests/test_worker_alarm_p0_supply.sh
 tests/test_worker_alarm_pain.sh
-tests/test_worker_alarm_pin_idle.sh
 tests/test_worker_alarm_router.sh
 tests/test_worker_alarm.sh
 tests/test_worker_card.sh

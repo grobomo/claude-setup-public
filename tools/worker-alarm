@@ -49,9 +49,9 @@ what already exists and prints one actionable line per problem:
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
-  PIN-IDLE     worker pinned to an open card (router state pinned,
-               "pinned to #N") with nothing to start for
-               ALARM_PIN_IDLE_MIN (10) min; names worker, card and
+  ASSIGN-IDLE     worker assigned to an open card (router state assigned,
+               "assigned to #N") with nothing to start for
+               ALARM_ASSIGN_IDLE_MIN (10) min; names worker, card and
                wait (#3521). Card state: ALARM_CARD_STATE_CMD
                (CMD N prints OPEN or CLOSED; default gh issue view)
   SLOW-DISPATCH  free worker with a card waiting -> next busy tick:
@@ -645,7 +645,7 @@ def free(r):
 
 def supply(r):
     """#3509: startable cards of a tick row: "startable" (cards a worker
-    may start this tick: P0 cards in a P0, the pin card when pinned)
+    may start this tick: P0 cards in a P0, the assign card when assigned)
     when the router wrote it, else queued_ok (older rows)."""
     n = r.get("startable")
     return n if isinstance(n, int) and not isinstance(n, bool) else r["queued_ok"]
@@ -653,7 +653,7 @@ def supply(r):
 
 # #3509: for LOW-SUPPLY only, a worker held by P0 standby or a pin with
 # nothing to start is idle too (busy % rules keep NOT_FREE, #555)
-SUPPLY_FREE = {"p0-standby", "pinned"}
+SUPPLY_FREE = {"p0-standby", "assigned", "pinned"}  # retired-ok: old tick rows
 
 
 def supply_free(r):
@@ -721,7 +721,7 @@ def card_open(n):
         if not repo:
             if not _NO_REPO_SAID:
                 _NO_REPO_SAID.append(1)
-                print("worker-alarm: PIN-IDLE skipped: no board repo "
+                print("worker-alarm: ASSIGN-IDLE skipped: no board repo "
                       "(set REPO or REPO= in BOARD_CONFIG)", file=sys.stderr)
             return False
         cmd += ["-R", repo]
@@ -733,28 +733,29 @@ def card_open(n):
     return r.returncode == 0 and r.stdout.strip().upper() == "OPEN"
 
 
-def pin_idle(now, workers, rows):
-    """#3521 PIN-IDLE: a worker whose tick rows say "pinned to #N" without
-    a break for ALARM_PIN_IDLE_MIN (10) min, with card N still open.
+def assign_idle(now, workers, rows):
+    """#3521 ASSIGN-IDLE: a worker whose tick rows say "assigned to #N" without
+    a break for ALARM_ASSIGN_IDLE_MIN (10) min, with card N still open.
     The newest row must be under 5 min old (a dead router has its own
     alarm). One line per worker."""
-    win = int(env("ALARM_PIN_IDLE_MIN", "10")) * 60
+    win = int(env("ALARM_ASSIGN_IDLE_MIN", "10")) * 60
     out = {}
     for w in sorted(workers):
         mine = [r for r in rows if r["w"] == w and not lock_held(r)]
         if not mine or now - int(mine[-1]["t"]) > 300:
             continue
-        m = re.fullmatch(r"pinned to #(\d+)", str(mine[-1].get("why")))
-        if str(mine[-1].get("state")) != "pinned" or not m:
+        m = re.fullmatch(r"(?:assigned|pinned) to #(\d+)", str(mine[-1].get("why")))  # retired-ok
+        if str(mine[-1].get("state")) not in ("assigned", "pinned") or not m:  # retired-ok
             continue
         start = int(mine[-1]["t"])
         for r in reversed(mine):
-            if str(r.get("state")) != "pinned" or str(r.get("why")) != m.group(0):
+            if str(r.get("state")) not in ("assigned", "pinned") \
+                    or str(r.get("why")).replace("pinned", "assigned") != m.group(0).replace("pinned", "assigned"):  # retired-ok
                 break
             start = int(r["t"])
         wait = now - start
         if wait >= win and card_open(int(m.group(1))):
-            out[f"flow:pinidle:{w}"] = (0, f"PIN-IDLE: {w} pinned to open card "
+            out[f"flow:assignidle:{w}"] = (0, f"ASSIGN-IDLE: {w} assigned to open card "
                                            f"#{m.group(1)}, nothing to start for {wait // 60} min")
     return out
 
@@ -884,7 +885,7 @@ def flow_alarms(now, workers, a):
     a.update(retired_keys(now))
     rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
     a.update(low_supply(now, workers, rows))
-    a.update(pin_idle(now, workers, rows))
+    a.update(assign_idle(now, workers, rows))
     a.update(slow_dispatch(now, workers, rows,
                            gate_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))))
 

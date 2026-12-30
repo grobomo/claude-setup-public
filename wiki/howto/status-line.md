@@ -70,7 +70,7 @@ normal mover, so one admin card stays open.
    is always the manager's; a Queued
    card without them is a worker card
    (refused like worker-ok).
-   A card another worker is pinned to (`STATE/PIN/WORKER`, #4163) and a card labeled tracking (#4184; labels read live, gh down: a warning, line set) are refused for everyone, `--take` too (exit 1, line unchanged). For a tracking card, give the task its own card: `board add Now "TASK (part of #N)" --manager`.
+   A card another worker is assigned to (`STATE/ASSIGN/WORKER`, #4163) and a card labeled tracking (#4184; labels read live, gh down: a warning, line set) are refused for everyone, `--take` too (exit 1, line unchanged). For a tracking card, give the task its own card: `board add Now "TASK (part of #N)" --manager`.
    `board move N Done` closes an open
    card only if it is an unused ensure
    stub (by-claude, #417 body, no user

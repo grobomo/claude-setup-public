@@ -92,7 +92,7 @@ class T(unittest.TestCase):
     def test_brief_claim_gate_part(self):
         text = open(BRIEF).read()
         self.assertNotRegex(text, r"(?i)\bI think\b")
-        part = text.split("Claim gate", 1)[1].split("Pinned workers")[0]
+        part = text.split("Claim gate", 1)[1].split("Assigned workers")[0]
         flat = re.sub(r"\s+", " ", part)
         self.assertIn("quotes a whole line with its path:line", flat)
         self.assertIn("Any other claim is dropped", flat)

@@ -319,16 +319,16 @@ mkdir -p "$SD.e"; n0=$(bc); STATE_DIR=$SD.e $B add Queued "bc 3" >/dev/null 2>&1
 check "51Q empty STATE_DIR: label create by-claude again (#3444)" '[ $(( $(bc) - n0 )) -eq 1 ]'
 mkdir -p "$SD.f"; out=$(STATE_DIR=$SD.f FAKE_BYCLAUDE_FAIL=1 $B add Queued "bc 4" 2>&1); rc=$?
 check "51R failed by-claude create: exit, no marker (#3444)" '[ $rc -ne 0 ] && [ -z "$(ls -A "$SD.f")" ]'
-out=$(STATE_DIR=$SD $B add Queued "pin sub" --label pin-of-20 2>&1); rc=$?
-check "51S --label pin-of-20: one label create pin-of-20 before the issue create (#3444)" '[ $rc -eq 0 ] && [ "$(calls | grep -c "^label create pin-of-20")" -eq 1 ] && calls | grep -E "^(label create pin-of-20|issue create)" | tail -2 | head -1 | grep -q "^label create pin-of-20"'
-# #3573: p0-of-N / pin-of-N labels created once per repo (marker)
+out=$(STATE_DIR=$SD $B add Queued "pin sub" --label assign-of-20 2>&1); rc=$?
+check "51S --label assign-of-20: one label create assign-of-20 before the issue create (#3444)" '[ $rc -eq 0 ] && [ "$(calls | grep -c "^label create assign-of-20")" -eq 1 ] && calls | grep -E "^(label create assign-of-20|issue create)" | tail -2 | head -1 | grep -q "^label create assign-of-20"'
+# #3573: p0-of-N / assign-of-N labels created once per repo (marker)
 lc() { calls | grep -c "^label create $1" || true; }
 SL=$T/sd3573; mkdir -p "$SL"; n0=$(lc p0-of-8)
 STATE_DIR=$SL $B add Queued "lm 1" --label p0-of-8 >/dev/null 2>&1; STATE_DIR=$SL $B add Queued "lm 2" --label p0-of-8 >/dev/null 2>&1
 check "51T two adds p0-of-8, one STATE_DIR: one label create (#3573)" '[ $(( $(lc p0-of-8) - n0 )) -eq 1 ]'
-n0=$(lc pin-of-20)
-STATE_DIR=$SL $B add Queued "lm 3" --label pin-of-20 >/dev/null 2>&1; STATE_DIR=$SL $B add Queued "lm 4" --label pin-of-20 >/dev/null 2>&1
-check "51U two adds pin-of-20, one STATE_DIR: one label create (#3573)" '[ $(( $(lc pin-of-20) - n0 )) -eq 1 ]'
+n0=$(lc assign-of-20)
+STATE_DIR=$SL $B add Queued "lm 3" --label assign-of-20 >/dev/null 2>&1; STATE_DIR=$SL $B add Queued "lm 4" --label assign-of-20 >/dev/null 2>&1
+check "51U two adds assign-of-20, one STATE_DIR: one label create (#3573)" '[ $(( $(lc assign-of-20) - n0 )) -eq 1 ]'
 mkdir -p "$SL.e"; n0=$(lc p0-of-8); STATE_DIR=$SL.e $B add Queued "lm 5" --label p0-of-8 >/dev/null 2>&1
 check "51V empty STATE_DIR: label create again (#3573)" '[ $(( $(lc p0-of-8) - n0 )) -eq 1 ]'
 check "51W already-exists answer wrote a marker; next add: no create (#3573)" 'ls "$SL.e" | grep -q "^label-p0-of-8\."'
