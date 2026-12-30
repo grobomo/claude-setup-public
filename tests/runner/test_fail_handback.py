@@ -2,13 +2,16 @@
 workers once, 60 min later; failure 3 keeps the manager label."""
 import importlib.machinery
 import importlib.util
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 S = os.environ.get("S", os.path.join(D, "tools", "route-cards-to-workers"))
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 os.environ["ROUTE_DB"] = os.path.join(T, "routes.db")
 os.environ.pop("HANDBACK_S", None)
 ld = importlib.machinery.SourceFileLoader("rctw", S)
