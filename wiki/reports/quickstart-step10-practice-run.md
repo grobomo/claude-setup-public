@@ -93,7 +93,7 @@ Exit code is the box's own. A stop is a row that did not do what the guide says;
 | Uninstall VPS box 4 as cust: `rm -f ~/i.sh ~/set-up-new-vps.md` | 0 | `20261230-012044-6Qp5pR.txt` | ok |
 | Uninstall VPS box 5 as cust: `rm -rf ~/vb` | 0 | `20261230-012044-e3RujQ.txt` | ok |
 | Uninstall VPS box 6 as cust: `rm -rf ~/.config/claude-setup` | 0 | `20261230-012045-DQjdKl.txt` | ok |
-| Uninstall Check: `command -v claude` in a login shell | 0 | `20261230-012046-Xg1H2n.txt` | STOP 17: prints /usr/bin/claude (the dnf package from the claude_code role) |
+| Uninstall Check: `command -v claude` in a login shell | 0 | `20261230-012046-Xg1H2n.txt` | STOP 17: prints /usr/bin/claude (the dnf package from the claude_code role); fixed in the quickstart Check line (#1199) |
 | Uninstall phone box 1: set `S` (root login as in step 5) | 0 | `20261230-012100-SecD8M.txt` | ok |
 | Uninstall phone box: `K=$(cut -d" " -f2 ~/.ssh/vps.pub)` | 0 | `20261230-012101-TPIaqf.txt` | ok |
 | Uninstall phone box: `F=.ssh/authorized_keys` | 0 | `20261230-012102-Kejttl.txt` | ok |
