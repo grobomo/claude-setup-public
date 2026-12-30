@@ -22,6 +22,7 @@ need "Choice with reason" '^## Choice$'
 need "choice gives a reason" 'reasons?:'
 need "Progress part" '^## Progress$'
 for ph in 1 2 3 4 5; do need "Progress phase $ph" "^- Phase $ph,? "; done
+need "Progress names the chain tests" "end-to-end survey chain test.*signed change after a signed survey"
 need "Phases part" '^## Phases$'
 need "phase has code change" 'sign-in step in the runner'
 need "phase has tests" 'Tests?:'
