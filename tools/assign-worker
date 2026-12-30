@@ -1,6 +1,6 @@
 #!/bin/bash
 # assign-worker: assign one worker to one card on the user's word (#3384).
-# Usage: tools/assign-worker WORKER CARD | tools/assign-worker --clear WORKER
+# Usage: tools/assign-worker WORKER CARD [UNTIL_EPOCH] | tools/assign-worker --expire | tools/assign-worker --clear WORKER
 #        tools/assign-worker --clear --drop
 # Writes STATE_DIR/ASSIGN/WORKER (the card number). The router then gives
 # WORKER only CARD or a card labelled assign-of-CARD, and no other worker
@@ -14,7 +14,21 @@ set -euo pipefail
 S=${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup}
 use() { echo "usage: $0 WORKER CARD | $0 --clear WORKER | $0 --clear --drop" >&2; exit 2; }
 log() { mkdir -p "$S"; echo "$(date '+%F %T') $*" >>"$S/claude-work.log"; }
-[ $# -eq 2 ] || use
+# #4322: --expire clears every assignment whose ASSIGN-UNTIL (epoch seconds) has passed.
+if [ "${1:-}" = --expire ] && [ $# -eq 1 ]; then
+  now=$(date +%s)
+  for f in "$S"/ASSIGN-UNTIL/*; do
+    [ -f "$f" ] || continue
+    w=${f##*/}; t=$(cat "$f" 2>/dev/null || true)
+    if [[ $t =~ ^[0-9]+$ ]] && [ "$t" -le "$now" ]; then
+      "$0" --clear "$w" >/dev/null || true
+      rm -f "$f"
+      log "assign-worker: $w assignment ended (time up)"
+    fi
+  done
+  exit 0
+fi
+{ [ $# -eq 2 ] || { [ $# -eq 3 ] && [ "$1" != --clear ]; }; } || use
 if [ "$1" = --clear ] && [ "$2" = --drop ]; then
   rm -f "$S/ASSIGN/"* "$S/ASSIGN-SAVED/"* "$S/PIN/"* "$S/PIN-SAVED/"* 2>/dev/null || true  # retired-ok: old dirs too
   log "assign-worker: all assignments dropped"
@@ -37,8 +51,8 @@ if [ "$1" = --clear ]; then
   log "assign-worker: $w unassigned (was #${old:-none}, new none)"
   echo "$w: unassigned"; exit 0
 fi
-w=$1 n=${2#\#}
-[[ $w =~ ^[a-z0-9_-]+$ && $n =~ ^[0-9]+$ ]] || use
+w=$1 n=${2#\#} until=${3:-}
+[[ $w =~ ^[a-z0-9_-]+$ && $n =~ ^[0-9]+$ && ( -z $until || $until =~ ^[0-9]+$ ) ]] || use
 # #4163: a card with the manager label is the manager's: never assign it.
 # #4292 (decision 0292): only the manager's own cards (manager + by-claude,
 # which tools/board add always sets, decision 0139) are refused. A user card
@@ -69,6 +83,9 @@ if [[ $old =~ ^[0-9]+$ && $old != "$n" ]]; then  # keep what this assignment rep
 fi
 echo "$n" >"$S/ASSIGN/.$w.tmp" && mv -f "$S/ASSIGN/.$w.tmp" "$S/ASSIGN/$w"
 rm -f "$S/PIN/$w"  # retired-ok: the old dir must not keep a second answer
+if [ -n "$until" ]; then  # #4322: optional end time (epoch seconds)
+  mkdir -p "$S/ASSIGN-UNTIL"; echo "$until" >"$S/ASSIGN-UNTIL/$w"
+else rm -f "$S/ASSIGN-UNTIL/$w"; fi
 log "assign-worker: $w assigned to #$n (was #${old:-none}, new #$n)"
 # #3439: the planner's assign-of-N cards need the label (board add wants it to exist)
 R=${REPO:-$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | head -1 || true)}
