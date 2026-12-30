@@ -76,6 +76,44 @@ go all
 [ "$(res)" = refused ] && ! ls "$T"/posted.* >/dev/null 2>&1 \
   && ok "(c) every item refused -> nothing posted" \
   || no "(c) all refused: $(res)"
+# #4263: one item over the limit is trimmed, quotes kept
+cat > "$T/items1.json" <<'J'
+[{"step":"B1","title":"fix a","files":["tools/a"],"problem":"p one. p two. p three.","found":"f one. f two. tools/check-claims:78 says: \"MAX_CLAIMS, MAX_EVIDENCE, MAX_REPLY = 15\".","approach":"a one. a two. a three.","accept":"a passes."}]
+J
+cat > "$T/say1" <<EOF2
+#!/bin/sh
+n=\$(cat $T/n 2>/dev/null || echo 0); n=\$((n+1)); echo \$n > $T/n
+if [ "\$MODE" = fit ] || [ "\$(grep -c 'two\\.' "\$5")" -gt 2 ]; then
+  printf 'refused by the evidence gate (#1607):\n  - refused: 17 claims, the limit is 15: split the reply\n' >&2
+  exit 2
+fi
+cp "\$5" $T/posted.\$n.md; cat "\$5" >> $T/posted.all
+EOF2
+chmod +x "$T/say1"
+rm -rf "$T/ps" "$T/n" "$T"/posted.*
+cp "$T/items.json" "$T/items4.json"; cp "$T/items1.json" "$T/items.json"
+cp "$T/say1" "$T/say"
+env MODE=x PLANNER_CHAIN=0 CLAIM_GATE_HOOK=/nonexistent \
+  PLANNER_CARDS_CMD="cat $T/cards.json" PLANNER_DRAFT_CMD="cat $T/items.json" \
+  PLANNER_MAIN_LOG_CMD="cat $T/log" PLANNER_POST_CMD="$T/say" \
+  PLANNER_REVISE_CMD="$T/rev" PLANNER_SCAN_CMD=true \
+  PLANNER_ROUTER_STATE="$T/none" \
+  python3 -I "$D/modules/runner/start-planner-run" --state-dir "$T/ps" >/dev/null 2>&1
+[ "$(res)" = posted ] && ok "(d) one item over limit -> trimmed, posted" \
+  || no "(d) one item: $(res)"
+grep -q 'tools/check-claims:78 says: "MAX_CLAIMS' "$T/posted.all" \
+  && ok "(d) quoted line kept" || no "(d) quoted line kept"
+! grep -q 'a three' "$T/posted.all" && grep -q 'p one' "$T/posted.all" \
+  && ok "(d) unquoted tail cut, first sentence kept" || no "(d) cut"
+rm -rf "$T/ps" "$T/n" "$T"/posted.*
+env MODE=fit PLANNER_CHAIN=0 CLAIM_GATE_HOOK=/nonexistent \
+  PLANNER_CARDS_CMD="cat $T/cards.json" PLANNER_DRAFT_CMD="cat $T/items.json" \
+  PLANNER_MAIN_LOG_CMD="cat $T/log" PLANNER_POST_CMD="$T/say" \
+  PLANNER_REVISE_CMD="$T/rev" PLANNER_SCAN_CMD=true \
+  PLANNER_ROUTER_STATE="$T/none" \
+  python3 -I "$D/modules/runner/start-planner-run" --state-dir "$T/ps" >/dev/null 2>&1
+grep -q 'cannot fit the claim limit' "$T/ps/planner-ticks.jsonl" \
+  && ok "(e) cannot fit -> said in the tick row" || no "(e) tick row"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
   r=$("$M" modules/runner/start-planner-run \
@@ -83,6 +121,11 @@ if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
     env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: no fallback caught" \
     || no "mutation: no fallback caught"
+  r=$("$M" modules/runner/start-planner-run \
+    'if code == 2 and m and len(items) == 1:' 'if False:' -- \
+    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no trim caught" \
+    || no "mutation: no trim caught"
   r=$("$M" modules/runner/start-planner-run \
     'if code == 2 and GATE_REFUSED in err and LIMIT_RE.search(err):' \
     'if False:' -- \
