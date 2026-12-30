@@ -4,7 +4,7 @@
 Status: built (#1276: the chat web turn is on by default; WEB_TURN=0 turns it off). Steps 1 (#117), 2 (#1124), 3 (#1262), 4 (#220) and 5 built.
 
 User choice (#117, 2026-12-12): option a, "quarantined web
-access". Same pattern as Reddit research (decision 0033).
+access". Same pattern as Reddit research (wiki/decisions/0033-agent-firewall.md).
 Reviewed by a fresh subagent (2026-12-12); its MUST items are
 folded in below.
 
