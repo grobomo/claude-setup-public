@@ -2609,18 +2609,19 @@ def _flow_module():
     return _FLOW_MOD
 
 
-def flow_compute(now):
+def flow_compute(now, days=FLOW_DAYS):
     """#936: the numbers of tools/report-card-flow (its flow_data, the
     only copy of the math). Cards come from gh, or from the JSON file
-    FLOW_CARDS_FILE (tests, screenshots). Slow: runs in a thread."""
+    FLOW_CARDS_FILE (tests, screenshots). Slow: runs in a thread.
+    days may be a fraction (#1916: since local midnight)."""
     m = _flow_module()
     f = os.environ.get("FLOW_CARDS_FILE")
     if f:
         with open(f, encoding="utf-8") as fh:
             cards = json.load(fh)
     else:
-        cards = m.fetch(REPO, now - FLOW_DAYS * 86400)
-    return m.flow_data(cards, FLOW_DAYS, int(now),
+        cards = m.fetch(REPO, now - days * 86400)
+    return m.flow_data(cards, days, int(now),
                        os.environ.get("ROUTER_HISTORY") or os.path.join(STATE, "router-history.jsonl"))
 
 
@@ -2654,6 +2655,78 @@ def flow_cached(now=None, wait=False):
             threading.Thread(target=flow_refresh, args=(now,), daemon=True).start()
     with _FLOW_LOCK:
         return _FLOW["d"]
+
+
+TODAY_TZ = "America/Chicago"  # the user's zone (as weekday_name, #447)
+_TODAY = {"t": 0.0, "d": None, "busy": False, "day": ""}
+
+
+def today_start(now):
+    """#1916: (epoch of local midnight, "YYYY-MM-DD") in TODAY_TZ."""
+    from zoneinfo import ZoneInfo
+    z = ZoneInfo(TODAY_TZ)
+    n = datetime.datetime.fromtimestamp(now, z)
+    m = n.replace(hour=0, minute=0, second=0, microsecond=0)
+    return m.timestamp(), m.strftime("%Y-%m-%d")
+
+
+def today_merged(since, now):
+    """#1916: PRs merged on main since SINCE = squash commits on the
+    first-parent line of HEAD (the deployed main). None if git fails."""
+    d = os.environ.get("TODAY_GIT_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    r = subprocess.run(
+        ["git", "-C", d, "log", "--first-parent", "--format=%H",
+         f"--since=@{int(since)}", f"--until=@{int(now)}", "HEAD"],
+        capture_output=True, text=True, timeout=20)
+    return len(r.stdout.split()) if r.returncode == 0 else None
+
+
+def today_refresh(now):
+    since, day = today_start(now)
+    d = None
+    try:
+        f = flow_compute(now, max((now - since) / 86400, 1 / 1440))
+        d = {"merged": today_merged(since, now), "done": f["out"],
+             "busy": f["workers"].get("busy"), "rework": f["rework"]}
+    except BaseException as e:  # the tool may sys.exit(3) on a gh failure
+        sys.stderr.write(f"today: refresh failed: {e!r}\n")
+    with _FLOW_LOCK:
+        if d is not None:
+            _TODAY.update(t=now, d=d, day=day)
+        else:  # keep the old numbers, retry soon
+            _TODAY["t"] = now - FLOW_TTL + FLOW_RETRY
+        _TODAY["busy"] = False
+
+
+def today_cached(now=None, wait=False):
+    """#1916: today's numbers, cached 10 min, never blocks (as
+    flow_cached). Numbers of an earlier day are not shown (None)."""
+    now = time.time() if now is None else now
+    with _FLOW_LOCK:
+        go = not _TODAY["busy"] and now - _TODAY["t"] >= FLOW_TTL
+        if go:
+            _TODAY["busy"] = True
+    if go:
+        if wait:
+            today_refresh(now)
+        else:
+            threading.Thread(target=today_refresh, args=(now,), daemon=True).start()
+    with _FLOW_LOCK:
+        return _TODAY["d"] if _TODAY["day"] == today_start(now)[1] else None
+
+
+def today_row(now=None):
+    """#1916: the status row "today: 3 merged, 5 done, busy 70%, 1
+    redo". merged = merged PRs (git log), done = cards first in
+    Verify/Done, busy = worker time, redo = cards sent back from
+    Verify (the report-card-flow numbers, since local midnight)."""
+    d = today_cached(now)
+    if not d:
+        return {"k": "today", "v": "loading"}
+    n = lambda x: "?" if x is None else str(x)
+    return {"k": "today", "v": f"{n(d['merged'])} merged, {d['done']} done, "
+            f"busy {n(d['busy'])}%, {d['rework']} redo"}
 
 
 def flow_html(d):
@@ -7114,7 +7187,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/sysstats":  # #323
                 return self.out(200, json.dumps({"text": sys_stats()}))
             if p == "/api/statrows":  # #827
-                return self.out(200, json.dumps({"rows": stat_rows()}))
+                return self.out(200, json.dumps({"rows": [today_row()] + stat_rows()}))
             if p == "/api/approvals":
                 return self.out(200, json.dumps(approvals()))
             if p == "/api/gsu-plan":  # #563
