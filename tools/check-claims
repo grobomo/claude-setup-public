@@ -31,6 +31,9 @@ it cannot reword it (#2252). A claim whose quote is only a
 "PATH:LINE says: "TEXT"" span, tagged to that PATH:LINE entry, with TEXT
 (20+ chars) on that line's row of the window, passes in code too
 (#4133); neighbour rows, other lines or extra words go to the model.
+A planner line made only of such tagged spans (optional bullet and a
+Problem:/Found:/Approach:/Unknowns: label) is dropped before the
+extractor when every span passes, each counted in verbatim (#4197, RCA 0055).
 
 Evidence entry kinds: OWNER/REPO#N (gh), an Actions run URL of a known
 repo (the failed-job log, through gh run view --log-failed, #3378; known =
@@ -330,6 +333,35 @@ def says_ok(quote, entry, evidence):
 
 PRE_TAG = re.compile(r'\(evidence\s*(\d+)\)')
 
+# #4197: a planner line made only of tagged says spans (RCA 0055).
+SAYS_SPAN = (r'`?[^\s`]+:\d+`?\s+says:\s*["\u201c][^"\u201c\u201d]+["\u201d]'
+             r'\s*\(evidence\s*\d+\)')
+SAYS_SPAN_RE = re.compile(SAYS_SPAN)
+SAYS_LINE = re.compile(
+    r'\s*(?:[-*+]\s*)?(?:(?:Problem|Found|Approach|Unknowns):\s*)?'
+    r'(%s(?:[ .,;]*%s)*)[ .,;]*' % (SAYS_SPAN, SAYS_SPAN))
+
+
+def says_line_ok(line, entries, cache):
+    """#4197: True if LINE is only tagged says spans and every span
+    passes says_ok against the entry its tag names (one rule)."""
+    m = SAYS_LINE.fullmatch(line)
+    if not m:
+        return False
+    for sp in SAYS_SPAN_RE.finditer(m.group(1)):
+        i = int(PRE_TAG.search(sp.group(0)).group(1))
+        if not 1 <= i <= len(entries):
+            return False
+        if i not in cache:
+            try:
+                cache[i] = load_evidence(entries[i - 1])
+            except Refuse:
+                cache[i] = None
+        if cache[i] is None or not says_ok(sp.group(0), entries[i - 1],
+                                           cache[i]):
+            return False
+    return True
+
 
 def prepass(text):
     """-> (TEXT without the pure-quote lines proven in code, count).
@@ -340,6 +372,9 @@ def prepass(text):
     (#2252). Anything else, or unresolvable evidence, stays in TEXT."""
     entries, keep, n, cache = evidence_entries(text), [], 0, {}
     for line in text.splitlines():
+        if says_line_ok(line, entries, cache):
+            n += len(SAYS_SPAN_RE.findall(line))
+            continue
         m, t = PURE_QUOTE.fullmatch(line), PRE_TAG.search(line)
         i = int(t.group(1)) if t else 0
         if m and t and 1 <= i <= len(entries):
