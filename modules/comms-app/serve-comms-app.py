@@ -279,6 +279,12 @@ RECEPTION_PROMPT = (
     "Details:, Priority: block), exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
     "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
+    "To change or withdraw a request you routed earlier in this chat while "
+    "it is still waiting, end the reply with EDIT: item-N and the full new "
+    "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
+    "from I sent it as request item N). The server refuses items the manager "
+    "already has, closed ones and other chats' and tells the user why; never "
+    "say you cannot edit or cancel (#4248). "
     "Send every request in this reply: never promise to send one in a later "
     "reply (#4240). "
     "The ROUTE line is how you reach the secretary: the server queues the "
@@ -324,6 +330,7 @@ WEB_PROMPT = (
     "the web and unverified, and that you read only the link the user sent.")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route_tags  # noqa: E402  #4240
+import edit_cancel  # noqa: E402  #4248
 ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
@@ -1658,7 +1665,7 @@ def chat(text, sid, pics=()):
             print(f"comms-app: receptionist failed: {why}", file=sys.stderr)
             return 502, {"error": "receptionist failed: " + why}
         tags = ROUTE.findall(d["result"])
-        answer = ROUTE.sub("", d["result"]).strip()
+        answer = ROUTE.sub("", edit_cancel.strip(d["result"])).strip()  # #4248
         if lost:
             answer = "(earlier chat could not be restored, new chat started)\n" + answer
         routes = route_tags.parse_routes(d["result"])  # #4240: all of them
@@ -1703,6 +1710,13 @@ def chat(text, sid, pics=()):
                                 "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
+        for verb, iid, etext in edit_cancel.parse(d["result"]):  # #4248
+            sid_ = d.get("session_id") or ""
+            own = watch_load().get(sid_, {}).get("items", [])
+            answer += "\n" + edit_cancel.act(
+                SEC_DB, own, verb, iid, etext,
+                lambda t: agent_firewall.wrap("Edited request text:\n\n" + t, "receptionist"),
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         if routed:
             ROUTE_QUEUED["id"] = ""
             routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
