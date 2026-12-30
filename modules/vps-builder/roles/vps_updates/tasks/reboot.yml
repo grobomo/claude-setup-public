@@ -1,0 +1,40 @@
+# Reboot only if needed. The check command may be missing (#4253):
+# trust its exit code only when --help works (lesson 146).
+- name: Does the reboot check command exist?
+  ansible.builtin.command: "{{ vps_updates_restart_cmd }} --help"
+  register: vps_updates_help
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Say the reboot check is skipped
+  ansible.builtin.debug:
+    msg: "reboot check skipped: needs-restarting is not installed yet"
+  when: vps_updates_help.rc != 0
+
+- name: Is a reboot needed? (exit 1 = yes)
+  ansible.builtin.command: "{{ vps_updates_restart_cmd }} -r"
+  register: vps_updates_restart
+  changed_when: false
+  failed_when: vps_updates_restart.rc not in [0, 1]
+  check_mode: false
+  when: vps_updates_help.rc == 0
+
+- name: Local connection, ask for a manual reboot
+  ansible.builtin.command: "true"
+  changed_when: true
+  notify: Print the manual reboot notice
+  when:
+    - vps_updates_reboot
+    - vps_updates_help.rc == 0
+    - vps_updates_restart.rc == 1
+    - ansible_connection | default('') == 'local'
+
+- name: Reboot (waits until ssh is back)
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when:
+    - vps_updates_reboot
+    - vps_updates_help.rc == 0
+    - vps_updates_restart.rc == 1
+    - ansible_connection | default('') != 'local'
