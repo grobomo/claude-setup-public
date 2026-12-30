@@ -969,12 +969,7 @@ def retire_tests(wt, n):
     Returns (paths to git rm, paths to git add)."""
     t = f"tests/test_queue_{n}_steps.sh"
     rm, add = [], []
-    # #4145: a test another tracked file names (repin-queue-steps uses
-    # test_queue_3512_steps.sh as its pin test) stays, with its lines.
-    used = os.path.isfile(os.path.join(wt, t)) and test_used_elsewhere(wt, n, t)
-    if used:
-        print(f"#{n} keeps {t}: {used[0]} names it", file=sys.stderr)
-    elif os.path.isfile(os.path.join(wt, t)):
+    if os.path.isfile(os.path.join(wt, t)):
         rm.append(t)
         al = os.path.join(wt, "tests", "hermetic-header-allowlist.txt")
         if os.path.isfile(al):
@@ -995,8 +990,7 @@ def retire_tests(wt, n):
             lines = f.read().splitlines(True)
         keep = [l for l in lines
                 if l.split("\t")[0] != f"wiki/queue/{n}.steps"
-                and not (not used and len(l.split("\t", 1)) > 1
-                         and t in l.split("\t", 1)[1])]
+                and not (len(l.split("\t", 1)) > 1 and t in l.split("\t", 1)[1])]
         if len(keep) == len(lines):
             continue
         if any(l.strip() and not l.lstrip().startswith("#") for l in keep):
@@ -1008,14 +1002,28 @@ def retire_tests(wt, n):
     return rm, add
 
 
-def test_used_elsewhere(wt, n, t):
-    """#4145: tracked files (git grep in worktree wt) that name test t,
-    other than t itself, the steps file, the local-tests.d confs and
-    the hermetic allow-list (retire_tests edits those). [] = unused."""
-    p = git("-C", wt, "grep", "-l", "-F", "-e", t, "--", ".",
-            f":!{t}", f":!wiki/queue/{n}.steps", ":!tools/local-tests.d",
-            ":!tests/hermetic-header-allowlist.txt")
-    return [l for l in p.stdout.splitlines() if l.strip()]
+def test_readers(n):
+    """#4145: tracked files at REF other than its own steps file, test,
+    local-tests.d confs, hermetic allow-list and wiki/ (docs do not run
+    tests) that name tests/test_queue_N_steps.sh. Such a reader (e.g.
+    repin-queue-steps pins test_queue_3512_steps.sh) runs the test,
+    which reads the steps file, so the card must not retire."""
+    t = f"tests/test_queue_{n}_steps.sh"
+    p = subprocess.run(
+        ["git", "-C", REPO_DIR, "grep", "-l", "-F", "-e", t, REF, "--",
+         ".", f":!{t}", f":!wiki/queue/{n}.steps", ":!tools/local-tests.d",
+         ":!tests/hermetic-header-allowlist.txt", ":!wiki"],
+        capture_output=True, text=True)
+    return [l.split(":", 1)[1] for l in p.stdout.splitlines() if ":" in l]
+
+
+def keep_read(n):
+    """True (and says who reads it) when card n's test has a reader."""
+    r = test_readers(n)
+    if r:
+        print(f"#{n} not retired: tests/test_queue_{n}_steps.sh is read"
+              f" by {', '.join(r)}", file=sys.stderr)
+    return bool(r)
 
 
 DETACHED = "start-maintenance-detached.sh"
@@ -1191,7 +1199,7 @@ def retire_steps(cards, freed=False):
     freed: the result of close_stale_retire_prs() the caller already ran
     this pass (#4076); False means run it here."""
     cards = [n for n in cards if from_ref(f"wiki/queue/{n}.steps")]
-    cards = [n for n in cards if not wait_detached(n)]
+    cards = [n for n in cards if not wait_detached(n) and not keep_read(n)]
     if freed is False:
         if not cards:
             return
@@ -1202,7 +1210,7 @@ def retire_steps(cards, freed=False):
         return
     cards += [int(n) for n in freed
               if int(n) not in cards and from_ref(f"wiki/queue/{n}.steps")
-              and not wait_detached(int(n))]
+              and not wait_detached(int(n)) and not keep_read(int(n))]
     open_prs = open_retire_prs()
     if open_prs is None:
         return

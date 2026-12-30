@@ -16,10 +16,12 @@ ok() { if eval "$2"; then echo "ok: $1"
 R=$T/repo; S=$T/state
 mkdir -p "$R/wiki/queue" "$R/tests" "$R/tools/local-tests.d" "$S"
 g() { git -C "$R" "$@"; }
-for n in 5 6 9; do echo '# s' > "$R/wiki/queue/$n.steps"; done
-for n in 5 6; do
-  echo 'echo ok' > "$R/tests/test_queue_${n}_steps.sh"
+for n in 5 6 7 9; do echo '# s' > "$R/wiki/queue/$n.steps"; done
+for n in 5 6 7; do
+  echo "cat wiki/queue/$n.steps" > "$R/tests/test_queue_${n}_steps.sh"
 done
+# card 7: only a wiki page names its test
+echo 'see tests/test_queue_7_steps.sh' > "$R/wiki/rca.md"
 printf 'tests/test_queue_5_steps.sh\ntests/a.sh\n' \
   > "$R/tests/hermetic-header-allowlist.txt"
 printf 'x\tbash tests/test_queue_6_steps.sh\n' \
@@ -59,12 +61,17 @@ ok "a: allow-list line dropped" \
 ok "a: other allow-list lines kept" \
   'show 5 tests/hermetic-header-allowlist.txt | grep -qx tests/a.sh'
 # (b)
-: > "$T/calls"; err=$(retire 6 2>&1)
-ok "b: PR opened" 'grep -q "pr create --head retire-steps-6-" "$T/calls"'
-ok "b: used test kept" 'show 6 tests/test_queue_6_steps.sh >/dev/null'
-ok "b: its conf line kept" \
-  'show 6 tools/local-tests.d/q.conf | grep -q test_queue_6'
-ok "b: says who uses it" 'echo "$err" | grep -q "keeps.*tools/repin"'
+: > "$T/calls"; err=$(retire 6 5 2>&1)
+ok "b: read card: no PR" '! grep -q "head retire-steps-6-" "$T/calls"'
+ok "b: other card still retired" \
+  'grep -q "pr create --head retire-steps-5-" "$T/calls"'
+ok "b: says who reads it" \
+  'echo "$err" | grep -q "6 not retired.*tools/repin"'
+: > "$T/calls"; retire 7 2>/dev/null
+ok "b: wiki mention only: PR opened" \
+  'grep -q "pr create --head retire-steps-7-" "$T/calls"'
+ok "b: wiki-named test deleted" \
+  '! show 7 tests/test_queue_7_steps.sh >/dev/null'
 # (c)
 : > "$T/calls"; err=$(retire 9 2>&1)
 ok "c: no result: no PR" '! grep -q "pr create" "$T/calls"'
