@@ -5397,6 +5397,11 @@ class Router:
                            "item": old.get("item"), "sig": sig})
         if h not in (None, "none") and old.get("item") == h:
             print(f"split #{n} {worker}: found nothing again for this Plan comment; no new item")
+            # #4334: keep the reasons (router-last.txt is overwritten next tick)
+            why = [f"{t} refused as twin of #{w}" for t, w in refused] + [
+                f"{t} skipped, overlaps open PR {p}" for t, p in overlaps]
+            if why:
+                journal(f"split #{n} {worker}: found nothing again: " + "; ".join(why))
             return
         if self.split_empty(n, worker, refused, asked, overlaps) and h not in (None, "none"):
             self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h,
