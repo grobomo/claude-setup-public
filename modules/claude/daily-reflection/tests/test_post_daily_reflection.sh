@@ -723,8 +723,59 @@ open(os.path.join(dd, "patterns.md"), "w").write(
 p.main([dd, T], same_metric)
 com = said.get("o/r#9", "")
 ev = com.rpartition("\nEvidence:\n")[2]
-check("#4333 posted comment cites wiki/rca/F:1 and lists it",
-      f"(evidence 1: wiki/rca/{rf}:1)" in com
+# #4340: the tag is then numbered: entry 2 (1 is the facts bundle).
+check("#4333 posted comment tags entry 2 = wiki/rca/F:1",
+      f"wiki/rca/{rf}:1 says: \"Quote\" (evidence 2)\n" in com
+      and ev.splitlines()[1] == f"2. wiki/rca/{rf}:1"
       and f"wiki/rca/{rf}:1\n" in ev)
+# #4340: the posted text through the real gate (tools/check-claims,
+# fake model that lists the quote line and always answers "no"): an
+# exact rca quote passes in code, a paraphrase is judged and refused.
+import json as js2, subprocess as sp
+# RCA 0094 line 10 states a result ("#4101 tests"): the gate's
+# trigger fires, so the hook really runs.
+gf = "0094-daily-reflection-rca-cites.md"
+gl = open(os.path.join(p.ROOT, "wiki", "rca", gf),
+          encoding="utf-8").read().split("\n")
+ml1 = gl[9]
+fake_py = os.path.join(t, "fake_model.py")
+open(fake_py, "w").write(
+    "import json, os, sys\n"
+    "s = sys.stdin.read()\n"
+    "if 'list the factual claims' in s:\n"
+    "    print(open(os.environ['FAKE_LIST']).read()); sys.exit(0)\n"
+    "print(json.dumps({'verdict': 'no'}))\n")
+def gate_run(name, prose):
+    dg = mk3478(name, "intro only", "")
+    os.makedirs(os.path.join(dg, "rca"))
+    open(os.path.join(dg, "rca", gf), "w").write("\n".join(gl))
+    open(os.path.join(dg, "patterns.md"), "w").write(
+        f"{prose} (evidence 1: rca/{gf} line 10)\n")
+    said.clear()
+    p.main([dg, T], same_metric)
+    com = said.get("o/r#9", "")
+    q = next((x for x in com.splitlines() if "(evidence 2)" in x),
+             "")
+    lf = os.path.join(t, name + ".list")
+    open(lf, "w").write(js2.dumps({"claims": [{"claim": "c", "quote": q,
+        "evidence": f"wiki/rca/{gf}:10"}]}))
+    env = dict(os.environ, FAKE_LIST=lf, PAIN_CMD="true",
+               CHECK_CLAIMS_MODEL=f"python3 -I {fake_py}",
+               CHECK_CLAIMS_STATE=os.path.join(t, "ccst"),
+               CHECK_CLAIMS_TIMEOUT="4",
+               CLAIM_GATE_HOOK=os.path.join(p.ROOT, "tools", "check-claims"))
+    old = dict(os.environ); os.environ.update(env)
+    try:
+        return q, p.claim_gate.check(com, "secretary say")
+    finally:
+        os.environ.clear(); os.environ.update(old)
+q, probs = gate_run("2027-02-04", ml1)
+check("#4340 exact rca quote: the real gate allows it",
+      f"says: \"{ml1}\" (evidence 2)" in q
+      and p.claim_gate.TRIGGERS.search(q)
+      and probs == [])
+q, probs = gate_run("2027-02-05", "The 4101 tests wrote the wiki form by hand")
+check("#4340 paraphrased quote: the real gate refuses it",
+      q and probs and "check-claims refused" in probs[0])
 sys.exit(1 if fails else 0)
 EOF
