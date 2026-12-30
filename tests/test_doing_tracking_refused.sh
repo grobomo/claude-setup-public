@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034
 # Tests for tools/doing (#4184): a tracking card is refused.
 # Usage: bash tests/test_doing_tracking_refused.sh
 set -u
