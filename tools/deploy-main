@@ -457,6 +457,21 @@ rerun_changed_installers() {
   done
   return 0
 }
+# #4103: a copy installer (line `# installed-copies: --check-copies`)
+# that also has `# deploy-rerun: run` is re-run when its --check-copies
+# says a copy is stale, e.g. the repo template changed but not the
+# installer (reddit SKILL.md.in, #4093). Only warns, like the others.
+refresh_stale_copies() {
+  local i a
+  for i in $(git -C "$LIVE" grep -l -E '^# installed-copies: --check-copies' -- ':(glob)modules/**/install*.sh' 2>/dev/null); do
+    a=$(inst_args "$LIVE/$i") || continue
+    (cd "$LIVE" && sh "$LIVE/$i" --check-copies </dev/null) >/dev/null 2>&1 && continue
+    if (cd "$LIVE" && PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin sh "$LIVE/$i" $a </dev/null) >>"$LOG" 2>&1; then
+      log "refreshed stale copy via installer $i"
+    else log "WARN refresh of stale copy via installer $i failed"; fi
+  done
+  return 0
+}
 # running user services that use a changed file (#336: new script
 # code needs a restart). Prints unit names. Oneshot units and the
 # unit that runs this tool are skipped.
@@ -526,6 +541,7 @@ sync_units "$new" "$files" || rollback "unit install failed"
 rerender_units "$files" || rollback "unit re-render failed"
 install_new_units
 rerun_changed_installers
+refresh_stale_copies
 # ---- 6 health ----
 # checker by extension, else by shebang (most of tools/ has no ext)
 check_syntax() {

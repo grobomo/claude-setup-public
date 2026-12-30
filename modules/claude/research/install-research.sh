@@ -7,6 +7,7 @@
 # installed-copies: --check-copies (#893): exits 1 and says so if the
 #   installed SKILL.md is not what install would write now; not
 #   installed = fine. Run hourly by check-installed-copies.sh.
+# deploy-rerun: run
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 D=$HOME/.claude/skills/reddit
