@@ -41,7 +41,7 @@ Data flow: log forwarding (off by default, only if you ask)
 Every command below is in its own grey box. Text in grey like `this` means: type exactly these letters, without the grey background. Rules:
 - Copy one box at a time, never two at once. Do the boxes in order, top to bottom.
 - After Enter, wait until the prompt comes back before the next box.
-- Always paste. The only things you type are: step 5; the OWNER edit in step 10 (you paste the box, then change one word); and short answers such as `y`, `yes`, `n`, `q`, a passphrase, a password or a number. Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
+- Always paste. The only things you type are: step 5; the LOGIN edit in step 7b (you paste the box, then change one word: your new login name) and the new password you pick there; the OWNER edit in step 10 (you paste the box, then change one word); and short answers such as `y`, `yes`, `n`, `q`, a passphrase, a password or a number. Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
 1. In this page, long-press the text in the grey box, then tap Select all (or drag the handles to cover the whole box), then tap Copy.
 2. Switch to the terminal app.
 3. iPhone (iSH): tap the Paste button in the bar above the keyboard (the clipboard icon). Android (Termux): long-press the black screen, then tap Paste.
@@ -154,7 +154,48 @@ You should see: `Enter passphrase for key`: the passphrase from step 3 (type it,
 You should see after the second box: a line with `AlmaLinux 10`, for example `PRETTY_NAME="AlmaLinux 10.0 (Purple Lion)"`.
 If you see "Permission denied (publickey)" instead: step 6 did not finish. Do step 6 again.
 If you see another system name instead of AlmaLinux 10: stop and ask for help (below) before step 8.
+Next: step 7b makes your own login. Do it before step 8.
 Undo: type `exit` and tap Enter to go back to the phone.
+
+### Step 7b: make your own login on the VPS
+Claude must not run as `root` (the all-powerful account). Here you make your own login, which can use `sudo` (run one command as root, after typing your password). Paste these boxes in the same login as step 7 (the prompt still has `root@` in it), one at a time, each followed by Enter.
+This is the one box you edit before pasting: replace the word LOGIN with the name you want (small letters only, not `root`; long-press the text to move the cursor), then tap Enter.
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+N=LOGIN
+```
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+useradd -m -G wheel $N
+```
+The next box asks for a new password for your login, twice. Pick one and write it down on paper: it is only for `sudo`; logins by ssh use the key.
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+passwd $N
+```
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+D=/home/$N/.ssh
+```
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+install -d -m 700 -o $N -g $N $D
+```
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+K=~/.ssh/authorized_keys
+```
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+install -m 600 -o $N -g $N $K $D/
+```
+Then type `exit` and tap Enter to go back to the phone. Do step 5 again, but with your new login name instead of the old one (`S=LOGIN@IP`, the same IP address), then paste the step 7 box. From here on, steps 8 to 10 and the Uninstall run as your new login.
+Does: makes your login in the group `wheel` (the group that may use `sudo`) with its own password, and copies the key file of `root` to it, so the same key opens it, also a key you gave in the provider's key field.
+You should see: `passwd` asks `New password` and `Retype new password` (nothing shows while you type) and ends with `all authentication tokens updated successfully`; the other boxes print nothing. After the new login in step 7, the prompt shows your login name before the `@`, not `root`.
+If you see `useradd: Permission denied` or `Permission denied` instead: you are not logged in as `root`. Stop and ask for help (below).
+If you see `user 'LOGIN' already exists` instead: the name is taken. Do the first box again with another name.
+If you see `Permission denied (publickey)` after the new login instead: a box above did not finish. Log in again as `root` (step 5 with `root`, then step 7) and paste the boxes again.
+Undo: log in as `root` and paste `userdel -r $N` (the first box sets `N` again); the Uninstall below does not remove the login.
 
 ### Step 8: install Claude Code on the VPS
 Paste these four boxes one at a time, each followed by Enter. Wait for the prompt after each. The first two print nothing: that is normal. The third box opens a viewer that fills the screen with the installer's text; it is not frozen. Reading it is optional: tap the keyboard, type the letter `q` (no Enter needed) to leave it, then paste the fourth box. If the screen stays stuck, close the app, open it again and start from step 7.
@@ -185,7 +226,7 @@ If you see "command not found" instead: type `exit` and tap Enter (you are back 
 Undo: nothing to undo.
 
 ### Step 10: harden the server
-Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked) copy from the public web, read it, then Claude follows it. Paste these boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. Most print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
+Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked) copy from the public web, read it, then Claude follows it. Paste these boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. Most print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. The boxes need no root: only Claude's changes do, and it runs those with `sudo`, so it may ask for the password of your own login (step 7b). Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
 <!-- ci-skip: saves a value, nothing to run -->
 ```
 A=https://raw.githubusercontent.com
@@ -256,7 +297,7 @@ rm -rf ~/vb
 ```
 rm -rf ~/.config/claude-setup
 ```
-Then type `exit` and tap Enter to go back to the phone. Check `S` is still set (`echo $S` prints your user and IP; if not, do step 5 again). Paste each box, then Enter. The first four remove the key line from the VPS, so do them before the last box:
+Then type `exit` and tap Enter to go back to the phone. Check `S` is still set (`echo $S` prints your user and IP; if not, do step 5 again). Paste each box, then Enter. The first six remove the key lines from the VPS, so do them before the last box:
 <!-- ci-skip: needs a real VPS -->
 ```
 K=$(cut -d' ' -f2 ~/.ssh/vps.pub)
@@ -267,7 +308,12 @@ F=.ssh/authorized_keys
 ```
 <!-- ci-skip: needs a real VPS -->
 ```
-R="ssh -i $HOME/.ssh/vps $S"
+R="ssh -t -i $HOME/.ssh/vps $S"
+```
+The next box asks for your login password (the one from step 7b): type it and tap Enter. It removes the key line from the `root` login.
+<!-- ci-skip: needs a real VPS -->
+```
+$R "sudo sed -i '\,$K,d' /root/$F"
 ```
 <!-- ci-skip: needs a real VPS -->
 ```
@@ -280,8 +326,8 @@ ssh-keygen -R ${S#*@}
 ```
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
-Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
-Stays: step 10 (harden the server) is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
+Does: removes Claude Code, its settings, the two downloaded files, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` of your login and from the one of `root` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
+Stays: your own login from step 7b (and its password; remove it with `userdel -r` as in step 7b) and step 10 (harden the server), which is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
 Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
 
