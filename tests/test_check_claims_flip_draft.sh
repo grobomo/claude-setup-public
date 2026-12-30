@@ -40,7 +40,7 @@ cc() { rm -rf "$T/st"; python3 -I tools/check-claims "$T/reply" >/dev/null 2>&1;
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 rcs=""
-for i in 1 2 3 4 5; do cc; rcs="$rcs $?"; done
+for _ in 1 2 3 4 5; do cc; rcs="$rcs $?"; done
 check "5 runs, wording flips each run: same verdict ($rcs )" '[ "$(echo $rcs | tr " " "\n" | sort -u | wc -l)" = 1 ]'
 check "that verdict is allow" '[ "${rcs# }" = "0 0 0 0 0" ]'
 # flaky verdict calls: majority of 3 decides
