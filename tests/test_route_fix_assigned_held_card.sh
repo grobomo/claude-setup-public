@@ -1,5 +1,6 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
+# shellcheck disable=SC2034  # rc is read in chk strings
 # #4288: the REAL route-start (prompt-only mode, fake gh) on a card that
 # has manager+blocked labels: a fix run for the assigned worker passes,
 # another worker and a plain start are refused. R=path overrides route-start.
