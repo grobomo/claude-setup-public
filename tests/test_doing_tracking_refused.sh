@@ -2,6 +2,7 @@
 # shellcheck disable=SC2034
 # Tests for tools/doing (#4184): a tracking card is refused.
 # Usage: bash tests/test_doing_tracking_refused.sh
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
