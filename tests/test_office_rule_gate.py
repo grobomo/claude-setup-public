@@ -1,5 +1,5 @@
 """#4321: office watchdog rule gate (hermetic, fake everything)."""
-import json, os, subprocess, sys, tempfile, time, unittest
+import json, os, shutil, subprocess, sys, tempfile, time, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 CHK = os.path.join(ROOT, "modules/claude/office-watchdog/check-office.py")
@@ -9,6 +9,7 @@ NOW = 1_800_000_000
 class Gate(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
         self.sd = os.path.join(self.t, "state")
         self.td = os.path.join(self.t, "tr")
         for d in ("status", "ASSIGN", self.td):
