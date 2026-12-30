@@ -103,6 +103,12 @@ Sources, each one replaceable command (env, run without a shell):
             title of an open card (any status) is left out. Exit
             non-zero or more than PLANNER_STUCK_S (default 10) s:
             one feed-error-stuck row, the other sources run on.
+  assignments  PLANNER_FEED_ASSIGNMENTS_CMD  (default tools/assignment)
+            prints "worker #card state [age]" per line; one row per
+            worker -> card: key assign-WORKER, kind assignment (#4325,
+            part of #1728, dl-e592e737). The board is the one writer
+            (decision 0124); this only reads it. Failure: stderr
+            "assignments: skipped (WHY)", no rows, other sources run.
 Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
 createdAt; a key named in a title created in the last 24 h is left out.
 Planner unit (#3364): every command runs with cwd = this repo (gh needs
@@ -156,6 +162,7 @@ DEFAULTS = {
                               "read-newest-failed-unit-run"),
     "PAIN": os.path.join(REPO, "tools/run-pain-detectors"),
     "CASES": "",
+    "ASSIGNMENTS": os.path.join(REPO, "tools/assignment"),
     "CI": "gh run list --branch main --limit 50"
           " --json headSha,conclusion,workflowName,databaseId,createdAt",
     "SPLITLOG": "journalctl --user --since -48h -o cat --no-pager",
@@ -694,9 +701,33 @@ def src_stuck(_):
     return out
 
 
+def src_assignments(_):
+    """Worker -> card rows from tools/assignment (#4325, part of #1728,
+    dl-e592e737): the planner reads the assignments board, never writes
+    it (decision 0124). A failure skips the source, not the run."""
+    try:
+        text = run("ASSIGNMENTS", cap=UNITLOG_S)
+    except Exception as e:
+        print("assignments: skipped (%s: %s)" % (type(e).__name__, e),
+              file=sys.stderr)
+        return []
+    out = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        w, card, state = parts[:3]
+        num = card[1:] if re.fullmatch(r"#\d+", card) else None
+        out["assign-" + w] = row(
+            "assign-" + w, "assignment",
+            "%s -> %s (%s)" % (w, "#" + num if num else "no card", state),
+            "assignments", int(num) if num else None)
+    return list(out.values())
+
+
 SOURCES = (("plan", src_plan), ("cards", src_cards), ("units", src_units),
            ("pain", src_pain), ("cases", src_cases), ("ci", src_ci), ("delegate", src_delegate),
-           ("stuck", src_stuck))
+           ("stuck", src_stuck), ("assignments", src_assignments))
 
 
 def named(key, titles):
