@@ -874,8 +874,11 @@ def still_out(keys, d):
         mx = 2
     counts = {}
     try:
-        with open(env("P0_STEP_COUNTS", os.path.join(
-                d, "p0-step-claims.jsonl.counts")), encoding="utf-8") as f:
+        rp = env("P0_STEP_RETIRED", os.path.join(
+            d, "p0-step-claims.jsonl.retired"))
+        with open(env("P0_STEP_COUNTS", rp[:-len(".retired")] + ".counts"
+                      if rp.endswith(".retired") else rp + ".counts"),
+                  encoding="utf-8") as f:
             c = json.load(f)
         if isinstance(c, dict):
             counts = c
@@ -892,9 +895,12 @@ def still_out(keys, d):
             isinstance(counts.get(k), int) and counts[k] >= mx}
     if not keys:
         return keys
-    named = cmd_text("ALARM_RETIRED_TITLES_CMD",
-                     "gh issue list --state all --limit 1000 --json title "
-                     "--jq .[].title")
+    tcmd = ("gh issue list --state all --limit 1000 --json title "
+            "--jq .[].title")
+    if not os.environ.get("ALARM_RETIRED_TITLES_CMD") and \
+            os.environ.get("PUBLIC_REPO"):
+        tcmd += " -R " + shlex.quote(os.environ["PUBLIC_REPO"])
+    named = cmd_text("ALARM_RETIRED_TITLES_CMD", tcmd)
     named += cmd_text("ALARM_RETIRED_MAINLOG_CMD",
                       "git -C %s log origin/main -n 300 --format=%%s"
                       % shlex.quote(os.path.dirname(os.path.dirname(
