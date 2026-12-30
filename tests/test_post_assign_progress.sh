@@ -56,6 +56,27 @@ t "--force posts again" "[ \$(grep -c ^say $T/st/posts) = 2 ]"
 rm -f "$T/st/assign-progress.last"; echo 2026-12-31 >"$T/st/pinned-progress.last"
 "$P" >/dev/null
 t "old state file for today: no double post" "[ \$(grep -c ^say $T/st/posts) = 2 ]"
+# #4357: the real claim gate and check-claims, a model that says no to
+# every call: the count lines are copies of the kept file, so none reaches it.
+cat >"$T/fake.py" <<'PY'
+import json, re, sys
+s = sys.stdin.read()
+if "list the factual claims" in s:
+    qs = [re.sub(r" \(evidence \d+\)$", "", l) for l in s.splitlines()
+          if re.search(r"^(Cards|PRs|next|Steps)", l)]
+    print(json.dumps({"claims": [{"claim": q, "quote": q, "evidence": ""} for q in qs]}))
+else:
+    print(json.dumps({"verdict": "no"}))
+PY
+rm -f "$T/st/assign-progress.last" "$T/st/pinned-progress.last" "$T/st/posts"
+rm -rf "$T/st/kept-output"
+(unset CLAIM_GATE_HOOK; export GH=true CHECK_CLAIMS_GH=true CHECK_CLAIMS_STATE=$T/st CHECK_CLAIMS_TIMEOUT=4 \
+   PAIN_CMD=true CHECK_CLAIMS_MODEL="python3 -I $T/fake.py"; "$P" >"$T/real.out" 2>&1)
+t "real gate, model says no: the post goes out" "grep -q '^say' $T/st/posts"
+K=$(ls "$T"/st/kept-output/*post-assign-progress* 2>/dev/null | head -1)
+t "post names the kept file first in Evidence" "grep -q \"^Evidence: $K o/b#1199\" $T/st/posts"
+t "kept file has card rows, PR rows and a count line" "grep -q 'card #11: state OPEN, status Verify' $K && grep -q 'PR merged: #10 VPS install a' $K && grep -q '^Cards closed: 1, open: 3 (Verify 1)\.' $K"
+t "each count line is tagged (evidence 1)" "[ \$(grep -c '(evidence 1)' $T/st/posts) = 4 ]"
 "$P" --bogus >/dev/null 2>&1
 t "bad arg exits 2" "[ \$? = 2 ]"
 exit $fail
