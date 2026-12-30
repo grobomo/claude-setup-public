@@ -1528,7 +1528,7 @@ class Sweep:
             return None
 
     def queued_sendback(self, n, head):
-        """#4339 (RCA 0096): True if the secretary outbox holds an unsent
+        """#4339 (RCA 0099): True if the secretary outbox holds an unsent
         row for PR n whose last line is the changes marker and which
         is newer than the head commit. route-prs reads only posted
         comments, so without this a send-back waiting in the queue
@@ -1736,7 +1736,7 @@ class Sweep:
             log(f"{who}: sent back by manager, waiting for a fix push")
             return
         if not back and self.queued_sendback(n, head):
-            log(f"{who}: send-back queued in the secretary outbox, not merging (RCA 0096)")
+            log(f"{who}: send-back queued in the secretary outbox, not merging (RCA 0099)")
             return
         def pr_files():
             rc, out = call(self.gh, "pr", "view", n, "--json", "files",

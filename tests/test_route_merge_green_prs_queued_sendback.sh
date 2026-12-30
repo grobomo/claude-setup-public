@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034,SC2154  # checks are eval strings
 # #4339: a manager send-back still queued in the secretary outbox
-# (relay stopped) holds the merge of a green PR (RCA 0098).
+# (relay stopped) holds the merge of a green PR (RCA 0099).
 # shellcheck source=lib/merge-green-setup.sh
 . "$(dirname "$0")/lib/merge-green-setup.sh"
 export SWEEP_NO_RECHECK_S=0
