@@ -20,6 +20,8 @@ need "point: secret test" '\| secret test '
 need "step 3 file mounted read-only" 'step 3.*mounted read-only'
 need "Choice with reason" '^## Choice$'
 need "choice gives a reason" 'reasons?:'
+need "Progress part" '^## Progress$'
+for ph in 1 2 3 4 5; do need "Progress phase $ph" "^- Phase $ph,? "; done
 need "Phases part" '^## Phases$'
 need "phase has code change" 'sign-in step in the runner'
 need "phase has tests" 'Tests?:'
