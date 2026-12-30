@@ -38,6 +38,7 @@ print("[]")
 G
 chmod +x "$T/gh"
 export CLAUDE_AGENT=claude GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD=
+export ASK_DAY_MAX=1000  # #2085: this test files many asks a day; the cap has its own test
 touch "$POSTS"
 S="python3 -I $ROOT/tools/secretary"
 rows() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("SELECT count(*) FROM outbox WHERE issue=? AND repo=?",(int(sys.argv[2]),sys.argv[3])).fetchone()[0])' "$SECRETARY_DB" "$1" "$2"; }

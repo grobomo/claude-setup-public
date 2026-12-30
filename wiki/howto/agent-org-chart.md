@@ -1271,6 +1271,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 
+### secretary-digest (clock job)
+- Does: posts the asks that the daily cap held back (ASK_DAY_MAX, default 15 new asks a day) as one digest comment, then empties STATE/ask-digest.jsonl (#2085)
+- Starts: clock-user-jobs runs this daily at 09:00 Chicago time (timeout 120 s)
+- Restarts: not restarted: the next day's run tries again; a half-posted file is posted first
+- Watched by: check-silent-parts after 7 days of silence
+- Reports to: the secretary outbox (a comment on SECRETARY_DIGEST_TARGET, else the P0 card)
+- Channel: GitHub issue comment via secretary relay
+- Level does: level 0 only; it adds no pain signal
+
 ### weekly-token-budget-review (clock job)
 - Does: on Mondays prints top token spenders and the weekly-limit percent, and files one card per waste sign (max 3) with its measured saving (#4008)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:30 (timeout 120 s); it exits at once on other days
