@@ -170,6 +170,7 @@ FLAKES_EVERY = 10 * 60  # #1441: seconds between rerun-network-flakes calls
 T0 = time.monotonic()  # #1497: process start, for the sweep budget
 FLAKES_BUDGET = 60  # #1441: its log-reading budget (s); call timeout is +30
 OK_PREFIX = "Manager: OK"
+SENDBACK_MARKER = "<!-- manager: changes -->"  # as in route-prs
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
 BRIEF_HOLD = 30 * 60  # #1183: seconds the refused alert waits for a brief
 
@@ -1526,6 +1527,38 @@ class Sweep:
         except (ValueError, TypeError, AttributeError):
             return None
 
+    def queued_sendback(self, n, head):
+        """#4339 (RCA 0096): True if the secretary outbox holds an unsent
+        row for PR n whose last line is the changes marker and which
+        is newer than the head commit. route-prs reads only posted
+        comments, so without this a send-back waiting in the queue
+        does not stop a merge. A push after the row clears it. The db
+        is read-only; a missing or unreadable db gives False."""
+        path = env("SECRETARY_DB", os.path.join(state_dir(), "secretary.db"))
+        if not os.path.exists(path):
+            return False
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            try:
+                row = c.execute(
+                    "SELECT body, created FROM outbox WHERE repo=? AND issue=?"
+                    " AND sent_at IS NULL AND COALESCE(last_error,'') NOT LIKE"
+                    " 'dead: %' ORDER BY id DESC LIMIT 1",
+                    (self.repo, int(n))).fetchone()
+            finally:
+                c.close()
+        except (sqlite3.Error, ValueError):
+            return False
+        if not row or (row[0] or "").rstrip().splitlines()[-1:] != [SENDBACK_MARKER]:
+            return False
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "commits")
+        try:
+            commits = (json.loads(out) if rc == 0 else {}).get("commits") or []
+            at = next((x for x in commits if x.get("oid") == head), {}).get("committedDate") or ""
+        except (ValueError, AttributeError, TypeError):
+            at = ""
+        return not at or (row[1] or "") > at  # date unknown: hold
+
     def body_fixed(self, n, ask):
         """#840: True if the send-back `ask` is an auto-review whose
         only failed machine checks are body checks and the grader now
@@ -1701,6 +1734,9 @@ class Sweep:
             log(f"{who}: auto-review asked for changes; advisory (#948), merging on green")
         elif back:
             log(f"{who}: sent back by manager, waiting for a fix push")
+            return
+        if not back and self.queued_sendback(n, head):
+            log(f"{who}: send-back queued in the secretary outbox, not merging (RCA 0096)")
             return
         def pr_files():
             rc, out = call(self.gh, "pr", "view", n, "--json", "files",
