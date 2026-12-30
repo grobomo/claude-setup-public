@@ -941,6 +941,7 @@ class Board:
                 ensure_label(repo, l)  # #456, #3444: assign-of-N too
             if l == "this-host":  # #1217: the label must exist (gh fails on a missing one)
                 ensure_label(repo, l, "Card about the manager host: local workers only")
+        body = split_from_line(repo, title, body)  # #2080
         url = gh("issue", "create", "-R", repo, "--title", title,
                  "--label", "by-claude", *[x for l in labels for x in ("--label", l)],
                  "--body", f"{issue_tag()} " + linkify(body or "(added by Claude)"))
@@ -1824,6 +1825,23 @@ def parent_p0_labels(repo, title, labels):
         got += [l for l in have if P0_OF_RE.fullmatch(l) and l not in got
                 and p0_is_open(l, repo)]
     return got
+
+
+def split_from_line(repo, title, body):
+    """#2080: body with a first line "Split from #N: PARENT TITLE" when the
+    title says "(part of #N)". One function for every path (the router's
+    split calls `board add`). Already there, or no parent: unchanged. A
+    parent title that cannot be read: "Split from #N" only."""
+    m = PART_OF_RE.search(title)
+    if not m or (body or "").startswith("Split from #"):
+        return body
+    try:
+        pt = " ".join(gh("issue", "view", m.group(1), "-R", repo, "--json",
+                         "title", "-q", ".title").split())
+    except SystemExit:
+        pt = ""
+    pt = PART_OF_RE.sub("", pt).strip()
+    return f"Split from #{m.group(1)}" + (f": {pt}" if pt else "") + "\n\n" + (body or "")
 
 
 def p0_label_gaps(every, repo="OWNER/REPO"):
