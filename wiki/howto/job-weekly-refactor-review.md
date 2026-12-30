@@ -1,7 +1,7 @@
 # Job: weekly-refactor-review
 <!-- Index: Job weekly-refactor-review || Friday refactor review: one card per repeated-code spot (#3982) -->
 
-Status: built in PR #3588 (card #3982); check that PR is merged before relying on this page. Code: `modules/clock/user-jobs.d/weekly-refactor-review`.
+Status: built in PR #3588 (card #3982), merged 2026-12-29. Code: `modules/clock/user-jobs.d/weekly-refactor-review`.
 
 - What it does: finds python functions of 6+ lines whose bodies are identical (same ast, docstring ignored) in 2 or more places under `tools/` and `modules/`, and files one card per spot (at most 3, most duplicated lines first) proposing one shared helper. Behavior must stay the same.
 - When: daily at 04:30 America/Chicago; it does nothing unless it is Friday.

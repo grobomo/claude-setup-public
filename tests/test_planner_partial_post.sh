@@ -1,0 +1,93 @@
+#!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
+# #4250: a refused draft still posts its clean items.
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fail=0
+ok() { echo "ok   $1"; }
+no() { echo "FAIL $1"; fail=1; }
+cat > "$T/cards.json" <<'J'
+[{"number":1728,"state":"OPEN","status":"Now","labels":["P0"],"title":"P0"}]
+J
+cat > "$T/items.json" <<'J'
+[{"step":"B1","title":"fix a","files":["tools/a"],"problem":"p","found":"f","approach":"a","accept":"a passes."},
+{"step":"B2","title":"fix b","files":["tools/b"],"problem":"shared flawed claim here.","found":"f","approach":"a","accept":"b passes."},
+{"step":"B3","title":"fix c","files":["tools/c"],"problem":"shared flawed claim here.","found":"f","approach":"a","accept":"c passes."},
+{"step":"B4","title":"fix d","files":["tools/d"],"problem":"p","found":"f","approach":"a","accept":"d passes."}]
+J
+: > "$T/log"
+# fake post: MODE=limit refuses a post with more than 2 items;
+# MODE=quote refuses any post holding a shared quoted claim
+cat > "$T/say" <<EOF2
+#!/bin/sh
+n=\$(cat $T/n 2>/dev/null || echo 0); n=\$((n+1)); echo \$n > $T/n
+c=\$(grep -c '^Files:' "\$5")
+if [ "\$MODE" = limit ] && [ "\$c" -gt 2 ]; then
+  printf 'refused by the evidence gate (#1607):\n  - refused: 23 claims, the limit is 15: split the reply\n' >&2
+  exit 2
+fi
+if [ "\$MODE" = quote ] && grep -q 'shared flawed claim' "\$5"; then
+  printf 'refused by the evidence gate (#1607):\n  - no evidence entry for "shared flawed claim here."\n' >&2
+  exit 2
+fi
+if [ "\$MODE" = all ]; then
+  printf 'refused by the evidence gate (#1607):\n  - no evidence entry for "Files: tools/a"\n  - no evidence entry for "Files: tools/b"\n  - no evidence entry for "Files: tools/c"\n  - no evidence entry for "Files: tools/d"\n' >&2
+  exit 2
+fi
+cp "\$5" $T/posted.\$n.md
+cat "\$5" >> $T/posted.all
+EOF2
+# reviser that reflows: every line changed, so only_drops keeps none
+cat > "$T/rev" <<'EOF2'
+#!/bin/sh
+cat > /dev/null
+echo "**Reflowed** text, nothing like the draft"
+EOF2
+chmod +x "$T/say" "$T/rev"
+go() {  # $1 = fake post mode
+  rm -rf "$T/ps" "$T/n" "$T"/posted.*
+  env MODE="$1" PLANNER_CHAIN=0 CLAIM_GATE_HOOK=/nonexistent \
+    PLANNER_CARDS_CMD="cat $T/cards.json" \
+    PLANNER_DRAFT_CMD="cat $T/items.json" \
+    PLANNER_MAIN_LOG_CMD="cat $T/log" PLANNER_POST_CMD="$T/say" \
+    PLANNER_REVISE_CMD="$T/rev" PLANNER_SCAN_CMD=true \
+    PLANNER_ROUTER_STATE="$T/none" \
+    python3 -I "$D/modules/runner/start-planner-run" \
+    --state-dir "$T/ps" >/dev/null 2>&1
+}
+res() { tail -1 "$T/ps/planner-ticks.jsonl" | python3 -c \
+  'import json,sys; print(json.load(sys.stdin)["result"])'; }
+go limit
+[ "$(res)" = posted ] && ok "(a) over the limit -> posted" \
+  || no "(a) over the limit: $(res)"
+[ "$(grep -c '^Files:' "$T/posted.all")" = 4 ] \
+  && ok "(a) all 4 items posted in parts" || no "(a) items posted"
+go quote
+[ "$(res)" = posted ] && ok "(b) reflowing reviser -> posted" \
+  || no "(b) reflowing reviser: $(res)"
+grep -q 'Files: tools/a' "$T/posted.all" \
+  && grep -q 'Files: tools/d' "$T/posted.all" \
+  && ! grep -q 'shared flawed' "$T/posted.all" \
+  && ok "(b) clean items posted, quoted one dropped" \
+  || no "(b) clean items posted"
+[ -s "$T/ps/planner-revise-raw.txt" ] \
+  && ok "(b) raw reviser output kept" || no "(b) raw output kept"
+go all
+[ "$(res)" = refused ] && ! ls "$T"/posted.* >/dev/null 2>&1 \
+  && ok "(c) every item refused -> nothing posted" \
+  || no "(c) all refused: $(res)"
+M=$D/tools/run-mutation
+if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
+  r=$("$M" modules/runner/start-planner-run \
+    'except NothingKept:' 'except ZeroDivisionError:' -- \
+    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no fallback caught" \
+    || no "mutation: no fallback caught"
+  r=$("$M" modules/runner/start-planner-run \
+    'if code == 2 and GATE_REFUSED in err and LIMIT_RE.search(err):' \
+    'if False:' -- \
+    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no parts caught" \
+    || no "mutation: no parts caught"
+fi
+exit $fail

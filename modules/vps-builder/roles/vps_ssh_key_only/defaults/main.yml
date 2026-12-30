@@ -1,0 +1,16 @@
+# Turn ssh password login off, through the one tested script (#4254,
+# part of #1199; decision 0008 says keys only). The script keeps the
+# lockout safety net: a trial that undoes itself unless you log in again.
+# Source on the controller (a test passes a stub here).
+vps_key_only_script: "{{ role_path }}/../../../hardening/ssh/enable-ssh-key-only-login.sh"
+# Where it is copied on the server.
+vps_key_only_dest: /usr/local/sbin/enable-ssh-key-only-login.sh
+vps_key_only_owner: root
+vps_key_only_become: true
+# Running on the server itself (connection local)? A test can override.
+vps_key_only_local: "{{ (ansible_connection | default('ssh')) == 'local' }}"
+# Trial length in minutes. Empty = the script's own default (3).
+# Over ssh the playbook logs in again itself, so the default is enough.
+vps_key_only_minutes_ssh: ""
+# On the server itself a person logs in again by hand: allow longer.
+vps_key_only_minutes_local: 10

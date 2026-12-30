@@ -145,6 +145,7 @@ How a window works:
    passwd/shadow/sudoers/authorized_keys; new setuid files. Copy in
    ~/.local/state/claude-setup/sudo-audit-latest.md; anything
    unplanned -> ALERT-sudo-window (shown by the start hook).
+   v17 (#4137, RCA 0059): a run with gsu-run steps only, or one where a step failed (exit 4) or Claude stopped it (exit 5), returns at once; its audit (about 60 s, mostly the setuid scan) runs in the background and holds the run lock until audit.md is written, and the box says "audit runs in the background; see audit.md". The next grant waits up to 120 s for that audit (marker `audit-running` in the log root) before it refuses "Another gsu run is in progress.". Test: tests/test_gsu_exit_not_wait_for_audit.sh.
 Full logs: /var/log/claude-sudo-window/<time>/ (root-owned; v6:
 Claude's group may read new ones; used-plans stays root only).
 

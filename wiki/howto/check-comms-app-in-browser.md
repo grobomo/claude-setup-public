@@ -15,7 +15,7 @@ Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit
 
 ## What it does
 
-- Copies your worktree (uncommitted files too, no `.git`) read-only into a throwaway container of the #187 browser image ([0043](../decisions/0043-browser-packages.md), [0044](../decisions/0044-browser-container-built.md)): `--network=none`, 700 MB cap, all capabilities dropped. Same flags as the app-pages shots ([0067](../decisions/0067-app-pages-browser-and-target.md)).
+- Copies your worktree (uncommitted files too, no `.git`, no nested `.wt*` scratch worktrees, #4094) read-only into a throwaway container of the #187 browser image ([0043](../decisions/0043-browser-packages.md), [0044](../decisions/0044-browser-container-built.md)): `--network=none`, 700 MB cap, all capabilities dropped. Same flags as the app-pages shots ([0067](../decisions/0067-app-pages-browser-and-target.md)).
 - Starts the image's headless Chromium and runs the same `take-screenshots.sh` and `take-screenshots.py` as CI. The script connects over the DevTools port when `PW_CDP_URL` is set (`run-in-browser-image.sh` sets it); otherwise it launches Chrome like CI.
 - RAM admission ([#636](../plans/more-workers.md)): skips with a message when `MemAvailable` is under 800 MB.
 - Playwright comes from a venv outside the container, mounted read-only (the image has no Playwright). Pins: `modules/comms-app/tests/playwright-req.txt`, same hashes as CI.
@@ -27,6 +27,8 @@ The manager saves the image once: `podman save` of `localhost/claude-browser` to
 Worker accounts need no manual step. When the image or the Playwright venv is missing, a normal run sets it up first and prints one line, e.g. `setup: loaded image, installed playwright`: it checks the tar (dir and tar owned by `BROWSER_TAR_OWNER`, not group/world-writable, sha256 equal to the pinned `BROWSER_TAR_SHA256`; otherwise exit 2, e.g. "setup: tar checksum mismatch"), loads the image from `BROWSER_TAR`, and pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv` (needs network, no sudo). A lock file (`~/.cache/claude-setup/browser-setup.lock`, flock) keeps parallel runs from both loading; the second one waits up to 10 min, then re-checks.
 
 It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no readable tar, pip fails, the lock stays held, or RAM admission.
+
+No-exec fallback (#4094, RCA 0049): when the kernel will not run the image's own binaries in your account (#694), the check no longer skips. It prints one `fallback: ...` line, copies Chromium and its libraries out of the image (`tools/lib/copy_browser_files.py`, about 400 MB in the temp dir, deleted at exit) and runs the same check on the host in a loopback-only user namespace (`unshare -Urn`, Chromium with `--no-sandbox`). There it has no memory cap and uses the host's fonts, so the #1033 font FAIL and layout FAILs can show: compare with a run of main. Exit 3 only if no user namespace is available either.
 
 `tools/check-comms-app-browser --setup` is optional: it does the same and always re-runs the pip install (use it after the pins in `playwright-req.txt` change).
 

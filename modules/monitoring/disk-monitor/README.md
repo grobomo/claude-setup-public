@@ -16,6 +16,10 @@ Keeps an eye on the root disk and clears the junk Claude leaves behind (#720, st
 ## Disk monitor: check-disk-usage.py
 One `df -P /` per run. Levels: 70% warn, 80% urgent, 90% critical. A board card is posted (`tools/board add Queued`, speaker `L4 disk-monitor`) only when the level goes up: "Disk at 72%", "Urgent: Disk at 83%" (label P1), "Critical: Disk at 91%" (label P1). The level is kept in `~/.local/state/claude-setup/disk-monitor.json` and drops back to 0 ("re-armed") only below 65%, so a disk that hovers near 70% gives one card, not one every 15 minutes. A failed post keeps the old level: the next run tries again.
 
+Closed card at critical (#4086, RCA 0045): a critical card closed while the disk stays critical no longer ends the alarm. The state file keeps `card`, the number of the last card posted. At level 3 with use still at or above `--critical`, each run asks `tools/board is-open N`: closed posts one new critical card; open or a failed check posts nothing. A state file with no `card` key posts one card, which records its number. Test: `tests/test_disk_alarm_closed_card.sh`.
+
+Deleted-but-open files (#4074): space stays used while a process holds a deleted file open. At or above `--warn` the journal line and the card body add the top 5 holders ("held deleted: 1.2G pid 42 python3 /tmp/x"), read from `/proc/*/fd` links ending in " (deleted)" (no lsof; unreadable pids are skipped). Read-only: stopping the process stays a manager step. Test: `tests/test_disk_alarm_deleted_holders.py`.
+
 The card lists the 5 biggest readable dirs (`du -xk -d 2 /`, about 5 s here; parents and children both appear, e.g. `/var` and `/var/log`). This account cannot read every dir, so sizes are a floor. Usernames are masked (own home `~`, others `/home/USER`) because cards live on GitHub. The card and the journal line also give the total size of `/var/log/*.xz` (top level only; `xz n/a` if unreadable), to watch the 90-day archive budget of about 2.9G (#727).
 
 Every run writes one journal line, also when the post fails:

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0083",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "claim verdicts",
+ "text": "the claim checker gave different verdicts for one reply",
+ "evidence": "wiki/rca 0083: the claim checker gave different verdicts for one reply"
+}
