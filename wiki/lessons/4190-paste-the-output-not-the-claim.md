@@ -4,7 +4,8 @@ PR 3759 (#4184) said "4/4 pass" and "tests 1 and 2 FAIL" with no output, and a r
 
 ```
 $ tools/run-local-tests tools/doing \
-  tests/test_doing_tracking_refused.sh \
+  tests/test_doing_tracking_\
+refused.sh \
   tools/local-tests.d/doing-\
 tracking-refused.conf
 ok   bash tests/test_doing.sh
