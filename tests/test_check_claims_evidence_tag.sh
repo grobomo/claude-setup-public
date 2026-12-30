@@ -40,7 +40,7 @@ check "no model verdict call" '[ ! -e "$LOG" ]'
 printf '%s\n' 'The suite is green (evidence 1)' "Evidence: $R1 $R2" > "$T/reply"
 rm -f "$LOG"; unset MARKQ
 cc; check "paraphrase, tag 1, model picks 2: judged on entry 1: allow" '[ $? -eq 0 ]'
-check "one verdict call" '[ "$(wc -l < "$LOG")" = 1 ]'
+check "two verdict calls (majority, #4252)" '[ "$(wc -l < "$LOG")" = 2 ]'
 # the tag wins even when the model is right about another entry
 printf '%s\n' 'The suite is green (evidence 2)' "Evidence: $R1 $R2" > "$T/reply"
 cc; check "tag 2 points at unrelated entry: refused" '[ $? -eq 1 ]'

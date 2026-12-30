@@ -122,6 +122,7 @@
   "0075": {"kind": "guard_refused", "fixes_cause": "y"},
   "0077": {"kind": "guard_refused", "fixes_cause": "y"},
   "0079": {"kind": "idle_with_work", "fixes_cause": "y"},
-  "0081": {"kind": "guard_refused", "fixes_cause": "y"}
+  "0081": {"kind": "guard_refused", "fixes_cause": "y"},
+  "0083": {"kind": "guard_refused", "fixes_cause": "y"}
  }
 }

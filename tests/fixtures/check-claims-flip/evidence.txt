@@ -1,0 +1,1 @@
+the suite output says passed 25, failed 0 of the suite
