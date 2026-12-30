@@ -1,3 +1,4 @@
+. "$(dirname "$0")/lib/hermetic-header.sh"
 #!/bin/bash
 # Test for the clock user job detect-manager-wait (#4362): the job runs the
 # detector with PAIN_RAISE=1, raises once per long wait, quiet with no events.
