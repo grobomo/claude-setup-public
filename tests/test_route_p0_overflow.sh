@@ -22,7 +22,7 @@ sh_ secretary 'exit 0'
 sh_ unblock 'exit 0'
 chmod +x "$T"/bin/*
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
-export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_WORKER_TICKS=$T/ticks.jsonl RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
@@ -73,8 +73,14 @@ F8='"worker-ok"'
 setup 16 "$(c 5 3 '"x"')" "$(c 6 3 '"worker-ok","blocked"')" "$(c 7 3 '"worker-ok","manager"')" "$(c 8 3 "$F8")"
 echo '{"card":8,"kind":"flag","t":1}' >"$ROUTE_FLAGS"
 r
-chk "O5 no worker-ok, blocked, manager, flagged -> no borrow" '[[ $LOG != *"start w5"* ]]'
-setup 16 "$(c 5 3 '"x"')" "$(c 8 3 "$F8")" "$(c 9 3 '"worker-ok"')"
+chk "O5 blocked, manager, flagged -> no borrow" '[[ $LOG != *"start w5 "[678]* ]]'
+chk "O5 card #5 without worker-ok is borrowed (#4283)" '[[ $LOG == *"start w5 5"* ]]'
+setup 16 "$(c 8 3 "$F8")"
+echo '{"card":8,"kind":"flag","t":1}' >"$ROUTE_FLAGS"
+r
+chk "O5 flagged card only -> no borrow" '[[ $LOG != *"start w5"* ]]'
+chk "O5 refused borrow has why letter M (#4283)" 'grep "\"w5\"" "$ROUTE_WORKER_TICKS" | tail -1 | grep -q "M:1"'
+setup 16 "$(c 8 3 "$F8")" "$(c 9 3 '"worker-ok"')"
 echo '{"card":8,"kind":"flag","t":1}' >"$ROUTE_FLAGS"
 r
 chk "O5 the worker-ok card #9 is borrowed" '[[ $LOG == *"start w5 9"* ]]'

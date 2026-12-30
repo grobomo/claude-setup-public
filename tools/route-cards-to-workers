@@ -5793,9 +5793,12 @@ class Router:
         return spare > int(env("ASSIGN_OVERFLOW_KEEP", "1"))
 
     def borrow_card(self, x):
-        """#3747: a borrowed card has worker-ok and no open flag (blocked
-        and manager cards are never in the pool)."""
-        return "worker-ok" in x.get("labels", []) and x["number"] not in open_flags()
+        """#4283 (decision 0291, supersedes the worker-ok part of 0261): a
+        borrowed card follows the normal start rule (#830: no worker-ok
+        needed): no manager, blocked or flagged card; this-host stays local
+        (may() checks remote_for_local)."""
+        labs = x.get("labels", [])
+        return for_workers(x) and BLOCKED not in labs and x["number"] not in open_flags()
 
     def single(self, x):
         """#1243: True when card x's process is Single and a card with
@@ -6003,7 +6006,8 @@ class Router:
         E hint and no exam, F file overlap, G P0 on and not a P0 card,
         H taken or freed, J needs the browser check and the host is too
         small (#993), K this-host card and w is remote (#1217), L remote-host
-        card and w is local (#3775). Logging only: built from the lists assign()
+        card and w is local (#3775), M P0 standby past the borrow wait and
+        the borrow is refused (open flag, #4283). Logging only: built from the lists assign()
         has; fits() and file_overlap() answers are cached (no new calls)."""
         out = {}
 
@@ -6029,7 +6033,8 @@ class Router:
                 add("D", n)
         for x in sorted(pool, key=lambda x: x["number"]):
             if p0 and not p0_card(x, p0):
-                add("G", x["number"])
+                # #4283: past the borrow wait, a refused borrow is M, not G
+                add("M" if self.borrow_ok(w, p0) and not self.borrow_card(x) else "G", x["number"])
             elif not self.fits(w, x):
                 add("E", x["number"])
             elif self.file_overlap(x):
