@@ -214,7 +214,7 @@ bash i.sh
 Does: downloads the installer, shows it so you (or someone you trust) can read it, then runs it.
 You should see: after the fourth box, a few lines of progress, then the prompt again with no line containing the word `error`. A "Setup notes" warning that `~/.local/bin` is not in your PATH is normal: do not type the command it shows; step 9 takes care of it.
 If you see "curl: command not found" or a line with `error` instead: stop and ask for help (below) with the step number and that line.
-Undo: `rm -rf ~/.local/bin/claude ~/.local/share/claude`
+Undo: `rm -rf ~/.local/bin/claude ~/.local/share/claude ~/i.sh` (the last one is the downloaded installer)
 
 ### Step 9: check Claude Code works
 ```
