@@ -48,6 +48,9 @@
 # becomes a line in its body (background, 20 s cap). Now never goes empty.
 # #4163: a card any other worker is pinned to (STATE_DIR/PIN/WORKER) is refused
 # for everyone, --take too (RCA 0066: a manager line named a pinned worker card).
+# #4184: a card labelled tracking (read live; gh down = warn, go on) is refused
+# for everyone, --take too: each task needs its own card (dl-168ca9fa, RCA
+# #4156, card #4164). Hint: board add Now "TASK (part of #N)" --manager.
 # Also refused: a blocked card whose Agent is not {claude}
 # ("#N is blocked; use --take"); the manager's own blocked
 # card (#742) stays allowed.
@@ -120,6 +123,14 @@ esac
 case $T in "#"[0-9]*)
   W=$(python3 -I "$D/$M/record-claude-status.py" --pinned "$N" 2>/dev/null)
   [ -z "$W" ] || { echo "doing: #$N is pinned to $W; refused (--take does not apply)" >&2; exit 1; } ;; esac
+case $T in "#"[0-9]*)
+  BR=$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | tail -1)
+  L=$(timeout 10 gh issue view "$N" ${BR:+-R "$BR"} --json labels -q '.labels[].name' 2>/dev/null); r=$?
+  if [ $r -ne 0 ]; then echo "doing: could not read labels of #$N; going on" >&2
+  elif printf '%s\n' "$L" | grep -qx tracking; then
+    echo "doing: #$N is a tracking card; refused (--take does not apply). Give the task its own card: board add Now \"TASK (part of #$N)\" --manager" >&2
+    exit 1
+  fi ;; esac
 case $T in "#"[0-9]*) if [ -z "$TAKE" ]; then
   W=$(python3 -I "$D/$M/record-claude-status.py" --owner "$N" 2>/dev/null)
   [ -z "$W" ] || { echo "doing: #$N is $W's card; use --take" >&2; exit 1; }
