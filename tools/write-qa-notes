@@ -411,12 +411,48 @@ def pr_repo(conf):
             or conf.get("PUBLIC_REPO") or conf["REPO"])
 
 
+PR_FILES = os.path.join(STATE, "write-qa-notes.pr-files.json")
+# #4328: a PR touching only these deploys nothing (docs and tests).
+DOCS_ONLY_RX = re.compile(r"^(wiki/|tests/|tools/local-tests\.d/)|\.md$")
+
+
+def pr_files(repo, num):
+    """Paths a merged PR changed, or None if gh cannot say (#4328).
+    Cached in STATE: a merged PR's file list never changes."""
+    key = f"{repo}#{num}"
+    try:
+        with open(PR_FILES) as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    if key in cache:
+        return cache[key]
+    out = gh_json("pr", "view", str(num), "-R", repo, "--json", "files",
+                  "--jq", ".files[].path | @json")
+    if out is None:
+        return None
+    cache[key] = out
+    try:
+        save_json(PR_FILES, cache)
+    except OSError:
+        pass
+    return out
+
+
+def docs_only(files):
+    """True if no file in the list is ever deployed (#4328)."""
+    return bool(files) and all(DOCS_ONLY_RX.search(f) for f in files)
+
+
 def deploy_time(repo, n, pr_out=None):
-    """(epoch or None, text): when the card's merge went live (#1140).
+    """(epoch or None, text): what of the card's merge went live (#1140).
     The merged PR whose title names #N, then the first deploy-main.log
-    "deployed" line at or after its merge time (log time is local)."""
+    "deployed" line at or after its merge time (log time is local).
+    #4328: the text names the PR, its short merge hash and the files;
+    a PR that changed only docs and tests says nothing was deployed."""
     prs = gh_json("pr", "list", "-R", repo, "--state", "merged", "--search",
-                  f"#{n} in:title", "--limit", "10", "--json", "number,title,mergedAt",
+                  f"#{n} in:title", "--limit", "10",
+                  "--json", "number,title,mergedAt,mergeCommit",
                   "--jq", ".[] | @json")
     rx = re.compile(r"#%s(?!\d)" % n)
     prs = [p for p in prs or [] if rx.search(p["title"]) and p.get("mergedAt")]
@@ -424,8 +460,19 @@ def deploy_time(repo, n, pr_out=None):
         return None, "no merged PR found"
     best = max(prs, key=lambda p: epoch_of(p["mergedAt"]))
     merged = epoch_of(best["mergedAt"])
+    num = best["number"]
     if pr_out is not None:
-        pr_out.append(f"{repo}#{best['number']}")
+        pr_out.append(f"{repo}#{num}")
+    files = pr_files(repo, num)
+    if files is not None and docs_only(files):
+        return merged, f"docs only, nothing deployed (PR {num})"
+    sha = ((best.get("mergeCommit") or {}).get("oid") or "")[:7]
+    pr = f"PR {num}" + (f" ({sha})" if sha else "")
+    if files is None:
+        what = "files unknown"
+    else:
+        what = ", ".join(files[:5]) + (f" +{len(files) - 5} more" if len(files) > 5 else "")
+        what += "; behaviour changed"
     try:
         with open(DEPLOY_LOG) as f:
             for line in f:
@@ -433,10 +480,10 @@ def deploy_time(repo, n, pr_out=None):
                 if m:
                     t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
                     if t >= merged:
-                        return t, f"live since {cst(t)}"
+                        return t, f"{pr} live since {cst(t)}: {what}"
     except OSError:
         pass
-    return None, f"merged {cst(merged)}, no deploy logged yet"
+    return None, f"{pr} merged {cst(merged)}, no deploy logged yet: {what}"
 
 
 def keep_evidence(n, lines):
