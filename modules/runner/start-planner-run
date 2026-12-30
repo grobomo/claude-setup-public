@@ -892,6 +892,7 @@ def p90(sorted_vals):
     return int(sorted_vals[(len(sorted_vals) * 9 + 9) // 10 - 1])
 
 
+PROBE_TICKS = 3  # dl-ae470ce3: ticks at 1 item before a probe of 2
 ASK_BUDGET = 0.7  # #4039: share of DRAFT_TIMEOUT_S a draft may plan for
 
 
@@ -912,22 +913,48 @@ def read_tick_rows(state_dir):
     return rows
 
 
+def _fit_cap(pts):
+    """dl-ae470ce3, #1728: a draft costs fixed + per_item * n seconds
+    (the old draft_s / n counted the fixed part once per item, so an
+    ask of 1 capped itself at 1 forever). Least squares over (n, s)
+    points; cap = (budget - fixed) / per_item. No spread in n (one
+    size only): the old p90 s-per-item rule, except a run of
+    PROBE_TICKS drafts all at 1 item probes with 2."""
+    budget = ASK_BUDGET * DRAFT_TIMEOUT_S
+    xs = [x for x, _ in pts]
+    mx = sum(xs) / len(xs)
+    my = sum(y for _, y in pts) / len(pts)
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx > 0:
+        per_item = sum((x - mx) * (y - my) for x, y in pts) / sxx
+        fixed = my - per_item * mx
+        if per_item > 0 and fixed >= 0:
+            return int((budget - fixed) / per_item)
+    per = sorted(y / x for x, y in pts)
+    if p90(per) <= 0:
+        return 10 ** 6
+    cap = int(budget / p90(per))
+    if max(xs) == 1 and len(pts) >= PROBE_TICKS:
+        cap = max(cap, 2)
+    return cap
+
+
 def cap_ask(n_ask, state_dir):
     """#4039: items to ask for so a draft ends well before
-    DRAFT_TIMEOUT_S. (1) p90 seconds per item (draft_s / keys, newest
-    CHAIN_FLOOR_ROWS rows, at least CHAIN_FLOOR_MIN_ROWS) times
-    the ask stays under ASK_BUDGET of the timeout. (2) After a draft
+    DRAFT_TIMEOUT_S. (1) A fit draft_s = fixed + per_item * items over
+    the newest CHAIN_FLOOR_ROWS rows (at least CHAIN_FLOOR_MIN_ROWS)
+    keeps the ask under ASK_BUDGET of the timeout (dl-ae470ce3, #1728). (2) After a draft
     timeout, at most half of that tick's ask. Never below 1 item."""
     rows = read_tick_rows(state_dir)
     n = n_ask
     # #4120: s per item = draft_s / len(keys), any result (rows older
     # than #4039 have no item_s; a cut draft still cost its time)
-    per = [r["draft_s"] / len(r["keys"]) for r in rows
+    pts = [(len(r["keys"]), r["draft_s"]) for r in rows
            if isinstance(r.get("draft_s"), (int, float))
            and isinstance(r.get("keys"), list) and r["keys"]]
-    per = sorted(per[-CHAIN_FLOOR_ROWS:])
-    if len(per) >= CHAIN_FLOOR_MIN_ROWS and p90(per) > 0:
-        n = min(n, int(ASK_BUDGET * DRAFT_TIMEOUT_S / p90(per)))
+    pts = pts[-CHAIN_FLOOR_ROWS:]
+    if len(pts) >= CHAIN_FLOOR_MIN_ROWS:
+        n = min(n, _fit_cap(pts))
     drafts = [r for r in rows if r.get("draft_s") is not None]
     if (drafts and str(drafts[-1].get("why", "")).startswith("draft timed out")
             and isinstance(drafts[-1].get("ask"), int)):
