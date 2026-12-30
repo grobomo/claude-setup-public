@@ -1,0 +1,8 @@
+{
+ "source": "rca.0086",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "pin labels",
+ "text": "a pin-of-N label was added to cards outside the pinned topic and the pinned card got no progress post",
+ "evidence": "wiki/rca 0086: a pin-of-N label was added to cards outside the pinned topic and the pinned card got no progress post"
+}
