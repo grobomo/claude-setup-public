@@ -5,7 +5,10 @@
 # in each way (signed in, MFA timeout, wrong label, denied label, time
 # box over, stop). After each end the password (plain, URL-encoded,
 # base64, reversed) is in no file under the session dir, no log-host
-# sink line and no Stop reason. Mutation: drop the masking and this fails.
+# sink line and no Stop reason. Mutation caught: dropping the
+# secrets.append of the typed password (the registration of the secret
+# with the audit log). Not caught: dropping only the masking step; the
+# plain form is then still masked by the registered secret.
 # Usage: bash tests/test_console_sign_in_secret.sh
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -90,7 +93,9 @@ def leaks(d, sink, reason, r):
 
 
 cases = {
-    "signed in": dict(approve=0.3),
+    # timers fire at 0.3 s; the MFA wait is long so a busy host cannot
+    # make "signed in" time out before the approval arrives
+    "signed in": dict(spec=dict(SPEC, mfa_wait_s=20), approve=0.3),
     "MFA timeout": dict(),
     "denied label": dict(spec=dict(SPEC, label="Sign up")),
     "wrong label": dict(spec=dict(SPEC, label="Log on")),
@@ -104,7 +109,9 @@ for name, kw in cases.items():
     t(name + ": password in no log file, sink line or reason",
       leaks(d, sink, reason, r) == [], leaks(d, sink, reason, r))
 # the check must see a leak: plant one in a shot
-d, sink, reason, r = run("plant", approve=0.3)
+d, sink, reason, r = run("plant", spec=dict(SPEC, mfa_wait_s=20),
+                         approve=0.3)
+os.makedirs(os.path.join(d, "log", "shots"), exist_ok=True)
 with open(os.path.join(d, "log", "shots", "9999.txt"), "w") as f:
     f.write("x " + FORMS[1] + " y")
 t("the search finds a planted URL-encoded copy",
