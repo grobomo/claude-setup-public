@@ -22,7 +22,12 @@ THEME_JS = (
     'var lb=function(){tb.textContent=document.body.classList.contains("dark")'
     '?"Light mode":"Dark mode"};lb();'
     'tb.onclick=function(){var d=document.body.classList.toggle("dark");'
-    'localStorage.setItem("mode",d?"dark":"light");lb()}}')
+    'localStorage.setItem("mode",d?"dark":"light");lb();'
+    # #4227: the list's Settings has a Dark mode switch too; keep the
+    # two in step both ways.
+    'var dm=document.getElementById("darkmode");if(dm)dm.checked=d};'
+    'document.addEventListener("change",function(e){'
+    'if(e.target.id=="darkmode")lb()})}')
 
 # Dark-mode colour variables, the one palette for every comms-app page
 # (#3978): body.dark switches these; pages use var(--bg) etc.
@@ -43,7 +48,19 @@ CSS = ("#apphdr{min-width:0;flex-wrap:wrap}"
        # (flex-basis 100%) still needs its own row, or nowrap pushes it
        # off-screen to the right (#384); this rule outranks the one above.
        "body.list #apphdr{flex-wrap:nowrap}"
-       "body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}")
+       "body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}"
+       # #4227: so the list's theme button sits in the #links row under
+       # the title (LIST_THEME), styled like those 44 px links: the
+       # title row (#new, "?") keeps its size, so nothing in it moves
+       # (#281, #196). The row keeps clear of the fixed "?" (#215) and
+       # wraps before it.
+       "body.hashelp.list #links{padding-right:max(3.4em,56px)}"
+       "#links #theme{display:inline-block;min-height:44px;"
+       "line-height:44px;font:inherit;font-size:var(--fs-m);"
+       "margin:0;padding:0 .6em;vertical-align:top;white-space:nowrap}")
+
+# #4227: the list page's theme button, put in its #links row.
+LIST_THEME = '<button type="button" id="theme">Dark mode</button>'
 
 
 def page_header(name="", home="./", back=None, icons="", wrap=None,
