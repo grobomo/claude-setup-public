@@ -55,7 +55,9 @@ For such a box Claude stops before it, shows it, and waits. You:
 1. type `/exit` to leave Claude;
 2. paste the box at the VPS prompt, and type the 7b password
    when it asks;
-3. start Claude again with `claude -c` and say "done".
+3. type `cd`, then `claude -c` (in this order), and say
+   "done". The restart finds the latest chat of the
+   folder you are in; a box that changed folder hides it.
 Each customer box sets its own variables (`A`, `S`, `R`), so it
 works in a fresh prompt. Playbook boxes save their output in a
 log under `~/vb`; Claude reads the log (`PLAY RECAP`), so you
@@ -125,7 +127,7 @@ session open until it ends: the run changes how you log in.
       2>&1 | tee ~/vb/real-run.log
 
 Claude reads `~/vb/real-run.log` (`PLAY RECAP`) after you
-restart it with `claude -c`.
+type `cd`, then restart it with `claude -c`.
 
 The key-only login starts as a 10-minute trial and undoes
 itself unless a key login is seen. Keep the Claude window open
@@ -148,8 +150,8 @@ Paste this **[customer box]**:
 
     sudo systemctl reboot
 
-Then log in again (quickstart step 7) and start Claude with
-`claude -c`.
+Then log in again (quickstart step 7) type `cd`, then start
+Claude with `claude -c`.
 
 Then run 5c again; it shows `changed=0`.
 If the new login fails: wait for the trial to end (it undoes

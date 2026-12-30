@@ -58,6 +58,12 @@ echo "$part" | awk '
   /^$/ { next }
   { end_box(); pp=prev; prev=$0 }
   END{ end_box() }' | grep . && f=1
+# #4312: a box can change folder, so the restart is `cd` then
+# `claude -c`; join wrapped lines, then each sentence naming
+# claude -c must name cd before it
+echo "$part" | tr '\n' ' ' | grep -o '[^.;]*claude -c[^.;]*' \
+  | grep -v 'cd`*,* *then[^`]*`*claude -c' | grep . \
+  && bad "claude -c without cd before it"
 # every command line (4-space indent) fits 38 columns
 awk '/^    [^ ]/ && length>38 {print "line " NR ": " $0; e=1} END{exit e}' "$G" \
   || bad "command line over 38 columns"
