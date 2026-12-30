@@ -171,8 +171,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `master-log-baseline`: learned baseline for the master log, shadow mode (#2894)
 - `mark-hub-late-read`: mark deadline-late hub messages read
 - `measure-batch-ratio`: the merge batch train's landed/built ratio as JSON
-- `measure-cpu-load`: where the CPU goes over a window: cgroup CPU, new procs by name, PSI, sys% (#4185)
 - `measure-cards-with-pr`: cards moved to Now per hour and the share that opened a PR
+- `measure-cpu-load`: where the CPU goes over a window: cgroup CPU, new procs by name, PSI, sys% (#4185)
 - `measure-ci-per-merge`: CI minutes per merge
 - `measure-manager-actions`: how many manager actions happened in the worker path
 - `measure-merge-wait`: how long approved PRs wait to merge

@@ -16,8 +16,8 @@ Run `tools/measure-cpu-load 600 LABEL` before and after each method, same time o
 
 ## Results table (fill in per method)
 
-| method | window | before | after | kept? |
-|--------|--------|--------|-------|-------|
+| m | window | before | after | kept |
+|---|---|---|---|---|
 | a | | | | |
 | b | | | | |
 | c | | | | |
