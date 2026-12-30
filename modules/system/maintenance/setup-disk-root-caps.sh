@@ -5,7 +5,8 @@
 #     (the journal was 1021M with no cap in effect)
 #  2. restart systemd-journald, journalctl --rotate (vacuum only
 #     removes archived files; the active ones count in --disk-usage),
-#     then journalctl --vacuum-size=300M
+#     then journalctl --vacuum-size=200M (below the 300M cap:
+#     --disk-usage adds the active files to what is left)
 # Installed as the fixed root-owned script
 # /usr/local/sbin/claude-setup-disk-root-caps (wiki/queue/4149.steps).
 #   claude-setup-disk-root-caps apply|check|rollback
@@ -45,7 +46,7 @@ apply)
   printf '%s\n' "$MARK" '[Journal]' 'SystemMaxUse=300M' | put "$DROPIN" 0644
   "$SC" restart systemd-journald
   "$JC" --rotate
-  "$JC" --vacuum-size=300M
+  "$JC" --vacuum-size=200M
   check
   echo "disk root caps installed (undo: rollback)" ;;
 check) check ;;
