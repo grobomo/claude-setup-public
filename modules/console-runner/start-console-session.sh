@@ -20,6 +20,11 @@
 # /var/lib/console-runner is the --out folder.
 # The host /dev/log is mounted at /dev/log in the box so its logs reach
 # the host journal; no socket, no start.
+# survey and change take --credential PATH out of the flags (#4207): PATH
+# must be an absolute path to a regular file (no symlink, no ":" or ","),
+# given once and not as --credential=PATH, else exit 2 before any podman
+# call. That one file is mounted read-only at /run/console-cred and the
+# script gets --credential /run/console-cred. The host deletes it.
 # Test mode: CR_ROOT=/tmp/dir puts every path under that dir, needs no
 # root and skips chown. PODMAN and RUNUSER override the programs.
 set -eu
@@ -101,6 +106,29 @@ if isinstance(d,int) and not isinstance(d,bool) and d>0: print(d)' "$PROFILE" 2>
   done
   exit 0
 fi
+CREDSRC=
+bad_cred() { echo "$NAME: --credential: $*" >&2; exit 2; }
+n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case "$a" in
+    --credential=*) bad_cred "use --credential PATH, not the = form" ;;
+    --credential)
+      [ -z "$CREDSRC" ] || bad_cred "given twice"
+      [ "$n" -gt 0 ] || bad_cred "needs a PATH"
+      CREDSRC=$1; shift; n=$((n - 1))
+      case "$CREDSRC" in
+        /*) ;;
+        *) bad_cred "PATH must be absolute" ;;
+      esac
+      case "$CREDSRC" in
+        *:*|*,*) bad_cred "PATH must not hold : or ," ;;
+      esac
+      [ ! -L "$CREDSRC" ] || bad_cred "$CREDSRC is a symlink"
+      [ -f "$CREDSRC" ] || bad_cred "$CREDSRC is not a regular file" ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
 CONF=$ROOT/etc/console-runner/image.conf
 CODE=$ROOT/usr/local/lib/console-runner
 STATE=$ROOT/var/lib/console-runner
@@ -118,7 +146,15 @@ chmod 0700 "$SESSION"
 [ -n "$ROOT" ] || chown "$USERN" "$SESSION"
 echo "$NAME: session dir $SESSION"
 CNAME=console-session-${SESSION##*session.}
-exec "$RUNUSER" -u "$USERN" -- "$PODMAN" run --rm --name "$CNAME" \
-  --volume "$CODE:/code:ro" --volume "$SESSION:/out" \
-  --volume "$DEVLOG:/dev/log" --workdir /code \
-  "$IMAGE" python3 -I "$SCRIPT" --out /out "$@"
+run_box() {
+  "$RUNUSER" -u "$USERN" -- "$PODMAN" run --rm --name "$CNAME" \
+    --volume "$CODE:/code:ro" --volume "$SESSION:/out" \
+    --volume "$DEVLOG:/dev/log" "$@"
+}
+if [ -n "$CREDSRC" ]; then
+  exec_args() { run_box --volume "$CREDSRC:/run/console-cred:ro" --workdir /code \
+    "$IMAGE" python3 -I "$SCRIPT" --out /out "$@" --credential /run/console-cred; }
+else
+  exec_args() { run_box --workdir /code "$IMAGE" python3 -I "$SCRIPT" --out /out "$@"; }
+fi
+exec_args "$@"

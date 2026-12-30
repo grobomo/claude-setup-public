@@ -51,6 +51,30 @@ for mode in survey change; do
     bad "$mode: session dir is 0700"
 done
 
+# --credential FILE (#4207): mounted read-only, flag rewritten
+CF=$T/cred; echo pw > "$CF"; chmod 600 "$CF"
+ln -s "$CF" "$T/credlink"; mkdir "$T/creddir"
+for mode in survey change; do
+  : > "$T/log"
+  CR_ROOT=$T/root sh "$S" $mode --target t1 --credential "$CF" >"$T/out" 2>"$T/err"; rc=$?
+  s=$(sed -n "s/^start-console-session: session dir //p" "$T/out")
+  if [ $rc = 0 ] && [ "$(grep -c 'podman run' "$T/log")" = 2 ] &&
+    grep -q -- "--volume $CF:/run/console-cred:ro " "$T/log" &&
+    grep -q -- "python3 -I run_$mode.py --out /out --target t1 --credential /run/console-cred\$" "$T/log" &&
+    [ "$(grep -c -- "$CF" "$T/log")" = 2 ] && ! grep -q -- "--credential $CF" "$T/log"
+  then ok "$mode --credential: one :ro mount, script gets /run/console-cred"
+  else bad "$mode --credential: one :ro mount, script gets /run/console-cred"; cat "$T/log" "$T/err"; fi
+  for form in "--credential=$CF" "--credential $T/nofile" "--credential $T/credlink" \
+    "--credential $T/creddir" "--credential $CF --credential $CF" "--credential" \
+    "--credential rel/path"; do
+    : > "$T/log"
+    CR_ROOT=$T/root sh "$S" $mode $form >/dev/null 2>"$T/err"; rc=$?
+    if [ $rc = 2 ] && [ ! -s "$T/log" ]
+    then ok "$mode $form: exit 2, no podman call"
+    else bad "$mode $form: exit 2, no podman call"; fi
+  done
+done
+
 for kind in missing file; do
   rm -rf "$T/nd"; cp -r "$T/root" "$T/nd"; rm -f "$T/nd/dev/log"
   [ $kind = file ] && echo x > "$T/nd/dev/log"

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0069",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "planner keys",
+ "text": "retired delegate keys were dropped with no record; user keys were retired like any other",
+ "evidence": "wiki/rca 0069: retired delegate keys were dropped with no record; user keys were retired like any other"
+}
