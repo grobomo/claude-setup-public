@@ -167,6 +167,17 @@ with sync_playwright() as p:
         if os.path.exists(os.path.join(T, "pid")) and alive():
             break
         page.wait_for_timeout(100)
+    # #4212: a refused Stop shows the server's answer on the thinking line
+    page.route("**/api/chat/cancel", lambda r: r.fulfill(status=409, json={"error": "nothing running"}))
+    page.get_by_label("Stop", exact=True).click()
+    # poll, not wait_for_function: the app CSP forbids string eval
+    for _ in range(50):
+        if (page.text_content("#msg") or "").startswith("stop: "):
+            break
+        page.wait_for_timeout(100)
+    check("a 409 Stop shows its answer", page.text_content("#msg") == "stop: nothing running",
+          page.text_content("#msg"))
+    page.unroute("**/api/chat/cancel")
     page.get_by_label("Stop", exact=True).click()
     check("fake claude gone within 5 s of the tap", gone_within(5))
     for _ in range(40):

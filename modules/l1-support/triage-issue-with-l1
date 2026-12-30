@@ -968,8 +968,19 @@ def main(argv):
         src = wiki_link(v.get("source"), shown)
         if src:
             ans_lines.append("From the wiki: " + src)
-        ans_lines.append("Answer (Claude will check it):\n"
-                         + (opinion_text(answer, commits) or answer))
+        # #3762: a known fixing sha: quote its commits-list line verbatim
+        # (tagged with its Evidence entry) instead of the model's line
+        fsha = fixing_sha(answer, commits)
+        body = opinion_text(answer, commits) or answer
+        if fsha:
+            body = "\n".join(ln for ln in body.splitlines()
+                             if not re.search(r"\b" + fsha, ln))
+        if body:
+            ans_lines.append("Answer (Claude will check it):\n" + body)
+        if fsha:
+            cl = next(ln for ln in commits.splitlines() if ln.startswith(fsha))
+            n = 2 + len([k for k in KEPT if k])  # entry 1 is the card
+            ans_lines.append(f"Fixing commit on main: {cl} (evidence {n})")
         lines += ans_lines
     elif mode == "ask":
         lines.append("No confident answer; back to Claude.")

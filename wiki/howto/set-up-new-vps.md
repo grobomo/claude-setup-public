@@ -43,8 +43,10 @@ Proof: the OpenSCAP CIS scan before and after.
 Use this part when the Claude that builds is the customer's own
 Claude, running on the VPS it sets up. Skip steps 1 and 2: there is
 no `keys/NAME.pub` and no root login, because Claude is already
-logged in as a normal user in `wheel`. Steps 3 and 4 are replaced by
-the steps below. Each step has a Check and an Undo.
+logged in as a normal user in `wheel`. No deploy account is built
+here (it is the account a remote builder logs in as), so the runs
+below skip it. Steps 3 and 4 are replaced by the steps below.
+Each step has a Check and an Undo.
 `V` = the pinned commit the quickstart names, never `main`.
 
 ### 5a. Get the builder at the pinned version
@@ -65,17 +67,18 @@ Undo: `rm -rf ~/vb`.
     F=$I/vps-inventory.yml
     mkdir -p $I
     cd ~/vb/*/modules/vps-builder
-    cp inventory.example.yml $F
+    cp inventory.local.example.yml $F
 
-Then edit the copy: host `localhost`, `ansible_connection: local`,
-`ansible_user` your own login (not root), `vps_admin_user` yourself.
+Then edit the copy: replace the word `USER` (twice) with your
+own login, not root.
 Check: `ansible --version` prints a version.
 Undo: `sudo dnf -y remove ansible-core`, then `rm -rf $I`.
 
 ### 5c. Dry run
     cd ~/vb/*/modules/vps-builder
     A=ansible-playbook
-    $A site.yml --check --diff
+    S='--skip-tags deploy_user'
+    $A site.yml $S --check --diff
 
 Read every change it lists. It makes none.
 Check: the last line (`PLAY RECAP`) shows `failed=0`.
@@ -85,7 +88,7 @@ Undo: nothing to undo, the dry run changes nothing.
 Only after the dry run is clean and you have read it. Keep this
 session open until it ends: the run changes how you log in.
 
-    $A site.yml
+    $A site.yml $S
 
 Check: run 5c again; it shows `changed=0`.
 Undo: one component at a time, with its role's undo in the

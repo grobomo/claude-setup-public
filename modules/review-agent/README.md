@@ -41,6 +41,7 @@ Each head the daily cap leaves undrafted gets one line `{"pr": N, "head": SHA, "
 
 - `brief-manager-pr`: the agent script (run by the fast-lane launcher `modules/clock/user-jobs-fast.d/brief-manager-pr` (every 5 min, a transient unit under flock, #4073); dry run until `briefing-on` exists).
 - Master log (#2971): the script writes `review-agent.briefed` (level 1) per posted brief and `review-agent.failed` (level 2) per failure, subject = PR number, via `tools/master-log`; best effort. Test: `tests/test_review_agent_master_log.sh`.
+- `approve-ok-draft` (#4223, stage 2): approves a PR whose newest draft is ok through `tools/approve-pr N --head DRAFTHEAD`, only when CI is green at that head, no protected path (tier S or P) is in the diff, the diff is at most 400 lines (`MAX_DIFF_LINES`), `STOP-ALL` is absent, the head did not move, and the learning gate passed (50 final rows in verdicts.jsonl, no ok draft overruled). Each skip logs one line. Not wired into a clock job yet. Test: `tests/test_approve_ok_draft.sh`.
 - `tests/`: the test, `tests/test_brief_manager_pr.sh`.
 - `README.md`: this page.
 

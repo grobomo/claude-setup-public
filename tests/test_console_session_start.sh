@@ -173,6 +173,16 @@ then ok "stop NAME: stops that one without listing"
 else bad "stop NAME: stops that one without listing"; fi
 grep -q 'survey|change.*stop' "$S" && ok "usage lists stop" || bad "usage lists stop"
 
+# a caller-supplied --out (any spelling argparse accepts) is refused before any call
+for o in "--out /tmp/x" --out=/tmp/x "--ou /tmp/x" "--o=/tmp/x"; do
+  : > "$T/log"; n=$(ls "$T/root/var/lib/console-runner" | wc -l)
+  CR_ROOT=$T/root sh "$S" survey --target t1 $o >/dev/null 2>"$T/err"; rc=$?
+  if [ $rc = 2 ] && [ ! -s "$T/log" ] && grep -q -- --out "$T/err" &&
+    [ "$(ls "$T/root/var/lib/console-runner" | wc -l)" = "$n" ]
+  then ok "survey $o: exit 2, no call, no session dir"
+  else bad "survey $o: exit 2, no call, no session dir"; fi
+done
+
 CR_ROOT=$T/root sh "$S" bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad mode: exit 2" || bad "bad mode: exit 2"
 exit $fail

@@ -45,6 +45,9 @@ J browser card,    "held for W: host
 K this-host card,  "#N this-host:
   worker is remote    local only"
                      (#1217)
+L remote-host card, "#N remote-host:
+  worker is local     remote only"
+                     (#3775)
 ```
 
 Observations (from code, not from data):

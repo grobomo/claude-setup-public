@@ -36,9 +36,9 @@ Option A for now. Reasons:
 
 ## Progress
 What is built on main, per phase (the plan stays proposed until the user accepts it).
-- Phase 1, sign-in step: `sign_in.py` (#4040, installed #4095), sign-in page and MFA wait on the fake console (#4003), real Chromium through the driver (#4079), survey and change sessions take `--credential` (#4143, #4196), end-to-end survey chain test (#4204).
+- Phase 1, sign-in step: `sign_in.py` (#4040, installed #4095), sign-in page and MFA wait on the fake console (#4003), real Chromium through the driver (#4079), survey and change sessions take `--credential` (#4143, #4196), end-to-end survey chain test (#4204) and signed change after a signed survey (#3783); the operator page's steps 5 and 8 pass `--credential` and `--sign-in-user` (tests/test_assisted_console_run_doc.sh).
 - Phase 2, deny list: the profile's `sign_in` block with its own deny and page (#4021, #4096); decoy buttons stop the session (tests/test_console_sign_in.sh).
-- Phase 3, secret test: open, PR 3761.
+- Phase 3, secret test: the password is in no file, sink line or reason after any end (#3761, tests/test_console_sign_in_secret.sh).
 - Phase 4, deletion check: the time box ends the MFA wait and deletes the file (#4161); a stop deleting the file is PR 3753; the read-only mount is #4207.
 - Phase 5 waits for the user (see Open).
 

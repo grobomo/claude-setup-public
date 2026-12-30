@@ -1,0 +1,8 @@
+{
+ "source": "rca.0074",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "chat Stop x",
+ "text": "the chat Stop x got 409 nothing running 19 times during running turns; Stop only saw a live model process",
+ "evidence": "wiki/rca 0074: the chat Stop x got 409 nothing running 19 times during running turns; Stop only saw a live model process"
+}

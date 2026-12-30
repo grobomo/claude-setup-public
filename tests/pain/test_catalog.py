@@ -57,6 +57,12 @@ OWNERS = {
     "0069": "planner",
     "0070": "tests",
     "0071": "tests",
+    "0072": "limiter",
+    "0073": "tests",
+    "0074": "ingest",
+    "0075": "ingest",
+    "0077": "ingest",
+    "0079": "limiter",
 }
 
 
