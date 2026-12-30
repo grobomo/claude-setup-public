@@ -1,9 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034,SC2120  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline test for #3775: a card with the label remote-host goes only to remote
 # workers (mirror of this-host, #1217). Fake workers: claude2 local, claude5 remote.
 # S=path overrides the router (mutation checks).
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
