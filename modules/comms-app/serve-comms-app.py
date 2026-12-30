@@ -18,7 +18,7 @@ PROC_DIR, DISK_PATH (#323; cpu/ram/disk line source; /proc and /).
 WORKER_ALARM_CMD (#504; default tools/worker-alarm show), WORKER_ALARM_ENV
 (default ~/.config/claude-setup/claude-wake.env), WORKER_ALARM_TTL (30 s).
 
-/chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
+/chat (#80 step 2): "receptionist", Claude Code with Sonnet (RECEPTION_MODEL), read-only
 (Read/Grep/Glob only, --restricted: no user settings or hooks), run in
 RECEPTION_DIR, which holds only a copy of the wiki (*.md from WIKI_MD)
 and issues.md (board snapshot). Inside its own memory-capped scope
