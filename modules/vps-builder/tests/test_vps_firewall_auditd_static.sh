@@ -1,9 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC1091,SC2016,SC2034
 . "$(dirname "$0")/../../../tests/lib/hermetic-header.sh"
 # Static checks of roles vps_firewall and vps_auditd (#1199); no ansible, no root.
 # The firewall must never be able to cut ssh off (decision 0019); the audit
 # rules must not name a folder that may not exist (augenrules stops there).
-# shellcheck disable=SC2016,SC2034
 R=$(cd "$(dirname "$0")/.." && pwd)
 F=$R/roles/vps_firewall
 A=$R/roles/vps_auditd
