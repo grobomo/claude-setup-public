@@ -2,7 +2,7 @@
 <!-- Index: Receptionist investigates before it answers (#4324) || plan, no build yet (part of #1728) -->
 Topics: comms-app
 
-Status: plan only. Decision: 0297. Build is carded phase by phase.
+Status: plan only. Decision: 0298. Build is carded phase by phase.
 
 ## Why
 User (2026-12-30): "the point of the receptionist is that you'll investigate updates for me, not guess based on incomplete information ... You should be reading case comments and alarm statuses and researching wiki ... If info is incomplete you need to investigate further, and say when you can't".

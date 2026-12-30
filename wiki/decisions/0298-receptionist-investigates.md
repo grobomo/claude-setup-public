@@ -1,5 +1,5 @@
-# 0297: The receptionist investigates before it answers (#4324)
-<!-- Index: 0297 Receptionist investigates before it answers || accepted, part of #1728 -->
+# 0298: The receptionist investigates before it answers (#4324)
+<!-- Index: 0298 Receptionist investigates before it answers || accepted, part of #1728 -->
 Topics: comms-app
 
 ## Context
