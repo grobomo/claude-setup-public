@@ -20,6 +20,7 @@
     - { role: vps_selinux, tags: [selinux] }
     - { role: vps_cis_baseline, tags: [cis] }
     - { role: vps_claude_code, tags: [claude_code] }
+    - { role: vps_ssh_key_only, tags: [ssh_key_only, access] }
 
 # Log forwarding (#68): only hosts in these inventory groups.
 # Needs vps_log_ca_cert_src / vps_log_ca_key_src (controller files).
