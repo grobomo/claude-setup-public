@@ -198,7 +198,11 @@ def gather(c, since, runner=run):
 
     def rules():  # #4321: breaks the office watchdog saw (manager-rules.log)
         out = []
-        with open(os.path.join(STATE_DIR, "manager-rules.log"), errors="replace") as f:
+        try:
+            f = open(os.path.join(STATE_DIR, "manager-rules.log"), errors="replace")
+        except FileNotFoundError:
+            return []  # a day with no breaks has no log
+        with f:
             for ln in f.readlines()[-2000:]:
                 try:
                     j = json.loads(ln)
