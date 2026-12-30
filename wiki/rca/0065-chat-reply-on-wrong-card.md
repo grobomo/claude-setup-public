@@ -21,8 +21,14 @@ The tag existed (modules/comms-app/serve-comms-app.py `route_chat` title) but no
 
 ## Fix (#4148)
 
-`secretary say #N --item ID`: when item ID is a chat tagged new, the say is refused unless the user's own words (the `User:` turns, not the receptionist's) contain #N. The refusal names `tools/board add` as the way to open the new card. Test: tests/test_secretary_new_tag_say.sh.
+`secretary say #N` refuses a reply to #N while a chat tagged new is in play, unless the user's own words (the `User:` turns, not the receptionist's) contain #N. The refusal names `tools/board add` as the way to open the new card.
+
+- With `--item ID`: only that item is checked.
+- Without `--item` (the incident's case): every item with status `given` that is a new-tagged chat is checked, so the same hand-typed say is now refused.
+- Only the default speaker is checked. A say with `--as` (the router's sweep, `Ln service`) is not, so the sweep's own PR comments are never refused while a chat item is given.
+
+Test: tests/test_secretary_new_tag_say.sh (A1-A7 cover the automatic check; a mutation that turns it off fails A1, A2, A6).
 
 ## Still open
 
-The check runs only when `--item` is given. A say without it is unchanged; a follow-up can make `--item` required while any chat item is open (needs the manager's flow to pass it).
+No sensor yet (tests/pain/uncovered.d/0065). A say that answers a different, non-chat item while a new chat is given is refused too; it passes with `--item ID` for the item it answers.
