@@ -1938,7 +1938,32 @@ RELAY_MAX = 1500                        # chars per relayed note (#80: was 400)
 
 
 def updates(sid):
-    """Check the watched items/issues of one chat; returns all its events."""
+    """Check the watched items/issues of one chat; returns all its events.
+    #4297: a relayed note is saved raw under WATCH_LOCK, then rewritten
+    in plain words (Haiku, up to 30 s) with the lock released, so a slow
+    rewrite never stalls the other chats' polls; the raw text stays if
+    the rewrite fails or the event is gone."""
+    plain = []                          # (prefix, raw note) to rewrite
+    events = _updates_locked(sid, plain)
+    if not plain:
+        return events
+    done = {p + n: p + relay_plain(n) for p, n in plain}
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.get(sid)
+        if not e:
+            return events
+        hit = False
+        for ev in e["events"]:
+            if ev.get("text") in done and done[ev["text"]] != ev["text"]:
+                ev["text"], hit = done[ev["text"]], True
+        if hit:
+            watch_save(w)
+        return e["events"]
+
+
+def _updates_locked(sid, plain):
+    """updates() under WATCH_LOCK; notes to rewrite go to plain."""
     with WATCH_LOCK:
         w = watch_load()
         e = w.get(sid)
@@ -1958,10 +1983,13 @@ def updates(sid):
                 # #3900: only answers and major updates reach the chat; no
                 # "working on", "handled it" or "noted it" lines
                 if r[0] == "done" and note:
-                    new.append((r[4], "Claude: " + relay_plain(note[:RELAY_MAX])))
+                    plain.append(("Claude: ", note[:RELAY_MAX]))
+                    new.append((r[4], "Claude: " + note[:RELAY_MAX]))
                 elif r[0] == "deferred" and re.search(r"\bdl-[0-9a-f]{8}\b", note):
                     # #3574: a dl- key = the planner files it
-                    new.append((r[4], relay_plain("Handed to the planner, which files the card: " + note[:RELAY_MAX])))
+                    raw = "Handed to the planner, which files the card: " + note[:RELAY_MAX]
+                    plain.append(("", raw))
+                    new.append((r[4], raw))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
