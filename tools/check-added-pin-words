@@ -23,7 +23,7 @@ else
 fi
 printf '%s\n' "$diff" | python3 -I -c '
 import re, sys
-ALLOW = re.compile(r"^(wiki/(decisions/|lessons/|lessons\.md|lessons-archive\.md|plans/|rca/|reviews/|reports/|research/|queue/|todo\.md|ideas\.md|releases/)|tests/test_no_retired_assign_words\.sh|tests/test_check_added_pin_words\.sh|tools/check-added-pin-words|tests/test_migrate_assign_names\.sh|tools/migrate-assign-names|tests/pain/rca-signals\.json|tests/harness/scenarios/pain-[0-9])")
+ALLOW = re.compile(r"^(wiki/(decisions/|lessons/|lessons\.md|lessons-archive\.md|plans/|rca/|reviews/|reports/|research/|queue/|todo\.md|ideas\.md|releases/)|tests/test_no_retired_assign_words\.sh|tests/test_check_added_pin_words\.sh|tools/check-added-pin-words|tools/local-tests\.d/check-added-pin-words\.conf|tests/test_migrate_assign_names\.sh|tools/migrate-assign-names|tests/pain/rca-signals\.json|tests/harness/scenarios/pain-[0-9])")
 WORD = re.compile(r"pinned card|\bPIN_[A-Z]|\b[A-Z][A-Z0-9_]*_PIN\b|pin label", re.I if False else 0)
 WORD2 = re.compile(r"pinned card|pin label", re.I)
 OK = re.compile(r"retired-ok|sha-?\d*|hash|digest|checksum|version|commit|api/pin|app card pin|lockfile|@v\d|==", re.I)
