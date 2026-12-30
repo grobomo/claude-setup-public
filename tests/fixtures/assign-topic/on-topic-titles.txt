@@ -2,4 +2,4 @@
 4204	Test a survey that signs in with the step 3 intake file, end to end on the f
 3454	Console runner: run_survey.py runs one read-only survey session from a provide
 4267	vps_claude_code: let a dry run pass before the claude-code repo file exists
-4079	Console runner: real Chromium signs in to the fake console (driver test part B) (pin-of-11
+4079	Console runner: real Chromium signs in to the fake console (driver test part B)
