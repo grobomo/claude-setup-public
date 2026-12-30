@@ -78,5 +78,44 @@ for root, _, fs in os.walk(os.path.join(T, "log", "shots")):
 t("password in no log line or shot", PW not in everything)
 t("chain verifies", verify_chain(lines))
 c.close()
+
+# #4207: the box mounts the file read-only, so os.remove raises OSError
+# after the deadline; the time box must still end sign_in and Runner.open.
+real_remove = os.remove
+def ro_remove(p, *a, **k):
+    raise OSError(30, "Read-only file system", p)
+cp2 = os.path.join(T, "cred2")
+with open(cp2, "w") as f:
+    f.write(PW + "\n")
+c = FakeConsole(password=PW, require_login=True)
+skew[0] = 0
+log2 = AuditLog(os.path.join(T, "log2"), lambda l: None)
+cred2 = Credential(cp2, 7200, now)
+r2 = Runner(FormDriver(c.base), log2, TARGET,
+            [re.escape(c.base) + "/servers/srv-1"], ["Delete server"], cred2)
+r2.driver.open(c.base + "/signin")
+skew[0] = 7200
+os.remove = ro_remove
+try:
+    res = None
+    try:
+        sign_in(r2, SPEC, "alice", [re.escape(c.base) + "/signin"],
+                c.base + "/servers/srv-1", poll_s=0.1)
+    except Stop as e:
+        res = str(e)
+    t("read-only file: sign_in stops with time box over", res == "time box over", res)
+    t("  expire_if_due is true though remove failed", cred2.expire_if_due() is True)
+    t("  the file is still there (host deletes it)", os.path.exists(cp2))
+    r3 = Runner(FormDriver(c.base), AuditLog(os.path.join(T, "log3"), lambda l: None),
+                TARGET, [re.escape(c.base) + "/servers/srv-1"], ["Delete server"], cred2)
+    res = None
+    try:
+        r3.open(c.base + "/servers/srv-1")
+    except Stop as e:
+        res = str(e)
+    t("read-only file: a later Runner.open stops with time box over", res == "time box over", res)
+finally:
+    os.remove = real_remove
+c.close()
 sys.exit(1 if fails else 0)
 PY

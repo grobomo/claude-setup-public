@@ -91,7 +91,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   session: one runuser call for `console-runner` around one podman
   run of the pinned image, code mounted read-only, a new 0700 session
   dir as `--out`, and the host `/dev/log` socket mounted at `/dev/log`
-  in the box (#3524; no socket: exit 1 before any call). Exit 1 on a
+  in the box (#3524; no socket: exit 1 before any call). `--credential PATH` (#4207) mounts that one file read-only at `/run/console-cred` and passes `--credential /run/console-cred`; a missing, symlink, non-regular, relative, repeated or `=` form exits 2 with no podman call. The host deletes the file. Exit 1 on a
   tag image or without root. `prune [--dry-run] --profile FILE`
   (#3549) removes `session.XXXXXX` dirs whose newest file is older
   than the profile's `retention_days` (no `retention_days`: exit 2,
