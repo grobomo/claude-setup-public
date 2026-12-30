@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""post-pinned-progress: one short progress post a day on the pinned card (#4270).
+
+usage: post-pinned-progress [--dry-run] [--force] [--card N]
+  --dry-run  print the text only: no post, no state change
+  --force    post even if today's post went out
+  --card N   the pinned card (default env PINNED_CARD, else 1199)
+Counts VPS setup cards only (assign-of-N label and a title matching
+PROGRESS_TITLE_RE, default "VPS"): closed, still open, in Verify, waiting
+in Pending approval, and the next Queued one. PRs merged in the last 24 h
+whose title names one of those cards. The text goes through the claim gate
+(poster post-pinned-progress), then `secretary say`. The day goes in
+STATE_DIR/pinned-progress.last only after a good post; a failed post is
+retried by the next call. Run daily by modules/clock/user-jobs.d (RCA 0087).
+Env: STATE_DIR, REPO (board OWNER/NAME), PROGRESS_BOARD, PROGRESS_GH,
+PROGRESS_SECRETARY (command overrides, tests), PROGRESS_NOW (epoch, tests).
+"""
+import datetime, json, os, re, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "lib"))
+from atomic_write import write_atomic  # noqa: E402
+import claim_gate  # noqa: E402
+
+POSTER = "post-pinned-progress"
+
+
+def cmd_of(env, default):
+    v = os.environ.get(env)
+    return v.split() if v else [os.path.join(HERE, os.path.basename(default))]
+
+
+def run(cmd):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if p.returncode != 0:
+        raise RuntimeError((p.stderr or p.stdout).strip()[:120] or "exit %d" % p.returncode)
+    return p.stdout
+
+
+def board_repo():
+    r = os.environ.get("REPO", "")
+    if not r:
+        try:
+            for line in open(os.path.expanduser("~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", r):
+        sys.exit("set REPO=OWNER/NAME (env or board.env)")
+    return r
+
+
+def vps_cards(cards, n, title_re):
+    lab = "assign-of-%d" % n
+    return [c for c in cards if lab in (c.get("labels") or [])
+            and re.search(title_re, c.get("title") or "", re.I)]
+
+
+def build(cards, prs, n, title_re, now, repo=""):
+    mine = vps_cards(cards, n, title_re)
+    nums = {c["number"] for c in mine}
+    closed = [c for c in mine if c.get("state") == "CLOSED"]
+    opn = [c for c in mine if c.get("state") != "CLOSED"]
+    ver = [c for c in opn if c.get("status") == "Verify"]
+    appr = [c for c in opn if c.get("status") == "Pending approval"]
+    queued = sorted(c["number"] for c in opn if c.get("status") == "Queued")
+    cut = now - 86400
+    merged = 0
+    for p in prs:
+        try:
+            t = datetime.datetime.fromisoformat(p["mergedAt"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError, AttributeError):
+            continue
+        ids = {int(x) for x in re.findall(r"#(\d+)", p.get("title") or "")}
+        if t >= cut and ids & nums:
+            merged += 1
+    nxt = ("next: #%d" % queued[0]) if queued else "next: no Queued VPS card"
+    lines = ["VPS setup progress (daily)",
+             "Cards closed: %d, open: %d (Verify %d)." % (len(closed), len(opn), len(ver)),
+             "PRs merged in the last 24 h: %d." % merged,
+             nxt + ".",
+             "Steps waiting on approval: %d." % len(appr)]
+    if appr:
+        lines[-1] += " " + " ".join("#%d" % c["number"] for c in sorted(appr, key=lambda c: c["number"])[:6])
+    if repo:
+        lines.append("Evidence: %s#%d" % (repo, n))  # the gate wants a source
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    n = int(os.environ.get("PINNED_CARD", "1199"))
+    dry = force = False
+    a = list(argv)
+    while a:
+        x = a.pop(0)
+        if x == "--dry-run":
+            dry = True
+        elif x == "--force":
+            force = True
+        elif x == "--card" and a and a[0].isdigit():
+            n = int(a.pop(0))
+        else:
+            print("usage: post-pinned-progress [--dry-run] [--force] [--card N]", file=sys.stderr)
+            return 2
+    now = float(os.environ.get("PROGRESS_NOW") or time.time())
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    sd = claim_gate.state_dir()
+    last = os.path.join(sd, "pinned-progress.last")
+    if not dry and not force and os.path.isfile(last) and open(last).read().strip() == day:
+        print("already posted for " + day)
+        return 0
+    cards = json.loads(run(cmd_of("PROGRESS_BOARD", "board") + ["cards-json"]))
+    gh = cmd_of("PROGRESS_GH", "gh")
+    prs = json.loads(run(gh + ["pr", "list", "--state", "merged", "--limit", "100",
+                               "--json", "title,mergedAt"]))
+    text = build(cards, prs, n, os.environ.get("PROGRESS_TITLE_RE", "VPS"), now,
+                 "" if dry else board_repo())
+    if dry:
+        sys.stdout.write(text)
+        return 0
+    claim_gate.require(text, POSTER)
+    ref = "%s#%d" % (board_repo(), n)
+    run(cmd_of("PROGRESS_SECRETARY", "secretary") + ["say", "--no-ask", "--as", "L4 service", ref, text])
+    os.makedirs(sd, exist_ok=True)
+    write_atomic(last, day + "\n")
+    print("posted for " + day)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
