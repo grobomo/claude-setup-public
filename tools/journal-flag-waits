@@ -1,0 +1,85 @@
+#!/usr/bin/python3 -I
+"""journal-flag-waits (#4378, part of #1728, RCA 0037): turn worker FLAGs
+into manager-wait rows for the meter of #4067.
+
+Reads the router's flag log (ROUTE_FLAGS, default
+STATE_DIR/worker-flags.jsonl, the same path as tools/answer-flag). A card
+is open when its newest "flag" row comes after its newest "answer" row
+(the router's rule, tools/route-cards-to-workers). For each newly open
+card N it journals a manager_wait (task phase5-events, body
+{"item": "flag-N"}); when tools/answer-flag has answered it, a
+manager_done with the same item. The journal call is the cutover one
+(modules/cutover/cutover.py _journal). State file
+STATE_DIR/journal-flag-waits.json holds the open items the hub took: a
+second run with no change writes nothing, and a row the hub refused is
+tried again next run. Socket: HUB_SOCKET (else the default). Exit 0;
+1 if any row was refused.
+"""
+import json
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(here, "..", "modules", "cutover"))
+import cutover  # noqa: E402
+import client_env  # noqa: E402  on the path via cutover
+
+TASK = "phase5-events"
+
+
+def open_cards(path):
+    """Cards whose newest flag row is after their newest answer row."""
+    state = {}
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict) or not isinstance(r.get("card"), int):
+                    continue
+                if r.get("kind") == "flag":
+                    state[r["card"]] = True
+                elif r.get("kind") == "answer":
+                    state[r["card"]] = False
+    except OSError:
+        pass
+    return {n for n, o in state.items() if o}
+
+
+def main():
+    st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    flags = os.environ.get("ROUTE_FLAGS") or os.path.join(st, "worker-flags.jsonl")
+    sfile = os.path.join(st, "journal-flag-waits.json")
+    try:
+        with open(sfile) as f:
+            known = set(json.load(f).get("open", []))
+    except (OSError, ValueError, AttributeError):
+        known = set()
+    now = {"flag-%d" % n for n in open_cards(flags)}
+    sock = client_env.socket_path()
+    refused = 0
+    for typ, items in (("manager_wait", sorted(now - known)),
+                       ("manager_done", sorted(known - now))):
+        for item in items:
+            if cutover._journal(sock, {"task": TASK, "type": typ, "body": {"item": item}}):
+                print("%s %s" % (typ, item))
+                if typ == "manager_wait":
+                    known.add(item)
+                else:
+                    known.discard(item)
+            else:
+                refused += 1
+                print("journal-flag-waits: hub refused %s %s, retry next run" % (typ, item),
+                      file=sys.stderr)
+    os.makedirs(st, exist_ok=True)
+    tmp = sfile + ".%d.tmp" % os.getpid()
+    with open(tmp, "w") as f:
+        json.dump({"open": sorted(known)}, f)
+    os.replace(tmp, sfile)
+    return 1 if refused else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
