@@ -3583,6 +3583,49 @@ class Router:
                 return card
         return 0
 
+    def pin_fix(self, w, n, now, cards=()):
+        """#4209 (RCA 0073): worker w is pinned to n. Its own open PR on n
+        or on a pin-of-n card that is red, conflicting or sent back gets
+        one fix run (normal caps, one at a time) before any new pin-step:
+        pin-step PRs had no route row, so check() never fixed them and
+        they piled up red. Makes or reopens the route row so the normal
+        review/fix flow takes over. Returns the card or 0."""
+        if self.has_running(w):
+            return 0
+        mine = {n} | {x["number"] for x in cards if pin_card(x, n)}
+        cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
+        opens = json.loads(run(cmd, "--open") or "[]")
+        for o in sorted(opens, key=lambda o: o.get("number") or 0):
+            card = o.get("card")
+            if o.get("worker") != w or card not in mine:
+                continue
+            row = self.c.execute("SELECT worker, state FROM routes WHERE card=?",
+                                 (card,)).fetchone()
+            if row and (row[0] != w or row[1] in ("running", "review")):
+                continue  # another worker's row, or check() already walks it
+            rows = json.loads(run(cmd, w, card) or "[]")
+            p = next((x for x in rows if x.get("state") == "OPEN"
+                      and x.get("number") == o.get("number")), None)
+            if not p or not (p.get("fix") or p.get("changes")):
+                continue
+            print(f"{w}: pinned to #{n}: own PR {p['number']} (#{card}) needs a fix"
+                  " -> fix run before any pin-step (#4209)")
+            if self.dry:
+                print("  would start a fix run")
+                return card
+            if row:
+                self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
+                               (p["url"], card))
+            else:
+                self.c.execute("INSERT INTO routes(card, worker, started, pid,"
+                               " state, pr, st, miss) VALUES(?,?,?,0,'review',?,0,0)",
+                               (card, w, now, p["url"]))
+            x = next((c for c in cards if c.get("number") == card), None)
+            self.fix(card, w, p, now, x, standby=True)
+            if self.has_running(w):
+                return card
+        return 0
+
     def update_stale(self, card, worker, p, n):
         """#1486: red CI (no manager ask) on a branch behind a green
         main: merge main into it (ROUTE_UPDATE_CMD, default
@@ -5930,6 +5973,10 @@ class Router:
                     v["why"] = f"standby-fix #{c_}"
                     continue
             if not any(self.may(w, x, p0) for x in pool):
+                if pin is not None and self.pin_fix(w, pin, now, cards):  # #4209
+                    v["state"] = "busy"
+                    v["why"] = f"pin-fix #{pin}"
+                    continue
                 if pin is not None and self.pin_step(w, pin, now, cards):  # #3580
                     v["why"] = f"pin-step #{pin}"
                     continue
