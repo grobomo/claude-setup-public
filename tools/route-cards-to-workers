@@ -1216,6 +1216,14 @@ def p0_card(x, p0):
     return x["number"] == p0["card"] or f"p0-of-{p0['card']}" in x.get("labels", [])
 
 
+def pr_of_card(title, n):
+    """#4302: True when a PR title leads with #n or says (part of #n).
+    None (no such open PR) is False."""
+    if not isinstance(title, str):
+        return False
+    return bool(re.match(rf"\s*#{n}(?!\d)", title)) or f"(part of #{n})" in title
+
+
 def pr_meta(p):
     """#3769: (card number or None, red?) of one `gh pr list` entry. The card
     comes from the WORKER/CARD-* branch (or a fake's "card"); red = a failed check
@@ -4682,6 +4690,13 @@ class Router:
             # #4228: the PR this item replaces is no overlap for it
             rep = it.get("replaces_pr")
             rep = rep if isinstance(rep, int) and not isinstance(rep, bool) and rep > 0 else None
+            # #4302 (dl-eafc5f48): items are model output; honour only an open
+            # PR of card n, so a wrong number never closes another card's PR
+            if rep and not pr_of_card(getattr(self, "_pr_titles", {}).get(rep)
+                                      if rep in busy else None, n):
+                print(f"split #{n}: WARNING: replaces_pr {rep} is no open PR of #{n};"
+                      " ignored (overlap kept, never closed)")
+                rep = None
             mine = {pr: fs for pr, fs in busy.items() if pr != rep}
             hit = sorted({f"{p} (PR {pr})" for pr, fs in mine.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
@@ -4731,9 +4746,13 @@ class Router:
         self.split_left_out(n, worker, items, plan_txt)  # #3569
         if replaced and not self.dry and not overlaps and not refused \
                 and not cut:  # #4228: every item filed
+            repo = public_repo()
             for pr in sorted(replaced):
+                if not repo:  # #4302: gh without -R would act on the cwd's repo
+                    print(f"split #{n}: no PUBLIC_REPO in board.env; PR {pr} not closed")
+                    continue
                 try:
-                    run(env("ROUTE_PRCLOSE_CMD", "gh pr close"), pr, "-R", public_repo() or "",
+                    run(env("ROUTE_PRCLOSE_CMD", "gh pr close"), pr, "-R", repo,
                         "--comment", f"Replaced by the split cards of #{n} ({' '.join(made)}).")
                     print(f"split #{n}: closed replaced PR {pr}")
                 except RuntimeError as e:
@@ -5606,11 +5625,12 @@ class Router:
                         return None
                     out = run("gh pr list", "-R", repo, "--state", "open",
                               "--limit", "200", "--json",
-                              "number,files,headRefName,statusCheckRollup")
+                              "number,title,files,headRefName,statusCheckRollup")
                 prl = json.loads(out or "[]")
                 self._pr_files = {p["number"]: [f["path"] for f in p.get("files") or []]
                                   for p in prl}
                 self._pr_meta = {p["number"]: pr_meta(p) for p in prl}  # #3769
+                self._pr_titles = {p["number"]: str(p.get("title") or "") for p in prl}
             except (RuntimeError, ValueError, KeyError, TypeError,
                     OSError, subprocess.SubprocessError) as e:
                 print(f"open PR files: lookup failed ({e})")
