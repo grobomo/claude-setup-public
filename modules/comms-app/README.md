@@ -313,6 +313,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `comment_queue.py`: a comment typed while GitHub is down is kept on disk and posted once, in order, when it is back (#1656, decision 0259). Test: `tests/test_comment_queue.py`.
 - `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960).
 - `scores_view.py`: the scores page (four cards from report.json).
+- `split_tree.py`: the sub-cards of a card as an indented list, for the "Split into" block in card details (#2080).
 - `ask_rules.py`: rules for answer buttons; also `QUOTE_RULE`, the receptionist rule for a quoted question (`> [AUTHOR, TIME] text`); RECEPTION_PROMPT holds a copy and `tests/test_reply_quote_author.py` fails if they differ (#3757).
 - `chat_threads.py`: comment threads.
 - `client_errors.py`: phone error reports.
