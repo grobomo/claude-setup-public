@@ -1,0 +1,8 @@
+{
+ "source": "rca.0095",
+ "kind": "ci_failing",
+ "severity": 1,
+ "subject": "test_run_secretary M3",
+ "text": "M3 failed under load: fixed sleep before TERM",
+ "evidence": "wiki/rca 0095: M3 failed under load: fixed sleep before TERM"
+}
