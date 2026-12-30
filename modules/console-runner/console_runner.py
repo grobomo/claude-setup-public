@@ -114,9 +114,11 @@ class Credential:
         self.deadline = now() + ttl
 
     def remove(self):
+        """Delete the file. A read-only mount (#4207) or a missing file
+        is no error: the host deletes the file then."""
         try:
             os.remove(self.path)
-        except FileNotFoundError:
+        except OSError:
             pass
 
     def expire_if_due(self):
