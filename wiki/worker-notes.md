@@ -51,3 +51,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-22 #2019: a merged full PR on a Queued card -> Verify
 - Wrong: the start path saw a merged PR (card 1900, PR 1681 merged by hand-merge-pr) and unlabelled the card to the manager, so nothing moved it to Verify.
 - Rule: a merged full PR means done (a partial title, #1817, means more work): run `route-act verify-merged N PR` (board verify with the PR's How to test). Unlabel only if that fails.
+
+## 2026-12-29 #4199: new tests need the hermetic header
+- Wrong: PRs 3736, 3759, 3760, 3762 added tests/*.sh without the hermetic header (#4089) and went red in CI (RCA 0071).
+- Rule: the first line after the shebang of every new tests/*.sh is `. "$(dirname "$0")/lib/hermetic-header.sh"` (tests/lib/hermetic-header.sh). Do not copy an allow-listed old test's top. Pre-push now refuses a pushed test without it.
