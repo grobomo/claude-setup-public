@@ -20,19 +20,24 @@ sleep 3; echo ok >> "$SYNCED"
 B
 for f in secretary gh; do printf '#!/bin/sh\nexit 0\n' > "$T/$f"; done
 # Fake systemd-run: log args, run the part after -- outside the
-# "unit" (drop the marker), detached.
+# "unit" (drop the marker), detached. No &: a & subshell keeps the
+# marker until env execs, so the kill loop could hit it (CI race).
+# setsid -f forks after env dropped it, like a real new unit.
 cat > "$T/systemd-run" <<'S'
 #!/bin/bash
 echo "$*" >> "$SR_LOG"
 [ "${SR_FAIL:-}" = 1 ] && exit 1
 while [ "$1" != -- ]; do shift; done; shift
-env -u UNIT_MARK setsid "$@" </dev/null >/dev/null 2>&1 &
+env -u UNIT_MARK setsid -f "$@" </dev/null >/dev/null 2>&1
 S
 chmod +x "$T"/board "$T"/secretary "$T"/gh "$T"/systemd-run
 export BOARD=$T/board SECRETARY=$T/secretary GH=$T/gh
 export BOARD_CONFIG=$T/board.env STATE_DIR=$T/state
 export SYSTEMD_RUN=$T/systemd-run SR_LOG=$T/sr.log
 mkdir -p "$T/state/status"
+# The CI runner is itself a systemd unit: drop its INVOCATION_ID so
+# only the cases that set it run "in a unit".
+unset INVOCATION_ID
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 
@@ -62,7 +67,7 @@ unit_run t2 6 INVOCATION_ID=x ROUTE_NO_SYSTEMD_RUN=1 SYNCED="$T/s2"
 check "4 old way (setsid &) dies with the unit (the bug)" '! synced "$T/s2"'
 
 : > "$SR_LOG"
-env SYNCED="$T/s3" bash "$RA" now 7 w1 >/dev/null 2>&1
+env -u INVOCATION_ID SYNCED="$T/s3" bash "$RA" now 7 w1 >/dev/null 2>&1
 check "5 not in a unit: no systemd-run, sync still runs" 'synced "$T/s3" && [ ! -s "$SR_LOG" ]'
 
 env SYNCED="$T/s4" INVOCATION_ID=x SR_FAIL=1 bash "$RA" now 8 w1 >/dev/null 2>&1
