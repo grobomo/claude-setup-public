@@ -1,5 +1,5 @@
 - name: Read the SELinux mode
-  ansible.builtin.command: getenforce
+  ansible.builtin.command: "{{ vps_selinux_getenforce_cmd }}"
   register: vps_selinux_now
   changed_when: false
   check_mode: false
@@ -8,8 +8,14 @@
   ansible.builtin.script: "{{ playbook_dir }}/../hardening/selinux/set-selinux-mode.sh permissive"
   when: vps_selinux_now.stdout == "Disabled"
   register: vps_selinux_set
+  notify: Print the SELinux manual reboot notice
 
+# A local connection would reboot the control node (the customer's own VPS):
+# the handler asks for a reboot by hand instead (#4299).
 - name: Reboot to relabel (it reboots once more by itself)
   ansible.builtin.reboot:
     reboot_timeout: 1800
-  when: vps_selinux_reboot and vps_selinux_set is changed
+  when:
+    - vps_selinux_reboot
+    - vps_selinux_set is changed
+    - (ansible_connection | default('ssh')) != 'local'
