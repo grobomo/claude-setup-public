@@ -41,7 +41,7 @@ Data flow: log forwarding (off by default, only if you ask)
 Every command below is in its own grey box. Text in grey like `this` means: type exactly these letters, without the grey background. Rules:
 - Copy one box at a time, never two at once. Do the boxes in order, top to bottom.
 - After Enter, wait until the prompt comes back before the next box.
-- Always paste. The only things you type are: step 5; the LOGIN edit in step 7b (you paste the box, then change one word: your new login name) and the new password you pick there; the OWNER edit in step 10 (you paste the box, then change one word); the `/exit`, `cd`, `claude -c` and `done` of the customer box routine in step 10; and short answers such as `y`, `yes`, `n`, `q`, a passphrase, a password or a number. Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
+- Always paste. The only things you type are: step 5; the LOGIN edit in step 7b (you paste the box, then change one word: your new login name) and the new password you pick there; the OWNER edit in step 10 (you paste the box, then change one word); the `/exit`, `cd`, `claude -c` and `done` of the customer box routine in step 10; the `/exit` in step 11; and short answers such as `y`, `yes`, `n`, `q`, a passphrase, a password or a number. Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
 1. In this page, long-press the text in the grey box, then tap Select all (or drag the handles to cover the whole box), then tap Copy.
 2. Switch to the terminal app.
 3. iPhone (iSH): tap the Paste button in the bar above the keyboard (the clipboard icon). Android (Termux): long-press the black screen, then tap Paste.
@@ -274,6 +274,23 @@ You should see: the first time, Claude asks how to sign in: choose the option th
 The customer box routine: when Claude shows a box marked [customer box], it stops and waits. Do these in order: (1) type `/exit` to leave Claude; (2) paste the box at the VPS prompt, and when `sudo` asks, type the password you chose in step 7b; (3) type `cd` and tap Enter; (4) start Claude again with `claude -c` (it picks up where you left off) and say `done`. The step 7b password goes only to the VPS prompt, never into Claude.
 If you see the after count higher than the before count, or not lower while the before count is more than 0 instead: stop, change nothing, and ask for help (below). The server keeps working while you wait.
 Undo: ask for help (below); we roll back with you, or restore your backup.
+
+### Step 11: keep one Claude Code
+Step 8 put a first copy of Claude Code in your home; step 10 put the signed package copy on the VPS. Keep the package. First type `/exit` and tap Enter to leave Claude, then paste these boxes one at a time, each followed by Enter. The first two print nothing: that is normal.
+```
+rm -rf ~/.local/bin/claude
+```
+```
+rm -rf ~/.local/share/claude
+```
+<!-- ci-skip: result depends on the VPS -->
+```
+command -v claude
+```
+Does: removes the step 8 copy and its files, then asks which copy a new login starts.
+You should see: the line `/usr/bin/claude` (the signed package).
+If you see nothing or a path under `/home/` instead: step 10 did not finish. Do step 8 again, then ask for help (below).
+Undo: do step 8 again.
 
 ## Get help
 Write a comment on your setup issue page (the same link we sent you; it is a GitHub page: tap the box at the bottom, type, tap Comment) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
