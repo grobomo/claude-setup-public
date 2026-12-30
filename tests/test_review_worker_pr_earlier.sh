@@ -22,7 +22,7 @@ export REVIEW_DIR=$T/out ROUTE_OWNER=owner
 export REFUSALS_LOG=$T/refusals.jsonl ROUTE_OUT=$T/routes
 export CLAUDE_BIN=$T/bin/claude GRADE_CMD=$T/bin/grade
 export EVIDENCE_CMD=/bin/true
-unset REPO AUTO_APPROVE
+unset REPO AUTO_APPROVE; export PROTECTED_REVIEW=0
 H=0123456789abcdef0123456789abcdef01234567
 H2=fedcba9876543210fedcba9876543210fedcba98
 

@@ -17,7 +17,7 @@ export BOARD_CONFIG=$T/board.env
 export REVIEW_DIR=$T/out ROUTE_OWNER=owner
 export REFUSALS_LOG=$T/refusals.jsonl ROUTE_OUT=$T/routes
 export CLAUDE_BIN=$T/bin/claude GRADE_CMD=$T/bin/grade
-unset REPO
+unset REPO; export PROTECTED_REVIEW=0
 H=0123456789abcdef0123456789abcdef01234567
 
 cat >"$T/bin/gh" <<EOF

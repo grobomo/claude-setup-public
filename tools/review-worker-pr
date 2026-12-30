@@ -18,7 +18,15 @@
    home-path shapes. Any failure = nothing kept. #2795: first a fix
    over MAX_FIX chars is cut to end in '...', a blank one dropped,
    '@' made '(at)'; the review file says how many were cut.
-5. Shadow mode: the review is written to REVIEW_DIR, never to GitHub.
+5. #4369: a guarded PR is reviewed too (PROTECTED_REVIEW=0: the old
+   wait). Deterministic first: wiki/queue/*.steps gsu-file hash must
+   equal the sha256 of the plain (non-symlink) file at head, no IP or
+   secret shape; then tools/run-local-tests at head in a temp worktree
+   (log kept as pr-N-HEAD12.tests.log). Any finding = verdict changes
+   (no LLM call, .ok files removed; the router posts the send-back).
+   No finding: the model reviews; approve goes through tools/approve-pr.
+   Not yet (split): flake rerun, the 30 min no-verdict pain signal.
+   The review is written to REVIEW_DIR; the router posts "changes".
 
 Output: "verdict: V" then "file: PATH" (V: changes,
 no-blocking-findings, needs-main-review).
@@ -43,10 +51,12 @@ Env: REPO (PR repo; default PUBLIC_REPO= in board.env), REVIEW_DIR
 import hashlib
 import importlib.machinery
 import importlib.util
+import glob
 import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -166,6 +176,120 @@ def guard_files(files):
         return list(files)
     hit = [x.split(": ", 1)[-1] for x in r.stdout.splitlines() if x.startswith("protected: ")]
     return hit + [f for f in files if MERGE_PATH.search(f) and f not in hit]
+
+
+IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+DOC_IP = re.compile(r"^(127\.|0\.0\.0\.0$|203\.0\.113\.|192\.0\.2\.|198\.51\.100\.)")
+GSU_LINE = re.compile(r"^\s*(?:\$\s+)?gsu-file\s+(\S+)\s+(\S+)\s+([0-9a-f]{64})\s*$")
+
+
+def git(*a):
+    """git in the review tree (REVIEW_GIT_DIR in tests). (rc, stdout bytes)."""
+    r = subprocess.run(["git", "-C", os.environ.get("REVIEW_GIT_DIR") or ROOT, *a],
+                       capture_output=True)
+    return r.returncode, r.stdout
+
+
+def blob_at(head, path):
+    """(mode, bytes) of PATH at HEAD, or None. Mode 120000 = symlink:
+    never followed (#4369)."""
+    rc, out = git("ls-tree", head, "--", path)
+    if rc or not out.strip():
+        return None
+    mode = out.split(None, 1)[0].decode()
+    rc, data = git("cat-file", "blob", f"{head}:{path}")
+    return (mode, data) if rc == 0 else None
+
+
+def root_findings(n, head, files):
+    """#4369: deterministic checks on root-installed files. A
+    wiki/queue/*.steps file at head: each gsu-file SRC must be a plain
+    file whose sha256 equals the pinned hash. A steps file or a source
+    with an IP (not loopback or documentation) or a secret shape is
+    refused. Returns fix lines."""
+    steps = [f for f in files if re.fullmatch(r"wiki/queue/[^/]+\.steps", f)]
+    if not steps:
+        return []
+    if git("cat-file", "-e", head + "^{commit}")[0]:
+        git("fetch", "-q", "origin", f"pull/{n}/head")
+    out = []
+
+    def scan(path, data):
+        t = data.decode("utf-8", "replace")
+        if any(not DOC_IP.match(i) for i in IPV4.findall(t)):
+            out.append(f"{path}: contains an IP address; use a documentation IP")
+        if SECRET.search(t):
+            out.append(f"{path}: has a secret or home-path shape")
+
+    for sp in steps:
+        b = blob_at(head, sp)
+        if not b:
+            continue
+        scan(sp, b[1])
+        for ln in b[1].decode("utf-8", "replace").splitlines():
+            m = GSU_LINE.match(ln)
+            if not m:
+                continue
+            src, want = m.group(1), m.group(3)
+            s = blob_at(head, src)
+            if s is None:
+                out.append(f"{sp}: gsu-file source {src} is not in the PR head")
+            elif s[0] == "120000":
+                out.append(f"{sp}: gsu-file source {src} is a symlink; pin a plain file")
+            elif hashlib.sha256(s[1]).hexdigest() != want:
+                out.append(f"{sp}: sha256 of {src} at head is not the pinned hash; re-pin")
+            else:
+                scan(src, s[1])
+    return out[:MAX_FIXES]
+
+
+def local_tests(n, head, out_dir):
+    """#4369: tools/run-local-tests at PR head in a temp worktree.
+    Returns a fix line or None; the log is kept next to the review."""
+    cmd = os.environ.get("LOCAL_TESTS_CMD") or "tools/run-local-tests"
+    wt = tempfile.mkdtemp(prefix="review-wt-")
+    log = os.path.join(out_dir, f"pr-{n}-{head[:12]}.tests.log")
+    try:
+        if git("worktree", "add", "-q", "--detach", wt + "/t", head)[0]:
+            git("fetch", "-q", "origin", f"pull/{n}/head")
+            if git("worktree", "add", "-q", "--detach", wt + "/t", head)[0]:
+                return "could not check out the PR head for the local tests"
+        try:
+            r = subprocess.run([cmd], cwd=wt + "/t", capture_output=True, text=True,
+                               timeout=int(os.environ.get("LOCAL_TESTS_TIMEOUT", "1500")))
+            rc, txt = r.returncode, r.stdout + r.stderr
+        except subprocess.TimeoutExpired:
+            rc, txt = 124, "timeout"
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(txt)
+        if rc:
+            tail = " | ".join(txt.strip().splitlines()[-3:])
+            return clean(f"run-local-tests fails at the PR head (rc {rc}): {tail}")[:MAX_FIX]
+        return None
+    finally:
+        git("worktree", "remove", "--force", wt + "/t")
+        shutil.rmtree(wt, ignore_errors=True)
+
+
+def drop_ok(n, out_dir):
+    """A send-back voids every earlier approval of the PR."""
+    for f in glob.glob(os.path.join(out_dir, f"pr-{n}-*.ok")):
+        os.remove(f)
+
+
+def approve(n, head, out_dir, guarded):
+    """Approve verdict. A guarded PR goes through tools/approve-pr
+    (it also posts the review a protected merge needs); the rest write
+    the .ok directly."""
+    if not guarded:
+        return write_ok(n, head, out_dir)
+    cmd = os.environ.get("APPROVE_CMD") or os.path.join(HERE, "approve-pr")
+    log = os.path.join(out_dir, f"pr-{n}-{head[:12]}.tests.log")
+    r = subprocess.run([cmd, n, "--head", head[:12],
+                        f"Auto reviewer: no blocking findings; kept run-local-tests log {os.path.basename(log)}"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        die(f"approve-pr refused (rc {r.returncode}): {r.stderr.strip()[:200]}", 3)
 
 
 def write_ok(n, head, out_dir):
@@ -453,7 +577,10 @@ def main(a):
     path = os.path.join(out_dir, f"pr-{n}-{head[:12]}-{body_tag(pr.get('body'))}.md")  # #635
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")  # a new try starts clean
-    if guard:
+    # #4369 (decision: auto reviewer replaces the manager's review):
+    # a guarded PR is reviewed too. PROTECTED_REVIEW=0 = the old wait.
+    auto_guard = bool(guard) and os.environ.get("PROTECTED_REVIEW", "1") != "0"
+    if guard and not auto_guard:
         verdict = "needs-main-review"
         body = render(n, head, verdict, grade_lines,
                       ["This PR changes how PRs are judged (" + clean(", ".join(guard[:5]))
@@ -493,8 +620,15 @@ def main(a):
                 f"Diff:\n{diff}").replace(tag, "")
         system = SYSTEM.format(tag=tag, rubric=open(RUBRIC, encoding="utf-8").read())
         prompt = f"{tag} begin\n{data}\n{tag} end\n"
-        out = ask_claude(system, prompt)
-        why = check(out, repo)
+        det = []
+        if auto_guard:
+            det = root_findings(n, head, files)
+            if not det:
+                t = local_tests(n, head, out_dir)
+                det = [t] if t else []
+        out = {"verdict": "changes", "fixes": det, "cut": 0, "resolved": [], "open": []} if det \
+            else ask_claude(system, prompt)
+        why = None if det else check(out, repo)
         if why == TOO_LONG:
             # #569: one more ask with the cap stated, before giving up.
             out = ask_claude(system + f"\nEvery fix must be one non-empty line of at most {MAX_FIX} characters.\n",
@@ -511,9 +645,11 @@ def main(a):
     os.replace(path + ".tmp", path)
     # a guarded PR has verdict needs-main-review, so it never gets here
     # a merged PR has nothing left to merge: no .ok
+    if verdict == "changes" and auto_guard:
+        drop_ok(n, out_dir)  # the router posts the send-back (3b-1)
     if (verdict == "no-blocking-findings" and pr.get("state") == "OPEN"
             and os.environ.get("AUTO_APPROVE", "1") != "0"):
-        write_ok(n, head, out_dir)
+        approve(n, head, out_dir, auto_guard)
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")
     print(f"verdict: {verdict}\nfile: {path}")
