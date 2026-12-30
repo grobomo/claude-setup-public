@@ -8,6 +8,7 @@ Run: python3 -I tests/test_write_qa_notes_deploy_line.py
 import importlib.machinery
 import importlib.util
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -28,6 +29,7 @@ def load(state):
 class DeployLine(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix="wqn-dl-")
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.m = load(self.d)
         self.m.DEPLOY_LOG = os.path.join(self.d, "deploy-main.log")
         merged = time.time() - 3600
