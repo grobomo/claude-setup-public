@@ -14,6 +14,15 @@ A worker pinned to #1199 had four open pin-step PRs (#3729, #3747, #3753, #3761)
 ## Fix (#4209)
 `pin_fix()` in tools/route-cards-to-workers runs before `pin_step()`: the pinned worker's own open PR on its pin card or a pin-of-N card that is red, conflicting or sent back gets a route row (state review) and one fix run through the normal `fix()` (same caps, one run per worker). The tick output logs "fix run before any pin-step (#4209)". Test: tests/test_route_pinned_red_pr_fix.sh.
 
+## Fix did not start (follow-up, #4288)
+Seen 2026-12-29: "fix start failed: ... rc=2 route-start: #1199 has a manager label"; fix_starts for PR 3729 at 22:49, 22:59, 23:12.
+1. pin_fix calls fix(), which calls launch(): the normal --fix start.
+2. route-start calls worker_card.held_back(), which refuses manager and blocked cards.
+3. The --assign-step branch skips that check, so steps start on the held card but fix runs did not.
+4. tests/test_route_pinned_red_pr_fix.sh fakes route-start (ROUTE_START_CMD), so the refusal never ran in a test.
+5. fix() counts the round before the start, so each refused start burned a round.
+Fix: held_back(names, assigned=True) lets a fix or wake run through for the assigned worker (worker_card.assigned_to); a plain start still refuses. A start refused with rc=2 gives the round back (not_counted, no fix_starts row) and prints "fix start refused: REASON (round kept)". Test: tests/test_route_fix_assigned_held_card.sh runs the real route-start. The manager and blocked labels stay on the card.
+
 ## Open
 - The pin-step prompt (PIN_STEP_RULES in tools/route-start) should also say "fix your own red PR first"; left to a later card because open PR #4205 edits that file.
 - A check that counts open red worker PRs with no fix row would catch the next producer of this kind.

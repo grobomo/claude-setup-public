@@ -65,10 +65,30 @@ def manager_cards_moved():
     return os.path.isfile(os.path.join(state_dir(), MOVED_MARK))
 
 
-def held_back(names):
+def assigned_to(worker, n, names, state=None):
+    """#4288: True if `worker` is assigned (STATE_DIR/ASSIGN/WORKER, or the
+    retired PIN dir) to card n, or n carries assign-of-{that card}."""
+    for sub in ("ASSIGN", "PIN"):  # retired-ok: PIN until migrated
+        try:
+            with open(os.path.join(state or state_dir(), sub, worker)) as f:
+                a = f.read().strip().lstrip("#")
+        except OSError:
+            continue
+        if a.isdigit() and (str(n) == a or f"assign-of-{a}" in names
+                            or f"pin-of-{a}" in names):  # retired-ok
+            return True
+    return False
+
+
+def held_back(names, assigned=False):
     """#870: why a card is not for workers ("" = it is). THE one rule:
     the router (offer) and route-start (start) both call it, so they
-    cannot drift. names: label names. No worker-ok needed (#830)."""
+    cannot drift. names: label names. No worker-ok needed (#830).
+    #4288 assigned=True: a fix or rebase run on the assigned worker's own
+    PR is let through (the assign-step start already was); a plain card
+    start never passes it."""
+    if assigned:
+        return ""
     if MANAGER in names and not manager_cards_moved():
         return MANAGER
     if BLOCKED in names:
