@@ -56,4 +56,4 @@
   ansible.builtin.systemd_service:
     name: claude-ssh-rootoff-rollback.timer
     state: stopped
-  when: rootoff_change
+  when: rootoff_change and not ansible_check_mode
