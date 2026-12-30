@@ -136,6 +136,6 @@
   "0092": {"kind": "past_due", "fixes_cause": "y"},
   "0093": {"kind": "guard_refused", "fixes_cause": "y"},
   "0094": {"kind": "guard_refused", "fixes_cause": "y"},
-  "0095": {"kind": "bad_post", "fixes_cause": "y"}
+  "0096": {"kind": "bad_post", "fixes_cause": "y"}
  }
 }
