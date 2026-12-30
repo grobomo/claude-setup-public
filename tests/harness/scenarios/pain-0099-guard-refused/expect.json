@@ -1,0 +1,5 @@
+{
+ "kind": "guard_refused",
+ "owner": "merger",
+ "runbook": "diagnose-only"
+}

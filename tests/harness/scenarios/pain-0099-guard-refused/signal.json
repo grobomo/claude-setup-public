@@ -1,0 +1,8 @@
+{
+ "source": "rca.0099",
+ "kind": "guard_refused",
+ "severity": 1,
+ "subject": "merge sweep send-back gate",
+ "text": "a merge gate read only posted comments, not the queued send-back",
+ "evidence": "wiki/rca 0099: a merge gate read only posted comments, not the queued send-back"
+}
