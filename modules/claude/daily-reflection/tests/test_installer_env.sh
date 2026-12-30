@@ -28,4 +28,8 @@ grep -qx 'REFLECTION_ISSUE=o/r#42' "$E" && grep -qx 'REFLECTION_REPO=o/r' "$E" \
   && [ "$(wc -l < "$E")" -eq 3 ] && ok "keys updated in place" || bad "keys not updated"
 [ "$(stat -c %a "$E")" = 600 ] && ok "mode 600 after re-run" || bad "mode after re-run"
 [ "$(find "$T/home/.config/claude-setup" -mindepth 1 -maxdepth 1 ! -name weekly-report.d | wc -l)" -eq 1 ] && ok "no temp left" || bad "temp left"
+U=$T/home/.config/systemd/user
+grep -q '04:00:00 America/Chicago' "$U/friction-record.timer" \
+  && grep -q "^ExecStart=.*/modules/claude/daily-reflection/friction_trend.py" "$U/friction-record.service" \
+  && ok "friction-record timer and unit (#2230)" || bad "friction-record unit missing"
 exit $F

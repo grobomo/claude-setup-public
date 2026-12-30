@@ -27,12 +27,18 @@
 #   9. board Agent option USER (board ensure-agent, #665; runs as me,
 #      not USER; a failure only warns, route-act retries it; gh
 #      via tools/gh-shim, then dirname GH_BIN, on PATH, #890)
+#  10. daily friction record (#2230): user timer friction-record
+#      (modules/claude/daily-reflection/install-friction-record.sh,
+#      04:00 America/Chicago) and ACLs so claude can read the
+#      worker's friction history (numbers only; check and text use it)
 # Not here: GitHub token and Claude login (the user does those).
 # Env (tests): RUN (prefix that runs a command as USER; default
 # tools/as-worker USER setup), GH_BIN, REPO_URL (default from
 # PUBLIC_REPO= in board.env), ME (claude), PREP,
 # SKIP_RULES=1 (skip step 6), BOARD_ENV (my board.env, the
-# source of REPO= and PUBLIC_REPO=), HIDE=path of the step 7 installer.
+# source of REPO= and PUBLIC_REPO=), HIDE=path of the step 7 installer,
+# FRIC=path of the step 10 installer, SYSTEMCTL (default systemctl; the
+# test sets true so no real timer is touched).
 # Exit: 0 all verify lines OK, 1 a check failed, 2 usage.
 set -u
 check_only=0
@@ -77,8 +83,10 @@ if [ $list_src = 1 ]; then
   echo tools/sync-worker-rules
   echo modules/claude/claude-user/prepare-claude-first-run.sh
   echo modules/claude/hide-pr-attribution/install-hide-pr-attribution.sh
+  echo modules/claude/daily-reflection/install-friction-record.sh
   exit 0
 fi
+FRIC=${FRIC:-$R/modules/claude/daily-reflection/install-friction-record.sh}
 HIDE=${HIDE:-$R/modules/claude/hide-pr-attribution/install-hide-pr-attribution.sh}
 as() { "${RUN[@]}" "$@"; }
 HOOK='python3 -I "$HOME/.local/bin/record-claude-status.py"'
@@ -147,6 +155,18 @@ if [ $check_only = 0 ]; then
   PATH="$R/tools/gh-shim:$(dirname "$GH_BIN"):$PATH" \
     "${BOARD:-$R/tools/board}" ensure-agent "$U" ||
     echo "step 9 failed: run tools/board ensure-agent $U" >&2
+  # step 10 (#2230): the worker's own daily friction timer. The unit runs
+  # the worker's clone; XDG_RUNTIME_DIR lets systemctl --user reach the
+  # lingering user manager (as-worker has no login session).
+  as env SYSTEMCTL="${SYSTEMCTL:-systemctl}" sh -c '
+    export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+    exec sh -s -- "$HOME/claude-setup-public"' <"$FRIC" >/dev/null ||
+    echo "step 10 failed: friction-record timer" >&2
+  as sh -c 'F=$HOME/.local/state/claude-setup/friction; mkdir -p "$F" &&
+    chmod 750 "$F" &&
+    setfacl -m "u:$1:r-x" "$F" &&
+    setfacl -d -m "u::rwx,u:$1:r--,g::---,m::r--,o::---" "$F"' _ "$ME" ||
+    echo "step 10 failed: friction history ACL" >&2
 fi
 
 # verify: one line per check
@@ -164,6 +184,8 @@ ok "P0 notice hook" 'grep -qF "worker-p0-notice.py" <<<"$js"'
 ok "verify hook" 'grep -qF "block-user-systemd-verify.py" <<<"$js"'
 ok "PR attribution hidden" 'as python3 -I -c "import json,os,sys;sys.exit(json.load(open(os.path.expanduser(\"~/.claude/settings.json\"))).get(\"attribution\",{}).get(\"pr\")!=\"\")" 2>/dev/null'
 ok "status dir ACL" 'as sh -c "getfacl -p \$HOME/.local/state/claude-setup/status 2>/dev/null" | grep -q "^default:user:$ME:r--"'
+ok "friction timer (#2230)" 'as sh -c "grep -q friction_trend.py \$HOME/.config/systemd/user/friction-record.service && grep -q 04:00 \$HOME/.config/systemd/user/friction-record.timer" 2>/dev/null'
+ok "friction dir ACL" 'as sh -c "getfacl -p \$HOME/.local/state/claude-setup/friction 2>/dev/null" | grep -q "^default:user:$ME:r--"'
 ok "repo clone" 'as sh -c "git -C \$HOME/claude-setup-public remote get-url origin" 2>/dev/null | grep -qF "$REPO_URL"'
 ok "board repo" '[ "$(as sh -c "cat \$HOME/.config/claude-setup/board.env" 2>/dev/null)" = "$WANT_ENV" ]'
 ok "git name" '[ "$(as git config --global user.name 2>/dev/null)" = "$U" ]'

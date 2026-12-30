@@ -14,7 +14,7 @@ Folders: STATE/weekly/DATE, STATE/monthly/YYYY-MM, STATE/yearly/YYYY (STATE
 is the daily reflection state folder). Prints the folder on the last line
 when it ran; a skip says why on stderr and prints nothing. Exit 0 ok or
 skipped, 2 error. Env FRICTION_HISTORIES: history files (space separated)
-for the trend; default the local one.
+for the trend; default the local file and the other local users' files.
 Plan: wiki/plans/daily-reflection.md (weekly, monthly, yearly)
 """
 import datetime, importlib.util, os, shutil, sys
@@ -117,7 +117,7 @@ def gather(level, state, out, today):
     facts = ["%s reflection %s" % (level.capitalize(), os.path.basename(out)),
              "", "Findings read: %d file(s) in %s/" % (len(srcs), sub)]
     if level == "weekly":
-        hist = (os.environ.get("FRICTION_HISTORIES") or FT.HISTORY).split()
+        hist = os.environ.get("FRICTION_HISTORIES", "").split() or FT.default_paths()
         trend = FT.text(hist, today)
         RDR.write(out, "friction-trend.txt", trend + "\n")
         facts += ["", "Friction trend (blocks, last 7 days vs the 7 before):",

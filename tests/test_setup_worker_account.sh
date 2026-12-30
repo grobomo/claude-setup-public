@@ -20,7 +20,7 @@ EOF
 printf 'REPO=own/board\nPUBLIC_REPO=own/pub\nTOKEN=secret\n' >"$T/my-board.env"
 export BOARD_ENV=$T/my-board.env
 export RUN="env HOME=$T/home" GH_BIN=$T/src/gh REPO_URL=$T/repo.git \
-  ME=$(id -un) PREP=$T/prep.sh SKIP_RULES=1
+  ME=$(id -un) PREP=$T/prep.sh SKIP_RULES=1 SYSTEMCTL=true
 S=$R/tools/setup-worker-account
 
 t "usage: no user -> 2" '"$S" >/dev/null 2>&1; [ $? = 2 ]'
@@ -38,6 +38,8 @@ t "notice hook added once" '[ "$(grep -c worker-p0-notice "$T/home/.claude/setti
 t "notice hook installed" '[ -x "$T/home/.local/bin/worker-p0-notice.py" ]'
 t "bypass kept" 'grep -q bypassPermissions "$T/home/.claude/settings.json"'
 t "default ACL" 'getfacl -p "$T/home/.local/state/claude-setup/status" | grep -q "^default:user:$ME:r--"'
+t "friction timer unit installed (#2230)" 'grep -q "04:00" "$T/home/.config/systemd/user/friction-record.timer" && grep -q "$T/home/claude-setup-public/modules/claude/daily-reflection/friction_trend.py" "$T/home/.config/systemd/user/friction-record.service"'
+t "friction dir 750, manager ACL (#2230)" '[ "$(stat -c %a "$T/home/.local/state/claude-setup/friction")" != 700 ] && getfacl -p "$T/home/.local/state/claude-setup/friction" | grep -q "^default:user:$ME:r--"'
 t "git name" '[ "$(HOME=$T/home git config --global user.name)" = claude3 ]'
 "$S" claude3 >/dev/null 2>&1; rc=$?
 t "second run idempotent" '[ $rc = 0 ] && [ "$(grep -c record-claude-status "$T/home/.claude/settings.json")" = 1 ]'
@@ -109,7 +111,7 @@ t "M7 no attribution.pr -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
 "$S" claude3 >/dev/null 2>&1
 t "re-run restores attribution.pr" '"$S" --check claude3 >/dev/null 2>&1'
 # #888: --list-sources prints the repo files it copies, no board.env needed
-t "list-sources: the 9 repo files" '[ "$(BOARD_ENV=/nonexistent "$S" --list-sources | wc -l)" = 9 ] && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/subagent-models/worker-rules.md && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/continuous-work/record-claude-status.py'
+t "list-sources: the 10 repo files" '[ "$(BOARD_ENV=/nonexistent "$S" --list-sources | wc -l)" = 10 ] && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/subagent-models/worker-rules.md && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/continuous-work/record-claude-status.py && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/daily-reflection/install-friction-record.sh'
 # #1273: the installer is its own sync trigger, and every $R/ path it
 # references is listed (board, as-worker, gh-shim run as me: exempt)
 LS=$(BOARD_ENV=/nonexistent "$S" --list-sources)

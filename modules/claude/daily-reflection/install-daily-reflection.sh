@@ -40,4 +40,5 @@ systemctl --user daemon-reload
 for J in daily-reflection weekly-reflection monthly-reflection yearly-reflection; do
   sh "$HERE/../weekly-report/install-weekly-report.sh" "$J"  # #2230
 done
+sh "$HERE/install-friction-record.sh"  # #2230: this user's daily line
 echo "daily reflection: timer on; issue #$N"

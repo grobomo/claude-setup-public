@@ -41,9 +41,9 @@ SIG = ('[ -n "$SIGNALS_ISSUE" ] && [ "$(date +%u)" = 7 ] || exit 0; '
        'exec $T/secretary say "$SIGNALS_ISSUE" "Weekly: $L"')
 POST = ('exec /usr/bin/python3 -I "$M/post-daily-reflection.py" '
         '"$S/$(date +%F)" "$REFLECTION_ISSUE"')
-# #2230: friction history once a day (may fail), then the trend check.
-FRIC = ('/usr/bin/python3 -I "$M/friction_trend.py" record && '
-        'exec /usr/bin/python3 -I "$M/friction_trend.py" check --post')
+# #2230: the trend check over every local user's history (each user's
+# own friction-record.timer writes the line at 04:00, before this job).
+FRIC = 'exec /usr/bin/python3 -I "$M/friction_trend.py" check --post'
 # #2230: weekly, monthly, yearly reflection; the script skips off-days.
 def _periodic(level):
     return (False, ["/bin/sh", "-c",
