@@ -3,7 +3,8 @@
 # Usage: update-wiki-daily            (clock: own old PRs, pick pages, launch the run)
 #        update-wiki-daily --run DIR  (inside the unit: edit, commit, PR)
 # Owner loop first (#3957 card 7, RCA 0037): an open wiki-daily-* PR older than UPDATE_WIKI_DAILY_MAX_AGE_H (default 24) h is closed with a reason; a younger one that conflicts is rebased onto origin/main once and force-pushed with lease, or closed if the rebase stops.
-# Env (tests): UPDATE_WIKI_DAILY_DATE, _REPO, _LAUNCH, _CLAUDE, _MAX_AGE_H, GH.
+# PR title ends "(part of #N)" so tools/approve-pr accepts it (#4317, RCA 0093); N is UPDATE_WIKI_DAILY_CARD (default 3967).
+# Env (tests): UPDATE_WIKI_DAILY_DATE, _CARD, _REPO, _LAUNCH, _CLAUDE, _MAX_AGE_H, GH.
 # No merges or no page to change: no PR, log "wiki-daily: nothing to update".
 # Never edits code: any changed file outside the page list is reverted.
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
@@ -11,6 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=${UPDATE_WIKI_DAILY_REPO:-$(cd "$here/../../.." && pwd)}
 GH=${GH:-gh}
 CLAUDE=${UPDATE_WIKI_DAILY_CLAUDE:-claude}
+card=${UPDATE_WIKI_DAILY_CARD:-3967}
 day=${UPDATE_WIKI_DAILY_DATE:-$(TZ=America/Chicago date +%F)}
 branch=wiki-daily-$day
 none() { echo "wiki-daily: nothing to update"; exit 0; }
@@ -134,4 +136,4 @@ for p in json.load(open(sys.argv[1])): print("- #%d %s" % (p["number"], p["title
 } > "$work/body"
 git commit -qam "wiki-daily: update pages for PRs merged $day" || exit 1
 git push -q origin "HEAD:refs/heads/$branch" || exit 1
-$GH pr create --base main --head "$branch" --title "wiki-daily: wiki pages for PRs merged $day" --body-file "$work/body"
+$GH pr create --base main --head "$branch" --title "wiki-daily: wiki pages for PRs merged $day (part of #$card)" --body-file "$work/body"
