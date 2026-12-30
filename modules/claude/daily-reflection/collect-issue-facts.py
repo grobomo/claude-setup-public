@@ -10,13 +10,13 @@ Usage: collect-issue-facts.py OWNER/REPO [--days N] [--json]
 Prints markdown: one self-labelled line of 20+ chars per fact. Exit 0 ok, 2 error.
 Env GH: path of gh (default: gh on PATH).
 """
-import datetime, json, os, statistics, subprocess, sys
+import datetime, json, os, re, statistics, subprocess, sys
 
 TYPES = ("ux", "process", "infra", "research", "bug")
 QUERY = """query($o:String!,$n:String!,$c:String){
  repository(owner:$o,name:$n){issues(first:100,after:$c){
   pageInfo{hasNextPage endCursor}
-  nodes{number title state createdAt closedAt
+  nodes{number title state createdAt closedAt body
    labels(first:20){nodes{name}}
    timelineItems(last:100,itemTypes:[REOPENED_EVENT,
     PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){nodes{__typename
@@ -54,13 +54,27 @@ def kind(issue):
     return t[0] if t else "none"
 
 
+TAG = re.compile(r"\s*(\[[^\]\n]{1,40}\])")
+
+
+def opener(issue):
+    """Speaker tag from the body's first line ([L4 router], [user]),
+    else "untagged" (#2086)."""
+    m = TAG.match((issue.get("body") or "").lstrip("\n").split("\n")[0])
+    return m.group(1) if m else "untagged"
+
+
 def facts(issues, now, days=1):
     """Pure: issue nodes -> dict of facts for the last DAYS."""
     since = now - datetime.timedelta(days=days)
     counts = {t: {"open": 0, "new": 0, "closed": 0}
               for t in TYPES + ("none",)}
-    reopened, unlabelled, col = [], [], {}
+    reopened, unlabelled, col, ops = [], [], {}, {}
     for i in issues:
+        o = ops.setdefault(opener(i), {"open": 0, "new": 0, "closed": 0})
+        o["open"] += i["state"] == "OPEN"
+        o["new"] += ts(i["createdAt"]) >= since
+        o["closed"] += bool(i["closedAt"]) and ts(i["closedAt"]) >= since
         k = kind(i)
         c = counts[k]
         c["open"] += i["state"] == "OPEN"
@@ -87,7 +101,7 @@ def facts(issues, now, days=1):
     moved = {s: len(v) for s, v in col.items()}
     return {"days": days, "counts": counts, "reopened": reopened,
             "unlabelled": unlabelled, "median_hours": hours,
-            "moves": moved}
+            "moves": moved, "openers": ops}
 
 
 def markdown(f):
@@ -103,6 +117,16 @@ def markdown(f):
                    f"closed {c['closed']}")
     for s, h in f["median_hours"].items():
         out.append(f"Median hours in {s}: {h} ({f['moves'][s]} moves)")
+    ops = f["openers"]
+    top = sorted(ops.items(), key=lambda kv: (-kv[1]["new"],
+                 -kv[1]["closed"], kv[0]))
+    top = [kv for kv in top if kv[1]["new"] or kv[1]["closed"]][:8]
+    total = sum(o["new"] for o in ops.values())
+    named = total - ops.get("untagged", {}).get("new", 0)
+    out.append(f"New issues under a named opener: {named} of {total}")
+    for name, c in top:
+        out.append(f"Opener {name}: new {c['new']}, "
+                   f"closed {c['closed']}, open {c['open']}")
     out.append(f"Reopened in the last {d} day(s): "
                + (", ".join(f"#{n}" for n in f["reopened"]) or "none"))
     if f["unlabelled"]:
