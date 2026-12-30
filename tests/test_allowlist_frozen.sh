@@ -12,8 +12,9 @@ check() { # $1 = repo dir; 0 ok/skip, 1 frozen file grew
   git -C "$r" rev-parse -q --verify origin/main >/dev/null || {
     echo "skip: no origin/main"; return 0; }
   mb=$(git -C "$r" merge-base origin/main HEAD) || return 0
-  n=$(git -C "$r" diff -U0 "$mb" -- "$F" | grep -c '^+[^+]')
-  [ "$n" -eq 0 ] && return 0
+  # numstat col 1 = added lines, incl. blank and '+...' lines
+  n=$(git -C "$r" diff --numstat "$mb" -- "$F" | cut -f1)
+  [ "${n:-0}" = 0 ] && return 0
   echo "FAIL $F is frozen (decision 0176): $n line(s) added or changed."
   echo "Put new root paths in wiki/queue/allowlist.d/CARD.txt."
   return 1
@@ -34,6 +35,10 @@ printf 'a\nb\nc\n' >"$T/$F"
 out=$(check "$T"); rc=$?
 [ $rc -eq 1 ] || no "appended line must fail"
 case $out in *0176*allowlist.d/CARD.txt*) ;; *) no "message names allowlist.d and 0176";; esac
+printf 'a\nb\n\n' >"$T/$F"
+check "$T" >/dev/null && no "appended blank line must fail"
+printf 'a\nb\n++c\n' >"$T/$F"
+check "$T" >/dev/null && no "appended '+' line must fail"
 printf 'a\nX\n' >"$T/$F"
 check "$T" >/dev/null && no "changed line must fail"
 printf 'a\n' >"$T/$F"
