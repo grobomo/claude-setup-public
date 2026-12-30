@@ -2,7 +2,7 @@
 <!-- Index: 0283: sudo.log grep records || RCA 0041, #4083, #4069 -->
 Topics: security deploy-and-services
 
-Status: proposed 2026-12-29 (worker, card #4083; the manager accepts on merge). Supersedes nothing. Builds on decision 0040.
+Status: accepted 2026-12-29 (manager, on merge of PR 3671); was proposed 2026-12-29 (worker, card #4083; the manager accepts on merge). Supersedes nothing. Builds on decision 0040.
 
 ## Context
 [RCA 0041](../rca/0041-sudo-log-fills-root.md): sudo.log grows about 1.27 GB/h, 97% `/bin/grep` records, so `rotate 7` keeps about 7 h of the audit (decision 0040) against the 90 days the user wants. PR 3651 added a parent x argv-length section to the summary. The caller was then named from a static search of tests/: tests/test_no_orphan_tests.sh (fixed in #4091, 1396 greps of 53600 bytes argv per run). #4083 fixes the same pattern in tests/test_pain_tests_mapped.sh. Worker accounts cannot read sudo.log, so the measured after-size needs root data.
