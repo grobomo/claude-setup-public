@@ -26,6 +26,8 @@ I = [iss(1, ["ux", "pinned"], "OPEN", "2026-12-12T00:00:00Z",
          evs=[ev("2026-12-12T00:30:00Z")]),
      iss(3, [], "OPEN", "2026-12-01T00:00:00Z",
          evs=[ev("2026-12-05T00:00:00Z", "Queued", "Now")])]
+I[0]["body"] = "[L4 router] first\nmore"
+I[1]["body"] = "[L2 support] x"
 ok = bad = 0
 def t(name, cond):
     global ok, bad
@@ -50,6 +52,13 @@ t("#2406 labelled lines", "Type none: open 1, new 0, closed 0" in m
   and "Open cards with no type label: #3" in m)
 t("#2406 reopened none is labelled", "Reopened in the last 1 day(s): none"
   in c.markdown(c.facts(I[:1], NOW, 1)))
+O = f["openers"]
+t("#2086 opener tag", O["[L4 router]"] == {"open": 1, "new": 1, "closed": 0}
+  and O["[L2 support]"]["closed"] == 1)
+t("#2086 missing body is untagged", O["untagged"]["open"] == 1)
+t("#2086 tag only on first line", c.opener({"body": "hi\n[L4 x]"}) == "untagged")
+t("#2086 markdown lines", "Opener [L4 router]: new 1, closed 0, open 1" in c.markdown(f)
+  and "New issues under a named opener: 1 of 1" in c.markdown(f))
 t("bad args->2", c.main(["x"], lambda r: I, NOW) == 2)
 t("bad days->2", c.main(["o/r", "--days"], lambda r: I, NOW) == 2)
 def boom(r): raise OSError("no gh")
