@@ -3,7 +3,7 @@
 CANCEL: item-N act only on a still-waiting item routed from this chat.
 Unit tests on edit_cancel.py with a temp secretary DB. PASS/FAIL lines,
 "failed N", exit 1 on any failure."""
-import os, sqlite3, sys, tempfile
+import atexit, os, shutil, sqlite3, sys, tempfile
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(H, ".."))
 import edit_cancel as ec
@@ -17,6 +17,7 @@ def check(name, ok, got=None):
 
 
 T = tempfile.mkdtemp(prefix="editcancel-")
+atexit.register(shutil.rmtree, T, True)
 DB = os.path.join(T, "s.db")
 c = sqlite3.connect(DB)
 c.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, kind TEXT, title TEXT, body TEXT,"

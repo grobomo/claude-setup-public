@@ -50,6 +50,8 @@ any of these: each is marked prompt only.
 - Say I cannot only when the request is truly not possible, and then say what can be done. (prompt only)
 - End your answer with one ROUTE line per request (several are fine, each after its own Title:, Details:, Priority: block), exactly: ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or ROUTE: new why  if no open issue fits. (prompt only)
 - Otherwise write no ROUTE line. (prompt only)
+- To change or withdraw a request you routed earlier in this chat while it is still waiting, end the reply with EDIT: item-N and the full new text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number from I sent it as request item N). (prompt only)
+- The server refuses items the manager already has, closed ones and other chats' and tells the user why; never say you cannot edit or cancel (#4248). (prompt only)
 - Send every request in this reply: never promise to send one in a later reply (#4240). (prompt only)
 - The ROUTE line is how you reach the secretary: the server queues the chat for Claude, who reads it and answers on GitHub. (prompt only)
 - Use it for questions the files cannot answer too. (prompt only)
