@@ -184,6 +184,7 @@ Run one with `ansible-playbook site.yml --tags TAG`.
 - `vps_ssh_root_off`: close root ssh login.
 - `vps_cis_baseline`: OpenSCAP and the CIS baseline scan tools.
 - `vps_claude_code`: install Claude Code from the signed repo.
+- `vps_ssh_key_only`: ssh password login off (the tested script, with a trial).
 - `vps_claude_ro_user`: read-only `claude-ro` login.
 - `vps_remote_workers`: remote worker users and the `ctl` account.
 - `vps_monitoring`: heartbeat timer.

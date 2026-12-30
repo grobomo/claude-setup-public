@@ -1,0 +1,75 @@
+- name: Trial minutes for this connection
+  ansible.builtin.set_fact:
+    keyonly_local: "{{ vps_key_only_local | bool }}"
+    keyonly_minutes: "{{ vps_key_only_minutes_local if (vps_key_only_local | bool) else vps_key_only_minutes_ssh }}"
+
+- name: Copy the tested script to the server
+  ansible.builtin.copy:
+    src: "{{ vps_key_only_script }}"
+    dest: "{{ vps_key_only_dest }}"
+    owner: "{{ vps_key_only_owner }}"
+    mode: "0755"
+  become: "{{ vps_key_only_become }}"
+  # Refreshing our own helper is not a change to the server's settings.
+  changed_when: false
+
+- name: Is the script on the server? (a dry run has not copied it)
+  ansible.builtin.stat:
+    path: "{{ vps_key_only_dest }}"
+  register: keyonly_stat
+  check_mode: false
+
+- name: Ask the script for the current settings (read only, also in a dry run)
+  ansible.builtin.command: "sh {{ vps_key_only_dest }} status"
+  register: keyonly_status
+  changed_when: false
+  check_mode: false
+  become: "{{ vps_key_only_become }}"
+  when: keyonly_stat.stat.exists
+
+- name: Password login is still on?
+  ansible.builtin.set_fact:
+    keyonly_change: "{{ not keyonly_stat.stat.exists or 'password login: no' not in keyonly_status.stdout }}"
+
+- name: Dry run - would turn password login off
+  ansible.builtin.debug:
+    msg: "would change: ssh password login off (trial {{ keyonly_minutes | default('', true) }} min)"
+  when: keyonly_change and ansible_check_mode
+
+- name: Turn password login off (trial starts)
+  ansible.builtin.command:
+    cmd: "sh {{ vps_key_only_dest }} apply {{ keyonly_minutes }}"
+    stdin: "yes"
+  register: keyonly_apply
+  changed_when: true
+  become: "{{ vps_key_only_become }}"
+  when: keyonly_change and not ansible_check_mode
+
+# meta tasks ignore "when": the reconnect always runs (harmless).
+- name: Drop the open SSH connection (the next task must log in anew)
+  ansible.builtin.meta: reset_connection
+
+- name: On ssh - log in anew with the key, then keep the change
+  when: keyonly_change and not ansible_check_mode and not keyonly_local
+  block:
+    - name: Fresh key login works
+      ansible.builtin.ping:
+
+    - name: End the trial, keep the change
+      ansible.builtin.command:
+        cmd: "sh {{ vps_key_only_dest }} confirm"
+        stdin: "yes"
+      changed_when: true
+      become: "{{ vps_key_only_become }}"
+
+- name: On the server itself - you finish the trial by hand
+  when: keyonly_change and not ansible_check_mode and keyonly_local
+  block:
+    - name: Script output
+      ansible.builtin.debug:
+        var: keyonly_apply.stdout_lines
+    - name: What to do now
+      ansible.builtin.debug:
+        msg: >-
+          End this run, then log in again with your key before the
+          trial ends ({{ keyonly_minutes }} min). Otherwise the change undoes itself.
