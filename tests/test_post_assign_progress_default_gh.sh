@@ -1,10 +1,10 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# Test for tools/post-pinned-progress (#4279): with PROGRESS_GH unset the
+# Test for tools/post-assign-progress (#4279): with PROGRESS_GH unset the
 # default is plain gh on PATH (not a tools/ file), and the merged-PR list
 # names the repo with -R. Only gh is a fake, found first on PATH.
 D=$(cd "$(dirname "$0")/.." && pwd)
-P=${PP:-$D/tools/post-pinned-progress}
+P=${PP:-$D/tools/post-assign-progress}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
 t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }

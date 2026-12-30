@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""post-pinned-progress: one short progress post a day on the pinned card (#4270).
+"""post-assign-progress: one short progress post a day on the assign card (#4270).
 
-usage: post-pinned-progress [--dry-run] [--force] [--card N]
+usage: post-assign-progress [--dry-run] [--force] [--card N]
   --dry-run  print the text only: no post, no state change
   --force    post even if today's post went out
-  --card N   the pinned card (default env PINNED_CARD, else 1199)
+  --card N   the assign card (default env ASSIGN_CARD, else 1199)
 Counts VPS setup cards only (assign-of-N label and a title matching
 PROGRESS_TITLE_RE, default "VPS"): closed, still open, in Verify, waiting
 in Pending approval, and the next Queued one. PRs merged in the last 24 h
 whose title names one of those cards. The text goes through the claim gate
-(poster post-pinned-progress), then `secretary say`. The day goes in
-STATE_DIR/pinned-progress.last only after a good post; a failed post is
-retried by the next call. Run daily by modules/clock/user-jobs.d (RCA 0087).
+(poster post-assign-progress), then `secretary say`. The day goes in
+STATE_DIR/assign-progress.last only after a good post; a failed post is
+retried by the next call. The old name of the file (pinned-progress.last) is read once so a day is not posted twice
+after the rename (#4281, lesson 3950: rename in two steps; a follow-up card removes the read).
+Named by decision 0290 (pinned-progress-by-clock-job; "pinned" there is the old word for assign). Run daily by modules/clock/user-jobs.d (RCA 0087).
 Env: STATE_DIR, REPO (board OWNER/NAME), PROGRESS_BOARD, PROGRESS_GH,
 PROGRESS_SECRETARY (command overrides, tests), PROGRESS_NOW (epoch, tests).
 """
@@ -23,7 +25,7 @@ sys.path.insert(0, os.path.join(HERE, "lib"))
 from atomic_write import write_atomic  # noqa: E402
 import claim_gate  # noqa: E402
 
-POSTER = "post-pinned-progress"
+POSTER = "post-assign-progress"
 
 
 def cmd_of(env, default):
@@ -93,7 +95,7 @@ def build(cards, prs, n, title_re, now, repo=""):
 
 
 def main(argv):
-    n = int(os.environ.get("PINNED_CARD", "1199"))
+    n = int(os.environ.get("ASSIGN_CARD", "1199"))
     dry = force = False
     a = list(argv)
     while a:
@@ -105,13 +107,14 @@ def main(argv):
         elif x == "--card" and a and a[0].isdigit():
             n = int(a.pop(0))
         else:
-            print("usage: post-pinned-progress [--dry-run] [--force] [--card N]", file=sys.stderr)
+            print("usage: post-assign-progress [--dry-run] [--force] [--card N]", file=sys.stderr)
             return 2
     now = float(os.environ.get("PROGRESS_NOW") or time.time())
     day = time.strftime("%Y-%m-%d", time.localtime(now))
     sd = claim_gate.state_dir()
-    last = os.path.join(sd, "pinned-progress.last")
-    if not dry and not force and os.path.isfile(last) and open(last).read().strip() == day:
+    last = os.path.join(sd, "assign-progress.last")
+    old = os.path.join(sd, "pinned-progress.last")  # old name, read only (#4281)
+    if not dry and not force and any(os.path.isfile(f) and open(f).read().strip() == day for f in (last, old)):
         print("already posted for " + day)
         return 0
     cards = json.loads(run(cmd_of("PROGRESS_BOARD", "board") + ["cards-json"]))

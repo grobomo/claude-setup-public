@@ -1,5 +1,0 @@
-#!/bin/bash
-# Clock user job (#4270): one progress post a day on the pinned card.
-here=$(cd "$(dirname "$0")" && pwd)
-export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-exec "$here/../../../tools/post-pinned-progress"
