@@ -884,9 +884,13 @@ def close_held(worker, n, ids):
 
 def fix_prompt(worker, n, url, proc=""):
     """Check the PR (see --fix above); the fix prompt or die."""
-    pr, head = own_pr(worker, n, url)
+    # #4241: the router lends a conflict rebase on owner's PR to worker
+    owner = os.environ.get("ROUTE_FIX_OWNER") or worker
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", owner):  # NAME_RX
+        die("--fix: bad ROUTE_FIX_OWNER")
+    pr, head = own_pr(owner, n, url)
     prs = os.environ.get("ROUTE_PRS_CMD") or os.path.join(HERE, "route-prs")
-    r = subprocess.run(shlex.split(prs) + [worker, n], capture_output=True, text=True, timeout=120)
+    r = subprocess.run(shlex.split(prs) + [owner, n], capture_output=True, text=True, timeout=120)
     if r.returncode:
         die(f"--fix: route-prs failed: {error_tail(r.stderr, r.stdout)}", 1)
     me = next((p for p in json.loads(r.stdout or "[]") if p.get("url") == url), {})
@@ -896,7 +900,13 @@ def fix_prompt(worker, n, url, proc=""):
         why = "the manager asked for changes"
     if not why:
         die(f"--fix: PR {pr} needs no fix now")
+    if owner != worker and (fix != "conflict" or me.get("changes")):
+        die(f"--fix: PR {pr} of {owner} needs more than a rebase; not lent to {worker}")
     text = FIX_RULES.format(worker=worker, n=n, pr=pr, branch=head, why=why) + proc
+    if owner != worker:
+        text += (f"\nLent run (#4241): this PR is {owner}'s; {owner} is busy. Do only the"
+                 " conflict rebase and the diff stat update, push with --force-with-lease,"
+                 f" change nothing else; the PR goes back to {owner} after your push.\n")
     if me.get("changes"):  # #344: the request text, fenced as data
         tag = "DATA-" + secrets.token_hex(8)
         ask = str(me.get("ask") or "(no text)").replace(tag, "")
