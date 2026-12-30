@@ -112,6 +112,7 @@
   "0065": {"kind": "bad_post", "fixes_cause": "y"},
   "0066": {"kind": "bad_post", "fixes_cause": "n"},
   "0067": {"kind": "bad_post", "fixes_cause": "n"},
-  "0068": {"kind": "planner_starved", "fixes_cause": "n"}
+  "0068": {"kind": "planner_starved", "fixes_cause": "n"},
+  "0071": {"kind": "ci_failing", "fixes_cause": "y"}
  }
 }

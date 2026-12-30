@@ -25,7 +25,7 @@ push() { # run the hook as git would: stdin "lref lsha rref rsha"
   out=$(echo "refs/heads/b $(git rev-parse HEAD) refs/heads/b ${1:-$Z}" | .githooks/pre-push 2>&1); rc=$?; }
 reset() { git reset -q --hard "$(git rev-parse origin/main)"; git clean -qfd; }
 
-printf '#!/bin/bash\necho hi\n' >tests/test_orphan_x.sh
+printf '#!/bin/bash\n# lib/hermetic-%s (#4199)\necho hi\n'  header.sh >tests/test_orphan_x.sh
 git add -A && git commit -qm orphan
 push
 t "orphan test blocks the push" '[ $rc = 1 ] && grep -q "FAIL orphan test: tests/test_orphan_x.sh" <<<"$out"'
@@ -93,7 +93,7 @@ reset
 
 # #1358: the runner must not see git's GIT_DIR (tests that git init would commit into the clone)
 printf '#!/bin/bash\necho "dir=${GIT_DIR:-none}" >"%s"\n' "$T/seen" >"$T/stub"
-printf 'x\n' >tests/test_zz.sh; git add -A; git commit -qm zz
+printf '# lib/hermetic-%s\nx\n' header.sh >tests/test_zz.sh; git add -A; git commit -qm zz
 GIT_DIR="$R/.git" PRE_PUSH_RUNNER=$T/stub bash -c 'echo "refs/heads/b $(git rev-parse HEAD) refs/heads/b $(git rev-parse origin/main)" | .githooks/pre-push'
 t "hook: runner runs without GIT_DIR" '[ "$(cat "$T/seen")" = dir=none ]'
 reset
