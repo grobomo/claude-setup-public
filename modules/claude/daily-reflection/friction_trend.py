@@ -7,7 +7,10 @@ Usage:
       FRICTION_COUNTER) and write one line for the day into F (default
       ~/.local/state/claude-setup/friction/history.jsonl, mode 640, its
       folder 750). A second run on the same day replaces that day's line.
-      A line holds numbers and the counter's 60-character block reasons.
+      A line holds numbers only (no transcript text): block counts per
+      kind (hook, gate, harness) and per rule id ("P0 #1728" of a hook
+      error line). The counter's 60-character reasons are NOT stored: some
+      are tool output (#2230 review).
   friction_trend.py check [--today D] [--state F] [--post] [HISTORY...]
       Compare the last 7 days with the 7 before, per user and per block
       reason (decision 0073). A rise of 50% or more AND at least 5 more
@@ -17,11 +20,14 @@ Usage:
       per 7 days (kept in --state). Without --post it prints them.
   friction_trend.py text [--today D] [HISTORY...]
       The week-over-week numbers as plain text (input of the weekly stage).
-With no HISTORY files: env FRICTION_HISTORIES (space separated: the other
-users' group-readable files), else the local one.
+With no HISTORY files: env FRICTION_HISTORIES (space separated), else the
+local file plus the other local users' files (/home/claude*/.local/state/
+claude-setup/friction/history.jsonl; env FRICTION_HOME_GLOB changes the
+/home/claude* part). Each user's folder is 750 and file 640; the workers'
+setup gives the manager read access (ACL). A file not readable is skipped.
 Exit 0 ok, 2 bad args.
 """
-import collections, datetime, json, os, pwd, subprocess, sys
+import collections, datetime, glob, json, os, pwd, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
@@ -29,6 +35,12 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from atomic_write import write_atomic  # noqa: E402
 STATE = os.path.expanduser("~/.local/state/claude-setup")
 HISTORY = os.path.join(STATE, "friction", "history.jsonl")
+HISTORY_REL = os.path.join(".local", "state", "claude-setup", "friction",
+                           "history.jsonl")
+RULE = re.compile(r"^[A-Za-z]+:[A-Za-z]+ hook error: (P\d \#\d{1,6}|\#\d{1,6})(?=[: ])")
+KINDS = ("hook", "gate", "harness")
+KIND_LABEL = {"hook": "hook blocks", "gate": "gate refusals",
+              "harness": "harness blocks"}
 MIN_DAYS, WINDOW, RISE, MORE, REPEAT_DAYS = 14, 7, 0.5, 5, 7
 
 
@@ -65,8 +77,11 @@ def window_sums(recs, end):
             age = (end - day_of(r["day"])).days
             if lo <= age <= hi:
                 n += int(r["blocks"])
-                for c, t in r.get("reasons") or []:
+                for t, c in (r.get("rules") or {}).items():
                     why[t] += int(c)
+                for k, c in (r.get("kinds") or {}).items():
+                    if k in KIND_LABEL:
+                        why[KIND_LABEL[k]] += int(c)
         out.append((n, why))
     return out
 
@@ -126,6 +141,30 @@ def text(paths, today):
     return "\n".join(lines) or "no friction history"
 
 
+def rule_counts(reasons):
+    """Counter reasons [[n, text], ...] -> {rule id: n}. Only the id
+    matched by RULE is kept, never the rest of the text."""
+    out = collections.Counter()
+    for n, t in reasons or []:
+        m = RULE.match(str(t))
+        if m:
+            out[m.group(1)] += int(n)
+    return dict(out)
+
+
+def default_paths():
+    """Own history, then the other local users' (readable ones)."""
+    pat = os.path.join(os.environ.get("FRICTION_HOME_GLOB", "/home/claude*"),
+                       HISTORY_REL)
+    out = [HISTORY]
+    seen = {os.path.realpath(HISTORY)}
+    for p in sorted(glob.glob(pat)):
+        if os.path.realpath(p) not in seen and os.access(p, os.R_OK):
+            seen.add(os.path.realpath(p))
+            out.append(p)
+    return out
+
+
 def record(history, user, day):
     cmd = os.environ.get("FRICTION_COUNTER") or os.path.join(
         ROOT, "tools", "count-transcript-friction")
@@ -144,7 +183,8 @@ def record(history, user, day):
         return 2
     new = {"day": day, "user": user, "blocks": tot["blocks"],
            "errors": tot["errors"], "streaks": tot["streaks"],
-           "reasons": tot["reasons"]}
+           "kinds": {k: int(tot.get("kinds", {}).get(k, 0)) for k in KINDS},
+           "rules": rule_counts(tot.get("reasons"))}
     old = [r for r in read_history(history)
            if not (r["user"] == user and r["day"] == day)]
     d = os.path.dirname(history)
@@ -208,7 +248,8 @@ def main(argv):
             today = day_of(today)
         except (ValueError, TypeError):
             return 2
-        a = a or (os.environ.get("FRICTION_HISTORIES") or HISTORY).split()
+        a = a or (os.environ.get("FRICTION_HISTORIES", "").split()
+                  or default_paths())
         if cmd == "text":
             print(text(a, today))
             return 0
