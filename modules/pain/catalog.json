@@ -107,6 +107,7 @@
   "0060": {"kind": "bad_post", "fixes_cause": "n"},
   "0061": {"kind": "ci_failing", "fixes_cause": "n"},
   "0063": {"kind": "tool_crash", "fixes_cause": "n"},
-  "0066": {"kind": "bad_post", "fixes_cause": "n"}
+  "0066": {"kind": "bad_post", "fixes_cause": "n"},
+  "0068": {"kind": "planner_starved", "fixes_cause": "n"}
  }
 }

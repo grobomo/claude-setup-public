@@ -1,0 +1,8 @@
+{
+ "source": "rca.0068",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "planner ask",
+ "text": "planner asked for 1 item every tick; cap_ask fed on its own 1-item rows",
+ "evidence": "wiki/rca 0068: planner asked for 1 item every tick; cap_ask fed on its own 1-item rows"
+}
