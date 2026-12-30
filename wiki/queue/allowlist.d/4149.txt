@@ -1,0 +1,2 @@
+# Disk root caps (#4149, RCA 0064): the pinned script.
+/usr/local/sbin/claude-setup-disk-root-caps
