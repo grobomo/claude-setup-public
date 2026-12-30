@@ -16,6 +16,7 @@ from now_route import now_list_handler  # noqa: E402
 from tap_explain import tap as tap_explain  # noqa: E402
 from wait_held import wait_held  # noqa: E402
 from look import under_reduced_motion  # noqa: E402
+from tap44 import small_buttons, HEADER_BUTTONS  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 # #958: the one phone size; every check uses these
@@ -109,6 +110,14 @@ def shots(page, mode):
     def snap(name):
         page.wait_for_timeout(400)  # let CSS transitions finish
         page.screenshot(path=os.path.join(out, f"{mode}-{name}.png"))
+    def tap44(where):
+        # #4285: shown header buttons measure at least 44x44 (#4274)
+        bx = {}
+        for sel in HEADER_BUTTONS:
+            el = page.locator("h1 " + sel)
+            bx[sel] = el.bounding_box() if el.count() and el.is_visible() else None
+        for b in small_buttons(bx):
+            fail(f"#4274 {where}: header button under 44x44: {b}")
     def hq_align(where):
         # #215: "?" level with the title icons, not on the chat button.
         hb = page.locator("#help").bounding_box()
@@ -145,7 +154,7 @@ def shots(page, mode):
             fail(f"#217 title icon not beside ? on {where}: gap {gap:.0f}")
     page.goto(base + "/")
     page.wait_for_selector("#list li")
-    snap("1-list")
+    snap("1-list"); tap44("list")
     hq_align("list"); chat_by_help("list")
     # #215: chat button in the title row by default, lined up with
     # the other title icons, icon left of its text, row not cut off.
@@ -311,7 +320,7 @@ def shots(page, mode):
         fail("#176 Create below the fold: %r" % r)
     page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
-    page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
+    page.wait_for_selector("#comments >> text=c5"); snap("3-thread"); tap44("card")
     # #973: status chip and priority select: one row, equal height, one line.
     sp = page.evaluate("(()=>{var a=document.getElementById('ms'),"
                        "b=document.getElementById('mp'),"
