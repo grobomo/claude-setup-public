@@ -4518,6 +4518,8 @@ class Router:
             print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
             return
         if not items:
+            if self.split_key_done(n, worker, res):  # dl-c597aa31 (#3761)
+                return
             self.split_nothing(n, worker, cards)
             return
         label = f"p0-of-{n}"
@@ -5113,6 +5115,47 @@ class Router:
         if not found:
             return "none"
         return hashlib.sha1(txt.strip().encode("utf-8", "replace")).hexdigest()[:12]
+
+    def split_key_done(self, n, worker, res):
+        """dl-c597aa31 (#3761, part of #1728): an empty split whose last
+        line is 'Step key done: KEY (SHA or #N)', KEY being a step key this
+        run claimed (a row of the claims file for this worker, made since
+        the run started), means main already has the request: close the
+        key with 'delegate --done KEY' once. True when it did (nothing is
+        stored as an empty split); False for any other result."""
+        m = re.findall(r"(?m)^\s*Step key done: (dl-[0-9a-f]{8}) \((?:[0-9a-f]{7,40}|#[0-9]+)\)\s*$", res or "")
+        if not m:
+            return False
+        d = env("PLANNER_STATE_DIR", "") or os.path.expanduser("~/.local/state/planner-run")
+        claims = env("P0_STEP_CLAIMS", "") or os.path.join(d, "p0-step-claims.jsonl")
+        row = self.c.execute("SELECT started FROM splits WHERE id=(SELECT max(id) FROM splits"
+                             " WHERE card=? AND worker=?)", (n, worker)).fetchone()
+        since = (row[0] if row and row[0] else 0) - 60
+        own = set()
+        try:
+            with open(claims, encoding="utf-8") as f:
+                for ln in f:
+                    try:
+                        c = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if isinstance(c, dict) and c.get("worker") == worker \
+                            and isinstance(c.get("t"), (int, float)) and c["t"] >= since:
+                        own.add(c.get("key"))
+        except OSError:
+            return False
+        key = next((k for k in m if k in own), None)
+        if not key:
+            print(f"split #{n} {worker}: 'Step key done' names no key of this run; ignored")
+            return False
+        print(f"split #{n} {worker}: step key {key} done on main; " + ("would close" if self.dry else "close"))
+        if not self.dry:
+            try:
+                run(env("ROUTE_DELEGATE_CMD", os.path.join(HERE, "delegate")), "--done", key)
+            except RuntimeError as e:
+                print(f"  WARNING: delegate --done {key} failed: {e}")
+                return False
+        return True
 
     def split_mem(self, n=None, new=None):
         """#1745: STATE/split-empty.json {card: {plan, t, item}}: the Plan
