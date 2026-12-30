@@ -1,6 +1,6 @@
 # RCA: the manager investigated an alarm itself instead of delegating (#4331)
 <!-- Index: RCA: manager investigated an alarm itself || #4331, part of #1728 -->
-Topics: workers manager
+Topics: workers board-and-github
 Correction: 2026-12-30 12:16 CST
 Prevents: dl-30a9b459 (correction gate, #4370)
 

@@ -1,6 +1,6 @@
 # 0301: A user correction opens a case that needs an RCA (#4370)
 <!-- Index: 0301 User correction needs an RCA || accepted, part of #1728 -->
-Topics: workers manager
+Topics: workers board-and-github
 Status: accepted
 
 ## Context
