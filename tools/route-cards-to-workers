@@ -2904,6 +2904,13 @@ class Router:
     def stop(self, worker, card, pid, st):
         """Stop the run. Remote: HostDown if the host cannot be reached
         (the caller keeps the row)."""
+        self._stop_run(worker, card, pid, st)
+        if not self.dry:  # #4141: only after the stop worked (HostDown skips this)
+            self.c.execute("UPDATE pin_steps SET state='stopped', ended=? WHERE worker=?"
+                           " AND card=? AND state='running'",
+                           (int(time.time()), worker, str(card).replace("pin-step-", "")))
+
+    def _stop_run(self, worker, card, pid, st):
         h = self.where(worker)
         if h:
             if self.dry or not self.remote_alive(worker, card, pid, st):
@@ -4151,6 +4158,9 @@ class Router:
         row knows -> stop it. Other stray processes: reported only (worker-ctl
         stop can only name a route, and a stray may be the worker's own login)."""
         known = {(w, c) for c, w in self.c.execute("SELECT card, worker FROM routes")}
+        # #4141: a running pin-step run has a pin_steps row, not a route
+        known |= {(w, c) for c, w in self.c.execute(
+            "SELECT card, worker FROM pin_steps WHERE state='running'")}
         for h in sorted({h for h in self.host.values() if h != "local"}):
             rs = self.rstatus(h)
             if rs is None:
