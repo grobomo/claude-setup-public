@@ -22,6 +22,7 @@ cat > play.yml <<'EOS'
 EOS
 # The start task skips the key and repo tasks (they need the network
 # and root); the repo file stays absent, as on a fresh host.
+# shellcheck disable=SC2120
 run() { out=$(ANSIBLE_ROLES_PATH=$R ANSIBLE_NOCOLOR=1 "$AP" -i localhost, play.yml --check \
   --start-at-task "Claude Code repo file present?" \
   -e vps_claude_reposdir="$T/repos" -e vps_claude_user=$U "$@" 2>&1); rc=$?; }
