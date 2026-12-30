@@ -198,6 +198,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `post-daily-briefing`: build the daily briefing and post it once a day
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
+- `prune-unpinned-images`: remove podman images no module or tool names; dry run unless --apply (#4151)
 - `push-and-open-pr`: detached git push, then open the PR unless one exists; `--wait STATUSFILE` reads the result (#3773)
 - `print-hub-tasks`: print the hub GET /tasks body (source for the state-mismatch pain producer, #3139).
 - `promote-release`: move prod to a release tag

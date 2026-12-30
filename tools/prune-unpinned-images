@@ -1,0 +1,38 @@
+#!/bin/bash
+# prune-unpinned-images: remove rootless podman images that no repo
+# file names (#4151, disk caps part 4, RCA from #4149; part of #1728).
+# An image is pinned when its name (repo without registry, e.g.
+# claude-browser) appears in a file under modules/ or tools/ (test
+# dirs and this script excluded). Pinned images are kept; the rest
+# are removed. Dry run by default: pass --apply to delete.
+# Env (tests): PODMAN (binary), PIN_ROOTS (dirs to grep, space list).
+set -u
+R=$(cd "$(dirname "$0")/.." && pwd)
+P=${PODMAN:-podman}
+APPLY=0
+case "${1:-}" in
+  --apply) APPLY=1 ;;
+  --dry-run|"") ;;
+  *) echo "usage: $0 [--dry-run|--apply]" >&2; exit 2 ;;
+esac
+# shellcheck disable=SC2206
+roots=(${PIN_ROOTS:-$R/modules $R/tools})
+text=$(grep -rhI --exclude-dir=tests --exclude-dir=wiki \
+  --exclude=prune-unpinned-images . "${roots[@]}" 2>/dev/null) || true
+imgs=$("$P" images --format '{{.Repository}}:{{.Tag}}') || exit 1
+bad=0
+while read -r ref; do
+  [ -n "$ref" ] || continue
+  repo=${ref%:*}
+  case $repo in "<none>"|"") continue ;; esac  # dangling: other job
+  name=${repo##*/}
+  if grep -qF -- "$name" <<<"$text"; then
+    echo "keep   $ref (pinned)"
+  elif [ $APPLY = 1 ]; then
+    if "$P" rmi "$ref" >/dev/null; then echo "remove $ref"
+    else echo "FAILED $ref" >&2; bad=1; fi
+  else
+    echo "would remove $ref"
+  fi
+done <<<"$imgs"
+exit $bad
