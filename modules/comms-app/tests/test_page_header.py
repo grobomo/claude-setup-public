@@ -130,6 +130,11 @@ try:
     pw = css.find("body.list #apphdr:has(#p0bar:not([hidden])){flex-wrap:wrap}")
     check("app.css: a shown P0 bar wraps the list header (#384)",
           nw >= 0 and pw > nw)
+    # #3978: one dark palette, from page_header.DARK_CSS
+    import page_header as _ph
+    check("app.css: dark palette is page_header.DARK_CSS, once",
+          css.count(_ph.DARK_CSS) == 1 and "@DARKVARS@" not in css
+          and _ph.DARK_CSS.startswith("body.dark{--bg:"))
 finally:
     p.terminate()
     p.wait(10)

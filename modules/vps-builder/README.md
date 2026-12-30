@@ -154,6 +154,7 @@ Run all from `modules/vps-builder`. Playbooks: `ansible-playbook NAME`.
 - `idempotence-check.yml`: the container-safe roles; run it through `check-playbook-idempotent.sh`.
 - `log-sender-local.yml`: make this host a log sender; run it through `install-log-sender-local.sh`.
 - `inventory.example.yml`: copy it to the private inventory and edit.
+- `inventory.local.example.yml`: the same for Claude on the VPS itself (localhost, no deploy account); see the guide, part 5.
 - `ansible.cfg`: Ansible settings for this directory (read automatically).
 - `group_vars/`: `all.yml` holds the defaults for every server; override per host in the inventory.
 - `files/`: `fleet-log-ca.crt`, the public fleet log CA cert.
