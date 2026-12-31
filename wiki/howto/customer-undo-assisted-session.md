@@ -24,7 +24,7 @@ while read -r l; do
 done < ~/.ssh/authorized_keys
 ```
 
-Each key prints 3 lines: the 12 characters, then its SHA256 fingerprint, then its MD5 fingerprint. The key whose first line is KEYHASH12 is the session's key. Write down the fingerprints printed below it. Also check `/root/.ssh/authorized_keys` the same way (the helper may have used the root account).
+Each key prints 3 lines: the 12 characters, then its SHA256 fingerprint, then its MD5 fingerprint. The key whose first line is KEYHASH12 is the session's key. Write down the fingerprints printed below it. The helper may have used the root account: paste `sudo -i`, type your password, paste the same block again (it now reads root's file, `~` is `/root`), then type `exit`.
 
 Check: you see KEYHASH12 and the two fingerprints under it.
 Undo: nothing changed; this step only reads.
@@ -38,33 +38,38 @@ Undo: add the same public key again in the same list (only if you want the helpe
 
 ### 4. Remove the key from the server
 
-First type `K=` and your 12 characters from step 1 (for example `K=0123456789ab`), then paste this block. It removes the key whose hash is K, and keeps a full copy of the file as `authorized_keys.bak` first. If no key matches, it changes nothing:
+First type `K=` and your 12 characters from step 1 (for example `K=0123456789ab`), then paste this block. It removes the key whose hash is K, and keeps a full copy of the file as `authorized_keys.bak` first. If no key matches, it changes nothing. If your login cannot change the file, it prints `cannot change FILE: use sudo -i` and changes nothing:
 
 ```
 : "${K:?set K first}"
 f=~/.ssh/authorized_keys
-: > "$f.new"; rm -f "$f.gone"
-while IFS= read -r l; do
-  h=$(printf %s "$l" | sha256sum)
-  if [ "${h:0:12}" = "$K" ]; then
-    echo "$l" >> "$f.gone"
+if [ -r "$f" ] && [ -w "${f%/*}" ]
+then
+  : > "$f.new"; rm -f "$f.gone"
+  while IFS= read -r l; do
+    h=$(printf %s "$l" | sha256sum)
+    if [ "${h:0:12}" = "$K" ]; then
+      echo "$l" >> "$f.gone"
+    else
+      echo "$l" >> "$f.new"
+    fi
+  done < "$f"
+  if [ -s "$f.gone" ]; then
+    cp -p "$f" "$f.bak"
+    chmod 600 "$f.new"
+    mv "$f.new" "$f"
+    rm -f "$f.gone"
+    echo removed
   else
-    echo "$l" >> "$f.new"
+    rm -f "$f.new" "$f.gone"
+    echo "no key matches K"
   fi
-done < "$f"
-if [ -s "$f.gone" ]; then
-  cp -p "$f" "$f.bak"
-  chmod 600 "$f.new"
-  mv "$f.new" "$f"
-  rm -f "$f.gone"
-  echo removed
 else
-  rm -f "$f.new" "$f.gone"
-  echo "no key matches K"
+  echo "cannot change $f: use sudo -i"
 fi
 ```
 
-The helper may also have used the root account: do the same for `/root/.ssh/authorized_keys` (change `f=` to that path).
+The helper may also have used the root account: paste `sudo -i`, type your password, type `K=` and your 12 characters again, paste the same block, then type `exit`. A `cannot change` line means your login cannot edit that file: use `sudo -i` as above.
 
 Check: run the block of step 2 again; KEYHASH12 is not in the output.
 Undo: the removed line is in `authorized_keys.bak`: paste it back into the file.
@@ -87,7 +92,7 @@ Undo: make a new sub-user or token; it gets new secrets, never the old ones.
 
 Look at both places once more: the provider's key list (step 3) and the server (step 4).
 
-On the server, run the block of step 2 again and read the 12-character results.
+On the server, run the block of step 2 again, and again after `sudo -i` (then `exit`), and read the 12-character results.
 
 Check: the key is in neither list, and KEYHASH12 is not in the output.
 Undo: nothing changed; this step only reads. If the key is still listed, redo step 3 or 4.
