@@ -355,7 +355,7 @@ RUN_LIMIT_S = int(os.environ.get("ROUTE_RUN_LIMIT_S", "3600"))
 MAX_TIMEOUTS = 3
 MAX_FIXES = 2  # fix runs per PR (step 3a)
 MAX_EXTRA = 3  # #1065: extra runs past MAX_FIXES for new manager asks (RCA 0029)
-MAX_LATE_REBASES = 3  # #4676 (RCA 0163): rebase-only runs past MAX_REBASES, one per new main head
+MAX_LATE_REBASES = 3  # #4676 (RCA 0162): rebase-only runs past MAX_REBASES, one per new main head
 MAX_REBASES = 3  # #547, #667: extra conflict runs per PR, any card (not in MAX_FIXES)
 MAX_P0_REBASES = 3  # #1579: more conflict-only rebases for a P0 card (N or p0-of-N)
 FIX_GAP = 600  # same head: wait this long before another fix run
@@ -3912,7 +3912,7 @@ class Router:
         rb_max = MAX_REBASES + (MAX_P0_REBASES if self.is_p0_work(x) else 0)
         rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
                   and rb < rb_max)
-        # #4676 (RCA 0163): a conflict with the fix cap and the rebases used
+        # #4676 (RCA 0162): a conflict with the fix cap and the rebases used
         # up gets one more rebase-only run each time main moves past the
         # base the last one saw, up to MAX_LATE_REBASES; the manager is
         # not asked (workers never wait on the manager, #302).
