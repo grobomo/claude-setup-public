@@ -784,12 +784,60 @@ def write_feed(path, cards, p0, now):
         else:
             user.pop(0)
         body = text()
+    # Card PF-dlcut (#4476, #1728): still over the cap with no comment
+    # block left, cut the fact of delegate rows (oldest first, priority
+    # user last) to a head; every key, kind and priority stays.
+    if len(body.encode()) > FEED_MAX_BYTES and feeds.strip():
+        before = len(body.encode())
+        body, n = cut_delegate_rows(body, feeds, path)
+        print(f"feed: cut {n} delegate rows, {before} -> "
+              f"{len(body.encode())} bytes")
     write_atomic(path, body)
     print(f"feed: {len(body.encode())} bytes")
     return nums
 
 
 FEED_ROWS = []  # dl-aa70087f: the feed rows of this tick (write_feed)
+DL_HEAD_CHARS = 200  # #4476: head kept of a cut delegate fact
+
+
+def cut_delegate_rows(body, feeds, path):
+    """#4476: cut delegate facts in the '# Feeds' part of body until it
+    fits FEED_MAX_BYTES. The whole rows go once to PATH.cut.jsonl,
+    named in each marker. Returns (body, rows cut)."""
+    lines = feeds.strip().split("\n")
+    rows = {}
+    for i, line in enumerate(lines):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(r, dict) and r.get("kind") == "delegate"
+                and len(str(r.get("fact") or "")) > DL_HEAD_CHARS):
+            rows[i] = r
+    order = ([i for i in rows if rows[i].get("priority") != "user"]
+             + [i for i in rows if rows[i].get("priority") == "user"])
+    cut_path = path + ".cut.jsonl"
+    over = len(body.encode()) - FEED_MAX_BYTES
+    full, n = [], 0
+    for i in order:
+        if over <= 0:
+            break
+        r = dict(rows[i])
+        fact = str(r.get("fact") or "")
+        full.append(json.dumps(rows[i]))
+        r["fact"] = (fact[:DL_HEAD_CHARS] + f" [cut {len(fact) - DL_HEAD_CHARS}"
+                     f" chars; whole row in {cut_path}]")
+        new = json.dumps(r)
+        over -= len(lines[i].encode()) - len(new.encode())
+        lines[i] = new
+        n += 1
+    if not n:
+        return body, 0
+    write_atomic(cut_path, "\n".join(full) + "\n")
+    head = body.split("\n# Feeds\n", 1)[0]
+    rest = body.split("\n# Feeds\n", 1)[1][len(feeds.strip()):]
+    return head + "\n# Feeds\n" + "\n".join(lines) + rest, n
 SPEC_LABELS = re.compile(r"(?:^|\s)(Facts|Step \d+|Files|Done when|Why|Undo"
                          r"|Proof signal named on the card):\s")
 MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
