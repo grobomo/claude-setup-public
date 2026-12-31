@@ -44,4 +44,6 @@ Decide: the owner picks whether that one comment is enough or a signed contract 
 - Choosing a business structure (official small-business guidance): https://www.sba.gov/business-guide/launch-your-business/choose-business-structure
 - Business insurance basics (official small-business guidance): https://www.sba.gov/business-guide/manage-your-business/get-business-insurance
 - Our own draft terms: wiki/legal/terms-and-risks.md
-- Community posts (opinion, not law) are not cited yet; any added later must be marked "opinion".
+- Community posts (opinion, not law): the two threads below, each marked opinion and tied to the question it informs. They are not legal advice and not law.
+- Opinion, informs question 4: waivers are mostly documentation and a warning, "worth less than the paper" in court for some; the stronger advice is a real contract with a liability cap and indemnification, drafted by an attorney: https://reddit.com/r/msp/comments/oz7adj/when_clients_wont_listen_a_discussion_on/
+- Opinion, informs question 7: MSP access should use named per-person accounts, never a shared admin login, with time-limited elevation and narrow scope; the thread is about Microsoft 365, not VPS consoles, so applying it here is our inference: https://reddit.com/r/sysadmin/comments/1tuthgd/am_i_overreacting_msp_using_shared_global_admin/
