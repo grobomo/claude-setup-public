@@ -4,7 +4,7 @@
 # "ssh-keygen -R ${S#*@}" before the pointer to quickstart step 6; no
 # box line ends in a backslash; the step 8 and 9 boxes run with a stub
 # ssh in a fake home and bring a removed file back. ssh-keygen -R is
-# never run (#4195). PAGE overrides the page (mutations).
+# never run (#4195). Step 9 runs in a bash with B unset (#4634). PAGE overrides the page (mutations).
 # Usage: bash tests/test_customer_backup_rebuild.sh
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,8 +48,8 @@ bash -c ". $T/s8; printf %s \"\$B\" > $T/B" && B=$(cat "$T/B") || B=
 if [ -n "$B" ] && tar tzf "$B" 2>/dev/null | grep -q 'docs/a.txt'; then ok "step 8 boxes make the archive"
 else bad "step 8 boxes made no archive"; fi
 rm -rf "$T/remote/docs"
-export B
-bash -c ". $T/s9" && [ "$(cat "$T/remote/docs/a.txt" 2>/dev/null)" = data ] \
+# step 9 in a new bash: only S, HOME, PATH set; B and T unset (#4634)
+env -i S="$S" HOME="$HOME" PATH="$PATH" FAKE_REMOTE="$FAKE_REMOTE" bash -c ". $T/s9" >/dev/null && [ "$(cat "$T/remote/docs/a.txt" 2>/dev/null)" = data ] \
   && ok "step 9 boxes bring the file back" || bad "file not back after step 9"
 echo "failures: $fails"
 [ "$fails" = 0 ]

@@ -3847,33 +3847,67 @@ def alarm_env():
     return e
 
 
-def worker_alarm():
-    """#504: the worker alarm row, from `tools/worker-alarm show` (its
-    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
-    {"state": ok|alarm|off|error, "lines": [...]}. off = router not
-    enabled (the tool is silent then, so empty output is not OK)."""
-    now = time.time()
-    if ALARM_CACHE and now - ALARM_CACHE["t"] < float(os.environ.get("WORKER_ALARM_TTL", "30")):
-        return ALARM_CACHE["v"]
-    e = alarm_env()
+_ALARM_LOCK = threading.Lock()
+_ALARM_BUSY = []  # #4622: non-empty while the one refresh thread runs
+_ALARM_NEXT = [0.0]  # #4622: no new try before this time (after a failure)
+
+
+def _run_alarm(argv, e):
+    """#504: one `tools/worker-alarm show` run -> (ok, value). ok is
+    False when the check itself failed (exit, timeout, no binary)."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as x:
+        return False, {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
+    if r.returncode:
+        return False, {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
+    out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
+    return True, {"state": "alarm" if out else "ok", "lines": out[:10]}
+
+
+def _alarm_refresh_bg(e=None):
+    """#4622: at most one worker-alarm run in flight, in a daemon thread
+    (the shape of _sched_refresh_bg). A failed run is stored too (an
+    old OK must never hide a broken check, #504) and waits 15 s to retry."""
+    with _ALARM_LOCK:
+        if _ALARM_BUSY or time.time() < _ALARM_NEXT[0]:
+            return
+        _ALARM_BUSY.append(1)
+    e = e or alarm_env()
     cmd = e.get("WORKER_ALARM_CMD", "")
     argv = shlex.split(cmd) if cmd else [os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "worker-alarm"), "show"]
-    if e.get("ROUTE_ENABLED") != "1":
-        v = {"state": "off", "lines": ["Router is off"],
-             "hint": "ROUTE_ENABLED is not 1 in the router settings"}
-    else:
+
+    def run():
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e)
-            out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
-            if r.returncode:
-                v = {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
-            else:
-                v = {"state": "alarm" if out else "ok", "lines": out[:10]}
-        except (OSError, subprocess.TimeoutExpired) as x:
-            v = {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
-    ALARM_CACHE.update(t=now, v=v)
-    return v
+            ok, v = _run_alarm(argv, e)
+            ALARM_CACHE.update(t=time.time(), v=v)
+            if not ok:
+                print(f"comms-app: worker alarm refresh failed: {v['lines'][0]}",
+                      file=sys.stderr, flush=True)
+                _ALARM_NEXT[0] = time.time() + 15
+        finally:
+            _ALARM_BUSY.clear()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def worker_alarm():
+    """#504: the worker alarm row, from `tools/worker-alarm show` (its
+    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
+    {"state": ok|alarm|off|error|checking, "lines": [...]}. off = router
+    not enabled (the tool is silent then, so empty output is not OK).
+    #4622: never runs the tool inline: a copy older than WORKER_ALARM_TTL
+    is returned at once and refreshed in ONE background thread; with no
+    copy yet the answer is "checking" (the page counts it as no alarm)."""
+    e = alarm_env()
+    if e.get("ROUTE_ENABLED") != "1":
+        return {"state": "off", "lines": ["Router is off"],
+                "hint": "ROUTE_ENABLED is not 1 in the router settings"}
+    c = ALARM_CACHE.copy()
+    if not c or time.time() - c["t"] >= float(os.environ.get("WORKER_ALARM_TTL", "30")):
+        _alarm_refresh_bg(e)
+    return c["v"] if c else {"state": "checking", "lines": []}
 
 
 def pending_steps():
@@ -4446,7 +4480,8 @@ def warm_caches():
     page after a deploy has no cold wait. Errors are logged, never fatal."""
     def run():
         for name, f in (("schedule", _sched_refresh_bg), ("lists", warm_lists),
-                        ("approvals", _approvals_refresh_bg)):
+                        ("approvals", _approvals_refresh_bg),
+                        ("alarm", worker_alarm)):
             try:
                 f()
             except Exception as e:  # noqa: BLE001
@@ -5848,14 +5883,14 @@ $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.k
 var CEXP=localStorage.getItem("cexp")!="0";function cexp(){var S=$("cstat");S.classList.toggle("open",CEXP);$("nowl").classList.toggle("open",CEXP);if(S.querySelector(".cb"))S.setAttribute("aria-expanded",CEXP);ALO=CEXP;var a=document.querySelector("#stopbar .alarm");if(a){a.classList.toggle("open",CEXP);a.setAttribute("aria-expanded",CEXP)}}cexp();
 // #641: the alarm state is a chip at the left of the Stop all row
 // (was the first block in #cstat). Tap folds/unfolds its lines.
-var ALO=CEXP;function alarmchip(A){var ac=el("div","alarm"+(A.state=="ok"||A.state=="off"?"":" on")+(ALO?" open":""));(A.state=="ok"?["OK"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr",(A.state=="off"?"":"Alarm: ")+x))});if(A.hint)ac.title=A.hint;
+var ALO=CEXP;function alarmchip(A){var q=A.state=="ok"||A.state=="off"||A.state=="checking";var ac=el("div","alarm"+(q?"":" on")+(ALO?" open":""));(A.state=="ok"?["OK"]:A.state=="checking"?["checking"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr",(A.state=="off"?"":"Alarm: ")+x))});if(A.hint)ac.title=A.hint;
  ac.setAttribute("role","button");ac.tabIndex=0;ac.setAttribute("aria-expanded",ALO);ac.onclick=function(){ALO=ac.classList.toggle("open");ac.setAttribute("aria-expanded",ALO)};ac.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();ac.onclick()}};return ac}
 $("cexp").checked=CEXP;$("cexp").onchange=function(){CEXP=this.checked;localStorage.setItem("cexp",CEXP?"1":"0");cexp()};
 // #956: the one status row: usage text, an alarm/stopped chip, an open/closed arrow. Tap opens #sdet (server rows, Stop all, alarm lines).
 var UT="",ALR=null,STP=false,SOP=localStorage.getItem("sopen")=="1";
-function urow(){var U=$("usage"),n=ALR&&ALR.state!="ok"&&ALR.state!="off"?(ALR.lines||[]).length||1:0;U.textContent="";U.setAttribute("aria-expanded",SOP);document.body.classList.toggle("sopen",SOP);
+function urow(){var U=$("usage"),n=ALR&&ALR.state!="ok"&&ALR.state!="off"&&ALR.state!="checking"?(ALR.lines||[]).length||1:0;U.textContent="";U.setAttribute("aria-expanded",SOP);document.body.classList.toggle("sopen",SOP);
  if(!UT&&!ALR&&!STP)return;U.appendChild(el("span","ut",UT));
- if(STP)U.appendChild(el("span","uc bad","Stopped"));if(n)U.appendChild(el("span","uc bad","Alarm "+n));else if(ALR)U.appendChild(el("span","uc","Alarm OK"));
+ if(STP)U.appendChild(el("span","uc bad","Stopped"));if(n)U.appendChild(el("span","uc bad","Alarm "+n));else if(ALR)U.appendChild(el("span","uc",ALR.state=="checking"?"Alarm checking":"Alarm OK"));
  U.appendChild(el("span","ua",SOP?"\u25b4":"\u25be"))}
 $("usage").onclick=function(){SOP=!SOP;localStorage.setItem("sopen",SOP?"1":"0");urow();if(SOP){var d=$("sdet"),r=d.getBoundingClientRect(),m=parseFloat(getComputedStyle(d).scrollMarginTop)||0;if(d.offsetParent&&(r.top<m-1||r.top>innerHeight-44))d.scrollIntoView({block:"start"})}}; /* #1157: opened while scrolled down: bring the lines into view; closing never scrolls */
 function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){return r.json()}).then(function(d){return d.text||""}).catch(function(){return ""}).then(function(t){UT=t;urow()});fetch("api/statrows").then(function(r){return r.json()}).then(function(d){var b=$("vstat");b.textContent="";(d.rows||[]).forEach(function(x){var e=document.createElement("div");e.textContent=x.k+": "+x.v;b.appendChild(e)})}).catch(function(){})}
