@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4675: servers are named (vps1, vps2), never "remote host",
 # "remote server", "this server" or "second server", in the app
 # rows and the disk card title. S=serve-comms-app.py and
