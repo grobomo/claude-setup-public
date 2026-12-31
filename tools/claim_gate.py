@@ -384,19 +384,50 @@ def check(text, poster):
             f.flush()
             r = subprocess.run([hook, f.name], capture_output=True, text=True)
         if r.returncode:
-            return ["check-claims refused: " + (r.stdout + r.stderr).strip()[:500]]
+            # #4650: keep every line of the reasons (cut per line in require)
+            return ["check-claims refused: " + (r.stdout + r.stderr).strip()]
     return []
+
+
+LINE_MAX = 300  # #4650: cut each reason line, never the block
+EXAMPLE = (
+    "A passing post (lesson 3944):\n"
+    '  "first quoted line" (evidence 1)\n'
+    '  "second quoted line" (evidence 2)\n'
+    "  Evidence:\n"
+    "  1. OWNER/REPO#N\n"
+    "  2. path/to/file:LINE")
+UNCLEAR_HINT = ("evidence says unclear: quote words that appear in the entry, "
+                "or keep a command output that shows them (tools/keep-output)")
+
+
+def _cut(line, n=LINE_MAX):
+    """Cut a line at n chars on a word edge, with '...' when cut."""
+    if len(line) <= n:
+        return line
+    head = line[:n - 3]
+    if " " in head[n // 2:]:
+        head = head.rsplit(" ", 1)[0]
+    return head + "..."
+
+
+def refusal_lines(probs):
+    """Every reason, one per line, each line cut on its own."""
+    return [_cut(ln) for p in probs for ln in p.splitlines() if ln.strip()]
 
 
 def require(text, poster):
     """For posters: raise SystemExit(2) with the reasons if refused."""
     probs = check(text, poster)
-    if probs:
-        log("refused", poster=poster, n=len(probs),
-            reasons=[x[:300] for x in probs[:3]])
-        import sys
-        print("refused by the evidence gate (#1607):\n  - "
-              + "\n  - ".join(probs)
-              + "\nAdd 'Evidence: ENTRY ...' (URL, OWNER/REPO#N,"
-              " sha, path:line, or tools/keep-output file).", file=sys.stderr)
-        raise SystemExit(2)
+    if not probs:
+        return
+    log("refused", poster=poster, n=len(probs),
+        reasons=[x[:300] for x in probs[:3]])
+    import sys
+    lines = refusal_lines(probs)
+    extra = [UNCLEAR_HINT] if any("unclear" in x for x in lines) else []
+    print("refused by the evidence gate (#1607):\n  - "
+          + "\n  - ".join(lines + extra) + "\n" + EXAMPLE
+          + "\nAdd 'Evidence: ENTRY ...' (URL, OWNER/REPO#N,"
+          " sha, path:line, or tools/keep-output file).", file=sys.stderr)
+    raise SystemExit(2)
