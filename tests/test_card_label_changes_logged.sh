@@ -54,4 +54,19 @@ assert r==[dict(time=r[0]["time"],card=42,removed="manager",who="t",
   why="a test")], r' "$T/card-label-changes.jsonl"; then ok "logger writes one JSON line"; else bad "logger line wrong"; fi
 STATE_DIR=$T tools/log-card-label-change x moved y z 2>/dev/null
 if [ $? = 2 ]; then ok "bad args exit 2"; else bad "bad args refused not"; fi
+# route-act relabel logs both label changes (stub gh, temp state)
+mkdir -p "$T/r" "$T/h"
+printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\n' "$T" > "$T/gh"
+chmod +x "$T/gh"
+printf 'REPO=o/r\n' > "$T/cfg"
+HOME=$T/h STATE_DIR=$T/r GH=$T/gh BOARD_CONFIG=$T/cfg \
+  tools/route-act relabel 7 >/dev/null 2>&1 || bad "relabel exit $?"
+if python3 -I -c '
+import json,sys
+r=[json.loads(l) for l in open(sys.argv[1])]
+k=[(x["card"],x.get("removed"),x.get("added")) for x in r]
+assert k==[(7,"manager",None),(7,None,"worker-ok")], k
+' "$T/r/card-label-changes.jsonl" 2>/dev/null; then
+  ok "route-act relabel logs both changes"
+else bad "route-act relabel log missing"; fi
 exit $fail
