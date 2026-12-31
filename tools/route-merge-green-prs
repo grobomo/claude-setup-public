@@ -94,7 +94,8 @@ changes", one Queued card (no label needed, #1499; a p0-of-N label of the parent
 of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
-left -> no card. Once per PR (review-followups.json in STATE_DIR);
+left -> no card. #4674: so are items asking for CI red at a commit
+other than the merged head, and PR description edits. Once per PR (review-followups.json in STATE_DIR);
 board add failing -> retried each sweep tick (#3915), one secretary
 alert once the failed tries span 30 min; merge still counts.
 #765: after every merge, tools/accept-merged-decisions N -R REPO flips
@@ -577,7 +578,27 @@ REPO_FILE = re.compile(
     r"|\b(?:decision|README|docstring|test)s?\b", re.I)
 
 
-def code_fixes(text):
+# #4674: an item that asks for a CI fix at a commit, or a PR description edit
+CI_RED = re.compile(r"\b(?:CI|checks?)\b.*\b(?:red|fail(?:s|ed|ing|ure)?)\b"
+                    r"|\b(?:red|fail(?:s|ed|ing)?)\b.*\b(?:CI|checks?)\b", re.I)
+SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+BODY_EDIT = re.compile(r"\bPR (?:description|text)\b", re.I)
+
+
+def moot_item(first, head):
+    """#4674: True if the item's first sentence only asks for CI red at a
+    commit that is not the merged head (the merged head was green, or it
+    would not have merged), or only edits the PR description."""
+    if BODY_EDIT.search(first) and not REPO_FILE.search(first):
+        return True
+    if not head or not CI_RED.search(first):
+        return False
+    shas = [x for x in SHA.findall(first) if re.search(r"[0-9]", x)]
+    return bool(shas) and not any(head.startswith(x) or x.startswith(head[:7])
+                                  for x in shas)
+
+
+def code_fixes(text, head=""):
     """#949: the Fixes: items of a saved review that still matter after
     the merge. An item whose first sentence names the "PR body" (stat
     block, lesson line, evidence wording) is dropped: the body of a
@@ -585,6 +606,7 @@ def code_fixes(text):
     names a repo file (a path, a file suffix) or one of decision,
     README, docstring, test (not "lesson": a lesson line in the PR body
     is a body fix): the file still needs the change.
+    #4674: with head, items moot_item() says are moot are dropped too.
     Unsure items are kept."""
     lines = (text or "").splitlines()
     if "Fixes:" not in lines:
@@ -595,6 +617,8 @@ def code_fixes(text):
         if not m:
             break
         first = re.split(r"\.\s", m.group(1), maxsplit=1)[0]
+        if moot_item(first, head):
+            continue
         if (not re.search(r"\bPR body\b", first, re.I)
                 or REPO_FILE.search(first)):
             out.append(m.group(1))
@@ -913,7 +937,7 @@ class Sweep:
 
     def followup_card(self, who, n, card, head, text):
         """Open the Queued card for the code fixes of a saved review."""
-        fixes = code_fixes(text)
+        fixes = code_fixes(text, head)
         if not fixes:
             log(f"{who}: review said changes, PR body fixes only; no follow-up card")
             return
