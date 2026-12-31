@@ -151,6 +151,7 @@
   "0106": {"kind": "sticky_note_open", "fixes_cause": "y"},
   "0107": {"kind": "planner_starved", "fixes_cause": "y"},
   "0108": {"kind": "idle_with_work", "fixes_cause": "y"},
-  "0109": {"kind": "bad_post", "fixes_cause": "n"}
+  "0109": {"kind": "bad_post", "fixes_cause": "n"},
+  "0110": {"kind": "ci_failing", "fixes_cause": "y"}
  }
 }
