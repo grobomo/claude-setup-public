@@ -929,6 +929,31 @@ def run(cmd, *args):
     return subprocess.run([cmd, *args], capture_output=True, text=True).returncode
 
 
+def note_pass_once(n, run_id):
+    """#4512: the "steps passed" note, once per card and run. A repeated
+    queue pass over the same passed run (#652 path) must not post it
+    again every hour. State: one "N RUNID" line per posted pair in
+    STATE_DIR/approval-queue-noted. Posts when the pair is new. A
+    changed steps file never gets here: passed_before only counts a run
+    whose plan holds the exact same section (steps and pinned hashes)."""
+    state = os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup")
+    path = os.path.join(state, "approval-queue-noted")
+    pair = f"{n} {run_id}"
+    try:
+        if pair in open(path, encoding="ascii").read().split("\n"):
+            return
+    except OSError:
+        pass
+    note(n, "gsu batch: your steps passed. Back to you.")
+    try:
+        os.makedirs(state, exist_ok=True)
+        with open(path, "a", encoding="ascii") as f:
+            f.write(pair + "\n")
+    except (OSError, UnicodeEncodeError):
+        pass
+
+
 def note(n, text):
     """A card note that must never block the move (#645): secretary
     refuses even --no-ask while the card has an open ask marker (it
@@ -1469,7 +1494,7 @@ def queue_ask(run_url):
             for n, prev in passed:
                 if full_pass(n, prev) == 0:
                     moved.append(n)
-                    note(n, "gsu batch: your steps passed. Back to you.")
+                    note_pass_once(n, prev)
                 else:
                     print(f"#{n} move to Queued failed: retry next run",
                           file=sys.stderr)
@@ -1641,7 +1666,7 @@ def main(a):
                      "Back to you.")
             elif r == "ok":
                 full_pass(n, run_id)
-                note(n, "gsu batch: your steps passed. Back to you.")
+                note_pass_once(n, run_id)
             elif r == "SKIPPED":
                 note(n, "gsu batch: skipped, a card it needs did not pass "
                      "in this run. Still in Pending approval.")
