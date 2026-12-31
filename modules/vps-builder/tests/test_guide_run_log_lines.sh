@@ -31,10 +31,11 @@ ANSIBLE_CONFIG=$M/ansible.cfg ANSIBLE_ROLES_PATH=$M/roles \
   ansible-playbook -i localhost, -c local "$W/play.yml" 2>&1 | tee "$W/vb/real-run.log" >/dev/null
 f=0
 part=$(awk '/^### 5d\./{p=1;next} /^##+ /{p=0} p' "$G")
+lset=$(echo "$part" | grep -m1 '^    L=' | sed 's/^    //')
 for key in 'before:' 'reboot by hand:'; do
-  box=$(echo "$part" | grep -E "^    grep .*real-run\.log\$" | grep -F -- "'$key'" | head -1 | sed 's/^    //')
+  box=$(echo "$part" | grep -E '^    grep .* \$L$' | grep -F -- "'$key'" | head -1 | sed 's/^    //')
   if [ -z "$box" ]; then echo "FAIL 5d has no box for '$key'"; f=1; continue; fi
-  out=$(HOME=$W bash -c "$box")
+  out=$(HOME=$W bash -c "$lset; $box")
   if [ -n "$out" ]; then echo "ok '$key' box found: $out"
   else echo "FAIL box '$box' printed nothing"; f=1; fi
 done

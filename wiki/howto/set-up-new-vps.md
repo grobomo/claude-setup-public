@@ -134,7 +134,8 @@ Claude then finds the line that starts with `before:` (ansible
 may put `"msg": "` in front of it) with this box; any line it
 prints counts:
 
-    grep -F 'before:' ~/vb/real-run.log
+    L=~/vb/real-run.log
+    grep -F 'before:' $L
 
 Claude shows the line to you unchanged, in the shape
 `before: 7 failing; after: 2 failing`. If the after count is
@@ -162,7 +163,8 @@ Claude looks for the reboot notice, a line that
 starts with `reboot by hand:` (ansible puts `msg: ` in front of
 it), with this box (any line it prints counts):
 
-    grep -F 'reboot by hand:' ~/vb/real-run.log
+    L=~/vb/real-run.log
+    grep -F 'reboot by hand:' $L
 
 If it prints a line, reboot only once the status says `trial: done, change kept`.
 Paste this **[customer box]**:
