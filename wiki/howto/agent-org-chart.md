@@ -1,7 +1,7 @@
 # Agent org chart: each running part with its starter, restarter and watcher
 <!-- Index: Agent org chart || every unit, clock job and named part: what starts, restarts and watches it (#3878, part of #1728) -->
 
-One entry per running part: the unit files under modules/ (*.service, *.timer), the clock jobs (jobs.d, user-jobs.d, user-jobs-fast.d), and the named parts: hub, router, planner, secretary, merge sweep, watchdog, deadman, workers claude2 to claude6. Each entry has the same seven fields: Does, Starts, Restarts, Watched by, Reports to, Channel, Level does.
+One entry per running part: the unit files under modules/ (*.service, *.timer), the clock jobs (jobs.d, user-jobs.d, user-jobs-fast.d), and the named parts: hub, router, planner, secretary, merge sweep, watchdog, deadman, the receptionist, workers claude2 to claude6. Each entry has the same seven fields: Does, Starts, Restarts, Watched by, Reports to, Channel, Level does.
 
 How to read it:
 - Clock jobs share one chain: the clock lane starts them, the next due tick is the only restart, cleanups.service OnFailure= is the watcher, and the master log is the report. The chain is repeated in each entry on purpose, so one entry can be read alone.
@@ -1203,6 +1203,15 @@ How to read it:
 - Channel: gh
 - Level does: a red CI check sends a fix run (at most 2); nothing goes to the master log level scale
 
+### receptionist (part)
+- Does: answers the user's chat messages in the phone app: one read-only claude -p run per message (Read, Grep, Glob only), routes requests to the board
+- Starts: comms-app.service (serve-comms-app.py starts one run per chat message in a memory-capped scope)
+- Restarts: not restarted: the next chat message starts a new run; the unit restarts the app (Restart=always)
+- Watched by: the comms-app unit; the run timeout and MemoryMax of its scope
+- Reports to: the chat reply in the app; a routed request becomes a card
+- Channel: the phone app (comms-app); gh for routed requests
+- Level does: no level; limits are in wiki/howto/receptionist-rules.md
+
 ## Overlap list
 
 Parts that do the same work or watch the same thing twice:
@@ -1280,6 +1289,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; an answered note stops it
 
+### check-org-chart-live (clock job)
+- Does: lists running user units, timers, cron lines and claude processes that this page does not name; one level 2 pain signal per unknown part (#4420)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:30 (timeout 60 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (key per part, so a repeat stores once)
+- Channel: pain signal to the hub, level 2
+- Level does: level 2 adds a pain signal; none at level 0
+
 ### check-hot-append-files (clock job)
 - Does: raises one pain signal (kind hot_append_file) for a file that 8 or more commits on main changed in 48 h, all append-only (#4128)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:15 (timeout 120 s)
@@ -1315,3 +1333,18 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Reports to: tools/board (one worker-ok card per waste sign)
 - Channel: board cards in Queued
 - Level does: no level; it only files cards
+
+## What the test checks and what it cannot see
+
+Two checks guard this page, in plain words.
+
+The test (tests/test_agent_org_chart.sh) reads the repo. It finds every unit file and clock job under modules/ and asks the page for an entry. The named parts are not a list kept in the test: tools/check-org-chart-live --named gives the core parts (hub, router, planner, secretary, merge sweep, watchdog, deadman, receptionist) and the workers from the roster file (ROUTE_ROSTER, default ~/.config/claude-setup/workers; without one, the default worker list in that tool). Remove one entry and the test fails. It also checks that each entry has all seven fields and that no code line is wider than 38 columns.
+
+The live sensor (tools/check-org-chart-live, run daily by the clock job check-org-chart-live) looks at the running host: user units and timers, the user's cron lines, and claude processes. Each one the page does not name becomes one board item (a level 2 pain signal, once per part). A claude process is accepted when its user is a roster worker, a person is at its terminal, or it runs under a charted unit (or the comms app, for the receptionist).
+
+What neither can see:
+- Another host: run the sensor there too (the clock job does, where the clock is installed).
+- System-level units and root cron: the sensor looks at the user's own.
+- A part that ran and stopped between two runs.
+- A part that hides under a name the page already uses, or whose entry text is wrong: the test checks that an entry exists with its fields, not that the words are true.
+- A part that is new in code but has no unit, job or process yet.

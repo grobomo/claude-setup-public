@@ -85,6 +85,7 @@ OWNERS = {
     "0101": "planner",
     "0102": "limiter",
     "0103": "merger",
+    "0105": "sync",
 }
 
 

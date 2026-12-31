@@ -1,0 +1,10 @@
+#!/bin/bash
+# Clock user job (#4420, part of #1728): daily, list running units,
+# cron lines and claude processes the org chart does not name; each
+# one is raised once as a level 2 pain signal. flock -n: no overlap.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$HOME/.cache"
+exec 9>"$HOME/.cache/check-org-chart-live-run.lock"
+flock -n 9 || exit 0
+exec "$here/../../../tools/check-org-chart-live" --raise
