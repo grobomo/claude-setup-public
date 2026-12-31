@@ -1789,7 +1789,7 @@ class Sweep:
             return
         if pr.get("mergeStateStatus") == "DIRTY" or pr.get("mergeable") == "CONFLICTING":
             if self.late_left(n):
-                log(f"{who}: has a conflict, not merged; fix cap and rebases used, a"
+                log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, a"
                     " rebase-only run starts when main moves (#4676, RCA 0162)")
             elif self.capped(n):
                 log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, no more runs unless a new changes review;"
