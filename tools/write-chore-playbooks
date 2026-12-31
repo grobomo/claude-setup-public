@@ -16,6 +16,9 @@ Exit 2: bad args.
 """
 import argparse, collections, datetime, glob, json, os, re, sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
 GAP_MIN = 10
 
 # Order matters: first hit wins. (kind, regex, title, steps, why, gotchas, key)
@@ -183,8 +186,7 @@ def main(argv):
         return bad
     os.makedirs(a.out, exist_ok=True)
     for k in BY_KIND:
-        with open(os.path.join(a.out, k + ".md"), "w", encoding="utf-8") as f:
-            f.write(page(k, st.get(k, {})))
+        write_atomic(os.path.join(a.out, k + ".md"), page(k, st.get(k, {})))
     print("wrote %d pages to %s" % (len(BY_KIND), a.out))
     return 0
 
