@@ -67,7 +67,7 @@ PY
 OUT=$(python3 -I "$T/may.py" "$S" 2>&1 | tail -1)
 chk "may: unassigned refused non-P0 and assign card; P0 ok; assigned ok on assign-of-N, refused P0" '[ "$OUT" = "False False True True False" ]'
 # drift_alarm with a fake board: a drifting row gives the alarm key and message
-mkdir -p "$T/fk"; cp "$D/tools/worker-alarm" "$T/fk/worker-alarm"
+mkdir -p "$T/fk"; cp "$D/tools/worker-alarm" "$D/tools/ci_state.py" "$D/tools/board_repo.py" "$T/fk/"
 printf '#!/bin/sh\necho %s\n' "'[{\"worker\":\"claude2\",\"card\":77,\"assign\":1199,\"state\":\"drifting\"},{\"worker\":\"claude6\",\"card\":5,\"assign\":1199,\"state\":\"ok\"}]'" >"$T/fk/assignments-board"
 chmod +x "$T/fk/assignments-board"
 cat >"$T/drift.py" <<'PY'
