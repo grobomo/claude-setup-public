@@ -91,7 +91,7 @@ while IFS= read -r it; do
 done <<<"$items"
 grep -q 'tools/forget-customer-records' wiki/legal/README.md && ok "8 legal README lists tool" || bad "8 README"
 grep -q 'tools/forget-customer-records.*tests/test_forget_customer_records.sh' tools/local-tests.d/forget-customer-records-1199.conf && ok "8 conf maps" || bad "8 conf"
-for k in 'Action log' 'Masked screenshots' 'Server IPs'; do
+for k in 'Action log' 'Page-text files' 'Server IPs'; do
   awk -v it="- **$k**" '$0==it{f=1;next} /^- \*\*|^## /{f=0} f' "$H" | grep -q 'forget-customer-records --find' && ok "10 how-to $k gives --find" || bad "10 how-to $k"
 done
 # #4542: two customers, both with setup issue number 1, in different repos
