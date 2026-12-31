@@ -46,6 +46,8 @@
 # #1631: the manager (not claude2..9) with a board: "" or "admin TEXT" is
 # today's card "Manager admin YYYY-MM-DD" (made once, label manager); TEXT
 # becomes a line in its body (background, 20 s cap). Now never goes empty.
+# #4599: the number lives in STATE_DIR/admin-card-DATE; a slow ensure runs in
+# one uncapped background job; until it returns the task line is kept.
 # #4163: a card any other worker is assigned to (STATE_DIR/ASSIGN/WORKER) is refused
 # for everyone, --take too (RCA 0066: a manager line named an assigned worker card).
 # #4184: a card labelled tracking (read live; gh down = warn, go on) is refused
@@ -78,13 +80,36 @@ if [ -n "$B" ] && { [ -z "$T" ] || [ "${T%% *}" = admin ]; }; then
   case ${CLAUDE_AGENT:-$(id -un)} in claude[2-9]) ;; *)
     AT=${T#admin}; AT=${AT#"${AT%%[! ]*}"}
     TITLE="Manager admin $(date +%F)"
-    N=$(timeout 20 "$B" ensure "$TITLE" 2>/dev/null </dev/null)
-    case $N in *[!0-9]*|"") ;; *)
-      T="#$N $TITLE"
-      # old days' admin cards go to Done by the mover (board admin-close)
-      ( { timeout -k 2 20 "$B" admin-log "$N" "${AT:-(no text)}"
-          timeout -k 2 20 "$B" admin-close "$N"; } >/dev/null 2>&1 </dev/null & ) ;;
-    esac ;;
+    # #4599: the day's card number is kept in a state file and read first.
+    # Unknown: ONE background job (mkdir lock, no kill) adopts an open issue
+    # with the title or runs board ensure, writes the file when it returns;
+    # this call keeps the current task line (no clear, no "admin TEXT" card).
+    AD=${STATE_DIR:-$HOME/.local/state/claude-setup}; mkdir -p "$AD" 2>/dev/null
+    AF=$AD/admin-card-$(date +%F)
+    N=$(cat "$AF" 2>/dev/null)
+    case $N in *[!0-9]*|"")
+      N=
+      find "$AF.lock" -maxdepth 0 -mmin +10 -exec rmdir {} + 2>/dev/null
+      if mkdir "$AF.lock" 2>/dev/null; then
+        ( { BR=$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | tail -1)
+            AM=$(timeout 20 gh issue list ${BR:+-R "$BR"} --state open --search "\"$TITLE\" in:title" \
+              --json number,title -q ".[]|select(.title==\"$TITLE\")|.number" 2>/dev/null | head -1)
+            case $AM in *[!0-9]*|"") AM= ;; esac
+            if [ -n "$AM" ]; then "$B" adopt "$AM" >/dev/null 2>&1 && AN=$AM
+            else AN=$("$B" ensure "$TITLE" 2>/dev/null); fi
+            case $AN in *[!0-9]*|"") ;; *)
+              echo "$AN" >"$AF.tmp" && mv "$AF.tmp" "$AF"
+              timeout -k 2 20 "$B" admin-log "$AN" "${AT:-(no text)}"
+              timeout -k 2 20 "$B" admin-close "$AN" ;; esac
+            rmdir "$AF.lock"; } >/dev/null 2>&1 </dev/null & )
+      fi
+      echo "doing: today's admin card is not known yet; task line unchanged" >&2
+      exit 0 ;;
+    esac
+    T="#$N $TITLE"
+    # old days' admin cards go to Done by the mover (board admin-close)
+    ( { timeout -k 2 20 "$B" admin-log "$N" "${AT:-(no text)}"
+        timeout -k 2 20 "$B" admin-close "$N"; } >/dev/null 2>&1 </dev/null & ) ;;
   esac
 fi
 case $T in
