@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4462: the model hook gets the same stripped text the rule checks judge:
 # no test steps, no ask comment; the Done: line and the Evidence part stay.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
