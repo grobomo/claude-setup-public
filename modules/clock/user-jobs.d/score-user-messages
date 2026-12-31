@@ -1,14 +1,18 @@
 #!/bin/bash
-# Clock user job (#4446, part of #1728): score new user messages
-# (tools/score-user-messages), then write the day and week rollups
-# into the private state dir (mode 600). Nothing is pushed.
+# Clock user job (#4446, part of #1728): launcher only. Starts the
+# scoring and rollup detached so the slow lane pays for a tiny timeout
+# (lesson 3955). A lock stops two runs overlapping. Nothing is pushed.
 here=$(cd "$(dirname "$0")" && pwd)
 r=$(cd "$here/../../.." && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 S=${CLAUDE_SETUP_STATE:-$HOME/.local/state/claude-setup}
 mkdir -p "$S"
 umask 077
-python3 -I "$r/tools/score-user-messages" || exit 1
-python3 -I "$r/tools/rollup-user-sentiment" >"$S/user-sentiment-day.txt"
-python3 -I "$r/tools/rollup-user-sentiment" --days 7 \
-  >"$S/user-sentiment-week.txt"
+export r S
+setsid -f flock -n "$S/score-user-messages.lock" bash -c '
+  python3 -I "$r/tools/score-user-messages" || exit 1
+  python3 -I "$r/tools/rollup-user-sentiment" >"$S/user-sentiment-day.txt"
+  python3 -I "$r/tools/rollup-user-sentiment" --days 7 \
+    >"$S/user-sentiment-week.txt"
+' >>"$S/score-user-messages.log" 2>&1 </dev/null
+exit 0

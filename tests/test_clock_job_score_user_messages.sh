@@ -18,7 +18,7 @@ PY
 mkdir -p "$T/home/.claude/projects/p"
 echo '{"type":"user","timestamp":"2099-01-01T00:00:00Z","message":{"content":"hi there"}}' >"$T/home/.claude/projects/p/s.jsonl"
 chk "job runs and writes private state" \
-  "HOME='$T/home' CLAUDE_SETUP_STATE='$T/st' PLANNED_SCORE_CMD='python3 -I $T/stub.py' '$J/score-user-messages' && [ -s '$T/st/user-sentiment.jsonl' ] && [ -s '$T/st/user-sentiment-day.txt' ] && [ -s '$T/st/user-sentiment-week.txt' ]"
+  "HOME='$T/home' CLAUDE_SETUP_STATE='$T/st' PLANNED_SCORE_CMD='python3 -I $T/stub.py' '$J/score-user-messages' && for i in \$(seq 100); do [ -s '$T/st/user-sentiment-week.txt' ] && break; sleep 0.2; done && [ -s '$T/st/user-sentiment.jsonl' ] && [ -s '$T/st/user-sentiment-day.txt' ] && [ -s '$T/st/user-sentiment-week.txt' ]"
 chk "state files are mode 600" \
   "[ \"\$(stat -c %a '$T/st/user-sentiment.jsonl' '$T/st/user-sentiment-day.txt' | sort -u)\" = 600 ]"
 echo "passed $P, failed $F"
