@@ -3,6 +3,7 @@
 sweep, when its saved auto-review says needs-main-review (#606).
 
   tools/approve-pr N [--head SHA] [REASON] [--over-changes "reason"]
+                         [--over-rca "reason"]
 
 Reads PR N's head commit with gh, then writes REVIEW_DIR/pr-N-HEAD12.ok
 (mode 0600, first line "manager-ok #N HEAD40"). tools/self-merge-pr
@@ -35,6 +36,13 @@ auto-review for this head, REVIEW_DIR/pr-N-HEAD12-*.md, starts with
 purpose, --over-changes "reason" (reason required) approves and the
 trail reads "Manager: OK over auto-review changes: reason".
 
+Refuses (exit 8, nothing written, no comment) when the PR fails the
+rca row of tools/grade-worker-pr (rca_problem, decision 0276): a fix
+or bug title with no "RCA: wiki/rca/NNNN-x.md" or "RCA: none WHY"
+line in the body (PR 3702 merged on a manager OK without one, #4337).
+--over-rca "reason" (reason required) approves anyway; the trail then
+reads "Manager: OK over rca: reason". Checked after the changes gate.
+
 REASON keeps its line breaks (#1751), so an "Evidence:" list starts
 a line. An empty or all-blank REASON is refused (exit 4, #3884):
 a shell variable that expanded to nothing must not skip the gate.
@@ -51,7 +59,8 @@ written or the PR title has no card number (nothing written, no
 comment), 3 approved but the trail comment failed, 4 usage, 5 the
 head's auto-review says changes (no --over-changes), 6 approved but
 the protected-path check or the review post failed (run again),
-7 --head given and the PR head moved (nothing written).
+7 --head given and the PR head moved (nothing written), 8 the PR
+fails the rca check (no --over-rca).
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews), SECRETARY (default
@@ -172,8 +181,38 @@ def protected_hits(repo, n):
     return [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
 
 
+def rca_check(repo, n, title, body):
+    """'' if the PR passes the rca row of grade-worker-pr, else the
+    problem (#4337). The file list is read from gh; unreadable means
+    no files, so an RCA page named only in the PR is then not found."""
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(HERE, "grade-worker-pr")
+    ld = importlib.machinery.SourceFileLoader("grade_worker_pr", path)
+    spec = importlib.util.spec_from_loader("grade_worker_pr", ld)
+    mod = importlib.util.module_from_spec(spec)
+    ld.exec_module(mod)
+    r = subprocess.run(["gh", "api", "--paginate", "--slurp",
+                        f"repos/{repo}/pulls/{n}/files"],
+                       capture_output=True, text=True)
+    try:
+        files = [f["filename"] for p in json.loads(r.stdout) for f in p
+                 if f.get("filename")] if r.returncode == 0 else []
+    except (ValueError, TypeError, AttributeError, KeyError):
+        files = []
+    return mod.rca_problem(title or "", body or "", files)
+
+
 def main(a):
     over = None
+    over_rca = None
+    if "--over-rca" in a:  # #4337: pull the pair out first
+        i = a.index("--over-rca")
+        over_rca = " ".join(a[i + 1].split())[:200] if i + 1 < len(a) else ""
+        if not over_rca:
+            print("--over-rca needs a reason", file=sys.stderr)
+            return 4
+        a = a[:i] + a[i + 2:]
     reason = ""
     want = None
     if len(a) >= 3 and a[1] == "--head":
@@ -242,6 +281,11 @@ def main(a):
               f" changes: {bad[0]}\nfirst fix: {bad[1]}\n"
               "fix it, or: --over-changes \"reason\"")
         return 5
+    rca = rca_check(repo, n, pr.get("title"), pr.get("body"))
+    if rca and over_rca is None:
+        print(f"not approved: PR {n} fails the rca check: {rca}\n"
+              "fix the PR body, or: --over-rca \"reason\"")
+        return 8
     hits = protected_hits(repo, n)
     body = ""
     if isinstance(hits, list) and hits:
@@ -280,7 +324,8 @@ def main(a):
     sec = os.environ.get("SECRETARY") or os.path.join(HERE, "secretary")
     r = subprocess.run([sec, "say", f"{repo}#{n}", "--as", "L4 claude",
                         f"Manager: OK over auto-review changes: {over}"
-                        if bad else f"Manager: OK (head {head[:7]})"])
+                        if bad else f"Manager: OK over rca: {over_rca}"
+                        if rca else f"Manager: OK (head {head[:7]})"])
     if r.returncode:
         print(f"trail comment failed (rc {r.returncode}); the approval"
               " file stands")
