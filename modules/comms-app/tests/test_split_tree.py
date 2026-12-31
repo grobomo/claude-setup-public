@@ -34,5 +34,7 @@ check("details JSON carries subs", '"subs": split_tree.tree(' in src)
 check("tree wraps text, no sideways scroll", "#subs .sub{display:block;overflow-wrap:anywhere" in src)
 check("tree sits inside the #scr scroller",
       'C.parentNode.insertBefore(SB,C)' in src and '<div id="scr"><div id="comments">' in src)
+check("border only on .subs (no strip on a plain card)", "#subs.subs{padding:.4em .6em;border-bottom" in src and "#subs{padding" not in src)
+check("class set only when sub-cards", 'if(d.subs&&d.subs.length){SB.className="subs"' in src)
 print("failed", len(fails))
 sys.exit(1 if fails else 0)
