@@ -128,10 +128,7 @@ export ROUTE_PROPOSE_ADD_WORKER=off  # #1355: no propose-add-worker spawn per ru
 export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
-export STATE_DIR=$T/state; mkdir -p "$T/state"
-# #4590: never read the host secretary.db (a real reminder
-# on #6 failed A1-A13 locally; CI has no DB so it passed).
-export ROUTE_SECRETARY_DB=$T/state/secretary.db
+export STATE_DIR=$T/state ROUTE_SECRETARY_DB=$T/state/secretary.db;  # #4590 mkdir -p "$T/state"
 # #1272: the buffer step files on any short queue; never the real
 # filer or planner. "nothing due" keeps the old tests' logs empty.
 printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"
