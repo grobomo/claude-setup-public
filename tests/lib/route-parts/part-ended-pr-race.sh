@@ -3,11 +3,6 @@
 # snapshot predates it and the first fresh lookup does not list it yet.
 # Sourced by test_route_cards_to_workers.sh (same shell and variables).
 # shellcheck disable=SC2016,SC2034,SC2154
-# #4519: ROUTE_TEST_ONLY=wreport runs the worker-report cases instead
-if want wreport; then
-  # shellcheck source=/dev/null
-  . "$(dirname "$0")/lib/route-parts/part-worker-report.sh"; return 0
-fi
 # race_run N LATE: run on card N ended; the first LATE fresh asks see no PR
 race_run() { reset; rm -f "$T/asks" "$T/prs-late-$1"; cards "$(card "$1" Queued 3 "$W")"; r
   cards "$(card "$1" Now 3 "$W")"; rm -rf "$T/proc/4$1"
@@ -21,3 +16,6 @@ chk "ER3 lookup asked at most 1+3 times, then gives up" '[ "$(wc -l <"$T/asks")"
 race_run 5 0; touch "$T/prsfail-5"; r
 chk "ER4 lookup error -> card skipped, no failure counted" '[[ $LOG != *"ended without a PR"* && $LOG != *unlabel* ]] && [ "$(rows)" = "5:claude2:running" ]'
 rm -f "$T/prs-stale-5" "$T/prs-late-5" "$T/prs/5" "$T/prsfail-5"
+# #4519: the worker-report cases ride in this part (the main file is at the shellcheck cap)
+# shellcheck source=/dev/null
+. "$(dirname "$0")/lib/route-parts/part-worker-report.sh"
