@@ -1,6 +1,6 @@
 #!/bin/bash
-. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2034,SC2016  # vars are read in eval'd check strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4637: route-start WORKER --peer-verify starts a run keyed
 # "peer-verify": prompt names the picker, no card text, STOP honoured.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

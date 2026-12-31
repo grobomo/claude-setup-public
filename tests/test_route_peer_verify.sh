@@ -1,9 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline tests for #4637 (part of #1728): under P0 a worker in p0-standby
 # starts one route-start --peer-verify run when the Verify backlog is not
 # empty. S=path overrides the router (mutations).
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -40,10 +40,7 @@ export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
 
-# card 5 (not P0) in review with a PR; optional extra card 9 = the P0 (Queued)
-cards() { printf '[{"number":5,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}%s]' "$1" "$2" >"$T/cards.json"; }
-P0C=',{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}'
-r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+cards() { printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"; }
 
 cards() { printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"; }
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
