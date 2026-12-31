@@ -18,7 +18,17 @@
    home-path shapes. Any failure = nothing kept. #2795: first a fix
    over MAX_FIX chars is cut to end in '...', a blank one dropped,
    '@' made '(at)'; the review file says how many were cut.
-5. Shadow mode: the review is written to REVIEW_DIR, never to GitHub.
+5. #4369: a guarded PR is reviewed too (PROTECTED_REVIEW=0: the old
+   wait). Deterministic first: wiki/queue/*.steps gsu-file hash must
+   equal the sha256 of the plain (non-symlink) file at head, no IP or
+   secret shape; then the GitHub CI result at head (PR code never runs
+   here; result kept as pr-N-HEAD12.tests.log). A PR that changes the
+   reviewer, rubric, approve-pr, .github/ or CODEOWNERS keeps
+   needs-main-review (decision 0302). Any finding = verdict changes
+   (no LLM call, .ok files removed; the router posts the send-back).
+   No finding: the model reviews; approve goes through tools/approve-pr.
+   Not yet (split): flake rerun, the 30 min no-verdict pain signal.
+   The review is written to REVIEW_DIR; the router posts "changes".
 
 Output: "verdict: V" then "file: PATH" (V: changes,
 no-blocking-findings, needs-main-review).
@@ -43,10 +53,12 @@ Env: REPO (PR repo; default PUBLIC_REPO= in board.env), REVIEW_DIR
 import hashlib
 import importlib.machinery
 import importlib.util
+import glob
 import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -68,6 +80,8 @@ MERGE_PATH = re.compile(r"^tools/(review-worker-pr|approve-pr|self-merge-pr|hand
                         r"|route-merge-green-prs|build-merge-batch|grade-worker-pr|merge_[^/]*)$"
                         r"|^wiki/howto/review-worker-prs\.md$|^modules/review-agent/")
 CHECKER = os.path.join(HERE, "check-protected-paths")
+SELF_GUARD = re.compile(r"^(tools/(review-worker-pr|approve-pr)$|wiki/howto/review-worker-prs\.md$"
+                        r"|\.github/|(.*/)?CODEOWNERS$)")
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
                     r"|/home/|/root/|/Users/", re.I)
@@ -166,6 +180,119 @@ def guard_files(files):
         return list(files)
     hit = [x.split(": ", 1)[-1] for x in r.stdout.splitlines() if x.startswith("protected: ")]
     return hit + [f for f in files if MERGE_PATH.search(f) and f not in hit]
+
+
+IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+DOC_IP = re.compile(r"^(127\.|0\.0\.0\.0$|203\.0\.113\.|192\.0\.2\.|198\.51\.100\.)")
+GSU_LINE = re.compile(r"^\s*(?:\$\s+)?gsu-file\s+(\S+)\s+(\S+)\s+([0-9a-f]{64})\s*$")
+
+
+def git(*a):
+    """git in the review tree (REVIEW_GIT_DIR in tests). (rc, stdout bytes)."""
+    r = subprocess.run(["git", "-C", os.environ.get("REVIEW_GIT_DIR") or ROOT, *a],
+                       capture_output=True)
+    return r.returncode, r.stdout
+
+
+def blob_at(head, path):
+    """(mode, bytes) of PATH at HEAD, or None. Mode 120000 = symlink:
+    never followed (#4369)."""
+    rc, out = git("ls-tree", head, "--", path)
+    if rc or not out.strip():
+        return None
+    mode = out.split(None, 1)[0].decode()
+    rc, data = git("cat-file", "blob", f"{head}:{path}")
+    return (mode, data) if rc == 0 else None
+
+
+def root_findings(n, head, files):
+    """#4369: deterministic checks on root-installed files. A
+    wiki/queue/*.steps file at head: each gsu-file SRC must be a plain
+    file whose sha256 equals the pinned hash. A steps file or a source
+    with an IP (not loopback or documentation) or a secret shape is
+    refused. Returns fix lines."""
+    steps = [f for f in files if re.fullmatch(r"wiki/queue/[^/]+\.steps", f)]
+    if not steps:
+        return []
+    if git("cat-file", "-e", head + "^{commit}")[0]:
+        git("fetch", "-q", "origin", f"pull/{n}/head")
+    out = []
+
+    def scan(path, data):
+        t = data.decode("utf-8", "replace")
+        if any(not DOC_IP.match(i) for i in IPV4.findall(t)):
+            out.append(f"{path}: contains an IP address; use a documentation IP")
+        if SECRET.search(t):
+            out.append(f"{path}: has a secret or home-path shape")
+
+    for sp in steps:
+        b = blob_at(head, sp)
+        if not b:
+            continue
+        scan(sp, b[1])
+        for ln in b[1].decode("utf-8", "replace").splitlines():
+            m = GSU_LINE.match(ln)
+            if not m:
+                continue
+            src, want = m.group(1), m.group(3)
+            s = blob_at(head, src)
+            if s is None:
+                out.append(f"{sp}: gsu-file source {src} is not in the PR head")
+            elif s[0] == "120000":
+                out.append(f"{sp}: gsu-file source {src} is a symlink; pin a plain file")
+            elif hashlib.sha256(s[1]).hexdigest() != want:
+                out.append(f"{sp}: sha256 of {src} at head is not the pinned hash; re-pin")
+            else:
+                scan(src, s[1])
+    return out[:MAX_FIXES]
+
+
+def ci_results(n, head, out_dir):
+    """#4369: the GitHub CI result at PR head. The PR's own code never
+    runs here (the "pwn request" pattern): this account holds tokens.
+    Returns a fix line or None; the result is kept next to the review."""
+    raw = gh("pr", "view", n, "--json", "headRefOid,statusCheckRollup")
+    d = json.loads(raw)
+    if d.get("headRefOid") != head:
+        return "the PR head moved while reviewing; review again"
+    bad, wait = [], []
+    for c in d.get("statusCheckRollup") or []:
+        name = c.get("name") or c.get("context") or "check"
+        res = (c.get("conclusion") or c.get("state") or "").upper()
+        if res in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            continue
+        (bad if res in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE") else wait).append(name)
+    log = os.path.join(out_dir, f"pr-{n}-{head[:12]}.tests.log")
+    with open(log, "w", encoding="utf-8") as f:  # plain-write: one-shot CI result
+        f.write(json.dumps(d.get("statusCheckRollup") or [], indent=1))
+    if not d.get("statusCheckRollup"):
+        return "no GitHub CI result at the PR head yet"
+    if bad:
+        return clean("CI fails at the PR head: " + ", ".join(bad[:5]))[:MAX_FIX]
+    if wait:
+        return clean("CI not finished at the PR head: " + ", ".join(wait[:5]))[:MAX_FIX]
+    return None
+
+
+def drop_ok(n, out_dir):
+    """A send-back voids every earlier approval of the PR."""
+    for f in glob.glob(os.path.join(out_dir, f"pr-{n}-*.ok")):
+        os.remove(f)
+
+
+def approve(n, head, out_dir, guarded):
+    """Approve verdict. A guarded PR goes through tools/approve-pr
+    (it also posts the review a protected merge needs); the rest write
+    the .ok directly."""
+    if not guarded:
+        return write_ok(n, head, out_dir)
+    cmd = os.environ.get("APPROVE_CMD") or os.path.join(HERE, "approve-pr")
+    log = os.path.join(out_dir, f"pr-{n}-{head[:12]}.tests.log")
+    r = subprocess.run([cmd, n, "--head", head[:12],
+                        f"Auto reviewer: no blocking findings; kept CI result {os.path.basename(log)}"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        die(f"approve-pr refused (rc {r.returncode}): {r.stderr.strip()[:200]}", 3)
 
 
 def write_ok(n, head, out_dir):
@@ -453,10 +580,17 @@ def main(a):
     path = os.path.join(out_dir, f"pr-{n}-{head[:12]}-{body_tag(pr.get('body'))}.md")  # #635
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")  # a new try starts clean
-    if guard:
+    # #4369 (decision: auto reviewer replaces the manager's review):
+    # a guarded PR is reviewed too. PROTECTED_REVIEW=0 = the old wait.
+    # Decision 0302: the files that define the review itself keep
+    # needs-main-review; the reviewer never approves its own change.
+    self_guard = [f for f in files if SELF_GUARD.search(f)]
+    auto_guard = (bool(guard or self_guard) and not self_guard
+                  and os.environ.get("PROTECTED_REVIEW", "1") != "0")
+    if (guard or self_guard) and not auto_guard:
         verdict = "needs-main-review"
         body = render(n, head, verdict, grade_lines,
-                      ["This PR changes how PRs are judged (" + clean(", ".join(guard[:5]))
+                      ["This PR changes how PRs are judged (" + clean(", ".join((self_guard or guard)[:5]))
                        + "). The main Claude reviews it by hand."])
     else:
         issue = json.loads(gh("issue", "view", card, "-R", RS.config("REPO"),
@@ -493,8 +627,15 @@ def main(a):
                 f"Diff:\n{diff}").replace(tag, "")
         system = SYSTEM.format(tag=tag, rubric=open(RUBRIC, encoding="utf-8").read())
         prompt = f"{tag} begin\n{data}\n{tag} end\n"
-        out = ask_claude(system, prompt)
-        why = check(out, repo)
+        det = []
+        if auto_guard:
+            det = root_findings(n, head, files)
+            if not det:
+                t = ci_results(n, head, out_dir)
+                det = [t] if t else []
+        out = {"verdict": "changes", "fixes": det, "cut": 0, "resolved": [], "open": []} if det \
+            else ask_claude(system, prompt)
+        why = None if det else check(out, repo)
         if why == TOO_LONG:
             # #569: one more ask with the cap stated, before giving up.
             out = ask_claude(system + f"\nEvery fix must be one non-empty line of at most {MAX_FIX} characters.\n",
@@ -511,9 +652,11 @@ def main(a):
     os.replace(path + ".tmp", path)
     # a guarded PR has verdict needs-main-review, so it never gets here
     # a merged PR has nothing left to merge: no .ok
+    if verdict == "changes" and auto_guard:
+        drop_ok(n, out_dir)  # the router posts the send-back (3b-1)
     if (verdict == "no-blocking-findings" and pr.get("state") == "OPEN"
             and os.environ.get("AUTO_APPROVE", "1") != "0"):
-        write_ok(n, head, out_dir)
+        approve(n, head, out_dir, auto_guard)
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")
     print(f"verdict: {verdict}\nfile: {path}")
