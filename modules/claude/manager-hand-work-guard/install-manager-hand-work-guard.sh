@@ -2,6 +2,7 @@
 # install-manager-hand-work-guard.sh (#4380): adds the hand-work guard
 # to the MANAGER's settings.json (PreToolUse).  Also adds the nudge hook (#4683). Never run it for a worker
 # account or the auto reviewer. Backs up settings.json; safe to re-run.
+# deploy-rerun: run
 # Env: CLAUDE_SETTINGS (default ~/.claude/settings.json).
 # "remove" as first argument takes the hook out again.
 set -eu
