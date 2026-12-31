@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 X=tools/extract-transcript-topics
-J=modules/clock/user-jobs.d/summarize-held-card-topics
+J=modules/clock/user-jobs-fast.d/summarize-held-card-topics
 fail=0
 ok() { if [ "$1" = 0 ]; then echo "ok $2"; else echo "FAIL $2"; fail=1; fi; }
 b() { printf '{"message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":%s}}]}}\n' "$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1")"; }

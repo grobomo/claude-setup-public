@@ -825,7 +825,7 @@ How to read it:
 
 ### summarize-held-card-topics (clock job)
 - Does: every 30 min posts a short topic summary of the manager's new transcript lines on the card its task line names (#4656)
-- Starts: clock-user-jobs runs it every 30 min (timeout 60 s)
+- Starts: the fast lane (clock-user-fast) launches it every 30 min as a transient unit (120 s cap)
 - Restarts: not restarted: the next run reads from the saved mark
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts
 - Reports to: tools/secretary say (voice L4 service); nothing new -> no post

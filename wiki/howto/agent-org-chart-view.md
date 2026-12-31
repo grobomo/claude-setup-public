@@ -8,20 +8,18 @@ Counts: 147 parts, 42 gaps.
 ## Top of the tree
 
 ```
-clock-user-jobs runs it every 30 min
-  +- 1 parts below
 systemd
   +- 141 parts below
 systemd user manager
   +- 5 parts below
+the fast lane
+  +- 1 parts below
 ```
 
 ## Hierarchy: who starts whom
 
 Each part sits under the part that starts it (the Starts field); its restarter follows in brackets.
 
-- clock-user-jobs runs it every 30 min
-  - summarize-held-card-topics (clock job) [restart: not restarted]
 - systemd
   - claude-merge-sweep.timer (unit) **GAP** [restart: systemd re-arms it after each fire]
     - claude-merge-sweep.service (unit) **GAP** [restart: none]
@@ -169,6 +167,8 @@ Each part sits under the part that starts it (the Starts field); its restarter f
     - receptionist (part) [restart: not restarted]
   - claude-hub.service (unit) [restart: systemd]
     - hub (part) [restart: systemd]
+- the fast lane
+  - summarize-held-card-topics (clock job) [restart: not restarted]
 
 ## Watch groups: who watches whom
 
