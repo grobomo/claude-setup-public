@@ -18,3 +18,9 @@
 ^home \.ssh/authorized_keys$
 # Kept on purpose (#4414): the step 7b login and its /home/qsuser files (outside the root
 # home snapshot) stay. The Stays line of the Uninstall names the login.
+# Kept on purpose (#4423): step 7b installs tmux (the step 10 session survives a dropped
+# connection). The Stays line of the Uninstall names the package; its files add a shell
+# entry (/etc/shells) and a disabled tmux@.service unit.
+^pkg tmux$
+^unit tmux@\.service disabled$
+^etc /etc/shells [0-9a-f]+$
