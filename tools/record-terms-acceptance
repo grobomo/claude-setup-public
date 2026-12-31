@@ -8,6 +8,9 @@ Reads the terms page (env TERMS_PAGE, default wiki/legal/terms-and-risks.md),
 takes its "Version: vN" line, and requires TEXT to be exactly
 "I accept terms vN". Appends one JSON line to FILE: version, full 64-hex
 sha256 of the page, issue REF. The same entry is never written twice.
+The page must be pinned (#4501): wiki/legal/terms-versions.txt (env
+TERMS_VERSIONS) holds one "VERSION SHA256" line per version, so a version
+label names one text. An unpinned page exits 2, nothing written.
 FILE is private: created at mode 0600, an existing one with any
 group/other bit is refused, must not be a symlink and must not
 be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused, 1 (--from only) no comment
@@ -28,12 +31,21 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_VERSIONS = os.path.join(ROOT, "wiki", "legal", "terms-versions.txt")
 DEFAULT_PAGE = os.path.join(ROOT, "wiki", "legal", "terms-and-risks.md")
 
 
 def refuse(msg):
     print("record-terms-acceptance: %s" % msg, file=sys.stderr)
     return 2
+
+
+def pinned(version, digest):
+    try:
+        with open(os.environ.get("TERMS_VERSIONS") or DEFAULT_VERSIONS) as f:
+            return any(l.split() == [version, digest] for l in f)
+    except OSError:
+        return False
 
 
 def parse(argv):
@@ -112,6 +124,11 @@ def main(argv):
     if not m:
         return refuse("terms page has no Version line")
     version = m.group(1)
+    digest = hashlib.sha256(raw).hexdigest()
+    if not pinned(version, digest):
+        return refuse("terms page %s sha256 %s is not pinned in "
+                      "terms-versions.txt; bump the Version line and add a "
+                      "pin line" % (version, digest[:12]))
     want = "I accept terms " + version
     if "--from" in a:
         if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", a["--from"]):
@@ -127,7 +144,7 @@ def main(argv):
         return refuse("log is a symlink")
     if inside_repo(log):
         return refuse("log is inside the repo tree")
-    entry = {"version": version, "sha256": hashlib.sha256(raw).hexdigest(),
+    entry = {"version": version, "sha256": digest,
              "issue": a["--issue"]}
     try:
         fd = os.open(log, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,

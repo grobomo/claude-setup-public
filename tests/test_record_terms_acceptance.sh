@@ -8,6 +8,8 @@ ok() { echo "PASS  $1"; pass=$((pass+1)); }
 bad() { echo "FAIL  $1"; fail=$((fail+1)); }
 sed 's/^Version: .*/Version: v1 (draft)/' wiki/legal/terms-and-risks.md >"$T/page.md"
 export TERMS_PAGE="$T/page.md"
+export TERMS_VERSIONS="$T/versions"
+echo "v1 $(sha256sum <"$TERMS_PAGE" | cut -d' ' -f1)" >"$TERMS_VERSIONS"
 L="$T/log"
 rec() { $R --issue "${I:-REF-1}" --log "${F:-$L}" --line "${LN:-I accept terms v1}" >"$T/out" 2>&1; }
 
@@ -39,7 +41,14 @@ F=.rta-test-log rec; rc=$?
 grep -v '^Version:' "$TERMS_PAGE" >"$T/nover.md"
 TERMS_PAGE="$T/nover.md" F="$T/other" rec; rc=$?
 [ $rc = 2 ] && [ ! -e "$T/other" ] && ok "6 no Version line exit 2" || bad "6 no version"
-unset TERMS_PAGE
+# #4501: a page whose hash is not pinned for its Version is refused, nothing written
+sed 's/^Version: .*/Version: v1 (draft)\n/;s/^Draft\./Drafts./' "$TERMS_PAGE" >"$T/unpinned.md"
+TERMS_PAGE="$T/unpinned.md" F="$T/unp" rec; rc=$?
+[ $rc = 2 ] && [ ! -e "$T/unp" ] && grep -q 'not pinned' "$T/out" \
+  && ok "6b unpinned page exit 2, no log line" || bad "6b unpinned"
+TERMS_VERSIONS="$T/none" F="$T/unp2" rec; rc=$?
+[ $rc = 2 ] && [ ! -e "$T/unp2" ] && ok "6c missing pin file exit 2" || bad "6c no pin file"
+unset TERMS_PAGE TERMS_VERSIONS
 sed -n 's/^Version: \(v[^ ]*\).*/\1/p' wiki/legal/terms-and-risks.md >"$T/v"
 F="$T/def" LN="I accept terms $(cat "$T/v")" rec; rc=$?
 [ $rc = 0 ] && grep -q "\"version\": \"$(cat "$T/v")\"" "$T/def" \
