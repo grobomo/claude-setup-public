@@ -74,6 +74,8 @@ case "$1" in
     exec python3 -I credential_intake.py intake --path "$CRED" \
       --owner "$owner" --timer "$timer" ;;
   survey)
+    # no --render-consent: that path is a host path the box cannot see;
+    # run_survey.py uses the renderer installed next to it (#4671)
     target
     ask BASE "base url" "$URL"; ask PROV "provider name" "$WORD"
     ask ACC "consent line" "$LINE"; ask LOGIN "sign-in user" "$USER"
@@ -81,7 +83,6 @@ case "$1" in
       --provider "providers/$PROV.json" --profile no-billing \
       --accepted "$ACC" --server-id "$SID" --ip "$IP" \
       --hostname "$HN" --base "$BASE" \
-      --render-consent "$ROOT/opt/claude-setup/tools/render-consent" \
       --credential "$CRED" --sign-in-user "$LOGIN" ;;
   survey-summary)
     target; session S "survey session dir name"
