@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""grade-worker-review: trust ramp for worker reviews (#4466, decision 0316).
+
+  grade-worker-review --file TRUST record agree|missed:LINK|wrong:LINK [--now EPOCH]
+  grade-worker-review --file TRUST rate
+  grade-worker-review --file TRUST due --runs-since N [--now EPOCH]
+
+TRUST: one line per grade: EPOCH<TAB>GRADE (GRADE as given to record).
+rate: the manager checks 1 run in N. N = 1 with no grade yet (the
+one-time manual baseline) or fewer than 3 agrees in a row since the last
+miss; 2 from 3 agrees in a row; 4 from 6. Any missed/wrong grade starts
+the count again, so the next run is checked.
+due: exit 0 when the manager should check now: runs since the last
+check >= N, or the last grade is a week old (never under one a week).
+"""
+import sys, time
+
+WEEK = 7 * 86400
+STEPS = ((6, 4), (3, 2), (0, 1))  # (agrees in a row, N)
+
+
+def grades(path):
+    out = []
+    try:
+        for line in open(path, encoding="utf-8"):
+            f = line.rstrip("\n").split("\t")
+            if len(f) == 2 and f[0].isdigit():
+                out.append((int(f[0]), f[1]))
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def rate(g):
+    streak = 0
+    for _, x in reversed(g):
+        if x != "agree":
+            break
+        streak += 1
+    for need, n in STEPS:
+        if streak >= need:
+            return n
+
+
+def main(a):
+    opt, rest = {}, []
+    i = 0
+    while i < len(a):
+        if a[i] in ("--file", "--runs-since", "--now") and i + 1 < len(a):
+            opt[a[i]] = a[i + 1]; i += 2
+        else:
+            rest.append(a[i]); i += 1
+    f = opt.get("--file")
+    now = int(opt.get("--now", time.time()))
+    if not f or not rest:
+        print(__doc__); return 2
+    if rest[0] == "record" and len(rest) == 2:
+        x = rest[1]
+        if x != "agree" and not (x.split(":", 1)[0] in ("missed", "wrong") and ":" in x and x.split(":", 1)[1]):
+            print("grade must be agree, missed:LINK or wrong:LINK", file=sys.stderr); return 2
+        with open(f, "a", encoding="utf-8") as fh:
+            fh.write(f"{now}\t{x}\n")
+        return 0
+    g = grades(f)
+    if rest[0] == "rate":
+        print(rate(g)); return 0
+    if rest[0] == "due" and opt.get("--runs-since", "").isdigit():
+        if not g or int(opt["--runs-since"]) >= rate(g) or now - g[-1][0] >= WEEK:
+            return 0
+        return 1
+    print(__doc__); return 2
+
+
+sys.exit(main(sys.argv[1:]))
