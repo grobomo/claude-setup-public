@@ -89,7 +89,8 @@ Every new Claude account gets these, copied verbatim:
 - `templates/home/tmux.conf` -> `~/.tmux.conf`
   (no status bar)
 - `templates/home/bashrc.d/new.sh` -> `~/.bashrc.d/new.sh`
-  (aliases: `p` edit it, `pp` reload it, `ta` tmux attach)
+  (aliases: `p` edit it, `pp` reload it, `ta [N]`: attach to tmux (no N or 1),
+  or follow worker N's log)
 
 The copy script installs them only when missing, so later edits
 in the account are kept. Change the defaults by editing the

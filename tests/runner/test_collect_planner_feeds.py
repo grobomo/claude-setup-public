@@ -216,6 +216,27 @@ class T(unittest.TestCase):
         self.assertNotIn("dl-aaaa1111", k)
         self.assertIn("dl-bbbb2222", k)
 
+    def pains(self, *rows):
+        os.makedirs(self.pstate, exist_ok=True)
+        with open(os.path.join(self.pstate, "planner-pains.jsonl"), "w") as f:
+            f.write("not json\n")
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+
+    def test_pains_row_on_main_with_file_line_is_built_4379(self):
+        self.two_dl()
+        self.pains({"t": 1, "key": "dl-aaaa1111",
+                    "pain": "already on main at tools/x.py:12"},
+                   {"t": 2, "key": "dl-bbbb2222",
+                    "pain": "no code yet, see tools/y.py"})
+        k = self.keys()
+        self.assertNotIn("dl-aaaa1111", k)
+        self.assertIn("dl-bbbb2222", k)
+        with open(os.path.join(self.pstate, "built-keys.txt")) as f:
+            self.assertEqual(f.read(), "dl-aaaa1111 pains\n")
+        self.pains()  # row gone: the built file keeps it out
+        self.assertNotIn("dl-aaaa1111", self.keys())
+
     def test_why_line_trailing_period_drops_key_4113(self):
         self.dl_rows({"key": "dl-0000abcd", "text": "x"})
         self.why_cards("Plan.\nWhy: planner draft dl-0000abcd.")
