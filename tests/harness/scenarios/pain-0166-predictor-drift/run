@@ -1,2 +1,0 @@
-#!/bin/bash
-exec python3 -I "$HARNESS_DIR/pain-scenario.py" "$(dirname "$0")"

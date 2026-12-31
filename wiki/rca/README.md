@@ -39,7 +39,7 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
     # NNNN: short name
     Correction: YYYY-MM-DD HH:MM CST
     Prevents: dl-xxxxxxxx
-    (both only when the user corrected us)
+    (only if the user corrected us)
     Found: DATE CST, by WHO, issue #N. Fix: commit/ship.
     Auto-fix: ID      (only for an auto-fix; ID from the
                       queued item, e.g. cpu-load-20261215-0930)
@@ -64,7 +64,8 @@ a page here has BOTH lines, each on its own line:
 character. `Prevents:` (or the same line) needs a dl- key or #N. The page
 counts from the working tree, origin/main or any open PR branch, so open
 the PR early. Check: `user-corrections.py --facts` (in
-modules/claude/continuous-work) prints nothing when no case is open. Example: 0166-reddit-check-skipped.md.
+modules/claude/continuous-work) prints nothing when no case is open. Example: the page for the 15:13 CST
+Reddit-skip correction (PR 4194).
 
 ## Pages
 - [0001: secretary "since" mark stuck](0001-secretary-since-mark-stuck.md)
@@ -96,4 +97,3 @@ modules/claude/continuous-work) prints nothing when no case is open. Example: 01
 - [0028: stop-all did not save a remote worker's work](0028-remote-work-not-saved-on-stop.md)
 - [0031: stacked gh shims looped, OOM took down the web app](0031-gh-shim-loop-oom.md)
 - [0110: new RCA pages missed the pain rows and scenario](0110-rca-scaffold-missed.md)
-- [0166: Reddit check skipped (user correction 15:13 CST)](0166-reddit-check-skipped.md)

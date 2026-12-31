@@ -1,5 +1,0 @@
-{
- "kind": "predictor_drift",
- "owner": "manager",
- "runbook": "diagnose-only"
-}
