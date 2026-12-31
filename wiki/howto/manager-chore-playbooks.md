@@ -7,6 +7,8 @@ Run: `tools/write-chore-playbooks --dir MANAGER_PROJECT_DIR` writes `wiki/howto/
 
 Method: a Bash command matching a kind regex is one call; calls under 10 min apart are one episode. Text and steps come from the KINDS table in the tool; only counts and minutes come from transcripts, so no transcript text is copied (no PII risk).
 
-Not in this change (split): a daily PR job on the manager host, wiring --missing into the Stop hook (private config), episode text capture (the manager's own "why" between calls) with sanitizing.
+Stop hook command (#4692): `tools/chore-playbooks-stop-hook --dir D` reads the hook JSON, blocks once with the --missing output, and does nothing when stop_hook_active is true.
+
+Not done (split, follow-ups to file): a daily PR job on the manager host, putting the hook command in the manager's private settings, regenerating the seed pages from the manager transcript (it is not readable from a worker clone), episode text capture (the manager's own "why" between calls) with sanitizing.
 
 Test: `tests/test_write_chore_playbooks.sh`.

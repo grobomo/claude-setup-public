@@ -54,6 +54,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `check-card-repo-audit`: find tools that read cards without board_repo
+- `chore-playbooks-stop-hook`: Stop hook wrapper: blocks once if a chore kind has no playbook page (#4692)
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
 - `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
@@ -97,7 +98,6 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
 - `count-hand-chores`: the manager's tool calls by chore, calls and minutes (#4580)
-- `write-chore-playbooks`: one wiki page per manager chore kind; --missing for the Stop hook (#4686)
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
@@ -330,6 +330,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `worker-alarm`: alarm when a worker sits idle or stuck
 - `worker_card.py`: checks on a card before a worker takes it
 - `write-browser-tar-env`: print the browser pin file check-comms-app-browser reads
+- `write-chore-playbooks`: one wiki page per manager chore kind; --missing for the Stop hook (#4686)
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
