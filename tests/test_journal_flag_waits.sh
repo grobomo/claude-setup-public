@@ -48,5 +48,25 @@ chk "(f) hub refuses: exit 1, nothing kept" "! run && [ \$(n) = 2 ]"
 rm -f "$T/down"
 chk "(g) hub back: the wait is sent then" \
   "run && [ \$(n) = 3 ] && has manager_wait flag-9"
+# #4583: card state ends a wait
+for c in 21 22 23 24 25; do
+  echo "{\"t\":4,\"card\":$c,\"kind\":\"flag\",\"text\":\"x\"}" >>"$T/flags"; done
+cat >"$T/st/cards-json-cache.json" <<'J'
+[{"number":21,"state":"CLOSED","status":"Queued","labels":[]},
+ {"number":22,"state":"OPEN","status":"Verify","labels":[]},
+ {"number":23,"state":"OPEN","status":"Done","labels":[]},
+ {"number":24,"state":"OPEN","status":"Queued","labels":["blocked"]},
+ {"number":25,"state":"OPEN","status":"Queued","labels":[]}]
+J
+# shellcheck disable=SC2034  # used in eval
+B=$(n)
+chk "(h) open Queued card 25 waits, 21-24 write nothing" \
+  "run && [ \$((\$(n)-B)) = 1 ] && has manager_wait flag-25 && ! has manager_wait flag-21 && ! has manager_wait flag-22 && ! has manager_wait flag-23 && ! has manager_wait flag-24"
+echo '[{"number":25,"state":"CLOSED","status":"Queued","labels":[]}]' >"$T/st/cards-json-cache.json"
+chk "(i) card 25 closed: manager_done flag-25" "run && has manager_done flag-25"
+echo '{"t":5,"card":26,"kind":"flag","text":"x"}' >>"$T/flags"
+echo '[{"number":26,"state":"CLOSED","labels":[]}]' >"$T/st/cards-json-cache.json"
+touch -d '2 hours ago' "$T/st/cards-json-cache.json"
+chk "(j) stale copy: closed card 26 still waits" "run && has manager_wait flag-26"
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
