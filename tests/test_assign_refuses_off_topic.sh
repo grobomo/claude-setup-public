@@ -25,7 +25,9 @@ a = sys.argv[1:]
 open(os.environ["FAKE"] + "/calls", "a").write(" ".join(a) + "\n")
 ST = {"id": "F", "options": [{"id": "o%d" % k, "name": n} for k, n in
       enumerate(["Queued", "Now", "Pending approval", "Verify", "Done"])]}
-if a[:2] == ["issue", "create"]:
+if a[:2] == ["issue", "list"]:
+    print("[]")
+elif a[:2] == ["issue", "create"]:
     print("https://github.com/O/R/issues/42")
 elif a[:2] == ["project", "item-add"]:
     print(json.dumps({"id": "I42"}))

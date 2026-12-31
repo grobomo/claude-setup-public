@@ -25,7 +25,7 @@ chmod +x "$T/gh"
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
 OUT=$("$BOARD" add Queued "Planner feed: order the cards" "feed text" --label assign-of-1199 2>&1); rc=$?
-chk "off-topic card refused, non-zero, clear message" '[ $rc -ne 0 ] && echo "$OUT" | grep -q "refused.*VPS setup"'
+chk "off-topic card refused, non-zero, clear message" '[ $rc -ne 0 ] && echo "$OUT" | grep -q "assign-of-1199 refused.*topic words"'
 chk "off-topic card: no issue created" '! grep -q "^issue create" "$T/sd/calls" 2>/dev/null'
 OUT=$("$BOARD" add Queued "Harden sshd on the VPS" --label assign-of-1199 2>&1); rc=$?
 chk "VPS card accepted" '[ $rc -eq 0 ]'

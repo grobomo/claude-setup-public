@@ -1018,9 +1018,6 @@ class Board:
                 and MANAGER_LABEL not in labels:
             ensure_label(repo, MANAGER_LABEL, "Held for the manager, never routed")
             labels = (*labels, MANAGER_LABEL)
-        off = assign_off_topic(title, body, labels)  # #4271
-        if off:
-            die(off, 2)
         # label by-claude: the secretary skips Claude's own issues
         ensure_by_claude(repo)  # #3444: once per repo (marker)
         labels = (*labels, *parent_p0_labels(repo, title, labels))  # #2310
@@ -2090,7 +2087,8 @@ ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels to
 ASSIGN_TOPICS = {1199: ("vps", "vpses", "provision", "provisioning",
                         "bootstrap", "bootstrapping", "quickstart",
                         "customer", "customers", "consent", "intake",
-                        "run_survey", "almalinux")}
+                        "run_survey", "almalinux",
+                        "risks")}  # #5116: terms-and-risks page of the customer-deploy track
 # Weak words: count in the title only (#3590 body says "console runner"
 # in a file path but is a router-test card).
 ASSIGN_TITLE_TOPICS = {1199: ("console", "provider", "terms")}
@@ -2124,32 +2122,6 @@ def off_topic_assign(labels, title, body):
                 and not any(pth in files for pth in paths):
             return l
     return None
-
-
-# #4271: card #1199 is the VPS-setup card. A card labelled assign-of-1199 must
-# show one of these words in its title or body (the one list of topic words).
-# #5116: #1199 is also the customer-deploy track (wiki/plans/new-customer-deploy.md):
-# its words and the pages that plan lists count too.
-ASSIGN_TOPICS = {"1199": ("vps", "almalinux", "dnf", "provision", "ansible", "sshd",
-                       "firewalld", "selinux", "new server", "server setup",
-                       "customer", "console", "new-customer-deploy",
-                       "customer-quickstart", "terms-and-risks",
-                       "assisted-setup-consent", "customer-credential-drop")}
-
-
-def assign_off_topic(title, body, labels):
-    """#4271: a refusal message when a label assign-of-N names a
-    card that has a topic list and the title and body show none of its words;
-    "" otherwise."""
-    text = f"{title}\n{body or ''}".lower()
-    for l in labels:
-        m = re.fullmatch(r"(?:assign|pin)-of-(\d+)", l)  # retired-ok: old labels too
-        words = ASSIGN_TOPICS.get(m.group(1)) if m else None
-        if words and not any(w in text for w in words):
-            return (f"board: refused: {l} is for cards about VPS setup, and this "
-                    f"card shows none of: {', '.join(words)}. Drop the label "
-                    f"or name the topic in the title or body.")
-    return ""
 
 
 def label_marker(repo, name):
