@@ -321,6 +321,16 @@ RECEPTION_PROMPT = (
     "that quoted message: answer about what its author claimed. Do not "
     "apologize for a message you did not write (an update is from the "
     "router or a worker, not from you). "
+    # dl-74404fc6 (#4522): act first, stay on the newest topic
+    "Act first (#4522): a clear request is routed in this same reply and then "
+    "reported (I sent it as ...), never offered: never write I can send that "
+    "if you want or shall I. Stay on the newest topic: recent.md section "
+    "Topics gives the newest topic and its turns first, then a one-line "
+    "index of older topics. After a gap (30+ min) a new message is about its "
+    "own topic only: a screenshot and what do you think I want means the "
+    "screenshot, not the older topics. Mention an older topic only when the "
+    "user names it or the newest message needs it; then look it up in "
+    "the chat log lines of recent.md. "
     "Put the facts first. Then add light humor to normal replies: a "
     "short joke or playful line, a bit more than before, unless the "
     "message shows frustration. Frustration cues: a complaint, still "
@@ -806,7 +816,7 @@ def save_sketch(b64, note):
     return 200, url
 
 
-def refresh_reception(text="", sid=""):
+def refresh_reception(text="", sid="", topic=None):
     """Fresh copy of the wiki (*.md only) and the issue list for the
     receptionist. Its file tools cannot leave this folder (--restricted).
     #N named in `text` or this chat's last questions get their comments
@@ -831,6 +841,8 @@ def refresh_reception(text="", sid=""):
     with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
+                + "\n\nTopics (#4522; newest topic first, then an index of older ones):\n"
+                + "\n".join(topic_lines(text, topic))
                 + "\n\nWho is doing what now (each worker's status line, #270):\n"
                 + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
@@ -1080,6 +1092,37 @@ def recent_chats(n=RECENT_TURNS):
         pass
     return [f"- {d.get('at', '')}\n  user: {trim(d.get('q'))}\n  you: {trim(d.get('a'))}"
             for d in rows[-n:]]
+
+
+def topic_rows(n=300):
+    """Last n logged turns (all sessions) with epoch ts, oldest first."""
+    rows = []
+    try:
+        with open(os.path.join(STATE, "receptionist-chats.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and not d.get("web"):
+                    rows.append({"q": d.get("q", ""), "a": d.get("a", ""),
+                                 "at": d.get("at", ""), "ts": at_ts(d.get("at"))})
+    except OSError:
+        pass
+    return rows[-n:]
+
+
+def topic_of(text, rows=None, now=None):
+    """#4522: topic key for the turn being answered."""
+    rows = topic_rows() if rows is None else rows
+    return chat_topics.assign(text, [(t, k) for t, k in chat_topics.replay(rows) if t], now or time.time())
+
+
+def topic_lines(text, topic=None):
+    rows = topic_rows()
+    now = time.time()
+    key = topic or topic_of(text, rows, now)
+    return chat_topics.render(rows, key, now)
 
 
 NAMED_MAX = 5                           # issues named in a chat (#135)
@@ -1628,7 +1671,8 @@ def chat(text, sid, pics=()):
         saved = chat_save_pics(pics) if pics else []
         turn_pics = os.path.join(RECEPTION, "pics")
         shutil.rmtree(turn_pics, ignore_errors=True)  # a crashed turn's leftovers
-        refresh_reception(text, sid)
+        topic = topic_of(text)
+        refresh_reception(text, sid, topic)
         fresh = bool(UUID.fullmatch(sid)) and len(chat_history(sid)) >= CHAT_MAX_TURNS
         if fresh:  # cap context growth: start a new session
             sid = ""
@@ -1715,7 +1759,7 @@ def chat(text, sid, pics=()):
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
-                                "q": text, "a": answer, "routed": routed, "tokens": tok,
+                                "q": text, "a": answer, "routed": routed, "tokens": tok, "topic": topic,
                                 "cost_usd": d.get("total_cost_usd"),
                                 "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
@@ -1764,6 +1808,7 @@ BOARD_TOOL = os.environ.get("BOARD_TOOL") or os.path.join(os.path.dirname(os.pat
 import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
+import chat_topics  # noqa: E402  #4522: topic key per chat turn
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import scores_view  # noqa: E402  #3239: Scores screen S1
