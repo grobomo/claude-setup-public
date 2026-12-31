@@ -218,6 +218,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `reddit`: old path to the Reddit reader in modules/claude/research
 - `reddit_hold.py`: shared Reddit broker rules (PR body queries, summaries, merge wait; #3032)
 - `refresh_slot.py`: the one branch-refresh slot the merge sweep and hand-merge-pr share
+- `render-agent-org-chart`: write the agent org chart view page from agent-org-chart.md; `--check` fails on drift
 - `render-consent`: fill the consent template from one access profile
 - `repin-queue-steps`: merge main into a PR branch and re-pin gsu-file lines in wiki/queue/*.steps when only pin lines conflict (#4108)
 - `report-admission-shadow`: the RAM admission gate's shadow decisions
