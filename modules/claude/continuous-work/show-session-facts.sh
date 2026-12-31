@@ -127,6 +127,13 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
     if c.get("state") == "OPEN" and c.get("number") in asg and "manager" in (c.get("labels") or []):
         print("- assigned card #%d has the manager label: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "$ST/ASSIGN" 2>/dev/null | head -n 10
+# #4454: assignments board, one line per worker (tools/assignments-board).
+# Env (tests): BOARD_TOOL (empty = off).
+AB=${BOARD_TOOL-$P/tools/assignments-board}
+if [ -n "$AB" ] && [ -x "$AB" ] && bl=$(timeout 10 "$AB" 2>/dev/null) && [ -n "$bl" ]; then
+  echo "- Assignments board (worker, assign, card, state):"
+  printf '%s\n' "$bl" | head -n 12 | sed 's/^/  /'
+fi
 # Fleet busy share (#1484, from #1420): idle workers are the
 # manager's first job. Cached 10 min (remote ssh reads are slow), 20 s
 # limit; a failure is cached too and shown as unreadable, never 0.

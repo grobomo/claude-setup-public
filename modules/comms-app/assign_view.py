@@ -41,6 +41,17 @@ def view(state, names):
     return {"cards": cards, "workers": ws, "names": list(names)}
 
 
+def board(tool, state, names):
+    """#4454: one line per worker from tools/assignments-board (a read-only
+    view of router facts, decision 0315); [] if the tool fails."""
+    env = dict(os.environ, STATE_DIR=state, ROUTE_WORKERS=" ".join(names))
+    try:
+        r = subprocess.run([tool], env=env, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return r.stdout.splitlines()[:20] if r.returncode == 0 else []
+
+
 def check(body, names, now=None):
     """Return (workers, n, until, error). n 0 means end. until: epoch or None."""
     now = now or time.time()

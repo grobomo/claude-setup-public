@@ -557,7 +557,6 @@ tests/test_route_p0_borrow_fix.sh
 tests/test_route_p0_borrow.sh
 tests/test_route_p0_flag_held.sh
 tests/test_route_p0_orphan_standby.sh
-tests/test_route_p0_overflow.sh
 tests/test_route_p0_standby_rebase.sh
 tests/test_route_p0_sub.sh
 tests/test_route_plan_log.sh

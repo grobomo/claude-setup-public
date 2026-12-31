@@ -5817,10 +5817,9 @@ class Router:
             if not assign_card(x, assigns[w]):
                 return False
         elif any(assign_card(x, n) for v, n in assigns.items() if v != w):
-            if not self.overflow_ok(w, x, p0):  # #3747 (decision 0261)
-                return False  # another worker's assigned card
-        elif p0 and not p0_card(x, p0) and not (self.borrow_ok(w, p0) and self.borrow_card(x)):
-            return False
+            return False  # another worker's assigned card (#4454: no overflow)
+        elif p0 and not p0_card(x, p0):
+            return False  # #4454: only a named assignment overrides P0, no borrow
         return (not worker_card.not_for(x.get("labels", []), w)
                 and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
                 and not self.remote_for_local(w, x) and not self.local_for_remote(w, x))
@@ -5833,26 +5832,9 @@ class Router:
         return False
 
     def overflow_ok(self, w, x, p0):
-        """#3747 (decision 0261): unassigned w, under P0 and with no startable
-        P0 card, may start x, a spare assign-of-N card, when the worker assigned
-        to N is busy and more than ASSIGN_OVERFLOW_KEEP (1) startable assign-of-N
-        cards wait: the rest stay for the assigned worker. Never a blocked,
-        manager, this-host or flagged card, nor card N itself."""
-        if not p0 or w in self.assigns:
-            return False
-        labs = x.get("labels", [])
-        if not for_workers(x) or BLOCKED in labs or THIS_HOST in labs or x["number"] in open_flags():
-            return False
-        n = next((n for v, n in self.assigns.items() if v != w and assign_label(labs, n)), None)
-        owner = next((v for v, m in self.assigns.items() if m == n), None)
-        if n is None or x["number"] == n or owner not in getattr(self, "busy_now", set()):
-            return False
-        pool = getattr(self, "pool_now", [])
-        if any(p0_card(y, p0) and not any(assign_card(y, m) for m in self.assigns.values())
-               and self.may(w, y, p0) for y in pool):
-            return False  # a P0 card comes first
-        spare = sum(1 for y in pool if assign_label(y.get("labels", []), n))
-        return spare > int(env("ASSIGN_OVERFLOW_KEEP", "1"))
+        """#3747, retired by #4454 (decision 0315): no spare assign-of-N card
+        goes to an unassigned worker under P0."""
+        return False
 
     def borrow_card(self, x):
         """#4283 (decision 0291, supersedes the worker-ok part of 0261): a

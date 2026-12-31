@@ -53,6 +53,9 @@ what already exists and prints one actionable line per problem:
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
+  DRIFT        a worker runs a card that is neither its assignment nor,
+               under P0, a P0 card (tools/assignments-board, #4454,
+               decision 0315)
   ASSIGN-IDLE     worker assigned to an open card (router state assigned,
                "assigned to #N") with nothing to start for
                ALARM_ASSIGN_IDLE_MIN (10) min; names worker, card and
@@ -974,7 +977,23 @@ def p0_standby(now, workers, rows):
     return out
 
 
+def drift_alarm(workers):
+    """#4454 (decision 0315): DRIFT when a worker runs a card that is neither
+    its assignment nor, under P0, a P0 card (tools/assignments-board)."""
+    try:
+        r = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "assignments-board"), "--json"],
+                           capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, ROUTE_WORKERS=" ".join(workers)))
+        rows = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    return {f"flow:drift:{x['worker']}": (0, f"DRIFT: {x['worker']} runs #{x['card']}, "
+            f"not its assignment (A#{x['assign']}) or a P0 card")
+            for x in rows if x.get("state") == "drifting"}
+
+
 def flow_alarms(now, workers, a):
+    a.update(drift_alarm(workers))
     a.update(retired_keys(now))
     rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
     a.update(p0_standby(now, workers, rows))
