@@ -1,5 +1,5 @@
-# Decision 0322: "the manager" is the one role word in user-facing text
-<!-- Index: Decision 0322: the manager as role word || supersedes 0273 for app text (#4520) -->
+# Decision 0324: "the manager" is the one role word in user-facing text
+<!-- Index: Decision 0324: the manager as role word || supersedes 0273 for app text (#4520) -->
 Topics: comms-app
 
 Status: accepted (user chat 2026-12-29, part of #1728). Supersedes 0273 for user-facing text.
