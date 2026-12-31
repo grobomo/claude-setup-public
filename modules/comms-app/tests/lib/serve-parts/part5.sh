@@ -12,7 +12,7 @@ d=json.load(sys.stdin); r=d if isinstance(d,list) else d[\"items\"]
 c=[i for i in r if i[\"n\"]==4][0]
 assert c.get(\"pin\") is True and c[\"status\"]==\"Queued\", c
 assert not any(i.get(\"pin\",False) for i in r if i[\"n\"]!=4)"'
-check "PQ2 render: Pinned row for every pin; list copy hidden only for Now; one list row per card (#646)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(pin)row(i,Pn,0);"* && "$J" == *"row(i,L,nw)"* && "$J" != *"row(i,L,pin||nw)"* && "$J" == *"Nw.appendChild(grp(\"Now\"));"* && "$J" == *"row(i,Nw,0)}row(i,L,nw)"* ]]'
+check "PQ2 render: Pinned row for every pin; list copy hidden only for Now; one list row per card (#646)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(pin)row(i,Pn,0);"* && "$J" == *"row(i,L,nw)"* && "$J" != *"row(i,L,pin||nw)"* && "$J" == *"Nw.appendChild(grp(\"Now\"));nowband(d,Nw)"* && "$J" == *"row(i,Nw,0)}"* && "$J" == *"row(i,L,nw)});"* ]]'
 check "PQ3 drag handle only on the list copy, so it shows on a pinned Queued card there (#542, #646)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(i.q&&T_.id==\"list\"&&!pc){"* && "$J" == *"li.insertBefore(dragb(i),li.firstChild)"* ]]'
 check "PQ4 pin button on every copy; search shows the list copy only, Pinned block hides (#646)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function pinb"* && "$J" == *"q?(!li.dataset.d||SDONE)&&"* && "$J" == *"\$(\"pins\").hidden=!!q"* ]]'
 check "PN6 page: #pins above #list, pin button; block scrolls, not sticky (#175)" 'curl -s $U/ | grep -q "<ul id=\"pins\" hidden></ul><ul id=\"list\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"function pinb"* && "$J" == *"api/pin"* ]] && curl -s $U/app.css | grep -qF "#pins{border-bottom:1px solid var(--line);margin:0}" && ! curl -s $U/app.css | grep -q "#pins{[^}]*sticky"'
