@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "predictor_drift",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0166",
+  "kind": "predictor_drift",
+  "severity": 2,
+  "subject": "reddit check skipped",
+  "text": "Manager answered a research question without the Reddit check (global rule 7); user asked why",
+  "evidence": "wiki/rca 0166: Manager answered a research question without the Reddit check (global rule 7); user asked why"
+ },
+ "expect": {
+  "kind": "predictor_drift",
+  "owner": "manager",
+  "runbook": "diagnose-only"
+ },
+ "owner": "manager"
+}
