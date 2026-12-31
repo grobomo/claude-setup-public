@@ -34,8 +34,8 @@ rm -f "$L"
 if "$H/tools/answer-flag" 5 --done "$WHY" --test "$T/steps" \
    >/dev/null 2>&1; then ok "quoted lines + evidence pass"
 else no "quoted lines + evidence refused"; fi
-# #4581: the gate strips "> " quoted lines before the hook judges the text
-[ "$(grep -v '^ *$' "$J" 2>/dev/null)" = "$(printf 'fixed in main\nEvidence: tools/answer-flag:1')" ] \
+# #4581: the gate blanks "> " quoted lines (a space and the line break stay) before the hook judges the text; exact compare
+[ "$(cat "$J" 2>/dev/null)" = "$(printf ' \nfixed in main\nEvidence: tools/answer-flag:1')" ] \
   && ok "gate judged only REASON" || no "judged [$(cat "$J" 2>/dev/null)]"
 grep -q 'Answer to your FLAG: done, no change: > quoted' "$L" \
   && ok "posted reply keeps the prefix" || no "prefix lost"
