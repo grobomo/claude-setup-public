@@ -16,4 +16,11 @@ g() {
 t "protected path warns" grep -q "warning: protected path (tools/board)" <<<"$(g tools/board 'Did it.')"
 t "line present: no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g tools/board "Protected path: needs the manager's OK")"
 t "plain path: no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g wiki/howto/x.md 'Did it.')"
+# tier P (reviewed, auto-approved) must not warn; a review input must
+t "tier P path: no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g tools/worker_card.py 'Did it.')"
+t "review input warns" grep -q "warning: protected path (tools/grade-worker-pr)" <<<"$(g tools/grade-worker-pr 'Did it.')"
+# a checker error fails toward the warning
+mkdir -p "$D/bad/tools"; cp tools/grade-worker-pr tools/review-worker-pr tools/route-start "$D/bad/tools/"
+printf '#!/bin/sh\nexit 2\n' > "$D/bad/tools/check-protected-paths"; chmod +x "$D/bad/tools/check-protected-paths"
+t "checker error warns" grep -q "warning: protected path" <<<"$(X="$D/bad/tools/grade-worker-pr" g wiki/howto/x.md 'Did it.')"
 exit $fail

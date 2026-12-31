@@ -41,6 +41,8 @@ A hunk that starts inside a fence: the fence state at its start line
 is read from the new file (git show HEAD:path) in --preflight and
 --diff modes (#1982); PR-number mode still assumes outside.
 """
+import importlib.machinery
+import importlib.util
 import os
 import re
 import subprocess
@@ -364,14 +366,21 @@ def protected_warning(files, body):
     4.2 h for two manager reviews)."""
     if not files or re.match(r"\s*Protected path:", body):
         return ""
-    chk = os.path.join(os.path.dirname(os.path.realpath(__file__)),
-                       "check-protected-paths")
-    if not os.path.exists(chk):
+    # The same list the review uses (tier S plus the review/merge tools
+    # and review inputs). Tier P is reviewed and auto-approved (decision
+    # 0141), so it does not warn. A checker or loader error warns: fail
+    # toward the warning, like guard_files().
+    try:
+        here = os.path.dirname(os.path.realpath(__file__))
+        ldr = importlib.machinery.SourceFileLoader("review_tool", os.path.join(here, "review-worker-pr"))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("review_tool", ldr))
+        ldr.exec_module(mod)
+        hit = mod.guard_files(files)
+    except Exception:
+        hit = list(files)
+    if not hit:
         return ""
-    r = subprocess.run([chk, *files], capture_output=True, text=True)
-    if r.returncode not in (1, 4):
-        return ""
-    hit = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()][:3]
+    hit = hit[:3]
     return ("warning: protected path (" + ", ".join(hit) + "): the manager "
             "must merge it. Start the PR body with \"Protected path: "
             "needs the manager's OK\" and keep the diff small (decision 0068)")
