@@ -68,7 +68,7 @@ run_boxes() {
     [ "$i" -ge 3 ] && printf 'D="check-${F%%.tar.gz}"\n' >> "$1/script$i"
     cat "$T/box$i" >> "$1/script$i"
   done
-  (cd "$1/w" && F=survey.tar.gz && for i in 1 2 3 4 5; do
+  (cd "$1/w" && for i in 1 2 3 4 5; do
      bash "$1/script$i" > "$1/o$i" 2>&1; echo $? > "$1/rc$i"
    done)
 }
