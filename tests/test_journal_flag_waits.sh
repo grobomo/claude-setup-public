@@ -58,6 +58,7 @@ cat >"$T/st/cards-json-cache.json" <<'J'
  {"number":24,"state":"OPEN","status":"Queued","labels":["blocked"]},
  {"number":25,"state":"OPEN","status":"Queued","labels":[]}]
 J
+# shellcheck disable=SC2034  # used in eval
 B=$(n)
 chk "(h) open Queued card 25 waits, 21-24 write nothing" \
   "run && [ \$((\$(n)-B)) = 1 ] && has manager_wait flag-25 && ! has manager_wait flag-21 && ! has manager_wait flag-22 && ! has manager_wait flag-23 && ! has manager_wait flag-24"
