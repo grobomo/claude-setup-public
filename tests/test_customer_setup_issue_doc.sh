@@ -90,5 +90,19 @@ chk "consent block has --profile, tool knows it" \
 chk "legal README lists record-terms-acceptance" \
   grep -q 'tools/record-terms-acceptance' "$D/wiki/legal/README.md"
 
+# #4405: private repo per customer, invite, Check and Undo
+DEL=$D/wiki/howto/customer-deletion-request.md
+part=$(awk '/^## Give the customer a private place/{s=1;next} /^## /{s=0} s' "$PAGE")
+chk "private-place part: repo create box" grep -q '^gh repo create OWNER/setup-CUSTOMER' <<<"$part"
+chk "private-place part: invite box" grep -q 'collaborators/USER' <<<"$part"
+chk "private-place part: Check lines" bash -c '[ $(grep -c "^Check:" <<<"$1") -ge 2 ]' _ "$part"
+chk "private-place part: Undo removes collaborator" grep -q 'X DELETE' <<<"$part"
+chk "private-place part: before Opening text" bash -c 'a=$(grep -n "^## Give the customer" "$1"|cut -d: -f1); b=$(grep -n "^## Opening text" "$1"|cut -d: -f1); [ "$a" -lt "$b" ]' _ "$PAGE"
+chk "quickstart: accept the GitHub invite first" grep -q 'accept the GitHub invite' "$QS"
+chk "deletion how-to: setup issue not on the board" \
+  bash -c '! grep -A2 "Setup issue" "$1" | grep -qi "board"' _ "$DEL"
+chk "deletion how-to: collaborator removal" grep -q 'collaborator invite removed' "$DEL"
+chk "decision 0304 exists" test -f "$D/wiki/decisions/0304-customer-setup-repo.md"
+
 echo "fails: $fails"
 [ "$fails" -eq 0 ]
