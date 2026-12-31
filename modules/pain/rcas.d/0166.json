@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0166",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "split drops plan items",
+  "text": "A split filed 2 of 3 Plan items and logged nothing for the third",
+  "evidence": "wiki/rca 0166: A split filed 2 of 3 Plan items and logged nothing for the third"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
