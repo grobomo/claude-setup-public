@@ -355,6 +355,7 @@ RUN_LIMIT_S = int(os.environ.get("ROUTE_RUN_LIMIT_S", "3600"))
 MAX_TIMEOUTS = 3
 MAX_FIXES = 2  # fix runs per PR (step 3a)
 MAX_EXTRA = 3  # #1065: extra runs past MAX_FIXES for new manager asks (RCA 0029)
+MAX_LATE_REBASES = 3  # #4676 (RCA 0163): rebase-only runs past MAX_REBASES, one per new main head
 MAX_REBASES = 3  # #547, #667: extra conflict runs per PR, any card (not in MAX_FIXES)
 MAX_P0_REBASES = 3  # #1579: more conflict-only rebases for a P0 card (N or p0-of-N)
 FIX_GAP = 600  # same head: wait this long before another fix run
@@ -1589,6 +1590,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS rebases(pr TEXT PRIMARY KEY, n INTEGER)")
+    # #4676: rebase-only runs past the cap; main = the main head the last one saw
+    c.execute("CREATE TABLE IF NOT EXISTS late_rebases(pr TEXT PRIMARY KEY, n INTEGER, main TEXT)")
     # #4241: a conflict rebase lent to an idle peer while the owner is busy
     c.execute("CREATE TABLE IF NOT EXISTS rebase_borrows(card INTEGER PRIMARY KEY,"
               " owner TEXT, peer TEXT)")
@@ -3909,7 +3912,26 @@ class Router:
         rb_max = MAX_REBASES + (MAX_P0_REBASES if self.is_p0_work(x) else 0)
         rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
                   and rb < rb_max)
-        if n >= MAX_FIXES and not extra and not rebase:
+        # #4676 (RCA 0163): a conflict with the fix cap and the rebases used
+        # up gets one more rebase-only run each time main moves past the
+        # base the last one saw, up to MAX_LATE_REBASES; the manager is
+        # not asked (workers never wait on the manager, #302).
+        late = False
+        lr, lmain = (self.c.execute("SELECT n, main FROM late_rebases WHERE pr=?",
+                                    (url,)).fetchone() or (0, None))
+        if (n >= MAX_FIXES and not extra and not rebase
+                and p.get("fix") == "conflict" and lr < MAX_LATE_REBASES):
+            mh = self.main_head()
+            if mh is None:  # off: the old cap path (item for the manager)
+                lr = MAX_LATE_REBASES
+            elif mh != lmain and mh:
+                late = True
+            else:
+                say(card, worker, "PR conflicts, rebases used; waiting for main to move"
+                    f" (late rebase {lr + 1} of {MAX_LATE_REBASES}, #4676)")
+                self.wait(card, worker, p, x, now)
+                return
+        if n >= MAX_FIXES and not extra and not rebase and not late:
             if ((self.has_ok(url, head) or p.get("ok_head"))
                     and not str(p.get("fix") or "").startswith("ci:")  # #2656
                     and not p.get("changes")  # #3980
@@ -3936,7 +3958,10 @@ class Router:
             elif not noted:
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
-                if not self.dry:
+                if not self.dry and p.get("fix") == "conflict" and self.main_head() is not None:
+                    # #4676: the late rebases are used too: a planner card, no manager item
+                    self.late_card(card, url, head, self.conflict_files(url))
+                elif not self.dry:
                     self.cap_item(card, url, self.conflict_files(url)
                                   if p.get("fix") == "conflict" else "")
                 if not self.dry:
@@ -3989,7 +4014,10 @@ class Router:
         if why or os.path.exists(stop_file()) or worker_stopped(worker):
             say(card, worker, f"PR needs a fix; not now ({why or 'stopped'})")
             return
-        if rebase:
+        if late:
+            say(card, worker, f"PR conflicts, main moved -> rebase-only run"
+                  f" {lr + 1} of {MAX_LATE_REBASES} (not counted, #4676)")
+        elif rebase:
             say(card, worker, f"PR conflicts past the cap -> rebase run"
                   f" {rb + 1} of {rb_max} (not counted in {MAX_FIXES}, #547)")
         else:
@@ -4002,8 +4030,8 @@ class Router:
         # #1068: kind says what a hand-back must release (not n: it can be 3-5)
         self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head, kind)"
                        " VALUES(?,?,?,0,?,?,?)",
-                       (url, card, n if rebase else n + 1, now, head,
-                        "rebase" if rebase else "fix"))
+                       (url, card, n if (rebase or late) else n + 1, now, head,
+                        "late" if late else "rebase" if rebase else "fix"))
         # #3062: keep the last 20 starts per PR (route-prs answered())
         self.c.execute("INSERT INTO fix_starts(pr, at) VALUES(?,?)", (url, now))
         self.c.execute("DELETE FROM fix_starts WHERE pr=? AND rowid NOT IN"
@@ -4011,6 +4039,9 @@ class Router:
                        " ORDER BY at DESC, rowid DESC LIMIT 20)", (url, url))
         if rebase:
             self.c.execute("INSERT OR REPLACE INTO rebases(pr, n) VALUES(?,?)", (url, rb + 1))
+        if late:
+            self.c.execute("INSERT OR REPLACE INTO late_rebases(pr, n, main) VALUES(?,?,?)",
+                           (url, lr + 1, mh))
         try:
             pid, st = self.launch(worker, card, url, owner=owner)
         except HostDown as e:  # may have started: pid 0, adopted from status
@@ -4081,7 +4112,9 @@ class Router:
             rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (pr,)).fetchone() or [0])[0]
             if kind is None:  # row from before #1068: guess as before
                 kind = "rebase" if n >= MAX_FIXES and rb else "fix"
-            if kind == "rebase" and rb:  # #1068: n did not grow
+            if kind == "late":  # #4676: give the late rebase and its main head back
+                self.c.execute("UPDATE late_rebases SET n=max(n-1,0), main='' WHERE pr=?", (pr,))
+            elif kind == "rebase" and rb:  # #1068: n did not grow
                 self.c.execute("UPDATE rebases SET n=n-1 WHERE pr=?", (pr,))
             else:
                 self.c.execute("UPDATE fixes SET n=max(n-1,0) WHERE pr=?", (pr,))
@@ -4099,6 +4132,44 @@ class Router:
         counts even when the P0 file is gone, so a late rebase still runs)."""
         return self.is_p0(x) or any(re.fullmatch(r"p0-of-\d+", l)
                                     for l in (x or {}).get("labels", []))
+
+    def main_head(self):
+        """#4676: the sha main points to on the remote; "" if unknown
+        (then no late rebase starts and nothing is filed); None if off
+        (ROUTE_MAIN_CMD=off, or a faked PR list without a fake main:
+        the old cap path). The default asks git once per router tick."""
+        if hasattr(self, "_main_head"):
+            return self._main_head
+        cmd = env("ROUTE_MAIN_CMD", "" if env("ROUTE_PRS_CMD") else
+                  f"git -C {os.path.join(HERE, '..')} ls-remote origin refs/heads/main")
+        out = None
+        if cmd and cmd != "off":
+            try:
+                out = run(*shlex.split(cmd)).split()[0]
+            except (RuntimeError, subprocess.SubprocessError, OSError, IndexError):
+                out = ""
+        self._main_head = out
+        return out
+
+    def late_card(self, card, url, head, files=""):
+        """#4676: conflict, fix cap, rebases and late rebases all used:
+        one planner backlog entry (file-standing-card files it as a card),
+        no secretary item. The caller runs it once (noted=1)."""
+        n = url.rstrip("/").rsplit("/", 1)[-1]
+        d = env("STATE_DIR", STATE)
+        path = env("PLANNER_BACKLOG", os.path.join(d, "backlog-planner.md"))
+        text = (f"\n## late-rebase-pr{n}-{head[:8]}\n- title: Land PR {n} (card #{card}):"
+                f" it keeps conflicting with main\nPlan: PR {n} of card #{card} used its fix"
+                f" runs, {MAX_REBASES} rebase runs and {MAX_LATE_REBASES} rebase-only runs on"
+                f" new main heads and still conflicts. Read it, then redo the change on a"
+                f" fresh branch from main or split it so it lands in one go."
+                + (f" Conflicting files: {files}." if files else "") + " (#4676)\n")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            print(f"#{card}: planner card entry not written ({e})")
 
     def conflict_files(self, url):
         """#1579: files that conflict with main, for the alert; "" if unknown."""
