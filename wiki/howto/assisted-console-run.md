@@ -34,7 +34,7 @@ sh gsu-console-step.sh provider
 
 It asks the profile name (not `fake-console`) and the absolute path of the checked private profile file (wiki/howto/console-provider-profile.md). It refuses a symlink or a file that is not a regular file, runs `check-console-provider` on a copy, and only then installs it root-owned, mode 0644, as `providers/NAME.json` under `/usr/local/lib/console-runner`.
 
-Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-1.steps` (first command line).
+Needs a gsu run (the user): `wiki/queue/1296.steps` (first command line).
 Check: it prints `provider installed: NAME`; `ls -l /usr/local/lib/console-runner/providers/NAME.json` shows `-rw-r--r-- root root`.
 Undo: `rm /usr/local/lib/console-runner/providers/NAME.json` in a gsu window.
 
