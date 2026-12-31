@@ -390,7 +390,8 @@ def require(text, poster):
     """For posters: raise SystemExit(2) with the reasons if refused."""
     probs = check(text, poster)
     if probs:
-        log("refused", poster=poster, n=len(probs))
+        log("refused", poster=poster, n=len(probs),
+            reasons=[x[:300] for x in probs[:3]])
         import sys
         print("refused by the evidence gate (#1607):\n  - "
               + "\n  - ".join(probs)

@@ -82,6 +82,17 @@ def first_line(text):
                  if x.strip()), "")
 
 
+def gate_reason(text):
+    """#4563: a stderr for a Not filed line. The evidence gate prints
+    a header ending in ':' and the reasons on the lines after it; keep
+    the header plus the first reason, whole (#3478 kept the header
+    only). Any other stderr: its first line."""
+    lines = [x.strip() for x in (text or "").splitlines() if x.strip()]
+    if len(lines) > 1 and lines[0].endswith(":"):
+        return f"{lines[0]} {lines[1].removeprefix('- ')}"
+    return first_line(text)
+
+
 def read(d, name):
     with open(os.path.join(d, name), encoding="utf-8") as f:
         return f.read().strip()
@@ -561,7 +572,7 @@ def main(argv, runner=run):
                         f.write(cards[-1] + "\n")
                 else:
                     not_filed.append(f"- {title}: "
-                                     f"{first_line(r.stderr)}")
+                                     f"{gate_reason(r.stderr)}")
                 continue
         r = runner([BOARD, "add", column,
                     f"Reflection: {title}"[:120], text])
@@ -575,7 +586,7 @@ def main(argv, runner=run):
             print(f"error: board add: {(r.stderr or '').strip()[-200:]}",
                   file=sys.stderr)
             not_filed.append(f"- {title}: "
-                             f"{first_line(r.stderr)}")
+                             f"{gate_reason(r.stderr)}")
             continue
         else:
             cards.append(f"- #{m.group(1)} {title}")
