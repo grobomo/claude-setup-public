@@ -930,7 +930,7 @@ class Board:
                 and MANAGER_LABEL not in labels:
             ensure_label(repo, MANAGER_LABEL, "Held for the manager, never routed")
             labels = (*labels, MANAGER_LABEL)
-        off = pin_off_topic(title, body, labels)  # #4271
+        off = assign_off_topic(title, body, labels)  # #4271
         if off:
             die(off, 2)
         # label by-claude: the secretary skips Claude's own issues
@@ -1852,20 +1852,20 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
 ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
 
 
-# #4271: card #1199 is the VPS-setup pin. A card labelled assign-of-1199 must
+# #4271: card #1199 is the VPS-setup card. A card labelled assign-of-1199 must
 # show one of these words in its title or body (the one list of topic words).
-PIN_TOPICS = {"1199": ("vps", "almalinux", "dnf", "provision", "ansible", "sshd",
+ASSIGN_TOPICS = {"1199": ("vps", "almalinux", "dnf", "provision", "ansible", "sshd",
                        "firewalld", "selinux", "new server", "server setup")}
 
 
-def pin_off_topic(title, body, labels):
-    """#4271: a refusal message when a label (assign|pin)-of-N names a pinned
-    card with a topic list and the title and body show none of its words;
+def assign_off_topic(title, body, labels):
+    """#4271: a refusal message when a label assign-of-N names a
+    card that has a topic list and the title and body show none of its words;
     "" otherwise."""
     text = f"{title}\n{body or ''}".lower()
     for l in labels:
         m = re.fullmatch(r"(?:assign|pin)-of-(\d+)", l)  # retired-ok: old labels too
-        words = PIN_TOPICS.get(m.group(1)) if m else None
+        words = ASSIGN_TOPICS.get(m.group(1)) if m else None
         if words and not any(w in text for w in words):
             return (f"board: refused: {l} is for cards about VPS setup, and this "
                     f"card shows none of: {', '.join(words)}. Drop the label "
