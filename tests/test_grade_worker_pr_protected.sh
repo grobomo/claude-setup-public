@@ -16,4 +16,7 @@ g() {
 t "protected path warns" grep -q "warning: protected path (tools/board)" <<<"$(g tools/board 'Did it.')"
 t "line present: no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g tools/board "Protected path: needs the manager's OK")"
 t "plain path: no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g wiki/howto/x.md 'Did it.')"
+t "tier P only (process doc): no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g wiki/processes/x.md 'Did it.')"
+t "tier P merge tool (grade-worker-pr) warns" grep -q "warning: protected path (tools/grade-worker-pr)" <<<"$(g tools/grade-worker-pr 'Did it.')"
+t "checker error: warns (fails toward the warning)" grep -q "warning: protected path" <<<"$(CODEOWNERS_FILE=$D/none g wiki/howto/x.md 'Did it.')"
 exit $fail

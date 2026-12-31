@@ -364,14 +364,21 @@ def protected_warning(files, body):
     4.2 h for two manager reviews)."""
     if not files or re.match(r"\s*Protected path:", body):
         return ""
-    chk = os.path.join(os.path.dirname(os.path.realpath(__file__)),
-                       "check-protected-paths")
-    if not os.path.exists(chk):
+    # the same test the review uses (guard_files in review-worker-pr):
+    # tier P alone does not wait; a checker error counts as a hit
+    here = os.path.dirname(os.path.realpath(__file__))
+    p = os.path.join(here, "review-worker-pr")
+    if not os.path.exists(p):
         return ""
-    r = subprocess.run([chk, *files], capture_output=True, text=True)
-    if r.returncode not in (1, 4):
+    import importlib.machinery
+    import importlib.util
+    spec = importlib.util.spec_from_loader(
+        "review_tool", importlib.machinery.SourceFileLoader("review_tool", p))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    hit = m.guard_files(files)[:3]
+    if not hit:
         return ""
-    hit = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()][:3]
     return ("warning: protected path (" + ", ".join(hit) + "): the manager "
             "must merge it. Start the PR body with \"Protected path: "
             "needs the manager's OK\" and keep the diff small (decision 0068)")
