@@ -105,6 +105,21 @@ done
 for w in 'Action log' 'Masked screenshots'; do
   echo "$keep" | grep "^- \*\*$w\*\*" | grep -q 'retention_days' || bad "What we keep: $w lacks retention_days"
 done
+# #4404: the terms page names every role of the first play of site.yml (read from it, no hand list), says the run as root is the customer's paste, and has the Risks lines
+SY=${3:-$D/modules/vps-builder/site.yml}
+roles=$(awk '/^- name:/{n++} n==1 && /role: /{sub(/.*role: /,""); sub(/[ ,}].*/,""); print}' "$SY")
+[ -n "$roles" ] || bad "no roles read from site.yml"
+root=$(awk '/^## /{k=($0=="## What step 10 changes as root");next} k' "$T")
+[ -n "$root" ] || bad "no What step 10 changes as root part"
+for r in $roles; do
+  echo "$root" | grep -q "^- .*\[$r\]\$" || bad "terms: no line ending in [$r]"
+done
+risks=$(awk '/^## /{k=($0=="## Risks");next} k' "$T")
+echo "$risks" | grep -qi 'lost login' || bad "Risks: no lost login line"
+echo "$risks" | grep -qi 'root ssh login' || bad "Risks: no root ssh login line"
+echo "$risks" | grep -qi 'reboot' || bad "Risks: no reboot line"
+grep -qF 'as root only where a step says so' "$T" && bad "terms: old Claude-as-root sentence"
+grep -qi 'board' "$T" && bad "terms: the word board"
 grep '^Data flow: ' "$Q" | sed 's/^Data flow: //; s/ (.*//' | while read -r d; do
   grep -qi -- "$d" "$T" || { echo "FAIL flow not in terms: $d"; exit 1; }
 done || f=1

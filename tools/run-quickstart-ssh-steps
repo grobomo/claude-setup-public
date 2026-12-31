@@ -97,6 +97,9 @@ set -- "$W"/box.*.[3-7]
 sed -i 's/^S=.*/S=root@127.0.0.1/' "$W"/box.*.5
 
 OUT=$W/out; : > "$OUT"
+# #4373: whole-host snapshot of the container before step 3, diffed after the Uninstall.
+snapc() { HOME=$OHOME podman exec -i "$C" bash -s snap < "$D/tools/snapshot-host-state" > "$1"; }
+snapc "$W/snap.before" || { echo "FAIL leftover: cannot snapshot the container before step 3"; exit 1; }
 export HOME=$H SSH_ASKPASS=$W/askpass SSH_ASKPASS_REQUIRE=force
 unset DISPLAY
 fail=0; feed=
@@ -159,4 +162,14 @@ if ssh-keygen -F 127.0.0.1 -f "$H/.ssh/known_hosts" 2>/dev/null | grep -q .; the
 [ "$(sha256sum "$RKH" 2>/dev/null || echo none)" = "$RSUM" ] || { echo "FAIL uninstall: the real known_hosts changed"; exit 1; }
 [ ! -e "$H/.ssh/vps" ] && [ ! -e "$H/.ssh/vps.pub" ] || { echo "FAIL uninstall: the phone key files are still there"; exit 1; }
 echo "ok: uninstall boxes removed the key line, the host key and the phone key; the real known_hosts is unchanged"
+snapc "$W/snap.after" || { echo "FAIL leftover: cannot snapshot the container after the uninstall"; exit 1; }
+"$D/tools/snapshot-host-state" diff --keep "$D/tools/quickstart-ssh-keep.txt" "$W/snap.before" "$W/snap.after" > "$W/snap.diff"
+if [ $? != 0 ]; then
+  echo "== host diff (- gone, + new)"; cat "$W/snap.diff"
+  grep '^+ ' "$W/snap.diff" | while IFS= read -r l; do
+    grep -Eq -f <(grep -Ev '^[[:space:]]*(#|$)' "$D/tools/quickstart-ssh-keep.txt") <<<"${l#+ }" || echo "FAIL leftover: ${l#+ }"
+  done
+  exit 1
+fi
+echo "ok: leftovers: the whole-host diff before step 3 and after the uninstall has only lines in tools/quickstart-ssh-keep.txt"
 echo "ok: steps 3 to 7 ran against the local sshd container"

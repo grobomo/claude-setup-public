@@ -287,7 +287,8 @@ def say_l2(tag, ref, text, kept=()):
                      os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "ref": ref,
-                                "voice": tag, "error": err_text(e), "text": text}) + "\n")
+                                "voice": tag, "error": err_text(e),
+                                "stderr": e.stderr or "", "text": text}) + "\n")
         raise
 
 
@@ -299,6 +300,18 @@ def err_text(e):
         return str(e)
     err = " ".join((e.stderr or "").split())[:STDERR_MAX]
     return f"exit {e.returncode}" + (f": {err}" if err else "")
+
+
+RULE_MAX = 120  # #2972: refusal rule name kept at the head of a log line
+
+
+def rule_text(e):
+    """#2972: err_text, but starting at the secretary's "refused: RULE"
+    (cut to RULE_MAX), so a log line names the rule that refused the
+    say, not the "exit N:" or "secretary:" prefix."""
+    err = " ".join((getattr(e, "stderr", None) or "").split())
+    i = err.find("refused:")
+    return err[i:i + RULE_MAX] if i >= 0 else err_text(e)
 
 
 def gh_json(args):
@@ -848,7 +861,7 @@ def dispatch(rp, num, ref):
             TAG_DISPATCH, ref, "Brief: " + brief
             + "\n\n(L2 summary, not agreed by the user.)"), "brief")
     except errs as e:
-        no(f"say: {err_text(e)}")
+        no(f"say: {rule_text(e)}")
         return 5
     # #1495: manager wins over worker-ok (#830), so adding worker-ok to a
     # held card does nothing. Free the merged-PR hold (as route-act
@@ -1023,7 +1036,7 @@ def main(argv):
                 ["remind", ref, when, "L2: urgent, look now"]), when)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
         log({"issue": ref, "mode": mode, "posted": False,
-             "error": f"secretary: {err_text(e)}"[:200 + STDERR_MAX]})
+             "error": f"secretary: {rule_text(e)}"[:200 + STDERR_MAX]})
         print(f"L2 failed: secretary: {e}", file=sys.stderr)
         return 1
     if pname:

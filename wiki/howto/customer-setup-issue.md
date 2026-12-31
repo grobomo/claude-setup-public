@@ -5,6 +5,33 @@ Part of #1199. When a new customer signs up, we open one setup issue for them. T
 
 Replace OWNER with the GitHub owner name, and the words in capitals with the customer's values, before you open the issue.
 
+## Give the customer a private place (#4405)
+Each customer gets their own private repo, never a shared one ([decision 0304](../decisions/0304-customer-setup-repo.md)). Do this before Opening text. Replace USER with the customer's GitHub user name (ask for it; it is public) and CUSTOMER with a short name for them.
+
+1. Make the repo (private, one per customer):
+```
+gh repo create OWNER/setup-CUSTOMER \
+  --private --add-readme
+```
+Check: `gh repo view OWNER/setup-CUSTOMER --json isPrivate` says true.
+Undo: `gh repo delete OWNER/setup-CUSTOMER` (asks to confirm).
+
+2. Invite the customer:
+```
+gh api -X PUT \
+ repos/OWNER/setup-CUSTOMER/\
+ collaborators/USER
+```
+Check: the repo's Collaborators list shows USER as pending; the customer taps Accept on the e-mail or invite page.
+Undo: remove the invite or the collaborator:
+```
+gh api -X DELETE \
+ repos/OWNER/setup-CUSTOMER/\
+ collaborators/USER
+```
+
+3. Open the setup issue in that repo with the text below, then send the customer its link. Check: the link opens for USER only (a signed-out browser shows 404). Undo: close the issue.
+
 ## Opening text
 Paste this as the first post of the issue:
 ```
@@ -66,4 +93,4 @@ change done ID HASH12
 A survey line with one changed character stops the change session with nothing done (the runner exits 2).
 
 ## Where it lives
-A filled setup issue lives in the private place per customer, never the public repo. This page holds only the empty form, with placeholders.
+A filled setup issue lives in the private place per customer, never the public repo: their own private repo (see the part above), not the board. This page holds only the empty form, with placeholders.

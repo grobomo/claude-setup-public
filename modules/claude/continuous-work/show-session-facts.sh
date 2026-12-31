@@ -377,6 +377,9 @@ mw=$(timeout 5 python3 -I "$(dirname "$0")/../../pain/detect-manager-wait" --old
 # Rule gate (#4321, decision 0296): manager rule breaks of the last 24 h.
 rg=$(timeout 5 python3 -I "$(dirname "$0")/../office-watchdog/check-office.py" --facts 2>/dev/null)
 [ -n "$rg" ] && echo "- $rg"
+# Corrections without RCA (#4370, decision NNNN): one line, none when 0.
+cg=$(timeout 8 python3 -I "$(dirname "$0")/user-corrections.py" --facts 2>/dev/null)
+[ -n "$cg" ] && echo "- $cg"
 # Planner line (card 3350, part of #1728): P0 cards, adopted, delegate
 # open, last tick; local files only, "unknown" for a missing one, never
 # fails. Env (tests): PLANNER_FACTS (empty = off).

@@ -616,6 +616,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### journal-flag-waits (clock job)
+- Does: journals worker FLAGs as manager_wait / manager_done hub rows for the meter of #4067 (tools/journal-flag-waits, #4378)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s); a refused row is retried next run
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### label-issue-types (clock job)
 - Does: type labels for new issues, every 4th tick (about hourly; was label-issue-types.timer, 780). Add-only, never removes a label. ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))

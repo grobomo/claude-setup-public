@@ -1,7 +1,7 @@
 # Customer quickstart: set up Claude on your own server (#1203)
 <!-- Index: Customer quickstart (#1203) || set up Claude on your own server, step by step -->
 
-Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them: write a comment on your setup issue page (the link we sent you). The first post of that issue has the lines `To accept, write one comment:` and, under them, the line to post, for example `I accept terms v1`. Copy that line and post it unchanged as one comment. This is typed on the GitHub page, not in the terminal app.
+Read [the terms and risks](../legal/terms-and-risks.md) first. First accept the GitHub invite we sent you (e-mail or the GitHub page), or the link will show "not found". Setup starts only after you accept the terms: write a comment on your setup issue page (the link we sent you). The first post of that issue has the lines `To accept, write one comment:` and, under them, the line to post, for example `I accept terms v1`. Copy that line and post it unchanged as one comment. This is typed on the GitHub page, not in the terminal app.
 
 The Claude in this guide is your own: it runs on your server under your account. Your server never joins our fleet: no inventory entry, no admin key, no log forwarding to us. Only if you ask in writing.
 
@@ -159,7 +159,7 @@ Undo: type `exit` and tap Enter to go back to the phone.
 
 ### Step 7b: make your own login on the VPS
 Claude must not run as `root` (the all-powerful account). Here you make your own login, which can use `sudo` (run one command as root, after typing your password). Paste these boxes in the same login as step 7 (the prompt still has `root@` in it), one at a time, each followed by Enter.
-This is the one box you edit before pasting: replace the word LOGIN with the name you want (small letters only, not `root`; long-press the text to move the cursor), then tap Enter.
+This is the one box you edit before pasting: replace the word LOGIN with the name you want (small letters only, not `root` and not `claude`, which is the separate account Claude runs in and the setup stops if you take it; long-press the text to move the cursor), then tap Enter.
 <!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
 ```
 N=LOGIN

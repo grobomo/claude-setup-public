@@ -3,8 +3,8 @@
     that:
       - vps_admin_user | length > 0
       - vps_admin_user is match('^[a-z_][a-z0-9_-]{0,31}$')
-      - vps_admin_user not in ['root', vps_deploy_user | default('deploy')]
-    fail_msg: "Set vps_admin_user in the private inventory (not root/deploy)."
+      - vps_admin_user not in ['root', vps_deploy_user | default('deploy'), vps_claude_user | default('claude')]
+    fail_msg: "Set vps_admin_user in the private inventory (not root, deploy or claude: claude is Claude's own account)."
 
 - name: Admin keys file has at least one public key
   ansible.builtin.assert:

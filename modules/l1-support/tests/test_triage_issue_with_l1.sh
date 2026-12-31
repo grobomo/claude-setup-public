@@ -205,7 +205,7 @@ check "D3 L2 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "
 check "D4 logged as dispatch, labelled" 'dlog | grep -q "\"mode\": \"dispatch\", \"labelled\": true"'
 
 touch "$T/sec.refuse"; dr; rm "$T/sec.refuse"
-check "D5r say refused: stderr text in why (#704)" '[ $rc = 5 ] && dlog | grep -q "\"why\": \"say: exit 2: refused: REFUSEMARK"'
+check "D5r say refused: why starts with the rule (#2972) (#704)" '[ $rc = 5 ] && dlog | grep -q "\"why\": \"say: refused: REFUSEMARK"'
 touch "$T/sec.fail"; dr; rm "$T/sec.fail"
 check "D5 say fails: no label, retry 5" '[ $rc = 5 ] && ! grep -q -- "--add-label" "$T/gh.log" && dlog | grep -q "\"labelled\": false" && dlog | grep -q "\"why\": \"say:"'
 touch "$T/gh.editfail"; dr; rm "$T/gh.editfail"
@@ -341,8 +341,9 @@ rm -f "$T/st/l1.log" "$T/claude.calls"
 iss "Watchdog failed" "[L4] watchdog failed"
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 touch "$T/sec.refuse"; run '#31'
-check "R1 refused say: exit 1, stderr text in the log error" '[ $rc = 1 ] && tail -1 "$T/st/l1.log" | grep -q "\"error\": \"secretary: exit 2: refused: REFUSEMARK text check\""'
+check "R1 refused say: exit 1, log error starts with the rule (#2972)" '[ $rc = 1 ] && tail -1 "$T/st/l1.log" | grep -q "\"error\": \"secretary: refused: REFUSEMARK text check\""'
 check "R1b refused L2 text is kept in l1-unsent.jsonl with the Evidence part (#2165)" 'grep -q REFUSEMARK "$T/st/l1-unsent.jsonl" && grep -q "Evidence: o/r#31" "$T/st/l1-unsent.jsonl"'
+check "R1c unsent row keeps the full stderr (#2972)" 'grep -q "\"stderr\": \"refused: REFUSEMARK text check" "$T/st/l1-unsent.jsonl"'
 check "R2 log error has no command text" '! tail -1 "$T/st/l1.log" | grep -q "Suggested priority"'
 GH_BIN="$T/ghp" run pending
 check "R3 one refusal: still pending (one retry)" '[ "$out" = "$(printf "#30\n#31")" ]'

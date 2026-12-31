@@ -15,6 +15,7 @@ Setup parts for running Claude Code unattended on a server. Each directory has i
 - `install/`: installs Claude Code and checks the binary is the released one.
 - `lock/`: one Claude at a time (RAM limit); the `cl` launcher.
 - `major-digest/`: twice-daily digest comment of major events.
+- `manager-hand-work-guard/`: hook that refuses hand work in the manager session; delegate it.
 - `office-watchdog/`: checks every Claude (manager and workers) and logs problems.
 - `research/`: web and Reddit research tools and skills.
 - `role-agents/`: role agents with memory; files role cards.

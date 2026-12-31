@@ -2,7 +2,10 @@
 """report-ask-answers: how the user answers my button questions (#123).
 
   report-ask-answers [--days N] [--file COMMENTS.json]
-                     [--summary | --propose]
+                     [--summary | --propose] [--cards LIST.txt]
+
+Unanswered asks are split by card state (#2662): in Waiting on
+user, still open, or closed, from `board list` (live) or --cards.
 
 --summary: 6 lines for the self-review post on #123 (#415). The
 last-but-one line counts test prompts (see below) on their own.
@@ -272,7 +275,28 @@ def propose(asks, run=subprocess.run):
     return made
 
 
-def report(comments, days, now=None):
+def card_statuses(text):
+    """`board list` text ("#N [Status] title") -> {N: Status}. A
+    card not in it (or Done) is closed (#2662)."""
+    return {m.group(1): m.group(2) for m in
+            re.finditer(r"^#(\d+) \[([^\]]+)\]", text, re.M)}
+
+
+def split_open(nums, status):
+    """Issue numbers of unanswered asks -> (waiting, open, closed)."""
+    w = o = c = 0
+    for num in nums:
+        st = status.get(num)
+        if st == "Waiting on user":
+            w += 1
+        elif st and st != "Done":
+            o += 1
+        else:
+            c += 1
+    return w, o, c
+
+
+def report(comments, days, now=None, status=None):
     """Full view: rows per class, median, typed answers. Test
     prompts (ok|problem) are counted apart on one line (card LV,
     #3276; same rule as summary(), #3267, #3259)."""
@@ -283,8 +307,12 @@ def report(comments, days, now=None):
         by.setdefault(c["issue_url"], []).append(c)
     n = {k: 0 for k in ("first", "other", "typed-like", "typed-btn",
                         "typed-nobtn", "reaction", "open")}
-    hours, typed = [], []
+    hours, typed, open_nums = [], [], []
     tests = tests_ans = 0
+    # #2399: who asks and where, and how old the open ones are, so
+    # a flood from one sender is told apart from a slow user.
+    senders, issues = {}, {}
+    age = {"<4h": 0, "4-24h": 0, ">24h": 0}
     for url, cs in by.items():
         num = url.rsplit("/", 1)[-1]
         for i, c in enumerate(cs):
@@ -304,9 +332,17 @@ def report(comments, days, now=None):
                 up = (c.get("reactions") or {}).get("+1", 0)
                 tests_ans += bool(ans or up)
                 continue
+            tag = TAG.match(c.get("body") or "").group(0)
+            senders[tag] = senders.get(tag, 0) + 1
+            issues[num] = issues.get(num, 0) + 1
             if not ans:
                 up = (c.get("reactions") or {}).get("+1", 0)
                 n["reaction" if up else "open"] += 1
+                if not up:
+                    h = (now - when(c["created_at"])).total_seconds() / 3600
+                    age["<4h" if h < 4 else
+                        "4-24h" if h < 24 else ">24h"] += 1
+                    open_nums.append(num)
                 continue
             kind, _ = classify(opts, ans.get("body") or "")
             if kind == "typed":
@@ -334,24 +370,40 @@ def report(comments, days, now=None):
         row("typed, no buttons", "typed-nobtn")
         row("typed, had buttons", "typed-btn")
         row("no answer yet", "open")
+        if status is not None and open_nums:  # #2662
+            w, o, c = split_open(open_nums, status)
+            lines += [f"  - waiting on user: {w}",
+                      f"  - card still open: {o}",
+                      f"  - card closed: {c}"]
+        if n["open"]:
+            lines.append("Open age: " + ", ".join(
+                f"{k} {v}" for k, v in age.items()))
+        top = sorted(senders.items(), key=lambda x: (-x[1], x[0]))[:3]
+        lines.append("Top senders:")
+        lines += [f"- {k} {v}"[:W] for k, v in top]
+        top = sorted(issues.items(), key=lambda x: (-x[1], x[0]))[:3]
+        lines.append("Top issues:")
+        lines += [f"- #{k} {v}"[:W] for k, v in top]
     if tests:
         lines.append(f"Test prompts: {tests}, answered {tests_ans}")
     if hours:
         med = statistics.median(hours)
-        lines.append(f"Median answer: {med:.1f} h")
+        lines.append(f"Median answer: {med:.1f} h (n={len(hours)})")
     if typed:
         lines += ["", "Typed answers:"] + [f"- {t}"[:W] for t in typed]
     return "\n".join(lines)
 
 
 def main(argv):
-    days, path, mode = 7, None, None
+    days, path, mode, cards = 7, None, None, None
     it = iter(argv)
     for a in it:
         if a == "--days":
             days = int(next(it, "7"))
         elif a == "--file":
             path = next(it, None)
+        elif a == "--cards":  # board list text (tests, #2662)
+            cards = next(it, None)
         elif a in ("--summary", "--propose"):
             mode = a
         elif a in ("-h", "--help"):
@@ -367,7 +419,14 @@ def main(argv):
             for t in propose(asks):
                 print("queued:", t)
         return 0
-    print(report(load(path), days))
+    status = None
+    if cards:
+        status = card_statuses(open(cards, encoding="utf-8").read())
+    elif not path:  # live: one board read, only for the split
+        r = subprocess.run([os.environ.get("BOARD_CMD") or "tools/board",
+                            "list"], capture_output=True, text=True)
+        status = None if r.returncode else card_statuses(r.stdout)
+    print(report(load(path), days, status=status))
     return 0
 
 

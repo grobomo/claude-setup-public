@@ -55,7 +55,7 @@ open(r.HOOKLOG, "w").write("\n".join(L))
 
 calls = []
 def fake(cost=0.5, err=False, facts_rc=0, score_rc=0,
-         label_rc=0, idle_rc=0):
+         label_rc=0, idle_rc=0, flow_rc=0):
     def go(c, **kw):
         calls.append((c, kw))
         o = types.SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -75,6 +75,9 @@ def fake(cost=0.5, err=False, facts_rc=0, score_rc=0,
             o.stderr = "nogh"
         elif any(x.endswith("report-l1-dispatch") for x in c):
             o.stdout = "DISP"
+        elif any(x.endswith("report-card-flow") for x in c):
+            o.returncode, o.stdout = flow_rc, "FLOW"
+            o.stderr = "noflow"
         elif any(x.endswith("report-no-cards-causes") for x in c):
             o.returncode, o.stdout = idle_rc, "IDLE"
             o.stderr = "noidle"
@@ -92,6 +95,7 @@ check("run: inputs written", read("facts.md") == "FACTS"
       and read("ask-answers.txt") == "ASKS"
       and read("l1-dispatch.txt") == "DISP"
       and read("idle-causes.txt") == "IDLE"
+      and read("card-flow.txt") == "FLOW"
       and read("stop-loops.txt").startswith("aa:")
       and os.path.exists(os.path.join(out, "rca", "0001-x.md")))
 check("#3936 run: retro.md has the four questions, no data without inputs",
@@ -140,6 +144,12 @@ check("#1364 idle report fails: still rc 0, reason kept",
       r.main(["o/r"], fake(idle_rc=1), now) == 0
       and read("idle-causes.txt")
       == "report-no-cards-causes failed: noidle")
+check("#2400 flow report fails: still rc 0, reason kept",
+      r.main(["o/r"], fake(flow_rc=1), now) == 0
+      and read("card-flow.txt") == "report-card-flow failed: noflow")
+check("#2400 flow report gets days and repo",
+      any(x[0][0].endswith("report-card-flow") and x[0][1:] ==
+          ["--days", "1", "--repo", "o/r"] for x in calls))
 check("facts error -> 2",
       r.main(["o/r"], fake(facts_rc=1), now) == 2)
 check("bad args -> 2", r.main([], fake(), now) == 2
