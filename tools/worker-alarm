@@ -1375,7 +1375,7 @@ def due(now, a, st, repeat):
 
 def pain(k, line, now, tmo=20):
     """#1988: raise pain for a printed OLD PR, STUCK PR, LOW-BUSY fleet or
-    ALL IDLE line (#3509: and LOW-SUPPLY). Kind, source, subject, severity: tests/pain/rca-signals.json
+    ALL IDLE line (#3509: and LOW-SUPPLY). Kind, source, subject, severity: modules/pain/rcas.d
     0029, 0027, 0021. Key per event so a repeat line stores once. Best
     effort: a failing call never changes the output or exit code."""
     PAIN_CMD = env("PAIN_CMD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pain-raise"))

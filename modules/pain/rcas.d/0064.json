@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "producer_stale",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0064",
+  "kind": "producer_stale",
+  "severity": 2,
+  "subject": "disk caps",
+  "text": "root at 93% with no cap on journal, transcripts or dated sudo.log; the alarms only reported",
+  "evidence": "wiki/rca 0064: root at 93% with no cap on journal, transcripts or dated sudo.log; the alarms only reported"
+ },
+ "expect": {
+  "kind": "producer_stale",
+  "owner": "runner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "runner"
+}

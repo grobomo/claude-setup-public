@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0066",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "manager task line",
+  "text": "manager task line named a card a worker was pinned to",
+  "evidence": "wiki/rca 0066: manager task line named a card a worker was pinned to"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

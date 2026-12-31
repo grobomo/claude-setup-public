@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0070",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "job run-local-tests",
+  "text": "a new wiki/rca file with no pain rows went red in CI; the pre-push hook skipped both pain suites",
+  "evidence": "wiki/rca 0070: a new wiki/rca file with no pain rows went red in CI; the pre-push hook skipped both pain suites"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

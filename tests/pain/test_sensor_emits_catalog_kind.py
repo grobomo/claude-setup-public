@@ -7,7 +7,7 @@ modules/pain/sensors/ and has a producer in modules/pain/producers/: write a
 fixture input that makes the sensor fail, run it through verify.cleared with
 PAIN_RAISE=1 and PAIN_CMD set to a stub pain-raise, and check every emitted
 --kind equals the catalog kind and every --source is a row of
-tests/pain/rca-signals.json with that kind. A kind with no producer goes in
+modules/pain/rcas.d with that kind. A kind with no producer goes in
 UNPAIRED; a sensor that emits nothing or the wrong kind goes in
 KNOWN_MISMATCH. Both need a reason; a stale entry fails.
 """
@@ -89,6 +89,10 @@ FIXTURES = {
 STUB = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PAIN_STUB_LOG\"\n"
 
 
+sys.path.insert(0, PAIN)
+import rcas_loader
+
+
 def load(name):
     with open(os.path.join(PAIN, name) if name == "catalog.json"
               else os.path.join(ROOT, "tests", "pain", name)) as f:
@@ -136,7 +140,7 @@ def emitted(sensor, runs, sensor_dir=SENSORS):
 
 
 def problems(cat, sig, sensor_dir=SENSORS, mismatch=KNOWN_MISMATCH):
-    rows = {v["signal"]["source"]: v["signal"]["kind"] for v in sig["rcas"].values()}
+    rows = {v["signal"]["source"]: v["signal"]["kind"] for v in sig.values()}
     out = []
     for kind, row in sorted(cat["kinds"].items()):
         s = row.get("sensor")
@@ -163,7 +167,7 @@ def problems(cat, sig, sensor_dir=SENSORS, mismatch=KNOWN_MISMATCH):
 
 class Emits(unittest.TestCase):
     def test_main(self):
-        self.assertEqual(problems(load("catalog.json"), load("rca-signals.json")), [])
+        self.assertEqual(problems(load("catalog.json"), rcas_loader.signals()), [])
 
     def test_reasons(self):
         for d in (UNPAIRED, KNOWN_MISMATCH):

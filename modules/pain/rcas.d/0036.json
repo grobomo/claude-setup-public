@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "session_overrun",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0036",
+  "kind": "session_overrun",
+  "severity": 2,
+  "subject": "receptionist chat",
+  "text": "receptionist turn hit the tool-turn cap and answered 502 exit 1",
+  "evidence": "wiki/rca 0036: receptionist turn hit the tool-turn cap and answered 502 exit 1"
+ },
+ "expect": {
+  "kind": "session_overrun",
+  "owner": "runner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "runner"
+}

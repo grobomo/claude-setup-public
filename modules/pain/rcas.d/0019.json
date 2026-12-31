@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "main_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0019",
+  "kind": "main_red",
+  "severity": 3,
+  "subject": "main CI",
+  "text": "main CI red after a merge (push-only workflow)",
+  "evidence": "wiki/rca 0019: main CI red after a merge (push-only workflow)"
+ },
+ "expect": {
+  "kind": "main_red",
+  "owner": "merger",
+  "runbook": "freeze-merges"
+ },
+ "owner": "merger"
+}

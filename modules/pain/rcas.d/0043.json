@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0043",
+  "kind": "past_due",
+  "severity": 2,
+  "subject": "PR merge",
+  "text": "an approved PR with a conflict and no rebases left waited 4 h, no alert",
+  "evidence": "wiki/rca 0043: an approved PR with a conflict and no rebases left waited 4 h, no alert"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

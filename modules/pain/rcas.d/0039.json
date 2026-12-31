@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0039",
+  "kind": "guard_refused",
+  "severity": 1,
+  "subject": "remote worker",
+  "text": "worker-ctl refused remote start as bad command",
+  "evidence": "wiki/rca 0039: worker-ctl refused remote start as bad command"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
