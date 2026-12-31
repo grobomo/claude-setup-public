@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "planner_raised",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0169",
+  "kind": "planner_raised",
+  "severity": 2,
+  "subject": "root scan flags old lines",
+  "text": "auto-review flagged old home-path lines in files the PR did not touch; 5 fix runs wasted; scan had no base compare",
+  "evidence": "wiki/rca 0169: root scan flagged old lines the worker could not fix"
+ },
+ "expect": {
+  "kind": "planner_raised",
+  "owner": "planner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "planner"
+}
