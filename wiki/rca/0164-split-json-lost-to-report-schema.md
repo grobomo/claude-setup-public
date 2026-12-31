@@ -17,4 +17,4 @@ From about 14:35 CST on 2026-12-31 every P0 split run ended "split #1728 claudeN
 No signal counts "split ran N times, 0 cards"; the no-JSON line is only a log line.
 
 ## Fix
-`run_script` adds the schema only for card runs (key all digits); split, assign-step and peer-verify runs end with their own text (decision 0327: the audit of every run kind; assign-step had the same break). Signal: `split_zero_streak` in tools/route-cards-to-workers raises `idle_with_work` (source rca.0164) when 3 ended split runs in a row filed 0 cards. Test: tests/test_route_start_split_no_schema.sh (a stub claude that honors --json-schema; fails on main).
+`run_script` adds the schema only for card runs (key all digits); split, assign-step and peer-verify runs end with their own text (decision 0329: the audit of every run kind; assign-step had the same break). Signal: `split_zero_streak` in tools/route-cards-to-workers raises `idle_with_work` (source rca.0164) when 3 ended split runs in a row filed 0 cards. Test: tests/test_route_start_split_no_schema.sh (a stub claude that honors --json-schema; fails on main).

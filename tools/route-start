@@ -401,7 +401,7 @@ def run_script(adj, eff="", schema=True):
     fix and wake too) keep it: the router reads their report. Split,
     assign-step and peer-verify prompts end with their own text (cards
     JSON block, ASSIGN-STEP: line, PEER-VERIFY: line); the report would
-    replace it (decision 0327)."""
+    replace it (decision 0329)."""
     run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
     # #4519: the run ends with a report the router reads (structured_output)
     if schema:

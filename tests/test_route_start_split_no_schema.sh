@@ -84,7 +84,7 @@ done
 c+=',{"number":300,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok","p0-of-9","blocked"]}'
 echo "[${c#,}]" >"$T/cards.json"
 printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
-RS() { ROUTE_PROC= python3 -I "$RS" "$@"; }
+RS() { ROUTE_PROC='' python3 -I "$RS" "$@"; }
 wait_out() {  # KEY: the stub run's .out has its JSON line
   for _ in $(seq 50); do grep -q result "$T/out/$1.out" 2>/dev/null && return; sleep 0.1; done; }
 
@@ -102,7 +102,7 @@ chk "T3 split_make adds the run's card" '[[ $OUT == *"split #9: add Alpha step (
 # other run kinds: only card runs (digits) carry the schema
 OUT=$(RS claude3 --peer-verify 2>&1); wait_out peer-verify
 chk "K1 peer-verify run has no --json-schema" '[ -s "$T/script.route-peer-verify" ] && ! grep -q -- --json-schema "$T/script.route-peer-verify"'
-OUT=$(ROUTE_PROC= python3 -I - "$RS" <<'PY'
+OUT=$(ROUTE_PROC='' python3 -I - "$RS" <<'PY'
 import importlib.machinery as m, importlib.util as u, sys
 l = m.SourceFileLoader("rs", sys.argv[1]); s = u.spec_from_loader("rs", l)
 r = u.module_from_spec(s); l.exec_module(r)
@@ -131,7 +131,7 @@ printf '{"result":"no fence"}' >"$T/out/split-9.out"
 rm -rf "$T/proc"/*
 OUT=$(python3 -I "$S" 2>&1)
 chk "Z1 3rd empty split in a row raises idle_with_work rca.0164" 'grep -q -- "--kind idle_with_work --source rca.0164" "$T/pain.log" && [[ $OUT == *"3 split runs in a row filed 0 cards"* ]]'
-n=$(wc -l <"$T/pain.log")
+export n; n=$(wc -l <"$T/pain.log")
 OUT=$(python3 -I "$S" 2>&1)
 chk "Z2 no new split end -> no second raise" '[ "$(wc -l <"$T/pain.log")" = "$n" ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
