@@ -153,6 +153,22 @@ check("watchdog: fixed ends the streak",
       s.watchdog_alarms(run_of(5, True), NOW - H, NOW)[2] == 6)
 
 wl = os.path.join(t, "w.log")
+os.environ["P0_STEP_FEED"] = os.path.join(t, "nofeed")  # #4447
+os.environ["P0_STEP_TITLES_CMD"] = "false"
+check("score: no feed -> no-data uncarded line",
+      "no data: user keys with no card" in s.uncarded_line(NOW))
+fd = os.path.join(t, "feed.jsonl")
+open(fd, "w").write(json.dumps({"kind": "delegate", "key": "dl-u",
+    "priority": "user", "title": "x", "t": 1}) + chr(10))
+os.environ["P0_STEP_FEED"] = fd
+os.environ["P0_STEP_CLAIMS"] = os.path.join(t, "claims")
+os.environ["P0_STEP_TITLES_CMD"] = "echo other"
+check("score: old user key with no card is OVER",
+      "OVER" in s.uncarded_line(NOW) and ": 1;" in s.uncarded_line(NOW))
+os.environ["P0_STEP_TITLES_CMD"] = "echo dl-u: x"
+check("score: carded user key -> 0",
+      "OVER" not in s.uncarded_line(NOW) and ": 0;" in s.uncarded_line(NOW))
+os.environ["P0_STEP_FEED"] = os.path.join(t, "nofeed")
 def sc():
     return s.score("o/r", 24, NOW, lambda c, **k: types.SimpleNamespace(
         returncode=0, stdout="[]"))
@@ -223,7 +239,7 @@ check("score: 8 lines; PR 6 h and item 90 min over defaults",
       lines[0] == "## Manager scorecard (24 h)" and
       [x.split(":")[0] for x in lines[2:]] ==
       ["- ok", "- ok", "- info", "- OVER", "- OVER", "- no data",
-       "- no data", "- no data"]
+       "- no data", "- no data", "- no data"]
       and "item 2 (#11); limit 60" in lines[6])
 check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
 os.environ.pop("PUBLIC_REPO", None)
@@ -252,8 +268,8 @@ check("score: limits from env; equal is not over",
 os.environ.update(ROUTER_HISTORY=os.path.join(t, "none"),
                   SECRETARY_DB=os.path.join(t, "none.db"))
 txt = s.score("o/r", 24, NOW, gh("", 1))
-check("score: missing sources -> 7 no-data lines, no OVER",
-      txt.count("- no data:") == 7 and "OVER" not in txt)
+check("score: missing sources -> 8 no-data lines, no OVER",
+      txt.count("- no data:") == 8 and "OVER" not in txt)
 txt = s.score("o/r", 24, NOW, gh('[{"number": 1, "headRefName": "claude2/1-x"}]'))
 check("score: bad PR JSON -> no data",
       "- no data: worker PRs (bad JSON)" in txt)
