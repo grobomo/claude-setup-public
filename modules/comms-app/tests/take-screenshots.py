@@ -336,6 +336,15 @@ def shots(page, mode):
         fail("#4540 details view shows no status block for the held card")
     if "Writing tests" not in page.inner_text("#mwork"):
         fail("#4540 status block has no step text")
+    # #4660: the thread opens scrolled to the newest comment, so the
+    # block (top of #scr) was off screen in this shot. Scroll it in
+    # and check it is inside the phone viewport before the snap.
+    page.eval_on_selector("#mwork", "e=>e.scrollIntoView({block:'start'})")
+    wb = page.locator("#mwork .cb").bounding_box()
+    sb = page.locator("#scr").bounding_box()
+    if (not wb or not sb or wb["y"] < sb["y"]
+            or wb["y"] + wb["height"] > sb["y"] + sb["height"]):
+        fail("#4660 status block off screen in the shot: %r" % wb)
     snap("3-thread-worker-block")
     page.unroute("**/api/issue/2*", iw)
     page.wait_for_selector("#mwork:empty", state="attached", timeout=12000)
