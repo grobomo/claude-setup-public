@@ -234,6 +234,15 @@ def issue_tag():
     return f"[L3 {me}]" if re.fullmatch(r"claude[2-9]", me) else "[L4]"
 
 
+def comment_tag():
+    """#4567: the tag a comment starts with. issue_tag() may be the bare
+    "[L4]" (fine for issue bodies), but readers (TAG_RX, the secretary)
+    take a comment without "[Ln name]" as a person's: fall back to
+    "[L4 board]"."""
+    t = issue_tag()
+    return t if TAG_RX.match(t) else "[L4 board]"
+
+
 QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/qa-watch.tsv"))
 
 
@@ -2656,7 +2665,7 @@ def drop(b, number, reason):
             die(f"#{number} has open PR {p.get('number')}: not dropped", 3)
     why = " ".join(reason.split())
     gh("issue", "close", number, "-R", repo, "--reason", "not planned",
-       "--comment", f"{issue_tag()} Dropped: {why}")
+       "--comment", f"{comment_tag()} Dropped: {why}")
     it = b.find(number, unarchive=False)
     if it and not it.get("archived") and not b.archive_mutation("archive", it["id"]):
         print(f"board: #{number} closed but its card was not archived", file=sys.stderr)
