@@ -397,8 +397,11 @@ def run_script(adj, eff="", schema=True):
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
     as before and write one line to the run's .err file (no failure).
     eff: a level from effort() adds `--effort LEVEL` (#1089).
-    schema=False (#4681): no --json-schema, for a split run, whose
-    prompt asks for its own cards JSON block in the last message."""
+    schema=False (#4681): no --json-schema. Only card runs (key = digits,
+    fix and wake too) keep it: the router reads their report. Split,
+    assign-step and peer-verify prompts end with their own text (cards
+    JSON block, ASSIGN-STEP: line, PEER-VERIFY: line); the report would
+    replace it (decision 0327)."""
     run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
     # #4519: the run ends with a report the router reads (structured_output)
     if schema:
@@ -1335,7 +1338,7 @@ def launch(worker, key, text, held_ids=""):
     write_effort(worker, eff)  # #2796
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
            "bash", "-lc", run_script(oom_adj(), eff,
-                                    not str(n).startswith("split-"))]
+                                    str(n).isdigit())]
     env = dict(os.environ)
     # #317: a router run from a shell without XDG_RUNTIME_DIR made
     # systemd-run --user fail at once ("user scope bus"), and the
