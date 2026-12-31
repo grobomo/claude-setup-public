@@ -105,6 +105,8 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"'),
                        # manager: no own work while an idle line is due (#3535)
                        dict(c(f'python3 -I "{rel}/deny-own-work-while-workers-idle.py"'),
                             _matcher="Bash|Edit|Write|NotebookEdit"),
+                       # manager: 8 calls on one item, then no code reads (#4574)
+                       c(f'python3 -I "{rel}/limit-manager-item-reads.py"'),
                        # feedback memory names its enforcer (#4004)
                        dict(c(f'python3 -I "{rel}/require-memory-enforcer.py"'),
                             _matcher="Write|Edit"),
