@@ -28,24 +28,19 @@ cat > "$T/runs/run1/run.log" <<'L'
 | QUEUE-RESULT 9001 ok
 == step 2 exit 0
 L
-drive() {  # $1 = section text to look up; two passes like two queue runs
-  python3 -I - "$Q" "$1" <<'PY'
-import importlib.machinery, importlib.util, sys
-l = importlib.machinery.SourceFileLoader("aq", sys.argv[1])
-s = importlib.util.spec_from_loader("aq", l); m = importlib.util.module_from_spec(s)
-l.exec_module(m)
-for _ in range(2):
-    prev = m.passed_before(9001, sys.argv[2])
-    if prev:
-        m.note_pass_once(9001, prev)
-PY
+drive() {  # $1 = plan text; run the real `after` path (queue_ask/after)
+  printf '%s\n' "$1" > "$T/runs/run1/plan.md"
+  "$Q" after run1 >/dev/null 2>&1
 }
-drive "$PLAN"
-ok "same steps, 2 passes: one note" '[ "$(wc -l < "$T/posts")" = 1 ]'
+posts() { grep -c "note\|say" "$T/posts" 2>/dev/null || echo 0; }
+drive "$PLAN"; drive "$PLAN"
+ok "after twice, same run: one note" '[ "$(posts)" = 1 ]'
 rm -f "$T/posts"
 drive "$PLAN"
-ok "later pass, same run: no new note" '[ ! -s "$T/posts" ]'
+ok "third after: no new note" '[ ! -s "$T/posts" ]'
 rm -rf "$T/state" "$T/posts"
-drive "${PLAN/echo A/echo B}"
-ok "changed steps: no match, no note" '[ ! -s "$T/posts" ]'
+# plan call site: a new run of the same steps, queue skips it
+mkdir -p "$T/runs/run2"; cp "$T/runs/run1/"* "$T/runs/run2/"
+"$Q" after run2 >/dev/null 2>&1
+ok "new run id, same card: a new pair posts" '[ "$(posts)" = 1 ]'
 [ "$fails" = 0 ] && echo PASS || { echo "FAILED: $fails"; exit 1; }
