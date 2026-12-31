@@ -300,5 +300,27 @@ check "S3 top issues, busiest first" \
 check "S4 open split by age" \
   '[[ "$RA" == *"Open age: <4h 2, 4-24h 1, >24h 1"* ]]'
 check "S5 fits 38 columns" '! awk "length>38" <<<"$RA" | grep -q .'
+# --- #2662: split "no answer yet" by card state ---
+{
+  echo "["
+  q 61 2026-12-02T10:00:00Z 'go|wait'; echo ","
+  q 62 2026-12-02T10:00:00Z 'go|wait'; echo ","
+  q 63 2026-12-02T10:00:00Z 'go|wait'; echo ","
+  q 64 2026-12-02T10:00:00Z 'go|wait'; echo ","
+  q 65 2026-12-02T10:00:00Z 'go|wait'; echo ","
+  a 65 2026-12-02T11:00:00Z 'go'
+  echo "]"
+} > "$T/s.json"
+printf '#61 [Waiting on user] a\n#62 [Queued] b\n#64 [Done] d\n' > "$T/s.txt"
+RS=$($R --file "$T/s.json" --days 0 --cards "$T/s.txt")
+check "C1 no answer yet total 4 (old open count)" \
+  '[[ "$RS" == *"no answer yet: 4 "* ]]'
+check "C2 waiting on user 1" '[[ "$RS" == *"waiting on user: 1"* ]]'
+check "C3 card still open 1" '[[ "$RS" == *"card still open: 1"* ]]'
+check "C4 closed 2 (Done #64, absent #63)" \
+  '[[ "$RS" == *"card closed: 2"* ]]'
+check "C5 split fits 38 columns" '! awk "length>38" <<<"$RS" | grep -q .'
+RS=$($R --file "$T/s.json" --days 0)
+check "C6 no card list: no split rows" '[[ "$RS" != *"card closed"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
