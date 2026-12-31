@@ -67,4 +67,4 @@ def overdue(items, now):
 def raise_overdue(items, now, pain):
     """Call pain(subject, evidence) exactly once per overdue item."""
     for subj, mins in overdue(items, now):
-        pain(subj, "%s open %d min" % (subj, mins))
+        pain(subj, "%s open %d min, no answer" % (subj, mins))
