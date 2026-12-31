@@ -1,7 +1,7 @@
 # Plan: CPU experiments (#4160)
 <!-- Index: Plan: CPU experiments (#4160) || building, step 1 is the measure tool -->
 
-Status: building. Step 1 (#4185) is `tools/measure-cpu-load`; baseline measured (#4541), method a next. Idle workers wait for CPU (2 CPUs, load 8.7, PSI cpu some avg300 72, sys time 35-47 percent, swap nearly full, many short gh and python3 processes). We test four methods one at a time, so windows do not overlap, each as its own card after the numbers exist.
+Status: building. Step 1 (#4185) is `tools/measure-cpu-load`; baseline measured (#4541), method a measured (#4647), method b next. Idle workers wait for CPU (2 CPUs, load 8.7, PSI cpu some avg300 72, sys time 35-47 percent, swap nearly full, many short gh and python3 processes). We test four methods one at a time, so windows do not overlap, each as its own card after the numbers exist.
 
 ## Methods
 
@@ -19,7 +19,7 @@ Run `tools/measure-cpu-load 600 LABEL` before and after each method, same time o
 | m | window | before | after | kept |
 |---|---|---|---|---|
 | base | 2x600s | see below | - | - |
-| a | | | | |
+| a | 600s 12:49 | 2421-2590 gh | 1453 gh | yes |
 | b | | | | |
 | c | | | | |
 | d | | | | |
@@ -49,6 +49,26 @@ CSV rows (cpu-experiments.csv):
 ```
 
 (Rows split at commas for 38 columns; the cgroup path is cut to its last part.) Both runs are 11 min apart, not at different hours: one worker run cannot wait hours. Cause chain: wiki/rca/0121-cpu-wait-idle-workers.md.
+
+### Method a: fewer gh calls (#4647)
+
+Change: #4508 and #4536 (tools/measure-worker-busy reads labels from the board copy, then one batched `gh issue list`, not one `gh issue view` per card). It landed at 03:46, during the baseline, so no new code here. Kept output: the `after-a` row of `$HOME/.local/state/claude-setup/cpu-experiments.csv` (2026-12-31T12:59:38) and the table below.
+
+```
+run       after-a
+start     12:49
+load1     5.58
+sys%      29.6
+psi300    67.2->68.3
+comms-app not in top 10
+top cg    worker run 269.0s
+gh new    1453
+python3   3461
+```
+
+Outcome: kept. New gh processes fell 40-44 percent (2421-2590 to 1453) and comms-app.service left the top 10 cgroups (was 234-422 s). Host pressure did not fall: PSI avg300 stayed at 67-68 and sys% rose to 29.6, because worker runs (one 269 s) and python3 (3461 new) now lead. Caveat: not the same time of day (baseline 03:43, after-a 12:49, busier). Next, the second-largest source: method b.
+
+Method b card (the manager files it): "dl-6aac29ca: Measure CPU method b (fewer every-minute timers and python hooks) and fill row b (part of #4160)". python3 is now the top new process (3461 per 10 min).
 
 ### Ranking by the numbers
 
