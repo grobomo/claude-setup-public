@@ -3,6 +3,11 @@
 # snapshot predates it and the first fresh lookup does not list it yet.
 # Sourced by test_route_cards_to_workers.sh (same shell and variables).
 # shellcheck disable=SC2016,SC2034,SC2154
+# #4519: ROUTE_TEST_ONLY=wreport runs the worker-report cases instead
+if want wreport; then
+  # shellcheck source=/dev/null
+  . "$(dirname "$0")/lib/route-parts/part-worker-report.sh"; return 0
+fi
 # race_run N LATE: run on card N ended; the first LATE fresh asks see no PR
 race_run() { reset; rm -f "$T/asks" "$T/prs-late-$1"; cards "$(card "$1" Queued 3 "$W")"; r
   cards "$(card "$1" Now 3 "$W")"; rm -rf "$T/proc/4$1"
