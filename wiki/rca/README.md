@@ -64,8 +64,9 @@ a page here has BOTH lines, each on its own line:
 character. `Prevents:` (or the same line) needs a dl- key or #N. The page
 counts from the working tree, origin/main or any open PR branch, so open
 the PR early. Check: `user-corrections.py --facts` (in
-modules/claude/continuous-work) prints nothing when no case is open. Example: the page for the 15:13 CST
-Reddit-skip correction (PR 4194).
+modules/claude/continuous-work) prints nothing when no case is
+open. Example: the page for the 15:13 CST Reddit-skip correction
+is `0166-manager-skipped-reddit-check.md`.
 
 ## Pages
 - [0001: secretary "since" mark stuck](0001-secretary-since-mark-stuck.md)
