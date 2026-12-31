@@ -5,7 +5,7 @@ Done for card #4648 (decision 0318, from #4613). Cause: RCA 0143 (a pile of card
 
 ## The four buckets
 1. Needs no root: back to the build flow.
-2. Fixed root script in the time-limited sudo window: still a gsu run, but listed in the batch with no typing.
+2. Fixed root script in the time-limited sudo grant: still a gsu run, but listed in the batch with no typing.
 3. Superseded: close with the newer card.
 4. True user: gsu that needs typing, secrets, a login, or a deploy tap.
 
