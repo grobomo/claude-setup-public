@@ -1,0 +1,8 @@
+{
+ "source": "rca.0159",
+ "kind": "stuck_pr",
+ "severity": 2,
+ "subject": "takeover job dropped review fixes",
+ "text": "Takeover jobs for PR 4045 dropped 2 of 3 open review fixes",
+ "evidence": "wiki/rca 0159: Takeover jobs for PR 4045 dropped 2 of 3 open review fixes"
+}

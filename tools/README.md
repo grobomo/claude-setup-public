@@ -317,6 +317,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `swap-live-tree`: replace the live tree by a clone of main
 - `sync-worker-rules`: check a worker has the same global rules file as the manager; the clock job `sync-worker-rules` (hourly) runs it with `--fix` for each local worker that differs (#2654)
 - `tail_error.py`: the useful part of a failed command's output
+- `takeover-job-text`: the job text for a fix-cap takeover of PR N, built from its newest auto-review so no open fix is dropped (#4654, RCA 0159)
 - `unblock-cards`: lift blocked from cards whose blockers are done
 - `update-pr-branch-if-stale`: merge main into a red PR's branch before a fix run
 - `usage-pace`: how hard the manager may work, given the weekly usage limit
