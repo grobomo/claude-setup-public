@@ -56,7 +56,32 @@ out = mod.untriaged([c(4455), c(9)], 1000, True)
 assert [x["card"] for x in out] == [9], out
 assert not mod.for_workers(c(4455))  # never started
 PY
-# 6 comms app: the P0 view carries the log card and the bar has the link
+# 6 comms app: p0_view() really carries the log card number (file set, and
+# unreadable file -> 0); the bar has the link
+echo "4498 " > "$T/logcard"
+echo '{"card": 1728, "when": 1}' > "$STATE_DIR/P0"
+python3 -I - "$R" "$T/logcard" <<'PY' || f "p0_view log"
+import importlib.util, os, sys
+os.environ["P0_LOG_CARD_FILE"] = sys.argv[2]
+sp = importlib.util.spec_from_file_location(
+    "srv", sys.argv[1] + "/modules/comms-app/serve-comms-app.py")
+m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+d = m.p0_view()
+assert d and d["card"] == 1728 and d["log"] == 4498, d
+os.environ["P0_LOG_CARD_FILE"] = sys.argv[2] + ".missing"
+assert m.p0_view()["log"] == 0
+PY
 grep -q 'id="p0log"\|lk.id="p0log"' "$R/modules/comms-app/serve-comms-app.py" || f "no P0 log link"
-grep -q 'd\["log"\] = p0_log_card()' "$R/modules/comms-app/serve-comms-app.py" || f "p0_view has no log"
+# 7 board block caller: log_p0_action() runs log-p0-action (one row naming
+# the card); main() calls it right after b.block(). The gh-backed block()
+# itself is not run here (needs gh).
+rm -f "$rows"
+python3 -I - "$R" <<'PY' || f "board log_p0_action"
+import importlib.machinery as m, importlib.util as u, sys
+ld = m.SourceFileLoader("bd", sys.argv[1] + "/tools/board")
+mod = u.module_from_spec(u.spec_from_loader(ld.name, ld)); ld.exec_module(mod)
+mod.log_p0_action("77", "board block", "waits on #3")
+PY
+grep -q 'board block.*#77$' "$rows" || f "board block not logged"
+grep -A1 'b.block(a\[1\]' "$R/tools/board" | grep -q 'log_p0_action(a\[1\]' || f "main does not log block"
 echo PASS
