@@ -50,6 +50,7 @@ with open(p, "a") as f:
             f.write(json.dumps(r) + "\n")
 PY
 }
+# shellcheck disable=SC2120,SC2034
 run() { OUT=$(ALARM_NOW=$NOW python3 "$S" "$@" 2>&1); RC=$?; }
 has() { grep -qF -- "$1" <<<"$OUT"; }
 mkdb() {
