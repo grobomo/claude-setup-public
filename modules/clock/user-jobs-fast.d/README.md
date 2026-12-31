@@ -36,7 +36,7 @@ Same launcher. Test: tests/test_clock_job_board-follow.sh.
 - `board-follow`: modules/ingest/follow.py follow (board -> hub, one pass), every 5 min, no switch gate, 120 s cap, nice 10; REPO comes from board.env.
 
 ## Planner run (#3527)
-- `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs, starts or stops: #3834), every minute (#3555), 10 s launcher. A start refused with "already loaded" (the old unit name not yet freed) is retried once after PLANNER_RETRY_PAUSE (1 s); any other start error ends the tick (#3877).
+- `planner-run`: start-planner-run --p0 1728 as a detached transient unit (flock, skipped while the last one runs, starts or stops: #3834), every minute (#3555), 10 s launcher. A start refused with "already loaded" (the old unit name not yet freed) is retried once after PLANNER_RETRY_PAUSE (1 s); any other start error ends the tick (#3877). Since #4419 the unit gets `PLANNER_STUCK_CMD` (`tools/list-customer-stuck-points --from` the private file `~/.config/claude-setup/customer-setup-issues.txt`), so stuck comments of those customer setup issues feed the planner.
 
 ## Review brief (#4073)
 - `brief-manager-pr`: modules/review-agent/brief-manager-pr as a detached transient unit (flock, RuntimeMaxSec 300, MemoryMax 2G; skipped while the last one runs, starts or stops), every 5 min, 10 s launcher. Was the slow lane (every cleanups run). Test: tests/test_clock_job_brief_manager_pr.sh.

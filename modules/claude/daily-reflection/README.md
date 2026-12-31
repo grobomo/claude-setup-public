@@ -24,7 +24,7 @@ Status: stages 1-3, posting and the daily timer built.
     S=collect-issue-facts.py
     python3 -I $S OWNER/REPO --days 1
 
-Counts per type label (ux, process, infra, research, bug), closed and reopened cards, median hours in each board column before a move. `--json` for the next stage. Exit 0 ok, 2 error. Needs gh with read access.
+Counts per type label (ux, process, infra, research, bug), closed and reopened cards, median hours in each board column before a move. Since #2086 also new, closed and open issues per opener (the speaker tag on the body's first line, e.g. `[L4 router]`, else `untagged`; top 8) and "New issues under a named opener: N of M". `--json` for the next stage. Exit 0 ok, 2 error. Needs gh with read access.
 
 ## Stage 1: type labels (#366)
 
@@ -40,7 +40,7 @@ Hourly run (#780, #2526): the clock job `modules/clock/user-jobs.d/label-issue-t
     S=run-daily-reflection.py
     python3 -I $S OWNER/REPO --days 1
 
-Gathers the day's inputs into a work folder (facts, new RCAs, new lessons, Stop-hook bursts, how questions were answered). Then two `claude -p` runs with read-only tools (Read, Grep, Glob), no MCP, in a 250 MB memory scope:
+Gathers the day's inputs into a work folder (facts, new RCAs, new lessons, Stop-hook bursts, how questions were answered, and since #2400 the card flow from `tools/report-card-flow` (flaps, rework) in `card-flow.txt`; a failed run is one line there). Then two `claude -p` runs with read-only tools (Read, Grep, Glob), no MCP, in a 250 MB memory scope:
 - stage 2 (Sonnet): up to 5 recurring problems, each with evidence;
 - stage 3 (Opus): 1-3 process changes, each with cost, benefit and a one-week test.
 
@@ -69,8 +69,8 @@ Decision 0303. `friction_trend.py record` appends one line a day (counts and the
 Scores the manager, not the workers, on the last 24 h. Time the manager was usage-limited (5h or weekly at 100 %, read from usage-limits.csv, env USAGE_CSV) is cut from secretary item waits and watchdog streaks, and shown as "- info: manager usage-limited N min (weekly|5h)" (#781); no CSV gives "- no data: usage limits" and the old numbers. One line each, "- ok:", "- OVER:" (over its limit) or "- no data:":
 - idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take), only while `queued_ok` is not empty (#1061). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
 - starved: share of worker time in state `no-cards` (free worker, nothing it may take), same file, read by `router_history.py` (a beat counts at most 15 min). OVER above `SCORE_STARVE_PCT` (20) percent; "no data" without history (#916).
-- PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`). Looked up in `--pr-repo R`, else env `PUBLIC_REPO`, else the board repo (#730); the run passes `PUBLIC_REPO` on.
-- item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.
+- PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`); a draft is a PR held on purpose and is not counted (#2663). Looked up in `--pr-repo R`, else env `PUBLIC_REPO`, else the board repo (#730); the run passes `PUBLIC_REPO` on.
+- item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window. While the replies switch (`STATE/cutover/replies`) is `new` or `retired`, an open comment or issue item belongs to the hub, not the manager, and is not counted; a closed one still is (#2087).
 - watchdog (#477): office watchdog alarms in the window from `watchdog.log` (written by `office-watchdog/check-office.py`, read only): count, top 3 by check, longest alarm streak. An alarm is one streak of a key, from its first `seen` to `fixed` (or its last `seen`). OVER at 30+ min. A missing or empty log is "- no data: watchdog: no log"; malformed lines are skipped and counted.
 - L2 answers (#501): count of `l1.log` entries (written by `l1-support/triage-issue-with-l1`) with `"auto_ask": true` in the window; info only, never OVER. Env `L1_LOG`. A missing log is "- no data: L2 answers: no log"; malformed lines are skipped and counted.
 
@@ -97,7 +97,7 @@ Creates and pins a "Daily reflection" issue once, writes `~/.config/claude-setup
 
 #786: if the secretary refuses the post because the log issue has an open ask (for example a QA "How to test" ask), the poster repeats that ask marker as the last line and retries once; any other refusal still alerts and exits 2. `board qa-backfill` and `qa-close` skip the issues named in `REFLECTION_ISSUE` and `SIGNALS_ISSUE` in that env file.
 
-Facts-only fallback (#2120): a part the claim gate still refuses is posted as facts only. Since #4077 (RCA 0042) that list goes out in chunks of `MAX_CLAIMS` - 1 facts (the limit is read from `tools/check-claims`, the intro is one claim); chunks already posted are listed in DATE/facts-chunks-posted, so a re-run posts only the rest. Since #4101 (RCA 0051) each `wiki/PATH.md:LINE` the comment quotes (for example an RCA line) is added as its own Evidence entry when the gate accepts it. Test: `tests/test_daily_reflection_quotes_rca.sh` (repo root).
+Facts-only fallback (#2120): a part the claim gate still refuses is posted as facts only. Since #4077 (RCA 0042) that list goes out in chunks of `MAX_CLAIMS` - 1 facts (the limit is read from `tools/check-claims`, the intro is one claim); chunks already posted are listed in DATE/facts-chunks-posted, so a re-run posts only the rest. Since #4101 (RCA 0051) each `wiki/PATH.md:LINE` the comment quotes (for example an RCA line) is added as its own Evidence entry when the gate accepts it. A cite `(evidence N: rca/F.md line L)` of the day copy becomes `wiki/rca/F.md:L` when that line matches main (#4333), and a line that is only a quote plus such a wiki cite is posted as `PATH:LINE says: "TEXT" (evidence J)`, so the gate's code pass checks the quote against the line (#4340). Test: `tests/test_daily_reflection_quotes_rca.sh` (repo root).
 
     cd modules/claude/weekly-report
     I=install-weekly-report.sh

@@ -6,6 +6,7 @@ The manager session has a PreToolUse hook (`modules/claude/continuous-work/deny-
 - `tools/hand-merge-pr`
 - `gh pr merge` and the REST merge `gh api .../pulls/N/merge`
 - `tools/board add ... --label worker-ok`
+- a speaker switch (#4359): setting `SECRETARY_SPEAKER` (any value, also via `env` or `export`) or `tools/secretary say`/`done` with `--as router` or `--as service`. It would skip the chat-item and word checks meant for the manager's own replies (#4298), so post as the manager. Break-glass does not open it. Tools that set the variable inside (route-merge-green-prs) run outside the hook. Test: `tests/test_deny_speaker_switch.sh`.
 
 Wrappers do not hide them: `tools/keep-output`, `timeout`, `env`, `nice`, `xargs`, `sudo -u X` are skipped when the hook looks for the command (#1751).
 

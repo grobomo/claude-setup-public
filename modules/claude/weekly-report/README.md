@@ -10,6 +10,11 @@ Phase 6 step 6b of wiki/plans/rebuild-phase-6.md (#1864, part of #1728). Five re
 | major-digest | 08:00, 18:00 Chicago |
 | weekly-process-note | Mon 08:00 Chicago |
 | review-rcas | Sun 09:00 Chicago |
+| weekly-reflection | Sun 06:00 Chicago |
+| monthly-reflection | 06:00 Chicago |
+| yearly-reflection | 06:00 Chicago |
+
+The three reflection jobs are new (#2230, no old timer). The monthly and yearly ones fire daily; `run-periodic-reflection.py` skips all days but the 1st (yearly: 1 January). daily-reflection now first runs `friction_trend.py record` and `check --post`.
 
 Commands, env files and timeouts are the old units' (`run-weekly-report.py --list`). The security digest keeps its memory cap (#361) through `systemd-run --user --scope`.
 

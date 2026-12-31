@@ -65,3 +65,5 @@ tmux attach -t main
 ```
 
 For the manager Claude (continuous work) do not start `claude` in tmux by hand: run `start-work` instead. It takes the watchdog's lock and session `work`, so the watchdog and the manager-down alarm see it (#305, [README](../../modules/claude/continuous-work/README.md)).
+
+To rejoin it after a drop, type `ta` (same as `ta 1`, runs `tmux attach -t work`). Workers have no tmux session, they run headless tasks: `ta N` follows worker N's log (`tail -f` of `as-claudeN.log` in the state dir) instead (#3333).

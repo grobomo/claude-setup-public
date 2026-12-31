@@ -5,7 +5,7 @@ One folder per component. `site.yml` runs them top to bottom, so order matters (
 
 ## Order in the main play
 
-1. `vps_updates`: all package updates; reboots only if needed.
+1. `vps_updates`: all package updates; reboots only if needed (`needs-restarting -r`; when it is not installed yet the check is skipped with a notice). On a local connection (Claude on the VPS itself) it never reboots: it prints "reboot by hand" instead (#4253).
 2. `vps_deploy_user`: the deploy account, key limited to the builder address.
 3. `vps_admin_user`: the admin account (refuses without a name).
 4. `vps_claude_ro_user`: read-only account for Claude; skipped without a key.
@@ -16,10 +16,12 @@ One folder per component. `site.yml` runs them top to bottom, so order matters (
 9. `vps_journald`: persistent journal.
 10. `vps_auditd`: audit rules watching the files that matter.
 11. `vps_firewall`: firewall on, ssh allowed first.
-12. `vps_selinux`: moves SELinux from disabled to permissive, with relabel.
-13. `vps_cis_baseline`: OpenSCAP scan with the CIS rule lists in its `files/`.
+12. `vps_selinux`: moves SELinux from disabled to permissive, with relabel. On a local connection it does not reboot for the relabel: it prints "reboot by hand" (#4299).
+13. `vps_cis_baseline`: OpenSCAP scan with the CIS rule lists in its `files/`. An oscap error (exit code other than 0 or 2) stops the play instead of counting as 0 failing rules (#4365).
 14. `vps_claude_code`: Claude Code from its signed dnf repo.
-15. `vps_ssh_key_only`: turns ssh password login off through the tested hardening script, with its trial (#4254). Last on purpose: keys must work first.
+15. `vps_ssh_key_only`: turns ssh password login off through the tested hardening script, with its trial (#4254). Last on purpose: keys must work first. While the trial has seen no key login yet, the run reports changed and says to log in again with the key before the trial ends (#4269).
+
+A dry run (`--check`) on a fresh VPS passes: `vps_firewall` and `vps_auditd` skip their system role when firewalld or auditd is not installed yet, `vps_cis_baseline` skips the scan without oscap, and `vps_claude_code` skips the install while its repo file is missing, each printing a "would ..." line (#4366, #4365, #4267); `vps_ssh_root_off` skips the rollback-timer stop (#4266).
 
 ## Log forwarding (only hosts in these groups)
 

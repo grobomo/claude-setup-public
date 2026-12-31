@@ -12,12 +12,13 @@ list is cached 20 s on the server (any write or the refresh button
 skips it), and the phone shows its last copy at once (#86).
 After a refresh tap the cards drop in from above, bottom card first,
 within 1 s; off when the phone asks for reduced motion (#133).
+The header icon buttons (+, refresh, gear, chat tab) have a 44x44 px tap target (#4274); the browser run measures them with `tests/lib/tap44.py` (#4285).
 
 Pin icon (right of each open card): adds the `pinned` label (made on first use), so the pin follows you to any device. Pinned cards sit in a sticky block above the list; while you search, the pinned block hides and the search finds pinned cards in the list (#145). `tools/board list` sorts each column by priority, then pinned first (#145).
 
 P0 button (#384, plan `wiki/plans/p0-all-hands.md` step 3; replaces Focus, #282, whose button sat too close to Send): the stop bar shows P0 after Stop all. Tap P0: pick mode, a red bar under the title says "Tap the card to make P0" with Cancel. Tap a card: it darkens for about 1 s, does not open, and `POST /api/p0 {"n": N}` runs (server below); the button reads "P0: #N" at once and goes back if the server says no (toast with the error). While P0 is set, the red bar reads "All hands: #N"; the app reads `GET /api/p0` on every poll, so a reload or a server restart keeps it. Tap "P0: #N": a confirm, then `{"end": true}`. `/api/focus` is gone (404). The secretary dropped kind `focus` (#457): a focus item still queued shows with a one-line WARNING and closes normally. The p0 item title names the card with the repo (`P0 OWNER/NAME#N: all hands`, `P0 OWNER/NAME#N ended`), so `secretary done ID TEXT` posts TEXT on that card (the #427 ack, moved from focus). Tests: FO1-FO2, PU1-PU6 in `tests/test_serve_comms_app.sh`; `p0_mode` in `tests/take-screenshots.py`.
 
-Assign button (#4322, plan on #3950): under P0. Tap: duration (15 min, 1 hour, 1 day, Until I end it, Custom up to 30 days), then workers (each shows its card and end time, or free), then tap a card (it does not open). `POST /api/assign {workers, n, until}` runs `tools/assign-worker` once per worker (n 0 ends; the only writer, decision 0124). The button always reads Assign. `GET /api/assign` returns cards with their workers and first runs `assign-worker --expire`, which ends assignments whose time passed; so a time limit is enforced only while the app is polled (a timer is a follow-up). One bar per card: `#N: a, b - until HH:MM`, End per worker, End all. Test: `tests/test_comms_app_assign.py`.
+Assign button (#4322, plan on #3950): under P0. Tap: duration (15 min, 1 hour, 1 day, Until I end it, Custom up to 30 days), then workers (each shows its card and end time, or free), then tap a card (it does not open). `POST /api/assign {workers, n, until}` runs `tools/assign-worker` once per worker (n 0 ends; the only writer, decision 0124). The button always reads Assign. `GET /api/assign` returns cards with their workers and first runs `assign-worker --expire`, which ends assignments whose time passed; so a time limit is enforced only while the app is polled (a timer is a follow-up). One bar per card: `#N: a, b - until HH:MM`, End per worker, End all. Test: `tests/test_comms_app_assign.py`. The Assign pick and the P0 pick are never both on: starting one ends the other (#4341; click-through test `tests/test_assign_pick_flow.py`).
 
 P0 all-hands, server side (#383, plan `wiki/plans/p0-all-hands.md` step 2; the button is step 3, above): `POST /api/p0 {"n": N}` stores N's current priority, sets Priority P0, writes `STATE_DIR/P0` atomically as JSON (`card`, `old`, `who`, `when`), clears `STATE_DIR/P0-release/*` (old files: since #555 the router ignores them, P0 has no release), and queues a secretary item of kind `p0` at P0. Only one P0: a new pick gives the replaced card its stored old priority back. The same card again changes nothing (so "old" is never overwritten with P0). `POST /api/p0 {"end": true}` sets the card to P1 (user, #379: not its old priority), then removes `STATE_DIR/P0` and the release files and queues a `p0` "ended" item; if the P1 write fails, nothing is removed, so a retry works. `GET /api/p0` returns the record or `null`. A partial failure (P0 set but not queued, old card not restored) is a 502 whose body names it. Tests: AH1-AH13 in `tests/test_serve_comms_app.sh`.
 
@@ -182,7 +183,7 @@ in the file open in the same popup. Not yet: branch names with "/"
 (they open in GitHub), images, real tables (shown as text).
 
 Receptionist (#80 step 2): /chat. Quick questions answered by Claude
-Code with Haiku, read-only: only Read/Grep/Glob, `--restricted` (no
+Code with Sonnet (`RECEPTION_MODEL`, for the chat and link answer turns, #4245, decision 0288; card summaries and the quarantined link summarizer stay on Haiku), read-only: only Read/Grep/Glob, `--restricted` (no
 user settings or hooks; file tools stay in its folder), run in
 RECEPTION_DIR (default ~/.local/share/claude-setup/receptionist),
 refreshed per chat with a copy of the wiki (*.md) + issues.md (active
@@ -205,6 +206,9 @@ A gray "x" in the question box clears it; it shows only while the box holds text
 Stop (#3728): while a turn runs, an "x" at the end of the thinking line sends `POST /api/chat/cancel` (token checked). The server kills the turn's process group; nothing is logged or routed, and the page puts the question (and pictures) back in the box: "stopped: question kept".
 Search (#3804): the magnifier in the chat header opens a search bar: plain-text, case-insensitive search over the chat, restored history too. Hits are highlighted, "N of M" counts them, next/previous (and Enter, Shift+Enter) wrap around, and an open search re-runs when a new message arrives. Closing the bar clears it.
 Links (#3820): a link lookup that fails writes its "could not read" line to the chat log before the reply is sent, so a phone that closed the socket still finds it after a reload. Long-press on a link opens no iPhone Safari link menu (the app's Open / Summarize / Copy menu instead).
+Case updates (#1967): Settings "Show case updates in chat" (on by default, saved per device in localStorage `showupd`) hides only the case update rows when off; they stay in the page and on the server, and the receptionist still gets them. Test: `tests/test_chat_case_updates_toggle.py`.
+Plain words (#4287): a relayed case note is rewritten in plain words by Haiku (`RELAY_MODEL`, no tools): what happens next first, a card as #N, never a dl- key, each jargon word explained once. The raw note stays when the rewrite fails, is empty, is not ASCII or still has a dl- key. The raw note is saved under WATCH_LOCK and rewritten after the lock is released (up to 30 s), so a slow rewrite never stalls other chats' polls (#4297; test `tests/test_relay_off_lock.py`).
+Decisions (#2091): before quoting a decision record, the receptionist reads `wiki/decisions/superseded-by.md` and quotes the newest record of the chain.
 Needs Claude Code logged in for this user (CLAUDE_BIN).
 Routing (#80 step 3): when a chat is about an issue or asks for
 work, the receptionist ends with `ROUTE: #N why`; the app hides that line and
@@ -297,20 +301,20 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `README.md`: this page.
 - `serve-comms-app.py`: the web server.
 - `status_page.py`: the hub status page (#1842).
-- `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
+- `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260). One tracking record of two kinds (#4286): `question` (a note, linked to its case by `link_case`) and `request` (`requests()`: each ROUTE item watched in chat-watch.json, read with the secretary DB read-only; open until the secretary files its card, then open while that card is open); `items()` returns both. Test: `tests/test_note_kinds.py`.
 - `chat_memory.py`: shared search over live and rotated chat files (#4259). Test: `tests/test_chat_memory.py`.
 - `assign_view.py`: Assign button data: check, apply, view of assignments per card (#4322). Test: `tests/test_comms_app_assign.py`.
 - `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
-- `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
+- `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913), and `DARK_CSS`, the one dark palette for every page (#3978). On the list page the theme button sits in the #links row under the title, 44 px high like those links, so the title row does not move; it and Settings "Dark mode" stay in step (#4227). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
 - `route_quote.py`: accepts a ROUTE quote only when it is a substring of a user turn, and picks the request lines from it (#4217). Test: `modules/comms-app/tests/test_route_quote.py`.
-- `route_tags.py`: reads every ROUTE line of a receptionist reply, so one reply can queue several cards (#4240). Test: `tests/test_comms_app_multi_route.py`.
+- `route_tags.py`: reads every ROUTE line of a receptionist reply, so one reply can queue several cards (#4240); `queue_routes` sends each in order and returns the last target only if all queued (#4243). Test: `tests/test_comms_app_multi_route.py`.
 - `correction_rules.py`: stores rules from corrections for the receptionist prompt (#4218). Test: `modules/comms-app/tests/test_correction_rules.py`.
 - `correction-rules.md`: the rule list `correction_rules.py` reads (#4218).
 - `comment_queue.py`: a comment typed while GitHub is down is kept on disk and posted once, in order, when it is back (#1656, decision 0259). Test: `tests/test_comment_queue.py`.
-- `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960).
+- `note_case_watch.py`: posts a case's answering comment to the linked sticky note once (#3960). `raise_overdue` raises one pain call per item of either kind open past `MAX_AGE` (1 h), subject `note-N` or `request-N` (the kind is in it because the ids overlap, #4286), evidence "SUBJECT open M min, no answer" (#4438). Test: `tests/test_request_note_age_alert.py`.
 - `scores_view.py`: the scores page (four cards from report.json).
 - `ask_rules.py`: rules for answer buttons; also `QUOTE_RULE`, the receptionist rule for a quoted question (`> [AUTHOR, TIME] text`); RECEPTION_PROMPT holds a copy and `tests/test_reply_quote_author.py` fails if they differ (#3757).
 - `chat_threads.py`: comment threads.
@@ -324,7 +328,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `repeat_ids.py`: repeated card ids.
 - `session_restore.py`: session restore.
 - `wiki_comments.py`: comments on wiki text.
-- `relay_line.py`: one short line per case update (#4216).
+- `relay_line.py`: one short line per case update (#4216); `plain_note` is the plain-word rewrite with its raw-note fallback (#4287). Test: `tests/test_relay_line.py`.
 - `deck.js`: the phone page script.
 - `pin-browser-tar.sh`: pins the browser image tar.
 - `comms-app.service`: the live app unit.

@@ -12,7 +12,10 @@ A key is free when it is a delegate row of the planner feed and:
 - no claim younger than the lease holds it,
 - no other feed row (title or fact) names it,
 - the newest 300 commit subjects of origin/main do not name it,
-- no posted row of the ticks file holds it.
+- no posted row of the ticks file holds it,
+- it is not held: a user-priority key claimed `P0_STEP_MAX_CLAIMS` times with no post is held out of supply (one "user-flag" row in `CLAIMS.retired`, RETIRED-KEY; it needs a card) until a card, commit or post names it, or `reset` (#4293); a key whose split skipped it for open cards that change the same files is held while any of them is open (`hold`, `CLAIMS.holds`; the claim is given back, #4247).
+
+One split run never gets two keys that name the same repo file; the later key keeps its count and waits (#4309).
 
 ## Env names
 - `P0_STEP_FEED`: the planner feed (JSON lines). Default in route-start: the file named in `STATE_DIR/planner-feed.path`, else `planner-feed.jsonl` in `PLANNER_STATE_DIR` (default `~/.local/state/planner-run`).

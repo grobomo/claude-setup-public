@@ -4,7 +4,7 @@
 Short map for anyone chasing an idle worker or an alarm. Each claim names the file that says it.
 
 ## Who owns worker-to-card
-The router, `tools/route-cards-to-workers`, owns it. Its header says an open route is a row in `routes.db`, and each run first checks every open route (header, step 1). The wake timer runs it each tick: `wake-idle-claude.sh`, the block `R=${ROUTE_CMD-...}` (needs `ROUTE_ENABLED=1`). Whether a card may go to a worker is one rule, `held_back()` in `tools/worker_card.py` (`manager` or `blocked` label: no). The router (`route-cards-to-workers`, calls `worker_card.held_back`) and `tools/route-start` (its header) both call it, so they agree. The board's Now column is a mirror: the router keeps a running card in Now by refreshing its status line (header, step 1).
+The router, `tools/route-cards-to-workers`, owns it. Its header says an open route is a row in `routes.db`, and each run first checks every open route (header, step 1). The wake timer runs it each tick: `wake-idle-claude.sh`, the block `R=${ROUTE_CMD-...}` (needs `ROUTE_ENABLED=1`). Whether a card may go to a worker is one rule, `held_back()` in `tools/worker_card.py` (`manager` or `blocked` label: no; a fix or rebase run on the assigned worker's own PR passes, a plain card start never does, #4288). The router (`route-cards-to-workers`, calls `worker_card.held_back`) and `tools/route-start` (its header) both call it, so they agree. The board's Now column is a mirror: the router keeps a running card in Now by refreshing its status line (header, step 1).
 
 ## The five states
 ```

@@ -86,3 +86,11 @@ The dry day, the daily score, the CI job line (see the PR for
 ## Deploy alarms and the urgent tier (#1178)
 
 Lines of `deploy-alarm.txt` (written by `tools/deploy-main`) from the last 24 h become keys `deploy:MESSAGE`, so the ladder above handles them. Lines at or before the last clean `deploy-main` run (`deploy-ok-stamp`, else the mtime of `deploy-last-commit.txt`) are ignored (#1472), so a good deploy clears the alarm. A key seen `WATCHDOG_URGENT_RUNS` (48) runs in a row sends one more secretary alert item "watchdog urgent: KEY", once per key per day. `tools/secretary` counts these as urgent. Close one with `secretary done`.
+
+## Alarm keys keep only the kind (#2665, #2975)
+
+A key is what streaks count by, so text that moves while a fault lasts is cut from it: the reason of `OLD PR`, the % of `DISK`, the list of `RETIRED-KEY`, everything after `ALL IDLE:`, `ROUTER DEAD:` and `ROUTER ERRORS:`, and the worker names of a `LOW-BUSY fleet:` line. Each such change used to start a new alarm.
+
+## Rule gate (#4321, decision 0296)
+
+Each run (not while `STOP-ALL` is set) reads the manager's task line, the card's labels (cached 10 min in `rule-labels.json`) and the manager's tool calls since the last run (newest transcript in `TRANSCRIPT_DIR`, else the manager's project dir). It finds four breaks: `rule:worker-card` (task card is not a manager card), `rule:assigned-work` (the card or its parent is assigned to a worker), `rule:root` (sudo, su, pkexec, run0 or a write to /etc, /usr or /root in command position; quoted text and heredocs are skipped) and `rule:manager-manages` (Edit/Write under tools/, modules/, tests/ or .github/ while not on a manager card). Each break is a line in `manager-rules.log`; one secretary alert item per key per 6 h (`add-local alert`, with the user's words and what to do) goes to the manager, never the user or GitHub. This does not wait for `WATCHDOG_ESCALATE`. `check-office.py --facts` prints `Manager rule breaks 24h: N (top: RULE)` for session facts. An error in the gate only logs `rule_skip`.

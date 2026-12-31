@@ -9,7 +9,9 @@ Research tools for Claude.
 - `install-research.sh`: `[install|undo]`; installs the Claude Code skill
   `reddit` (~/.claude/skills/reddit/SKILL.md) pointing at this folder.
   The reader (pinned commit + venv in ~/projects/reddit-reader) is set
-  up separately: wiki/plans/setup-script.md.
+  up separately: wiki/plans/setup-script.md. Its `# deploy-rerun: run`
+  line makes `tools/deploy-main` re-run it when `--check-copies` says
+  the installed skill is stale (#4103).
 - `skills/`: skill templates that `install-research.sh` renders.
 - `tests/`: `test_reddit.sh` and `test_web.sh` (see Tests below).
 - `web`: `web get URL` / `web status`, a polite web reader (plan:
