@@ -1,0 +1,8 @@
+{
+ "source": "rca.0112",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "step hold outlives build",
+ "text": "a step key held on file overlap stayed held while its card waited in Verify",
+ "evidence": "wiki/rca 0112: a step key held on file overlap stayed held while its card waited in Verify"
+}
