@@ -18,5 +18,5 @@ Automation: none yet
 
 ## Numbers
 
-    day         calls  episodes  minutes
+    day         calls  eps    min
     (no calls in the window)

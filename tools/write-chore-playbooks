@@ -140,10 +140,10 @@ def page(kind, days):
     L += ["%d. %s" % (i, s) for i, s in enumerate(steps, 1)]
     L += ["", "## Why", why, "", "## Gotchas"] + ["- " + g for g in gotchas]
     L += ["", "Automation: %s" % key, "", "## Numbers", "",
-          "    day         calls  episodes  minutes"]
+          "    day         calls  eps    min"]
     for d in sorted(days):
         c, e, m = days[d]
-        L.append("    %s  %5d  %8d  %7.1f" % (d, c, e, m))
+        L.append("    %s  %5d  %3d  %5.1f" % (d, c, e, m))
     if not days:
         L.append("    (no calls in the window)")
     return "\n".join(L) + "\n"

@@ -20,5 +20,5 @@ Automation: dl-63f486c2
 
 ## Numbers
 
-    day         calls  episodes  minutes
+    day         calls  eps    min
     (no calls in the window)
