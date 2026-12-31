@@ -785,14 +785,23 @@ class Sweep:
         if rc:
             log(f"{who}: steps-to-pending failed (rc {rc})")
 
-    def manager_step(self, who, n, title):
+    def manager_step(self, who, n, title, card=None):
         """#911: a merged PR whose body has a 'Needs the manager'
-        section gets one manager card, so the step has an owner."""
+        section gets one manager card, so the step has an owner.
+        #4630: its '## Split' lines go to delegate (split_followups)."""
         rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
         try:
-            text = manager_section(json.loads(out).get("body")) if rc == 0 else ""
+            body = json.loads(out).get("body") if rc == 0 else ""
         except (ValueError, AttributeError):
-            text = ""
+            body = ""
+        if card and body:
+            try:
+                import split_followups  # lazy: tests copy a fixed module list
+                split_followups.file(n, card, body, self.repo, state_dir(),
+                                     delegate=env("SPLIT_DELEGATE", None), log=log)
+            except Exception as e:  # never stop the sweep on it
+                log(f"{who}: split follow-ups failed: {e}")
+        text = manager_section(body)
         if not text:
             return
         if re.match(r"(nothing|none|no manager step)\b", text, re.I):
@@ -1796,7 +1805,7 @@ class Sweep:
             log(f"{who}: all gates passed, merged")
             self.accept(who, n)
             self.master_merged(n, card, head)
-            self.manager_step(who, n, pr.get("title") or "")
+            self.manager_step(who, n, pr.get("title") or "", card)
             self.followup(who, n, card, head)
             note = skip_verify(pr.get("title"))
             if note and ("part of" in note or " of " in note):  # #1756: and (PR n of m)
@@ -1965,7 +1974,7 @@ class Sweep:
             title = pr.get("title") or ""
             mm = re.match(r"#([0-9]+)", title)
             self.master_merged(n, mm.group(1) if mm else None, head)
-            self.manager_step(who, n, title)
+            self.manager_step(who, n, title, mm.group(1) if mm else None)
             note = skip_verify(title)
             if note:
                 log(f"{who}: merged; no card verified{note}")
@@ -2306,7 +2315,7 @@ class TrainCtx:
         sw, head = self.sw, pr.get("headRefOid") or ""
         # hand-merge-pr already ran accept, board verify/part note and
         # steps_pending; only the router-only steps are left (#1496).
-        sw.manager_step(who, str(n), pr.get("title") or "")
+        sw.manager_step(who, str(n), pr.get("title") or "", card)
         sw.followup(who, str(n), card, head)
         self.open_prs.pop(str(n), None)
 

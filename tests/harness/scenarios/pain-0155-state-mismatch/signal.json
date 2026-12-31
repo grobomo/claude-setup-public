@@ -1,0 +1,8 @@
+{
+ "source": "rca.0155",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "merged pr split list",
+ "text": "A merged worker PR's split list had no reader, so the split parts had no owner",
+ "evidence": "wiki/rca 0155: A merged worker PR's split list had no reader, so the split parts had no owner"
+}

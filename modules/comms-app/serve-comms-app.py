@@ -4083,7 +4083,19 @@ def p0_view():
         d["pending"] = isinstance(w, dict) and w.get("card") == d["card"]
     except (OSError, ValueError):
         d["pending"] = False
+    d["log"] = p0_log_card()  # #4498: the manager-only P0 action log card
     return d
+
+
+def p0_log_card():
+    """#4498 (decision 0319): number in config/p0-log-card, 0 if unreadable."""
+    try:
+        with open(os.environ.get("P0_LOG_CARD_FILE", os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "..", "..", "config",
+                "p0-log-card")), encoding="utf-8") as f:
+            return int("".join(c for c in f.read() if c.isdigit()) or 0)
+    except (OSError, ValueError):
+        return 0
 
 
 def p0_clear_releases():
@@ -6033,7 +6045,7 @@ function p0cnt(){var on={};NOWR.forEach(function(i){if(i.w&&/^\d+$/.test(i.z||""
 function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
 function p0n(){var s=P0&&P0.card||0;if(P0W&&(P0W.n==s||Date.now()-P0W.t>60000))P0W=null;return P0W?P0W.n:s}
 function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.toggle("p0pick",PICK||!!AP);R.textContent="";R.hidden=!(n||PICK);
- if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));
+ if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));if(n&&P0&&P0.log){var lk=el("button","","P0 log");lk.id="p0log";lk.title="What the manager did during P0";lk.onclick=function(){open_(P0.log)};R.appendChild(lk)}
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
 // #832: "Scheduled tasks" at the top: one row per run, frequent jobs as one summary line (GET api/sched-runs).
 // #1119: oldest at the top, newest at the bottom; the list stays scrolled to the newest run unless the user scrolled up in it (SCHUP); a reload keeps their place (st, #1187).

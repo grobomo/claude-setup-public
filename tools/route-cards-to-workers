@@ -708,6 +708,18 @@ PART_OF = worker_card.PART_OF  # #2709: one rule, shared with the planner
 open_parents = worker_card.open_parents
 
 
+def p0_log_card():
+    """#4498 (decision 0319): the manager-only P0 log card (config/p0-log-card).
+    It carries the manager label so it is never started; it is also not
+    "untriaged" work, so it never counts or alarms. 0 when unreadable."""
+    try:
+        with open(env("P0_LOG_CARD_FILE", os.path.join(HERE, "..", "config", "p0-log-card")),
+                  encoding="utf-8") as f:
+            return int("".join(c for c in f.read() if c.isdigit()) or 0)
+    except (OSError, ValueError):
+        return 0
+
+
 def untriaged(cards, now, dry):
     """#343: Queued P0-P2 cards the router holds (manager label; no worker-ok needed, #1490).
     Prints one line each. Returns those with no owner (Agent field) that
@@ -721,9 +733,10 @@ def untriaged(cards, now, dry):
         seen = {}
     gap = 60 * int(env("UNTRIAGED_MIN", "10"))
     cur, out = {}, []
+    logc = p0_log_card()
     for x in sorted(cards, key=lambda x: (x.get("prio", 3), x["number"])):
         if (x.get("status") != "Queued" or x.get("state") != "OPEN" or x.get("prio", 3) > 2
-                or for_workers(x)):
+                or for_workers(x) or x["number"] == logc):
             continue
         n = x["number"]
         print(f"#{n} P{x.get('prio', 3)} held: manager label")
@@ -6544,6 +6557,7 @@ def main(a):
     global RECORD_DECISIONS
     # #3727: line by line, so a run killed by timeout keeps what it printed
     sys.stdout.reconfigure(line_buffering=True)
+    os.environ["P0_LOG_OFF"] = "1"  # #4498: router actions are not manager P0 actions
     dry = a == ["--dry-run"]
     RECORD_DECISIONS = not dry
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
