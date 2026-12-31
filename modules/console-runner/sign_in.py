@@ -49,11 +49,11 @@ def sign_in(run, spec, user, pages, server_url, poll_s=POLL_S,
         run._fail("deny-listed button: " + label)
     if label not in d.buttons():
         run._fail("element not on page: " + label)
-    password = _password(run.cred.path)
-    run.log.secrets.append(password)
+    pw = _password(run.cred.path)
+    run.log.secrets.append(pw)
     d.type_into(spec["user_field"], user)
     run._note("type into " + spec["user_field"] + " (value masked)", "sign-in")
-    d.type_into(spec["password_field"], password)
+    d.type_into(spec["password_field"], pw)
     run._note("type into " + spec["password_field"] + " (value masked)",
               "sign-in")
     run._note("click " + label, "sign-in")

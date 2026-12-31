@@ -8,5 +8,5 @@ RUN dnf -y install python3 \
  && useradd -m -u 1000 runner
 COPY console_runner.py /opt/
 USER runner
-WORKDIR /home/runner
+WORKDIR /tmp
 CMD ["python3", "-I", "/opt/console_runner.py"]
