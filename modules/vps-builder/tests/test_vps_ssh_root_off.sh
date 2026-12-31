@@ -37,4 +37,8 @@ check "1 --check, no drop-in: exits 0, failed=0, no file written" '[ $rc -eq 0 ]
 printf 'PermitRootLogin no\n' > rootoff.conf
 run
 check "2 --check, drop-in in place: changed=0, failed=0" '[ $rc -eq 0 ] && echo "$out" | grep -qE "changed=0 .*failed=0"'
+# 3 (#4496): connected as root -> refused, names ansible_user and vps_deploy_user, no drop-in
+rm -f rootoff.conf
+run -e ansible_user=root
+check "3 connected as root: failed=1, message names ansible_user and vps_deploy_user, no file" '[ $rc -ne 0 ] && echo "$out" | grep -qE "failed=1" && echo "$out" | grep -q "ansible_user" && echo "$out" | grep -q "vps_deploy_user" && [ ! -e rootoff.conf ]'
 echo "passed $pass, failed $fail"; [ $fail -eq 0 ]
