@@ -143,4 +143,21 @@ o=$(ROUTE_WORKER_TICKS=$T/ticks4 python3 -I "$M" --hours 10 --causes)
 echo "$o"
 echo "$o" | grep -q 'lock-held' && no "only lock-held: row kept" || ok "only lock-held: not a cause"
 echo "$o" | grep -q '^  no-data ' && ok "only lock-held: no-data" || no "no-data"
+# #4536: 5000 events over 300 cards, gh sleeps 1 s per call: the meter
+# makes one batched call, so it ends well inside 20 s
+P=$T/perf; mkdir -p "$P"
+printf '{"card":1,"when":1}' >"$P/P0"
+printf 'REPO=o/r\n' >"$P/board.env"
+printf '#!/bin/sh\nsleep 1\necho 2\necho 3\n' >"$P/gh"; chmod +x "$P/gh"
+python3 -I -c '
+import sys
+n=int(sys.argv[2]); b=int(sys.argv[3]); out=[]
+for k in range(n//2):
+    c=k%300+10; t=b+k*6
+    out.append("%s\troute-%d\tstart\tx" % (sys.argv[4] % t if False else __import__("time").strftime("%Y-%m-%dT%H:%M:%S+0000",__import__("time").gmtime(t)), c))
+    out.append("%s\troute-%d\tend\trc=0" % (__import__("time").strftime("%Y-%m-%dT%H:%M:%S+0000",__import__("time").gmtime(t+3)), c))
+open(sys.argv[1],"w").write("\n".join(out)+"\n")' "$L" 5000 $((B+100)) x
+printf 'local lc 1\n' >"$T/roster"
+pout=$(STATE_DIR=$P GH=$P/gh BOARD_CONFIG=$P/board.env BOARD_CARDS_CACHE=$P/none.json timeout 20 python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *.*p0  *[0-9]*% ' && ok "5000 events, slow gh: under 20 s" || no "perf: $pout"
 exit $fail

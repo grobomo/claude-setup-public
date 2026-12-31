@@ -139,9 +139,14 @@ def board_copy():
         return None
 
 
-def gh_labels(n):
-    """Label names of card n via gh on the board repo (REPO= in BOARD_CONFIG),
-    or None when it cannot be read."""
+_P0_BATCH = {}
+
+
+def gh_p0_set(p0):
+    """#4536: the numbers of every card (any state) with label p0-of-P0, from
+    ONE gh call per process (cached), or None when it cannot be read."""
+    if p0 in _P0_BATCH:
+        return _P0_BATCH[p0]
     repo = ""
     try:
         with open(os.environ.get("BOARD_CONFIG") or os.path.expanduser(
@@ -151,23 +156,28 @@ def gh_labels(n):
                     repo = line.split("=", 1)[1].strip()
     except OSError:
         pass
-    if "/" not in repo:
-        return None
-    try:
-        r = subprocess.run([os.environ.get("GH", "gh"), "issue", "view", str(n), "-R", repo,
-                            "--json", "labels", "-q", ".labels[].name"],
-                           capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return r.stdout.split() if r.returncode == 0 else None
+    res = None
+    if "/" in repo:
+        try:
+            r = subprocess.run([os.environ.get("GH", "gh"), "issue", "list", "-R", repo,
+                                "--label", f"p0-of-{p0}", "--state", "all", "--limit", "3000",
+                                "--json", "number", "-q", ".[].number"],
+                               capture_output=True, text=True, timeout=60,
+                               stdin=subprocess.DEVNULL)
+            if r.returncode == 0:
+                res = {int(x) for x in r.stdout.split()}
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+    _P0_BATCH[p0] = res
+    return res
 
 
 def p0_cards(ev, now, hours):
     """#4453: the card numbers of runs "route-N" in ev that are P0 work:
     N is the active P0 card (STATE_DIR/P0) or has label p0-of-P0. Labels
     come from MEASURE_LABELS_CMD (CMD N prints labels; tests) if set, else
-    (#4508) from the board's saved cards copy, read once, with gh only for
-    a card the copy lacks. Returns None when labels cannot be read (no
+    (#4508) from the board's saved cards copy, read once, with ONE batched gh
+    list (#4536) for cards the copy lacks. Returns None when labels cannot be read (no
     copy, no gh answer): the meter prints p0 ?, never a flattering 0."""
     try:
         with open(os.path.join(os.environ.get("STATE_DIR") or os.path.join(
@@ -180,7 +190,9 @@ def p0_cards(ev, now, hours):
     cmd = shlex.split(os.environ.get("MEASURE_LABELS_CMD", ""))
     copy = None if cmd else board_copy()
     unknown = False
-    for n in sorted({int(m.group(1)) for _, i, _ in ev for m in [re.fullmatch(r"route-(\d+)", i)] if m}):
+    seen = set()   # only runs inside the window need a label (#4536)
+    intervals(ev, now, hours, lambda i: seen.add(i) or True)
+    for n in sorted({int(m.group(1)) for i in seen for m in [re.fullmatch(r"route-(\d+)", i)] if m}):
         if n == p0:
             out.add(n)
             continue
@@ -191,15 +203,14 @@ def p0_cards(ev, now, hours):
             except (OSError, subprocess.TimeoutExpired):
                 continue  # a failed test-command lookup counts as not P0
             labels = r.stdout.split() if r.returncode == 0 else []
-        elif copy is None:
-            return None
-        elif n in copy:
+        elif copy is not None and n in copy:
             labels = copy[n]
         else:
-            labels = gh_labels(n)
-            if labels is None:
+            batch = gh_p0_set(p0)
+            if batch is None:
                 unknown = True
                 continue
+            labels = [f"p0-of-{p0}"] if n in batch else []
         if f"p0-of-{p0}" in labels:
             out.add(n)
     return None if unknown else out
