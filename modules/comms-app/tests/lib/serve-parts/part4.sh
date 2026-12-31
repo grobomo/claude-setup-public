@@ -118,7 +118,7 @@ print("ok")
 PY
 out=$(STATE_DIR=$T/r5/st SECRETARY_DB=$T/r5/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r5/t.py" "$S" "$T/r5/st" 2>&1 | grep -v "^comms-app: board list built")
 check "RC5 #N named in chat (question, last 3 turns) -> its comments in recent.md (#135)" '[ "$out" = ok ]'
-check "RC6 prompt: search the files first, never say not checked (#135)" 'grep -q "Grep all files here" "$S" && grep -q "Never say you have not checked" "$S" && grep -q "refresh_reception(text, sid)" "$S"'
+check "RC6 prompt: search the files first, never say not checked (#135)" 'grep -q "Grep all files here" "$S" && grep -q "Never say you have not checked" "$S" && grep -q "refresh_reception(text, sid, topic)" "$S"'
 # RC7: each Claude's status line goes into recent.md (#270)
 mkdir -p "$T/r7/st/status"; cat > "$T/r7/t.py" <<'PY'
 import importlib.util as u, json, os, sys, time
