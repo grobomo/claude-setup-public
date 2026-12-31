@@ -9,7 +9,7 @@ When a customer asks us to delete their data, work through every item the terms 
   - Check: the customer's own private setup repo is deleted (`gh repo delete OWNER/setup-CUSTOMER`) or, if kept, the issue is closed with its body and comments removed and the customer's collaborator invite removed; the repo's Collaborators list no longer shows them.
   - Undo: not possible once deleted; make a new private repo, invite the customer again and open a new setup issue. A removed collaborator can be invited again.
 - **Setup issue list**
-  - Check: the customer's line (`OWNER/setup-CUSTOMER#N CARD`) is gone from the planner's private list file `~/.config/claude-setup/customer-setup-issues.txt` (`grep -F 'OWNER/setup-CUSTOMER#N' ~/.config/claude-setup/customer-setup-issues.txt` prints nothing); edit it by hand, keeping mode 0600.
+  - Check: the customer's line (`OWNER/setup-CUSTOMER#N CARD`) is gone from the planner's private list file `~/.config/claude-setup/customer-setup-issues.txt` (`grep -F 'OWNER/setup-CUSTOMER#N' ~/.config/claude-setup/customer-setup-issues.txt` prints nothing). Run `tools/forget-customer-records --issue REF --issue-list ~/.config/claude-setup/customer-setup-issues.txt --dry-run` first to see the count, then without `--dry-run`; run it again: it must print `removed 0 lines`. It drops each line whose first field is exactly REF, keeps the rest byte for byte and keeps mode 0600; it refuses (exit 2) a missing, symlinked, in-repo or group- or world-writable file.
   - Undo: add the line again when the customer's setup issue is open again.
 - **Acceptance record**
   - Check: run `tools/forget-customer-records --issue REF --log TERMS_LOG --log CONSENT_LOG --dry-run` first to see the counts, then without `--dry-run`; run it again: it must print `removed 0 lines` for each log.
@@ -28,5 +28,5 @@ When a customer asks us to delete their data, work through every item the terms 
   - Undo: ask the customer to send the addresses again.
 
 ## Notes
-- The tool edits the two acceptance logs and removes the console session dirs; the other items are removed by hand and checked as above.
+- The tool edits the setup issue list and the two acceptance logs, and removes the console session dirs; the other items are removed by hand and checked as above.
 - Logs and DIR must be outside the repo and not symlinks; the tool refuses (exit 2) otherwise and changes nothing.
