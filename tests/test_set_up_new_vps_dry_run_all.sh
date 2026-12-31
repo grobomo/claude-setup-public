@@ -24,6 +24,7 @@ B5=$(box 5b); B5C=$(box 5c)
 N=c4415-$$
 cleanup() { podman rm -f "$N" >/dev/null 2>&1; }
 trap cleanup EXIT
+. "$D/tests/lib/systemd-box-lock.sh"
 podman run -d --name "$N" --privileged --cgroupns=host "$IMG" /usr/sbin/init \
   >/dev/null 2>&1 || skip "podman cannot start a systemd box"
 sx() { podman exec "$N" "$@"; }
