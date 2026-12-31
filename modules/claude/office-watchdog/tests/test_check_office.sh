@@ -394,6 +394,10 @@ chk "moving numbers (LOW-BUSY, SLOW-DISPATCH, LOW-SUPPLY, HOST-BUSY, MERGE STALL
 esetup; alarm "printf '%s\n' 'claude2 OLD PR: #5 PR 7 open 5 h (limit 4) reason no-ok' 'claude2 DISK: root disk 91% full (limit 90%); free space there' 'flow RETIRED-KEY: 2 delegate keys retired or over-claimed with no card (3 user priority): a, b'"; run
 alarm "printf '%s\n' 'claude2 OLD PR: #5 PR 7 open 13 h (limit 4) reason ci-red ESCALATE (over 3x limit)' 'claude2 DISK: root disk 95% full (limit 90%); free space there' 'flow RETIRED-KEY: 3 delegate keys retired or over-claimed with no card (4 user priority): a, b, c'"; run
 chk "OLD PR reason, DISK %, RETIRED-KEY list keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 3 ]'
+# #2975: text joined to ALL IDLE, ROUTER DEAD minutes, ERRORS names, fleet names keep one streak
+esetup; alarm "printf '%s\n' 'router ALL IDLE: 7 startable cards Queued, no worker running; check the router verdicts; LOW-BUSY claude2 61% 3h' 'router ROUTER DEAD: last run 20 min ago; check claude-wake.timer' 'router ROUTER ERRORS: steps failing: a, b; see log' 'flow LOW-BUSY fleet: claude2,claude3 no-cards 40m'"; run
+alarm "printf '%s\n' 'router ALL IDLE: 8 startable cards Queued, no worker running; check the router verdicts; HOST-BUSY claude3 12m load 9' 'router ROUTER DEAD: last run 21 min ago; check claude-wake.timer' 'router ROUTER ERRORS: steps failing: c; see log' 'flow LOW-BUSY fleet: claude2,claude3,claude4 no-cards 55m'"; run
+chk "ALL IDLE tail, ROUTER DEAD, ROUTER ERRORS, fleet names keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 4 ]'
 NCK="worker:claude2 NO CARDS: none"
 esetup; alarm "echo '$NC'"; presets "$NCK" 5; run
 chk "L4-only key at streak 6 -> no inbox line" '[ "$(ib)" = 0 ]'
