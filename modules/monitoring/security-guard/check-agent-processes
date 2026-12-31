@@ -2,17 +2,22 @@
 """Flag claude/agent processes that are not on the allow-list (#4413).
 
 Read-only. One sensor, local or remote: list_procs(host) runs
-`ps -eo user:32=,pid=,args=` here (host None) or through ssh. A process
-whose program is `claude` must run under an account on the list:
-worker accounts parsed from the org chart (wiki/howto/agent-org-chart.md),
+`ps -eo user:32=,pid=,args=` here (host None) or through ssh. An agent process
+(a command word, before the first option, named in agent_programs,
+default claude) must run under an account on the list: worker accounts
+parsed from the org chart (wiki/howto/agent-org-chart.md),
 manager_accounts, or a recorded operator rule (user, host, reason, ref)
-in agent-process-rules.json. Else: one flag-only finding per process,
-logged to the guard's chained log. Exit 0 clean, 1 findings.
+in agent-process-rules.json. A worker account the roster places on
+other hosts only is on the wrong host here (#4421). Else: one flag-only
+finding per process, logged to the guard's chained log. Exit 0 clean,
+1 findings.
 
-  check-agent-processes [--hosts] [--ps-file FILE]
+  check-agent-processes [--local] [--ps-file FILE]
 Env: AGENT_RULES (rules file), AGENT_ORG_CHART, ROUTE_ROSTER (hosts:
 first column of each line), ROUTE_SSH (ssh prefix), GUARD_STATE.
---hosts also asks every roster host. --ps-file reads ps output (tests).
+Default: this host and every roster host (#4421). --local: this host
+only. --hosts: old name, same as the default. --ps-file reads ps
+output for this host instead of ps (tests).
 """
 import importlib.machinery, importlib.util, json, os, re, shlex, subprocess, sys
 
@@ -39,8 +44,29 @@ def list_procs(host=None, ps_file=None):
     return rows
 
 
-def is_agent(args):
-    return os.path.basename(args.split()[0]) == "claude"
+def is_agent(args, programs=("claude",)):
+    """A command word before the first option names an agent program:
+    claude -p, /usr/bin/claude, timeout 9 claude, node .../claude."""
+    for w in args.split():
+        if w.startswith("-"):
+            return False
+        if os.path.basename(w) in programs:
+            return True
+    return False
+
+
+def read_roster(path):
+    """{host: set(worker accounts)} from roster lines HOST WORKER ...
+    (wiki/plans/vps2-workers.md; host `local` = this server)."""
+    out = {}
+    try:
+        for l in open(path):
+            t = l.split("#")[0].split()
+            if t:
+                out.setdefault(t[0], set()).update(t[1:2])
+    except OSError:
+        pass
+    return out
 
 
 def worker_accounts(chart):
@@ -52,16 +78,24 @@ def worker_accounts(chart):
     return out
 
 
-def find(procs, host, allowed, operators):
+def find(procs, host, allowed, operators, programs=("claude",), roster=None):
+    roster = roster or {}
+    here = roster.get(host or "local", set())
+    placed = set().union(*roster.values()) if roster else set()
     res = []
     for user, pid, args in procs:
-        if not is_agent(args) or user in allowed:
+        if not is_agent(args, programs):
+            continue
+        wrong_host = user in placed and user not in here
+        if user in allowed and not wrong_host:
             continue
         if any(o.get("user") == user and o.get("host", "local") == (host or "local")
                and o.get("reason") and o.get("ref") for o in operators):
             continue
+        why = "worker account %s on the wrong host" % user if wrong_host and user in allowed \
+            else "not on the allow-list (account %s)" % user
         res.append(("agent-process", "%s:%s" % (host or "local", user),
-                    "claude process pid %d not on the allow-list (account %s)" % (pid, user)))
+                    "agent process pid %d %s" % (pid, why)))
     return res
 
 
@@ -73,22 +107,19 @@ def main(a):
         print("agent-process: no accounts read from the org chart")
         return 1
     ps_file = a[a.index("--ps-file") + 1] if "--ps-file" in a else None
+    programs = tuple(rules.get("agent_programs", ["claude"]))
+    roster = read_roster(os.environ.get("ROUTE_ROSTER", os.path.expanduser("~/.config/claude-setup/workers")))
     hosts = [None]
-    if "--hosts" in a:
-        try:
-            for l in open(os.environ.get("ROUTE_ROSTER", os.path.expanduser("~/.config/claude-setup/workers"))):
-                t = l.split("#")[0].split()
-                if t and t[0] not in hosts:
-                    hosts.append(t[0])
-        except OSError:
-            pass
+    if "--local" not in a:
+        hosts += sorted(h for h in roster if h != "local")  # local = this host
     spec = importlib.util.spec_from_loader("g", importlib.machinery.SourceFileLoader(
         "g", os.path.join(HERE, "check-security-drift.py")))
     g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
     found = []
     for h in hosts:
         try:
-            found += find(list_procs(h, ps_file), h, allowed, rules.get("operator", []))
+            found += find(list_procs(h, None if h else ps_file), h, allowed, rules.get("operator", []),
+                          programs, roster)
         except Exception as e:  # unreadable host is a finding, not a pass
             found.append(("agent-process", "%s:unreadable" % (h or "local"), type(e).__name__))
     for k, n, d in found:
