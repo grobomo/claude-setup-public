@@ -311,3 +311,4 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
 - `write-receptionist-rules`: write wiki/howto/receptionist-rules.md from the comms app (#3434)
+- `check-org-chart-live`: list running units, cron lines and claude processes the org chart does not name; also gives the named parts to the chart test (#4420)
