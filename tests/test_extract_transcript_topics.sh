@@ -1,3 +1,5 @@
+. "$(dirname "$0")/lib/hermetic-header.sh"
+#!/bin/bash
 #!/bin/bash
 # Test tools/extract-transcript-topics and its clock job (#4656).
 cd "$(dirname "$0")/.." || exit 1
