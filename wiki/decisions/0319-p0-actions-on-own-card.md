@@ -1,5 +1,5 @@
-# 0318: The manager logs every P0 action on its own manager-only card (#4455)
-<!-- Index: 0318 P0 actions are logged on a manager-only log card, not on the P0 card || #4498 -->
+# 0319: The manager logs every P0 action on its own manager-only card (#4455)
+<!-- Index: 0319 P0 actions are logged on a manager-only log card, not on the P0 card || #4498 -->
 Topics: workers
 
 Status: accepted (manager decides, decision 0069; card #4498, part of #1728)

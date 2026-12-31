@@ -1,5 +1,5 @@
 #!/bin/bash
-# log-p0-action (#4498, part of #1728, decision 0318): the manager logs
+# log-p0-action (#4498, part of #1728, decision 0319): the manager logs
 # each P0 action on its own manager-only card (config/p0-log-card).
 #   log-p0-action SAW DID WHY KEY   append one row: time, saw, did, why, key
 #   log-p0-action --post            post rows not yet posted as ONE comment
@@ -20,7 +20,7 @@ if [ "${1:-}" = "--post" ]; then
   [ "$total" -gt "$done" ] || exit 0
   body=$(mktemp); trap 'rm -f "$body"' EXIT
   {
-    echo "P0 actions logged by the manager (decision 0318):"; echo
+    echo "P0 actions logged by the manager (decision 0319):"; echo
     echo "| time | saw | did | why | key or card |"
     echo "|---|---|---|---|---|"
     tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" |
