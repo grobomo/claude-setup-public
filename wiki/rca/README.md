@@ -21,7 +21,8 @@ PRs still clash, the one merged second renames its file and fixes links.
 
 ## Make the page with the tool (#4484, RCA 0110)
 
-    tools/new-rca-page SLUG KIND --text "one-line symptom" [--issue N]
+    tools/new-rca-page SLUG KIND \
+        --text "symptom" [--issue N]
 
 Every page here also needs a row in `modules/pain/catalog.json` (`rcas`),
 one in `tests/pain/rca-signals.json`, an OWNERS entry in
