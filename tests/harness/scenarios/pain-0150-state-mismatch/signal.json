@@ -1,0 +1,8 @@
+{
+ "source": "rca.0150",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "p0 verify backlog",
+ "text": "Merged P0 cards piled up in Verify while workers idled in p0-standby",
+ "evidence": "wiki/rca 0150: Merged P0 cards piled up in Verify while workers idled in p0-standby"
+}
