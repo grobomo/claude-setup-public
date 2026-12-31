@@ -74,10 +74,10 @@ check "card body gives xz total and budget" \
 check "10%: first run posts one card" '[ "$(cards)" = 1 ]'
 check "journal line names the card" \
   'echo "$out" | grep -q "disk / 20% level 0->1 (card posted)"'
-check "title Disk at 20%, no P1" \
-  'grep -q "^Disk at 20%|" "$CARD_LOG" && ! grep -q P1 "$CARD_LOG"'
+check "title vps1 disk at 20%, no P1" \
+  'grep -q "^vps1 disk at 20%|" "$CARD_LOG" && ! grep -q P1 "$CARD_LOG"'
 check "level-1 warn card has this-host and no P1 (#1217, #1198)" \
-  'grep -q "^Disk at 20%|.*|--label|this-host|$" "$CARD_LOG" && ! grep -q "P1" "$CARD_LOG"'
+  'grep -q "^vps1 disk at 20%|.*|--label|this-host|$" "$CARD_LOG" && ! grep -q "P1" "$CARD_LOG"'
 check "body masks own home as ~" 'grep -q "4.0G ~/big" "$CARD_LOG"'
 check "body masks other homes" \
   'grep -q "/home/USER/x" "$CARD_LOG" && ! grep -q someone "$CARD_LOG"'
@@ -87,7 +87,7 @@ check "second run: still one card" '[ "$(cards)" = 1 ]'
 check "second run line says no card" 'echo "$out" | grep -q "1->1 (no card)"'
 run 45 >/dev/null
 check "40%: one urgent card with P1" \
-  '[ "$(cards)" = 2 ] && tail -1 "$CARD_LOG" | grep -q "^Urgent: Disk at 45%|.*|--label|P1|--label|this-host|$"'
+  '[ "$(cards)" = 2 ] && tail -1 "$CARD_LOG" | grep -q "^Urgent: vps1 disk at 45%|.*|--label|P1|--label|this-host|$"'
 run 30 >/dev/null; run 45 >/dev/null
 check "back under urgent and up again: no new card" '[ "$(cards)" = 2 ]'
 out=$(run 7)
@@ -99,7 +99,7 @@ run 20 >/dev/null
 check "after re-arm: new card" '[ "$(cards)" = 3 ]'
 run 95 >/dev/null
 check "90%: critical card (skips urgent)" \
-  '[ "$(cards)" = 4 ] && tail -1 "$CARD_LOG" | grep -q "^Critical: Disk at 95%"'
+  '[ "$(cards)" = 4 ] && tail -1 "$CARD_LOG" | grep -q "^Critical: vps1 disk at 95%"'
 run 4 >/dev/null; touch "$CARD_FAIL"
 out=$(run 20)
 check "failed post: level stays 0" \
@@ -141,7 +141,7 @@ out=$(gr 67 7000000 2)
 check "fast growth: rate and ETA in the line" \
   'echo "$out" | grep -q "growing 2930 MB/h, full in about 17 h"'
 check "fast growth below 80%: urgent P1 card" \
-  '[ "$(cards)" = 1 ] && grep -q "^Urgent: Disk at 67%|.*Trend: growing 2930 MB/h, full in about 17 h.*|--label|P1|--label|this-host|$" "$CARD_LOG"'
+  '[ "$(cards)" = 1 ] && grep -q "^Urgent: vps1 disk at 67%|.*Trend: growing 2930 MB/h, full in about 17 h.*|--label|P1|--label|this-host|$" "$CARD_LOG"'
 out=$(gr 68 9000000 3)
 check "still fast: no repeat card" \
   '[ "$(cards)" = 1 ] && echo "$out" | grep -q "level 2->2 (no card)"'

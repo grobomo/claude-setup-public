@@ -1,0 +1,8 @@
+{
+ "source": "rca.0163",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "evidence ref with no entry",
+ "text": "A post with (evidence 1) and a blank entry 1 passed the claim gate",
+ "evidence": "wiki/rca 0163: A post with (evidence 1) and a blank entry 1 passed the claim gate"
+}

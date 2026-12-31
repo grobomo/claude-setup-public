@@ -1,0 +1,8 @@
+{
+ "source": "rca.0161",
+ "kind": "stuck_pr",
+ "severity": 2,
+ "subject": "follow-up card for moot review items",
+ "text": "Review follow-up cards for PR 4074 and PR 4078 asked for CI fixes at earlier commits",
+ "evidence": "wiki/rca 0161: Review follow-up cards for PR 4074 and PR 4078 asked for CI fixes at earlier commits"
+}

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0158",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "claim gate refusal",
+ "text": "A post took 10 claim gate refusals because the refusal hid the passing form",
+ "evidence": "wiki/rca 0158: A post took 10 claim gate refusals because the refusal hid the passing form"
+}
