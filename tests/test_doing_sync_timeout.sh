@@ -58,6 +58,8 @@ line() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task
 export TD=$T  # not T: tools/doing uses and exports T
 afake; areset
 out=$("$ROOT/tools/doing" "admin first" 2>&1); out2=$("$ROOT/tools/doing" "" 2>&1)
+# the job runs gh (up to 20 s) before ensure: wait until ensure is logged
+for _ in $(seq 1 30); do grep -q "^ensure" "$CALLS" && break; sleep 1; done
 check "7a slow ensure: two calls start one ensure, line not written" \
   '[ "$(grep -c "^ensure" "$CALLS")" = 1 ] && [ -z "$(line)" ]'
 for _ in $(seq 1 40); do [ -s "$STATE_DIR/admin-card-$(date +%F)" ] && break; sleep 1; done

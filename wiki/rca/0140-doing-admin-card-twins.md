@@ -26,7 +26,7 @@ tools/doing (change kept to this file; tools/board untouched):
 - STATE_DIR/admin-card-YYYY-MM-DD holds the day's card number; it is read before any board call.
 - Unknown number: one background job (no kill, a mkdir lock so a second call starts none) looks for an open issue with the title in the board repo and puts it on the board with `board adopt`, else runs `board ensure`; it writes the number to the file when done, then logs the text and runs admin-close.
 - While unknown, the call keeps the current task line and exits 0: it never clears the line and never reaches the plain ensure branch.
-- Tests: tests/test_doing_sync_timeout.sh cases 7-10; the mutant that puts `timeout 20` back around ensure fails case 7.
+- Tests: tests/test_doing_sync_timeout.sh cases 7, 7a-7c, 8 and 9; the mutant that puts `timeout 20` back around ensure fails case 7.
 
 ## Prevention
 The state file makes the number sticky for the day; the lock stops parallel ensures. Open: closing earlier twins (manager, by hand).
