@@ -56,7 +56,10 @@ check "WA3 stale heartbeat: alarm row names it (#504)" 'alw "alarm | router ROUT
 echo "ALARM_DEAD_MIN=999999999" >> "$WAE"
 check "WA4 threshold read from the router env, no new number (#504)" 'alw "ok | "'
 echo "WORKER_ALARM_CMD=false" >> "$WAE"
-check "WA5 tool fails: error row, not OK (#504)" 'alw "error | check failed (exit 1)"'
+# #4636: the failed run keeps the young OK copy (the error row is
+# tested in tests/test_comms_worker_alarm_single_flight.sh); the 15 s
+# back-off only gates refreshes, and WA6+ never ask for the alarm again
+check "WA5 tool fails: the young OK copy is kept, the page still answers (#504, #4636)" 'sleep 1; alw "ok | "'
 rm -f "$WAE" "$HB"
 check "WA6 app.js draws the alarm chip left on the Stop all row, bold when on (#504, #641)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);"* && "$J" == *"if(ac)b.appendChild(ac);var sp="* && "$J" == *"\"Alarm: \")+x"* && "$C" == *"#stopbar .alarm.on{color:var(--fg);font-weight:bold}"* ]]'
 
