@@ -8,22 +8,16 @@ Counts: 138 parts, 42 gaps.
 ## Top of the tree
 
 ```
-started on demand by systemd
-  +- 1 parts below
 systemd
-  +- 132 parts below
+  +- 134 parts below
 systemd user manager
   +- 4 parts below
-the secretary clock job about every 2 
-  +- 1 parts below
 ```
 
 ## Hierarchy: who starts whom
 
 Each part sits under the part that starts it (the Starts field); its restarter follows in brackets.
 
-- started on demand by systemd
-  - pain-report-reader.service (unit) **GAP** [restart: none named]
 - systemd
   - claude-merge-sweep.timer (unit) **GAP** [restart: systemd re-arms it after each fire]
     - claude-merge-sweep.service (unit) **GAP** [restart: none]
@@ -46,6 +40,7 @@ Each part sits under the part that starts it (the Starts field); its restarter f
   - clock.timer (unit) **GAP** [restart: systemd re-arms it after each fire]
     - clock.service (unit) [restart: none]
       - clock-failed.service (unit) **GAP** [restart: never]
+      - secretary (part) [restart: not restarted]
     - console-runner-prune (clock job) [restart: not restarted]
     - free-specced-manager-cards (clock job) [restart: not restarted]
     - send-push-subs (clock job) [restart: not restarted]
@@ -116,7 +111,6 @@ Each part sits under the part that starts it (the Starts field); its restarter f
       - planner (part) [restart: not restarted]
     - run-health-checks (clock job) **GAP** [restart: not restarted]
     - run-master-log-rules (clock job) [restart: not restarted]
-    - secretary (part) [restart: not restarted]
     - task-line-writer (clock job) [restart: not restarted]
     - weekly-file-organizer (clock job) [restart: not restarted]
     - weekly-timing-review (clock job) [restart: not restarted]
@@ -143,6 +137,7 @@ Each part sits under the part that starts it (the Starts field); its restarter f
       - login-root-jobs-failed.service (unit) **GAP** [restart: never]
   - pain-heldout-replay.timer (unit) **GAP** [restart: systemd re-arms it after each fire]
     - pain-heldout-replay.service (unit) **GAP** [restart: none]
+  - pain-report-reader.service (unit) **GAP** [restart: none named]
   - pain-scorer.timer (unit) **GAP** [restart: systemd re-arms it after each fire]
     - pain-scorer.service (unit) **GAP** [restart: none]
   - pain-spotcheck.timer (unit) **GAP** [restart: systemd re-arms it after each fire]
@@ -162,7 +157,6 @@ Each part sits under the part that starts it (the Starts field); its restarter f
   - comms-app.service (unit) [restart: systemd]
   - claude-hub.service (unit) [restart: systemd]
     - hub (part) [restart: systemd]
-- the secretary clock job about every 2 min
 
 ## Watch groups: who watches whom
 

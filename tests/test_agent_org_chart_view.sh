@@ -60,4 +60,32 @@ if sed -n 2p "$V" | grep -q '^<!-- Index: '; then ok "T5c Index line"; else bad 
 before=$(sha256sum "$S")
 python3 -I "$T" "$S" "$tmp/out.md"
 if [ "$before" = "$(sha256sum "$S")" ]; then ok "T6 source untouched"; else bad "T6 render changed the source"; fi
+# T7 roots are real parts, never a cut phrase (#4410)
+cat > "$tmp/s.md" <<'SRC'
+## Parts
+### a (part)
+- Starts: started on demand by systemd (see unit)
+- Watched by: b
+### b (part)
+- Starts: the secretary clock job about every 2 min
+- Watched by: a
+### clock.service (unit)
+- Starts: the long phrase that names nothing known at all here
+- Watched by: a
+SRC
+python3 -I "$T" "$tmp/s.md" "$tmp/v.md"
+top=$(awk '/^## Top/{t=1} t&&/^```/{c++;next} t&&c==1' "$tmp/v.md")
+if printf '%s\n' "$top" | grep -qx systemd \
+  && ! printf '%s\n' "$top" | grep -q 'on demand\| $'; then
+  ok "T7a phrase maps to systemd"
+else bad "T7a roots: $top"; fi
+if grep -qx -- "- the long phrase that names nothing known" \
+  "$tmp/v.md" || printf '%s\n' "$top" \
+  | grep -qx "the long phrase that names nothing"; then
+  ok "T7b cut at a word boundary"
+else bad "T7b cut: $top"; fi
+if grep -q -- "- clock.service" "$tmp/v.md" \
+  && grep -q "^    - b (" "$tmp/v.md"; then
+  ok "T7c clock job maps to clock.service"
+else bad "T7c clock alias"; fi
 exit "$fail"
