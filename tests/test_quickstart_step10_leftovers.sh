@@ -69,7 +69,7 @@ for m in vps-builder hardening; do
 done
 sx chown -R cust: /home/cust/vb
 run() { podman exec -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$1"; }
-run "$B5" >/dev/null 2>&1 || { echo "FAIL 5b box"; exit 1; }
+b5o=$(run "$B5" 2>&1) || { echo "FAIL 5b box"; printf "%s\n" "$b5o" | tail -40; exit 1; }
 out=$(printf '\n' | podman exec -i -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$B5D" 2>&1); rc=$?
 case $(printf '%s\n' "$out" | grep -A1 'PLAY RECAP' | tail -1) in
   *"failed=0 "*) [ $rc = 0 ] || { echo "FAIL 5d real run rc=$rc"; exit 1; };;

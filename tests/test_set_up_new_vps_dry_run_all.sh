@@ -46,7 +46,7 @@ for m in vps-builder hardening; do
 done
 sx chown -R cust: /home/cust/vb
 run() { podman exec -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$1"; }
-run "$B5" >/dev/null 2>&1 || { echo "FAIL 5b box"; exit 1; }
+b5o=$(run "$B5" 2>&1) || { echo "FAIL 5b box"; printf "%s\n" "$b5o" | tail -40; exit 1; }
 # --ask-become-pass reads the password from stdin when there is no tty
 out=$(printf '\n' | podman exec -i -u cust -e HOME=/home/cust -w /home/cust "$N" \
   bash -c "$B5C" 2>&1); rc=$?
