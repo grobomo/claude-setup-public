@@ -128,9 +128,11 @@ def secretary_item():
 
 QUEUED_TAGS = re.compile(r"\[(Queued|Next|Inbox)\]")  # #141
 WORKER_TAG = "{worker-ok}"  # #307: same tag as tools/board WORKER_TAG
+MANAGER_TAG = "{manager}"  # #4649: same as tools/board MANAGER_TAG
 BLOCKED_TAG = "{blocked}"  # #358: same as tools/board BLOCKED_TAG
 TRAIL_TAGS = re.compile(r"((?: \{[^{}\s]+\})+)$")
-WORKER_NOTE = "{} card(s) wait for workers; priority 2 is more workers (#275)."
+WORKER_NOTE = ("{} card(s) are worker cards, not yours to start: watch the router "
+               "(holds, free keys); priority 2 is more workers (#275, #4649).")
 BLOCKED_NOTE = "blocked: {} (card labelled blocked, not shown)."
 
 
@@ -149,6 +151,20 @@ def split_worker(lines):
         t = _tags(l)
         (wrk if WORKER_TAG in t else blk if BLOCKED_TAG in t else mine).append(l)
     return mine, wrk, blk
+
+
+def manager_only(mine):
+    """#4649: (cards the manager may take, other cards). Since #1499 a card
+    without the manager label is a worker card and carries no tag; the
+    manager's cards carry {manager} (tools/board snap_tags). A {claudeN}
+    owner means a worker has it. An old snapshot has no {manager} tags:
+    nothing is listed to start by hand until the wake timer rewrites it."""
+    ok, rest = [], []
+    for l in mine:
+        t = _tags(l)
+        own = any(re.fullmatch(r"\{claude[2-9]\}", x) for x in t)
+        (ok if MANAGER_TAG in t and not own else rest).append(l)
+    return ok, rest
 
 
 def p0_card():
@@ -880,6 +896,8 @@ def main():
                 print(json.dumps({"decision": "block", "reason": CLAIM_REASON.format(m.group(0))}))
                 return 0
             nxt, wrk, blk = split_worker([] if usage_paused() else board_next())
+            nxt, other = manager_only(nxt)  # #4649: worker cards are not start-it work
+            wrk = wrk + other
             p0 = p0_card()
             if p0 is not None:  # #385: all hands on P0, other cards wait
                 nxt, held = only_p0(nxt, p0)
