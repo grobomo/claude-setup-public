@@ -18,6 +18,9 @@ Manager actions during the P0 (delegate, flag answers, relabels, blocks, approva
 - One comment per 15 min keeps the card readable and the GitHub rate low.
 - A failed post keeps the rows, so nothing is lost.
 
+## Done in the follow-up (#4627)
+Callers answer-flag, route-act (relabel, adopt) and board (block) log a row; tools/log-p0-action skips the router (P0_LOG_OFF=1) and workers claude2..9. The router never counts the log card as untriaged. The comms app P0 bar has a "P0 log" button. The daily job check-p0-log writes rule:p0-log to manager-rules.log while a P0 is on and no row is 24 h old. Still open: approve-pr and secretary callers (#4483).
+
 ## Not in this record's first PR
 Callers other than tools/delegate (answer-flag, route-act, board, approve-pr), the router test for #4455, the comms app link and the daily-check rule p0-log follow in separate PRs (tools/secretary and tools/approve-pr are in #4483).
 

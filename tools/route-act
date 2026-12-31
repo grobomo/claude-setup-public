@@ -304,10 +304,12 @@ sys.stdout.write(mod.test_section(sys.stdin.read()) or "")' "$H" >"$SF" || exit 
     [ $# -eq 3 ] && [[ $3 =~ ^[0-9]+$ ]] || usage; repo
     ${GH:-gh} label create "p0-of-$3" -R "$R" -d "part of P0 #$3" \
       >/dev/null 2>&1 || true
-    ${GH:-gh} issue edit "$n" -R "$R" --add-label "p0-of-$3" >/dev/null ;;
+    ${GH:-gh} issue edit "$n" -R "$R" --add-label "p0-of-$3" >/dev/null || exit $?
+    "$H/log-p0-action" "card #$n" "route-act adopt into #$3" "joins the P0 card" "#$n" 2>/dev/null || true ;;  # #4498: log only after the edit worked
   relabel)
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} issue edit "$n" -R "$R" --remove-label manager \
-      --add-label worker-ok >/dev/null ;;
+      --add-label worker-ok >/dev/null || exit $?
+    "$H/log-p0-action" "card #$n with the manager label" "route-act relabel: back to workers" "manager off, worker-ok on" "#$n" 2>/dev/null || true ;;  # #4498: log only after the edit worked
   *) usage ;;
 esac
