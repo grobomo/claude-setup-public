@@ -1,0 +1,16 @@
+# Pending approval batch (card #4648, dl-8e40343f, part of #1728): the true user needs, in the order to run them. COMMENTS ONLY, so the queue never runs it: each card keeps its own pinned wiki/queue/N.steps (those pins are the single source; copying them here would drift, #2119). Sort and reasons: wiki/howto/pending-approval-sort.md. Cap is 5 cards per gsu run, so three batches.
+#
+# BATCH A (no typing, 4 cards). One go on #559.
+# 1. #4137 why: gsu returns at once, audit runs detached. Cmd: install the new claude-sudo-window to /usr/local/sbin/claude-sudo-window (gsu-file in 4137.steps). Check: sha256sum of that file equals the pin in 4137.steps. Undo: reinstall the previous script from git.
+# 2. #4149 why: root disk at 93 percent. Cmds: gsu-file claude-setup-disk-root-caps, then /usr/local/sbin/claude-setup-disk-root-caps apply (4149.steps). Check: result says journal under 300M, check ok. Undo: remove the 50-size.conf drop-in in journald.conf.d.
+# 3. #4083 why: refresh the sudo log summary. Cmds: gsu-file claude-summarize-sudo-log, then /usr/local/sbin/claude-summarize-sudo-log claude (4083.steps). Read-only. Check: the summary has the parent x argv section.
+# 4. #4144 why: the 21 pending security updates never ran (runner read the wrong user, RCA 0063); this also covers #3998. Cmds: four gsu-file pins, /usr/local/lib/claude-maint/check-root-free.sh 1024, then /usr/local/lib/claude-maint/start-maintenance-detached.sh updates (4144.steps). Starts a detached job and stops Claude for about 15 minutes. Check: the maintenance result says ok. Undo: dnf history undo (kernel stays installed beside the old one).
+#
+# BATCH B (one card, run alone: it retires the old system).
+# 5. #2148 why: Phase 6, stop the old manager session, timers and router. Cmds: eight gsu-file pins, then /opt/claude-setup/modules/cutover/retire-old-system.sh --dry-run claude, then the same without --dry-run (2148.steps). The script refuses unless the board switch reads new. Check: one line per unit, all stopped. Undo: wiki/howto/retire-old-system.md.
+#
+# BATCH C (needs the user to paste or log in, 4 cards, in this order).
+# 6. #3703 why: the pain scorer needs a read-only GitHub token. Cmds: gsu-file install-scorer-token.sh, then run it (3703.steps). The user pastes a github_pat_ token (hidden); the last run failed because a non-github_pat_ value was pasted. Check: /etc/credstore/pain-scorer-github exists, mode 0600.
+# 7. #3646 why: turn the pain scorer timer on; needs #3703 first. Cmds: gsu-file enable-pain-scorer.sh, then run it (3646.steps). Check: pain-scorer.timer enabled. Undo: systemctl disable --now pain-scorer.timer.
+# 8. #3382 why: renew the manager and claude2 logins. Cmds: two gsu-file pins, then renew-claude-logins-root.sh (3382.steps). The user pastes a Claude login code. Check: claude auth status for both accounts says logged in.
+# 9. #1970 why: deadman setup (Phase 2). Cmds: four gsu-file pins, then the four deadman scripts (1970.steps). The user gives the VPS target, the repo path and the deadman GitHub token (fine-grained, issues write only). Never paste secrets in chat. Check: after it, a worker runs E9 and the live alert test and posts the result on #1728.
