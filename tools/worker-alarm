@@ -900,7 +900,16 @@ def still_out(keys, d):
             built = {ln.split()[0] for ln in f if ln.split()}
     except OSError:
         pass
+    carded = {}
+    try:  # #4514: the filer writes keys a card body names to .carded
+        with open(rp[:-len(".retired")] + ".carded", encoding="utf-8") as f:
+            carded = json.load(f)
+    except (OSError, ValueError, NameError):
+        pass
+    if not isinstance(carded, dict):
+        carded = {}
     keys = {k: u for k, u in keys.items() if k not in built and
+            k not in carded and
             isinstance(counts.get(k), int) and counts[k] >= mx}
     if not keys:
         return keys
