@@ -4,3 +4,4 @@ check-protected-paths usage text in a comment/help, not a call
 measure-merge-wait help text, not a call
 report-pr-workflow-times help text, not a call
 report-l1-dispatch text printed for the manager, not a call
+collect-deploy-evidence run by deploy-main; whether its cwd is a repo is unverified (#4598), -R is a follow-up
