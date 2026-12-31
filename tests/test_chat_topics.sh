@@ -4,9 +4,9 @@
 # recent.md, prompt rules, and a recorded gap case.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC2034  # S is read by eval in t()
 S=$ROOT/modules/comms-app/serve-comms-app.py
 fail=0
-# shellcheck disable=SC2034  # S is read by eval in t()
 t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 t "prompt: act first, never offer" \
   'grep -q "never offered" "$S" && grep -q "never write I can send that" "$S"'
