@@ -5,7 +5,7 @@
 # SessionStart hook calls it with --hook, no root needed, lesson 814).
 # Every step is best effort: nothing here fails the run (always exit 0).
 # Steps: heal-user-manager (#2287), install-worker-user-units (#1202),
-# clean-own-tmp (#1986), scratch-gzip (#2449). Stay in route-start's head
+# clean-own-tmp (#1986), scratch-gzip (#2449), transcript cap (#4360). Stay in route-start's head
 # (allowlist in tests/test_run_worker_start_prep_parity.sh): park (#2647, needs
 # the fetch and the pid), silent-watch (#1412, tracks the run's pid).
 # Usage: run-worker-start-prep [--hook]
@@ -40,4 +40,10 @@ om() { t=$(mktemp) || return 0; p=$1; shift
   [ -n "$(find "$S" -mmin -1440 2>/dev/null)" ] ||
   { mkdir -p "${S%/*}" && touch "$S" &&
     nice -n 10 python3 -I modules/monitoring/disk-monitor/clean-claude-scratch.py </dev/null >&2 & }; }
+# #4360: cap transcript retention for my account (workers have no cleanups.timer),
+# at most once per 24 h, stamp first as above
+{ S=$HOME/.local/state/claude-setup/transcript-retention.stamp
+  [ -n "$(find "$S" -mmin -1440 2>/dev/null)" ] ||
+  { mkdir -p "${S%/*}" && touch "$S" &&
+    nice -n 10 sh modules/claude/claude-user/set-transcript-retention.sh "$HOME" </dev/null >&2 & }; }
 exit 0

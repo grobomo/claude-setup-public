@@ -1,3 +1,5 @@
 # Decision 0019: public zone allows ssh only.
 vps_firewall_services: [ssh]
 vps_firewall_remove_services: [cockpit, dhcpv6-client]
+# Daemon binary; a dry run without it skips the system role (#4366).
+vps_firewall_daemon_path: /usr/sbin/firewalld

@@ -37,5 +37,7 @@ chmod 600 "$TMP"
         if (!b) print "REFLECTION_ISSUE=" i }' > "$TMP"
 mv "$TMP" "$E"
 systemctl --user daemon-reload
-sh "$HERE/../weekly-report/install-weekly-report.sh" daily-reflection
+for J in daily-reflection weekly-reflection monthly-reflection yearly-reflection; do
+  sh "$HERE/../weekly-report/install-weekly-report.sh" "$J"  # #2230
+done
 echo "daily reflection: timer on; issue #$N"

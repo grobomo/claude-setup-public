@@ -23,6 +23,10 @@ chk "O3c manager PR under the limit: none" '! has "OLD PR"'
 reset; hb busy; prs 813 claude4/1067-x 5; run
 FIRST=$OUT; NOW=$((T0+3600)); hb busy; prs 813 claude4/1067-x 6; run show
 chk "O4 hour later: text changed" '[ "$OUT" != "$FIRST" ] && has "open 6 h"'
+# #2663: a draft is a hold; not an OLD PR
+reset; hb busy; prs 813 claude4/1067-x 9
+sed -i 's/"createdAt"/"isDraft":true,"createdAt"/' "$T/prs.json"; run
+chk "O5 draft 9 h: held on purpose, no OLD PR (#2663)" '! has "OLD PR"'
 cat >"$T/key.py" <<'PY'
 import importlib.machinery, os, sys
 ld = importlib.machinery.SourceFileLoader("co", sys.argv[1])

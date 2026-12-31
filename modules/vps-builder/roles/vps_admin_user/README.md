@@ -2,7 +2,8 @@
 
 The person's own admin account (#68): member of the admin group
 (default `wheel`), password locked at creation, ssh keys from a
-file on the control machine. Refuses root, the deploy name, a bad
+file on the control machine. Refuses root, the deploy name, Claude's own account name
+(`vps_claude_user`, default `claude`), a bad
 name or a key file without a public key.
 
 Set `vps_admin_user` and `vps_admin_keys_file` in the private

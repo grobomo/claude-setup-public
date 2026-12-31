@@ -8,9 +8,23 @@
   register: vps_auditd_home_ssh
   when: vps_admin_user is defined
 
+# A dry run on a fresh VPS has no audit package yet: the system role would
+# stop on "no attribute audit". Skip it then, only in a dry run (#4366).
+- name: Is auditd installed? (dry-run guard)
+  ansible.builtin.stat:
+    path: "{{ vps_auditd_daemon_path }}"
+  register: vps_auditd_daemon
+  check_mode: false
+
+- name: Dry run - auditd would be installed (audit role skipped)
+  ansible.builtin.debug:
+    msg: "would install the audit package, then load the watch rules"
+  when: ansible_check_mode and not vps_auditd_daemon.stat.exists
+
 - name: Audit rules + log group (rhel-system-roles auditd)
   ansible.builtin.include_role:
     name: redhat.rhel_system_roles.auditd
+  when: not (ansible_check_mode and not vps_auditd_daemon.stat.exists)
   vars:
     auditd_log_group: "{{ vps_auditd_log_group }}"
     auditd_rules: "{{ vps_auditd_watch_rules + vps_auditd_home_rules + vps_auditd_exec_rules }}"

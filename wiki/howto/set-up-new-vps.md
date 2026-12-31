@@ -129,6 +129,15 @@ session open until it ends: the run changes how you log in.
 Claude reads `~/vb/real-run.log` (`PLAY RECAP`) after you
 type `cd`, then restart it with `claude -c`.
 
+Claude then finds the line that starts with `before:` in
+`~/vb/real-run.log` (ansible may put `"msg": "` in front of it),
+and shows it to you unchanged, in the shape
+`before: 7 failing; after: 2 failing`. If the after count is
+higher than the before count, or not lower while the before count
+is above 0, Claude tells you to stop, change nothing, and ask for
+help with the setup issue. You decide; Claude does not undo
+anything on its own.
+
 The key-only login starts as a 10-minute trial and undoes
 itself unless a key login is seen. Keep the Claude window open
 and log in again with your key from a second login (quickstart
@@ -144,7 +153,7 @@ Then read the status, **[customer box]**:
 Check: it shows `password login: no` and either
 `trial: running, key login seen` or `trial: done, change kept`.
 
-If `~/vb/real-run.log` says `reboot by hand: a reboot is needed`,
+If any line of `~/vb/real-run.log` starts with `reboot by hand:`,
 reboot only once the status says `trial: done, change kept`.
 Paste this **[customer box]**:
 
@@ -152,6 +161,10 @@ Paste this **[customer box]**:
 
 Then log in again (quickstart step 7) type `cd`, then start
 Claude with `claude -c`.
+
+If the notice is the SELinux one and the quickstart step 7 login
+fails, wait a few minutes (the box relabels its files) and repeat
+quickstart step 7.
 
 Then run 5c again; it shows `changed=0`.
 If the new login fails: wait for the trial to end (it undoes

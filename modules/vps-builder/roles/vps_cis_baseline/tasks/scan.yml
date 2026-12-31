@@ -1,0 +1,58 @@
+# The rule list and the scans (#4365). Split from main.yml so a test can play
+# them alone. An oscap error (exit code other than 0 or 2) fails the play
+# instead of counting as 0 failing rules.
+- name: Rule list as oscap arguments
+  ansible.builtin.set_fact:
+    cis_rule_args: >-
+      {{ lookup('ansible.builtin.file', vps_cis_rules_file).splitlines()
+         | reject('match', '^\s*(#|$)') | map('trim')
+         | map('regex_replace', '^', '--rule xccdf_org.ssgproject.content_rule_') | join(' ') }}
+
+- name: The scan command (keeps the oscap output in a variable and its exit code)
+  ansible.builtin.set_fact:
+    # oscap exit codes (man oscap): 0 all pass, 2 some fail, 1 error.
+    # Output stays in $out; any other exit code prints it and stops.
+    cis_scan_cmd: >-
+      out=$({{ vps_cis_oscap }} xccdf eval --profile {{ vps_cis_profile }} {{ cis_rule_args }} {{ vps_cis_ds }} 2>&1);
+      rc=$?;
+      if [ $rc -ne 0 ] && [ $rc -ne 2 ]; then echo "oscap failed, exit code $rc: $out" >&2; exit 1; fi
+
+- name: Is oscap installed (a dry run on a new host has not installed it yet)
+  ansible.builtin.stat:
+    path: "{{ vps_cis_oscap }}"
+  register: cis_oscap_stat
+  check_mode: false
+
+- name: Scan only when oscap is there or this is a real run
+  ansible.builtin.set_fact:
+    cis_scan_ran: "{{ cis_oscap_stat.stat.exists or not ansible_check_mode }}"
+
+- name: Dry run without oscap
+  ansible.builtin.debug:
+    msg: "would scan the listed rules before and after the fixes (oscap is not installed yet)"
+  when: not cis_scan_ran
+
+- name: Scan the listed rules (before)
+  ansible.builtin.shell: |
+    {{ cis_scan_cmd }}
+    printf '%s\n' "$out" | grep -c '^Result.*fail$' || true
+  register: cis_before
+  changed_when: false
+  failed_when: cis_before.rc != 0 or cis_before.stdout is not match('^[0-9]+$')
+  check_mode: false
+  when: cis_scan_ran
+
+- name: Fix failing rules with SSG's own remediation (skipped when none fail)
+  ansible.builtin.shell: >
+    {{ vps_cis_oscap }} xccdf eval --remediate --profile {{ vps_cis_profile }} {{ cis_rule_args }}
+    --results {{ vps_cis_log_dir }}/cis-remediate-last.xml {{ vps_cis_ds }} > {{ vps_cis_log_dir }}/cis-remediate-last.txt; test $? -ne 1
+  when: cis_scan_ran and not ansible_check_mode and (cis_before.stdout | int) > 0
+
+- name: Scan again (after)
+  ansible.builtin.shell: |
+    {{ cis_scan_cmd }}
+    printf '%s\n' "$out" | grep '^Title\|^Result' | paste - - | grep 'fail$' || true
+  register: cis_after
+  changed_when: (cis_before.stdout | int) > 0
+  check_mode: false
+  when: cis_scan_ran
