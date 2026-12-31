@@ -1,4 +1,5 @@
-#!/usr/bin/env bash
+#!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Test (dl-da3926be, #4142, part of #1728): a direct Claude Code chat
 # recorded by post-direct-chat.py is found by delegate --quote-chat.
 # Run: bash tests/test_delegate_direct_chat_quote.sh
