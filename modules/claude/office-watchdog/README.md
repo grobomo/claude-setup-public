@@ -20,6 +20,7 @@ Parts:
 
 - `check-office.py`: the check itself; prints one line per problem and writes the logs.
 - `tests/`: tests for it (`test_check_office.sh`).
+- An alert item (level 2 and urgent) ends with "Known:" lines (#4573): up to 3 wiki/rca pages and 3 open cards naming the alarm word (RETIRED-KEY -> rca 0069), then a ready `tools/delegate "ALARM: ..." --evidence FILE` line. No match, no lines. Test: tests/test_known_lines.sh.
 
 ## First run
 
