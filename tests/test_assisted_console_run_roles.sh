@@ -18,13 +18,16 @@ ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)
 ok "no 'Needs the user and manager' left" '! grep -q "Needs the user and manager" "$H"'
 ok "no step line names the manager" '! grep -E "^Needs " "$H" | grep -qi manager'
 ok "14 or more Needs lines name a gsu file or the user" '[ "$(grep -cE "^Needs a gsu run \(the user\): .wiki/queue/[a-z0-9-]+\.steps" "$H")" -ge 12 ]'
+# a file is retired only when a "Retire applied gsu steps" commit deleted it
+# (a rename is no retire); all other missing files fail the exists check
+retired() { [ -n "$(git -C "$D" log --diff-filter=D --grep='^Retire applied gsu steps' --format=%h -1 -- "$1" 2>/dev/null)" ]; }
 # shellcheck disable=SC2034,SC2046
-RUNFILES=$(printf "%s\n" $(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u) | grep -v 3512 | while read -r x; do [ -f "$D/$x" ] && echo "$D/$x"; done)
+RUNFILES=$(printf "%s\n" $(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u) | grep -v 3512 | while read -r x; do if [ -f "$D/$x" ]; then echo "$D/$x"; elif ! retired "$x"; then echo "$D/$x"; fi; done)
 files=$(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u)
 ok "the how-to names steps files" '[ -n "$files" ]'
 for f in $files; do
   # a numbered file may be gone only when a retire commit deleted it (#4315)
-  case $f in */3512.*) ok "$f exists" '[ -f "$D/$f" ]' ;; *) ok "$f exists or was retired" '[ -f "$D/$f" ] || [ -n "$(git -C "$D" log --diff-filter=D --format=%h -1 -- "$f" 2>/dev/null)" ]' ;; esac
+  case $f in */3512.*) ok "$f exists" '[ -f "$D/$f" ]' ;; *) ok "$f exists or was retired" '[ -f "$D/$f" ] || retired "$f"' ;; esac
 done
 # each named dl-* file builds a plan with the real approval-queue, under
 # a throwaway card number (the tool plans numbered cards only)
