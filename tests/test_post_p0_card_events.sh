@@ -9,7 +9,8 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export STATE_DIR=$T/st BOARD_CMD=$T/board GH_CMD=$T/gh POST_CMD=$T/post
 printf '#!/bin/sh\n[ -f %s/boardfail ] && { echo boom >&2; exit 1; }\ncat %s/cards\n' "$T" "$T" > "$T/board"
 printf '#!/bin/sh\necho "[{\\"number\\":901,\\"title\\":\\"#31 First title (part of #20)\\"}]"\n' > "$T/gh"
-printf '#!/bin/sh\n[ -f %s/postfail ] && exit 1\necho "$2|$3" >> %s/posts\n' "$T" "$T" > "$T/post"
+# #4456: postrc holds the exit code to fake (2 = gate refusal, 1 = locked DB)
+printf '#!/bin/sh\n[ -f %s/postfail ] && exit 1\nif [ -f %s/postrc ]; then echo "refused: try $(cat %s/postrc)" >&2; exit $(cat %s/postrc); fi\n[ "$2 $3 $4" = "--no-ask --as L4 service" ] || { echo "no voice: $*" >&2; exit 9; }\necho "$5|$6" >> %s/posts\n' "$T" "$T" "$T" "$T" "$T" > "$T/post"
 chmod +x "$T/board" "$T/gh" "$T/post"
 cards() { # args: number status state label
   printf '[' > "$T/cards"; local s=""
@@ -65,4 +66,30 @@ STATE_DIR=$T/dry python3 -I "$ROOT/tools/post-p0-card-events" --p0 20 --dry-run 
 check "dry run writes no new state file" '[ ! -e "$T/dry/p0-card-events.json" ]'
 run
 check "after dry run, live run still posts it" '[ "$(n)" = 5 ]'
+# #4456: refusals are dead-lettered, other failures retried 3 times.
+DL=$STATE_DIR/p0-card-events-dead.jsonl
+before=$(n)
+cards 44 "Waiting on user" OPEN p0-of-20 45 Done CLOSED p0-of-20
+echo 2 > "$T/postrc"; run; rm "$T/postrc"
+check "exit 2: one dead-letter row" '[ "$(wc -l < "$DL")" = 1 ] && grep -q "\"card\": 45" "$DL" && grep -q "refused: try 2" "$DL" && grep -q "\"event\": \"closed\"" "$DL"'
+check "exit 2: one stderr line" '[ "$(wc -l < "$T/err")" = 1 ]'
+run
+check "exit 2: not sent again next run" '[ "$(n)" = "$before" ]'
+cards 44 "Waiting on user" OPEN p0-of-20 45 Done CLOSED p0-of-20 46 Done CLOSED p0-of-20
+echo 1 > "$T/postrc"; run
+check "exit 1 try 1: no dead letter, retried" '[ "$(wc -l < "$DL")" = 1 ]'
+run
+check "exit 1 try 2: still no dead letter" '[ "$(wc -l < "$DL")" = 1 ]'
+run; rm "$T/postrc"
+check "exit 1 try 3: dead-lettered" '[ "$(wc -l < "$DL")" = 2 ] && tail -1 "$DL" | grep -q "\"card\": 46"'
+run
+check "after dead letter: no post" '[ "$(n)" = "$before" ]'
+cards 47 Done CLOSED p0-of-20
+echo 1 > "$T/postrc"; run; rm "$T/postrc"; run
+check "exit 1 once, then ok: posted, no dead letter" '[ "$(n)" = $((before+1)) ] && [ "$(wc -l < "$DL")" = 2 ]'
+cards 47 Done CLOSED p0-of-20 50 Done CLOSED p0-of-20 51 Done CLOSED p0-of-20 52 Done CLOSED p0-of-20 53 Done CLOSED p0-of-20 54 Done CLOSED p0-of-20
+rm -f "$T/posts"; run
+# one post = one "#20|" prefix; the note's 5 lines follow it
+check "5 due notes: one post" '[ "$(grep -c "^#20|" "$T/posts")" = 1 ]'
+check "  ... one line per card" '[ "$(n)" = 5 ] && [ "$(grep -c "^#5[1-4] T5[1-4]: closed$" "$T/posts")" = 4 ] && grep -qx "#20|#50 T50: closed" "$T/posts"'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
