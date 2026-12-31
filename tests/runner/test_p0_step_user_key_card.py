@@ -156,6 +156,8 @@ def run(d):
     if time.time() - t0 > 5 or "w1 dl-slow" not in r.stdout:
         fails.append("FAIL slow-board pick took %.1fs, out %r"
                      % (time.time() - t0, r.stdout))
+    # the killed file-cards cannot unlink its body file: keep it inside d
+    env = dict(env, TMPDIR=sd)
     fc = subprocess.Popen([sys.executable, script, "file-cards", "--feed",
                            sf, "--claims", sc], env=env,
                           stderr=subprocess.DEVNULL)
