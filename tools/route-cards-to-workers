@@ -269,6 +269,7 @@ Env (tests and config):
 import csv
 import datetime
 import fcntl
+import glob
 import hashlib
 import json
 import os
@@ -3608,6 +3609,26 @@ class Router:
         d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
         return os.path.isfile(os.path.join(d, f"pr-{m.group(1)}-{head[:12]}.ok"))
 
+    def review_refuses_ok(self, url, head):
+        """#4490: the newest saved review of this head (any body tag) has a
+        verdict tools/self-merge-pr gate_saved_review refuses even with a
+        Manager OK: only needs-main-review and no-blocking-findings pass
+        there. Keep the two lists the same."""
+        m = re.search(r"/pull/(\d+)$", url or "")
+        if not m or len(head) < 12:
+            return False
+        d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
+        fs = glob.glob(os.path.join(d, f"pr-{m.group(1)}-{head[:12]}-*.md"))
+        if not fs:
+            return False
+        try:
+            with open(max(fs, key=os.path.getmtime), encoding="utf-8") as f:
+                v = re.fullmatch(r"\[auto-review\] ([a-z-]+) \(PR \d+, head [0-9a-f]{7}\)",
+                                 f.readline().strip())
+        except OSError:
+            return False
+        return bool(v) and v.group(1) not in ("needs-main-review", "no-blocking-findings")
+
     def prune_waits(self):
         if not self.dry:
             keep = [w["pr"] for w in self.waiting + self.approved_held]
@@ -3801,13 +3822,16 @@ class Router:
         if n >= MAX_FIXES and not extra and not rebase:
             if ((self.has_ok(url, head) or p.get("ok_head"))
                     and not str(p.get("fix") or "").startswith("ci:")  # #2656
-                    and not p.get("changes")):  # #3980
+                    and not p.get("changes")  # #3980
+                    and not self.review_refuses_ok(url, head)):  # #4490
                 # #1584: a Manager OK on this head (or carried over clean
                 # main merges, #1317): no fix and no cap alert, it merges.
                 # #2656: not with red CI (a 'ci:' fix): merge-sweep refuses
                 # a red PR, so the cap alert must still come, once per head
                 # #3980: not with a send-back newer than the OK ('changes',
                 # route-prs): the OK is stale, so the cap alert must come
+                # #4490: not with a saved 'changes' review of this head:
+                # self-merge-pr refuses it despite the OK (PR 3439 sat 5 h)
                 say(card, worker, f"past the fix cap but approved; no alert (#1584)")
                 self.wait(card, worker, p, x, now)
                 return
