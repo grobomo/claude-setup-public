@@ -66,6 +66,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     of a manager card (#3274)
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 24)
+  board qa-stats                    #3260: read-only: Verify now / due past / no watch,
+                                    and qa-close cap hits in the last day
   board qa-close                    #167: due watches still in Verify (no reply):
                                     close with the no-response note, -> Done.
                                     Oldest due first; at most QA_CLOSE_PER_HOUR
@@ -201,7 +203,7 @@ FULL = False
 # #1167: sync-now skips its reads when one ended this recently with the same inputs
 SYNC_COALESCE = float(os.environ.get("BOARD_SYNC_COALESCE", "60")) if gh_limit.ENABLED else 0.0
 SYNC_STAMP = os.path.join(gh_limit.DIR, "sync-now.stamp")
-READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "log-issues", "--help", "-h")
+READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "qa-stats", "log-issues", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
 # #299: plus the workers, [L3 claude2] .. [L3 claude9].
@@ -438,10 +440,11 @@ def routed_worker(n):
 
 def running_routes():
     """#1424 (S2 of 0124): {"N": WORKER} for every routes.db row in state
-    running, when ASSIGNMENT_SOURCE=routes; else {} (default tasklines).
+    running. Default is routes (S2 on, #4493); ASSIGNMENT_SOURCE=tasklines
+    gives {} (the rollback).
     Read-only; a missing or unreadable db gives {} (the task lines still
     decide, so a broken db never empties Now)."""
-    if os.environ.get("ASSIGNMENT_SOURCE", "tasklines") != "routes":
+    if os.environ.get("ASSIGNMENT_SOURCE", "routes") != "routes":
         return {}
     import sqlite3
     path = os.environ.get("ROUTE_DB") or os.path.expanduser(
@@ -2098,6 +2101,31 @@ def qa_due():
             print(f"#{n} QA note due ({h} h in): {note}".rstrip(": "))
 
 
+def qa_stats(items, rows, logs, loglines, now):
+    """#3260: read-only diagnostic of the Verify column: three lines.
+    Verify now = open Verify cards; due past = those whose QA watch is
+    over; no watch = those with no row (qa-close never closes them).
+    Cap hits = qa-close "left for later (cap)" lines in the last day."""
+    verify = {str(i["content"]["number"]) for i in items
+              if i.get("status") == "Verify" and i.get("state") == "OPEN"
+              and i.get("content", {}).get("number")} - set(logs)
+    watched = {r[0]: r[1] for r in rows}
+    due = sum(1 for n in verify if watched.get(n, "x").isdigit()
+              and int(watched[n]) <= now)
+    nowatch = sum(1 for n in verify if n not in watched)
+    hits = 0
+    for l in loglines:
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) .*qa-close: \d+ left for later \(cap\)", l)
+        if m:
+            try:
+                t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                continue
+            hits += t >= now - 86400
+    return [f"Verify now: {len(verify)}, due past {due}, no watch {nowatch}",
+            f"qa-close cap hits (1 day): {hits}"]
+
+
 def steps_on_main(number):
     """#2698: True if wiki/queue/N.steps is on origin/main (the lookup of
     tools/steps-to-pending --scan); None if origin/main cannot be read."""
@@ -3026,10 +3054,19 @@ def main(a):
         print("\n".join(sorted(log_issues(b.c["REPO"]), key=int)))
     elif cmd == "news" and len(a) == 1:
         news(b)
+    elif cmd == "qa-stats" and len(a) == 1:  # #3260
+        try:
+            with open(os.environ.get("LOG") or os.path.join(
+                    os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup"),
+                    "claude-work.log"), errors="replace") as f:
+                lines = f.readlines()[-20000:]
+        except OSError:
+            lines = []
+        print("\n".join(qa_stats(b.cached_items(), qa_rows(), log_issues(b.c["REPO"]), lines, time.time())))
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|drop|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|log-issues|news|lint (board --help)", 2)
+        die("usage: board now|add|drop|ensure|move|sync-now|agent|verify|block|qa-due|qa-stats|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|log-issues|news|lint (board --help)", 2)
     return 0
 
 

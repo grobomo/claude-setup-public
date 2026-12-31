@@ -670,6 +670,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### post-p0-action-log (clock job)
+- Does: posts the P0 action rows the manager logged (tools/log-p0-action) as one comment on the manager-only P0 log card (#4498)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-fast runs this launcher every 15 min; it starts a detached unit (60 s cap)
+- Restarts: not restarted: the next tick posts the rows still unposted
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the P0 log card (one comment per run with new rows)
+- Channel: board comment via tools/secretary say
+- Level does: none of its own
+
 ### pain-rca-check (clock job)
 - Does: hand each pain case fingerprint seen in the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card. Live (a board card) only ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))

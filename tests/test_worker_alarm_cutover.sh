@@ -11,6 +11,7 @@ export STATE_DIR=$T/state ROUTE_DB=$T/routes.db CUTOVER_STATE=$T/cut
 export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws ROUTE_ENABLED=1 ROUTE_WORKERS=claude2
 export ALARM_ENV_FILE=$T/no-wake.env ALARM_PRS_CMD="cat $T/prs.json"
 export ALARM_BUSY_CMD="cat $T/busy.json" REVIEW_DIR=$T/rev ALARM_MERGED_CMD="echo []"
+export ALARM_FREE_KEYS_CMD=true  # #4523: no real feed or git
 export ROUTE_WORKER_TICKS=$T/none
 mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR" "$REVIEW_DIR"
 echo '[]' >"$T/prs.json"; : >"$T/busy.json"

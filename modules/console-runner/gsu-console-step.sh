@@ -8,7 +8,7 @@
 # never read, printed or put in argv here. Output: what the called script
 # prints (pass/fail lines), never a typed value.
 # Usage: gsu-console-step.sh MODE
-#   intake survey survey-summary change change-summary check-log
+#   provider intake survey survey-summary change change-summary check-log
 #   export delete-cred check-done prune stop
 # Test mode: CR_ROOT=DIR puts every path under DIR and reads DIR/tty.
 set -eu
@@ -51,6 +51,22 @@ exec 3<"$TTY" || die "no terminal"
 cd "$LIB" 2>/dev/null || die "missing $LIB (run install-console-runner.sh)"
 [ $# -eq 1 ] || die "usage: $NAME MODE"
 case "$1" in
+  provider)
+    ask PN "provider profile name" "$WORD"
+    [ "$PN" != fake-console ] || die "fake-console is the built-in profile"
+    ask PF "private profile file (absolute path)" "$PATHRE"
+    if [ -L "$PF" ] || [ ! -f "$PF" ]; then die "profile is a symlink or not a regular file"; fi
+    DEST=$LIB/providers/$PN.json
+    if [ -L "$DEST" ]; then die "target is a symlink"; fi
+    # copy first, check the copy (not the file the typist can still change)
+    tmp=$(mktemp "$LIB/providers/.new.XXXXXX") || die "cannot write $LIB/providers"
+    trap 'rm -f "$tmp"' EXIT
+    cat "$PF" > "$tmp"
+    python3 -I tools/check-console-provider "$tmp" >/dev/null || die "checker refused the profile"
+    own="-o root -g root"; [ -z "$ROOT" ] || own=
+    # shellcheck disable=SC2086
+    install -m 0644 $own "$tmp" "$DEST.new" && mv -f "$DEST.new" "$DEST"
+    echo "provider installed: $PN" ;;
   intake)
     install -d -m 0711 "$CREDDIR"
     owner=console-runner; timer=systemd

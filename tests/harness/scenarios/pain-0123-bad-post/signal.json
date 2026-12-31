@@ -1,0 +1,8 @@
+{
+ "source": "rca.0123",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "merged pr test heading",
+ "text": "merged PR card in Verify with no steps plus a hand alert asking for test steps",
+ "evidence": "wiki/rca 0123: merged PR card in Verify with no steps plus a hand alert asking for test steps"
+}

@@ -2,5 +2,5 @@
 # limit 10
 # needs-input: type the target values and the survey session dir name when asked
 # Part of the VPS B live run (#4315, how-to wiki/howto/assisted-console-run.md). The target address, hostname, customer lines and login are typed at the root terminal, never in this file. The credential is typed hidden by credential_intake.py. Prints pass/fail lines only. Undo: see the Undo line of each step in the how-to.
-gsu-file modules/console-runner/gsu-console-step.sh /opt/claude-setup/modules/console-runner/gsu-console-step.sh fdd2cc2e2e4233259ee9e9e028d4a5a244611442d95d9b80e6616a6381f919a9
+gsu-file modules/console-runner/gsu-console-step.sh /opt/claude-setup/modules/console-runner/gsu-console-step.sh f80e2b5abd443e1a88251e1b938f4828b082ec4371905b0a9db0dafdda421f59
 /opt/claude-setup/modules/console-runner/gsu-console-step.sh survey-summary

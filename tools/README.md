@@ -95,6 +95,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `claude-unattended`: old path, forwards to modules/claude/lock/claude-unattended
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
+- `count-hand-chores`: the manager's tool calls by chore, calls and minutes (#4580)
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
@@ -104,6 +105,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log, decision 0319, #4498)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
 - `draft-shadow-reply`: one draft reply for the replies shadow
@@ -121,6 +123,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `follow-up`: check an announced fix after a delay (#3522)
 - `journal-flag-waits`: journal worker FLAGs as manager_wait / manager_done hub rows (#4378)
+- `journal-secretary-waits`: journal open secretary items as manager_wait / manager_done hub rows, read-only (#4579)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)

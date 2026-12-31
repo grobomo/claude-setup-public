@@ -1060,13 +1060,16 @@ def p0_step_request(key):
 
 
 def p0_step_keys_max(mx):
-    """#3787: N = min(MAX of --split CARD MAX, env P0_STEP_KEYS_MAX
-    (default 3)), at least 1. A bad env value counts as 3."""
+    """#3787, #4523: N = MAX of --split CARD MAX (the router's k, already
+    capped by ROUTE_CARD_CAP), at least 1. Env P0_STEP_KEYS_MAX, when
+    set, is a lower cap; a bad or empty value is no cap. (Before #4523
+    the env default 3 cut a k of 7-9 to 3 keys.)"""
+    n = max(1, int(mx))
     try:
-        env = int(os.environ.get("P0_STEP_KEYS_MAX") or "3")
+        env = int(os.environ.get("P0_STEP_KEYS_MAX") or "0")
     except ValueError:
-        env = 3
-    return max(1, min(int(mx), env))
+        env = 0
+    return max(1, min(n, env)) if env > 0 else n
 
 
 def p0_step_file_cards(env, feed, d, ml):

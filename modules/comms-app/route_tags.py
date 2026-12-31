@@ -13,6 +13,21 @@ PROMISE_ASK = ("Your last answer promised to send a request later but has "
                "no ROUTE line for it. Send it now: write its Title:, "
                "Details:, Priority: and a ROUTE: line (one block per "
                "request), do not repeat the rest of the answer.")
+# dl-0ef12a86 (#4550): a reply that ends in an offer instead of a send
+OFFER = re.compile(
+    r"(if you (want|like|'d like)\b[^\n]{0,80}\bI can\b"
+    r"|I can send\b|\bwant me to\b|tell me (what|which) you want)"
+    r"[^\n]*\Z", re.I)
+OFFER_ASK = ("Your last answer ended with an offer instead of sending. "
+             "Do not ask or offer: send it now. Write its Title:, "
+             "Details:, Priority: and a ROUTE: line, then say it was "
+             "sent. Do not repeat the rest of the answer.")
+
+
+def offer_unsent(answer, n_routes):
+    """True when the last line offers to send and nothing is routed."""
+    last = ROUTE.sub("", answer).strip().rsplit("\n", 1)[-1]
+    return n_routes == 0 and bool(OFFER.search(last))
 
 
 def parse_tag(tag):

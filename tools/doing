@@ -50,6 +50,8 @@
 # one uncapped background job; until it returns the task line is kept.
 # #4163: a card any other worker is assigned to (STATE_DIR/ASSIGN/WORKER) is refused
 # for everyone, --take too (RCA 0066: a manager line named an assigned worker card).
+# #4623: a step card (assign-of-N label, "part of #N" or "from #N" in title
+# or body) of a card a worker is assigned to: refused likewise.
 # #4184: a card labelled tracking (read live; gh down = warn, go on) is refused
 # for everyone, --take too: each task needs its own card (dl-168ca9fa, RCA
 # #4156, card #4164). Hint: board add Now "TASK (part of #N)" --manager.
@@ -150,11 +152,23 @@ case $T in "#"[0-9]*)
   [ -z "$W" ] || { echo "doing: #$N is assigned to $W; refused (--take does not apply)" >&2; exit 1; } ;; esac
 case $T in "#"[0-9]*)
   BR=$(sed -n 's/^REPO=//p' "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | tail -1)
-  L=$(timeout 10 gh issue view "$N" ${BR:+-R "$BR"} --json labels -q '.labels[].name' 2>/dev/null); r=$?
+  # #4623: one call reads labels (prefixed "label:"), title and body.
+  L=$(timeout 10 gh issue view "$N" ${BR:+-R "$BR"} --json labels,title,body \
+    -q '(.labels[].name|"label:"+.), .title, .body' 2>/dev/null); r=$?
   if [ $r -ne 0 ]; then echo "doing: could not read labels of #$N; going on" >&2
-  elif printf '%s\n' "$L" | grep -qx tracking; then
+  elif printf '%s\n' "$L" | grep -qx 'label:tracking'; then
     echo "doing: #$N is a tracking card; refused (--take does not apply). Give the task its own card: board add Now \"TASK (part of #$N)\" --manager" >&2
     exit 1
+  else
+    # #4623: a step of a card a worker is assigned to is that worker's too:
+    # parents = assign-of-N label, "part of #N", "from #N" (title or body).
+    PS=$( { printf '%s\n' "$L" | sed -n 's/^label:assign-of-\([0-9][0-9]*\)$/\1/p'
+            printf '%s\n' "$L" | grep -v '^label:' | grep -ioE '(part of|from) #[0-9]+' |
+              grep -oE '[0-9]+$'; } | sort -un | grep -vx "$N" | head -10)
+    for PN in $PS; do
+      W=$(python3 -I "$D/$M/record-claude-status.py" --assigned "$PN" 2>/dev/null)
+      [ -z "$W" ] || { echo "doing: #$N is a step of #$PN, assigned to $W; refused (--take does not apply); route the card with assign-of-$PN" >&2; exit 1; }
+    done
   fi ;; esac
 case $T in "#"[0-9]*) if [ -z "$TAKE" ]; then
   W=$(python3 -I "$D/$M/record-claude-status.py" --owner "$N" 2>/dev/null)
