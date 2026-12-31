@@ -73,6 +73,8 @@ def fake(cost=0.5, err=False, facts_rc=0, score_rc=0,
         elif any(x.endswith("score-manager.py") for x in c):
             o.returncode, o.stdout = score_rc, "SCORE"
             o.stderr = "nogh"
+        elif any(x.endswith("board") for x in c):
+            o.stdout = "Verify now: 3, due past 1, no watch 0"
         elif any(x.endswith("report-l1-dispatch") for x in c):
             o.stdout = "DISP"
         elif any(x.endswith("report-card-flow") for x in c):
@@ -91,7 +93,7 @@ out = os.path.join(t, "state", "2026-12-12")
 rc = r.main(["o/r"], fake(), now)
 read = lambda n: open(os.path.join(out, n)).read()
 check("run: rc 0", rc == 0)
-check("run: inputs written", read("facts.md") == "FACTS"
+check("run: inputs written", read("facts.md") == "FACTS\nVerify now: 3, due past 1, no watch 0\n"
       and read("ask-answers.txt") == "ASKS"
       and read("l1-dispatch.txt") == "DISP"
       and read("idle-causes.txt") == "IDLE"

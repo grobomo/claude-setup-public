@@ -27,6 +27,8 @@ def run(d):
     os.chmod(board, os.stat(board).st_mode | stat.S_IEXEC)
     os.environ["P0_STEP_TITLES_CMD"] = "cat " + titles
     os.environ["P0_STEP_BODY_CMD"] = "true"
+    os.environ["STATE_DIR"] = d
+    os.environ["GH"] = "false"
     rows = [{"kind": "delegate", "key": "dl-lim", "priority": "user",
              "title": "limit req", "t": now},
             {"kind": "delegate", "key": "dl-old", "priority": "user",
@@ -205,6 +207,59 @@ def run(d):
     finally:
         fc.kill()
         fc.wait()
+    # #4561: a filed card carries p0-of-P under a P0, else worker-ok
+    os.environ["P0_STEP_TITLES_CMD"] = "true"
+    os.environ["P0_STEP_BODY_CMD"] = "true"
+    for p0, want in (('{"card": 77}', "p0-of-77"), (None, "worker-ok")):
+        pf = os.path.join(d, "P0")
+        if p0:
+            open(pf, "w").write(p0)
+        elif os.path.exists(pf):
+            os.unlink(pf)
+        if os.path.exists(claims + ".carded"):
+            os.unlink(claims + ".carded")
+        open(log, "w").close()
+        go()
+        ls = open(log).read().splitlines()
+        if not ls or not all(x.endswith("--label " + want) for x in ls):
+            fails.append("FAIL label %s: board calls %r" % (want, ls))
+    # #4561: relabel only the filer's open unlabeled cards, once
+    st = os.path.join(d, "gh.json")
+    mark = p0_step.FILED_MARK + ", part of #1728). Build it"
+    json.dump([{"number": 1, "body": mark, "labels": []},
+               {"number": 2, "body": mark, "labels": [{"name": "worker-ok"}]},
+               {"number": 3, "body": mark,
+                "labels": [{"name": "p0-of-9"}]},
+               {"number": 4, "body": "other card", "labels": []}],
+              open(st, "w"))
+    fg = os.path.join(d, "gh")
+    with open(fg, "w") as f:
+        f.write("""#!%s
+import json, sys
+a, st = sys.argv[1:], %r
+cs = json.load(open(st))
+if a[:2] == ["issue", "list"]:
+    print(json.dumps(cs))
+elif a[:2] == ["issue", "edit"]:
+    for c in cs:
+        if c["number"] == int(a[2]):
+            c["labels"].append({"name": a[a.index("--add-label") + 1]})
+    json.dump(cs, open(st, "w"))
+""" % (sys.executable, st))
+    os.chmod(fg, 0o755)
+    os.environ["GH"] = fg
+    open(cfg, "w").write("REPO=o/work\n")
+    got = p0_step.relabel_filed("worker-ok")
+    labs = {c["number"]: [x["name"] for x in c["labels"]]
+            for c in json.load(open(st))}
+    if got != [1] or labs != {1: ["worker-ok"], 2: ["worker-ok"],
+                              3: ["p0-of-9"], 4: []}:
+        fails.append("FAIL relabel %r -> %r" % (got, labs))
+    if p0_step.relabel_filed("worker-ok"):
+        fails.append("FAIL relabel ran twice")
+    os.environ["GH"] = "false"
+    if p0_step.relabel_filed("worker-ok") != []:
+        fails.append("FAIL relabel with failed gh")
     for x in fails:
         print(x)
     if not fails:

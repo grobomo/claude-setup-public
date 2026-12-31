@@ -234,6 +234,19 @@ def named_paths(rows):
     return out
 
 
+SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
+                       r"route-cards-to-workers|route-start|check-claims")
+
+
+def supply_keys(rows):
+    """#4578: keys whose delegate rows carry the tag p0-support: or
+    name a part of the planner/router supply chain."""
+    return {r["key"] for r in rows
+            if r.get("kind") == "delegate" and r.get("key") and
+            SUPPLY_RE.search(" ".join(str(r.get(f, ""))
+                                      for f in ("title", "fact")))}
+
+
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
          max_claims=2, write=True):
     """write=False (#3737): return the free keys, touch no file."""
@@ -243,10 +256,11 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
         k = r.get("key")
         if r.get("kind") == "delegate" and k and k not in keys:
             keys.append(k)
-    # #3868: priority user keys first, else feed order (stable sort)
+    # #3868, #4578: three stable bands: user keys, supply keys, rest
     pri = {r.get("key") for r in rows if r.get("kind") == "delegate"
            and r.get("priority") == "user"}
-    keys.sort(key=lambda k: k not in pri)
+    sup = supply_keys(rows)
+    keys.sort(key=lambda k: 0 if k in pri else 1 if k in sup else 2)
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
     posted = posted_keys(ticks, now) | held_keys(claims)
@@ -463,6 +477,68 @@ def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
     return out
 
 
+FILED_MARK = "A user request held out of supply with no card (#4447"
+
+
+def p0_label():
+    """#4561: the label a filed card needs to be routed: p0-of-N while
+    the router's P0 file (STATE_DIR/P0, read as read_p0 in
+    tools/route-cards-to-workers) names card N, else worker-ok."""
+    st = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or
+        os.path.expanduser("~/.local/state"), "claude-setup")
+    try:
+        with open(os.path.join(st, "P0")) as f:
+            return "p0-of-%d" % int(json.load(f)["card"])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return "worker-ok"
+
+
+def relabel_filed(label):
+    """#4561: give the filer's own open cards (body has FILED_MARK) that
+    have neither worker-ok nor a p0-of-N label LABEL, one gh edit and
+    one log line each. Returns the numbers labeled; fail open."""
+    sys.path.insert(0, os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "..", "..", "tools"))
+    import board_repo
+    repo = board_repo.board_repo()
+    if not repo:
+        return []
+    gh = os.environ.get("GH") or "gh"
+    try:
+        r = subprocess.run([gh, "issue", "list", "-R", repo, "--state",
+                            "open", "--limit", "200", "--search",
+                            '"held out of supply with no card" in:body',
+                            "--json", "number,body,labels"],
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+        cards = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    done = []
+    for c in cards if isinstance(cards, list) else []:
+        try:
+            n = int(c["number"])
+            names = [x.get("name", "") for x in c.get("labels") or []]
+            body = str(c.get("body") or "")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if FILED_MARK not in body or "worker-ok" in names or any(
+                x.startswith("p0-of-") for x in names):
+            continue
+        try:
+            e = subprocess.run([gh, "issue", "edit", str(n), "-R", repo,
+                                "--add-label", label],
+                               capture_output=True, text=True, timeout=60,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            break
+        if e.returncode == 0:
+            print("p0_step: #%d labeled %s" % (n, label), file=sys.stderr)
+            done.append(n)
+    return done
+
+
 def file_user_cards(feed, claims, main_log, now, max_claims, board):
     """#4447: one Queued card per cardless user key via `board add`.
     Returns the keys filed. Fail open (nothing filed on any error)."""
@@ -470,6 +546,7 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
     if titles is None:
         return []
     done = []
+    label = p0_label()
     for k, req in cardless_user_keys(feed, claims, main_log, now, titles,
                                      max_claims):
         # #4514: a card body that names the key is its card too
@@ -488,7 +565,8 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
             f.write(body)
         try:
             r = subprocess.run(shlex.split(board) + ["add", "Queued", title,
-                               "-F", f.name], capture_output=True,
+                               "-F", f.name, "--label", label],
+                               capture_output=True,
                                text=True, timeout=120,
                                stdin=subprocess.DEVNULL)
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -566,6 +644,7 @@ def main(argv):
                 print("p0_step: file-cards already running",
                       file=sys.stderr)
                 return 0
+            relabel_filed(p0_label())
             file_user_cards(a.feed, a.claims, a.main_log, time.time(), mx,
                             board)
         return 0

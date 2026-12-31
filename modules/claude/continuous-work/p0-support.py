@@ -4,28 +4,37 @@ The manager does not build the P0; it supplies what P0 workers need. This
 reads local files only (no gh) and checks each watch-list signal against
 its threshold:
   fleet-busy    3 h busy average < 60% AND top idle cause p0-standby or
-                none-startable (STATE_DIR/fleet-busy.cache)
+                none-startable, matched on its state part (text before the
+                first "/"), so tools/measure-worker-busy sub-causes such as
+                p0-standby/none-startable count (#4571)
+                (STATE_DIR/fleet-busy.cache)
   planner-gap   newest planner tick older than 30 min
                 ($PLANNER_STATE_DIR/planner-ticks.jsonl)
-  approval-age  a card in Pending approval untouched for 12 h
-                (BOARD_CARDS_CACHE, the board's cards-v2.json)
+  approval-age  a card in Pending approval for 12 h, counted from its
+                move into the column ("status_at" when the row has it,
+                else "updated", the project item's updatedAt, which a
+                Status move bumps) (BOARD_CARDS_CACHE, cards-v2.json).
+                A cache older than 1 h is refreshed once with
+                `board cards-json` (P0_BOARD_CMD, 60 s); if that fails, a
+                stale cache gives no signal (#4613, RCA 0146)
 A signal is covered when STATE_DIR/delegate.jsonl has a row (tools/delegate)
 whose text contains "p0-support:SIGNAL", that is not done, and whose key no
 card title names yet (the planner has not made it a card). Unreadable
 input means no signal (never a false alarm).
 usage: p0-support.py MODE
   --facts  SESSION FACTS lines: "- P0 support: KEY for SIGNAL (open Nm)" or
-           "- P0 support: none for SIGNAL" + a Rule line; nothing when calm
+           "- P0 support: none for SIGNAL" + a Rule line; nothing when calm;
+           appends one line per run to STATE_DIR/p0-support.log (#4571)
   --stop   exit 0 and print nothing when calm; else print the "none for"
            lines (the Stop hook blocks on them) and log one rule break
            "rule:p0-support" per signal per hour to manager-rules.log
   --key    the covering key(s), space separated, or "none" when a signal
            is over with no key, or nothing when calm (status line)
 Never fails: any error prints nothing and exits 0."""
-import json, os, sys, time
+import json, os, subprocess, sys, time
 from datetime import datetime
 
-LOW, TICK_MAX_MIN, APPROVAL_MAX_H = 60, 30, 12
+LOW, TICK_MAX_MIN, APPROVAL_MAX_H, CACHE_MAX_H = 60, 30, 12, 1
 IDLE_CAUSES = ("p0-standby", "none-startable")
 NOT_IDLE = ("busy", "no-data")
 
@@ -59,6 +68,14 @@ def rows(path):
     return out
 
 
+def is_idle_cause(k):
+    """#4571: the state part counts, so new router sub-causes need no edit."""
+    return str(k).split("/", 1)[0] in IDLE_CAUSES
+
+
+FLEET = {}  # last fleet() reading, for the --facts log line
+
+
 def fleet(now):
     try:
         with open(os.path.join(sd(), "fleet-busy.cache"), encoding="utf-8") as f:
@@ -71,7 +88,9 @@ def fleet(now):
             for k, v in (r.get("causes") or {}).items():
                 if k not in NOT_IDLE and isinstance(v, (int, float)):
                     cz[k] = cz.get(k, 0) + v
-        if vals and cz and sum(vals) / len(vals) < LOW and max(cz, key=cz.get) in IDLE_CAUSES:
+        if vals:
+            FLEET.update(pct=round(sum(vals) / len(vals)), top=max(cz, key=cz.get) if cz else "-")
+        if vals and cz and sum(vals) / len(vals) < LOW and is_idle_cause(max(cz, key=cz.get)):
             return "fleet busy under %d%%, top idle cause %s" % (LOW, max(cz, key=cz.get))
     except (OSError, ValueError, TypeError, AttributeError):
         pass
@@ -86,14 +105,34 @@ def planner(now):
     return None
 
 
+def fresh_cards(now):
+    """Card rows from the cache; if it is older than CACHE_MAX_H, from a
+    live `board cards-json` read instead (#4613). None: no fresh data."""
+    p = cards_path()
+    try:
+        if now - os.path.getmtime(p) <= CACHE_MAX_H * 3600:
+            with open(p, encoding="utf-8") as f:
+                return json.load(f).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        pass
+    cmd = os.environ.get("P0_BOARD_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "board")
+    try:
+        r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
+                           timeout=60, stdin=subprocess.DEVNULL)
+        got = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return got if isinstance(got, list) else None
+
+
 def approval(now):
     try:
-        with open(cards_path(), encoding="utf-8") as f:
-            items = json.load(f).get("items") or []
         old = []
-        for c in items:
+        for c in fresh_cards(now) or []:
             if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
-                t = datetime.fromisoformat(str(c.get("updated")).replace("Z", "+00:00")).timestamp()
+                since = c.get("status_at") or c.get("updated")  # the move, else any edit
+                t = datetime.fromisoformat(str(since).replace("Z", "+00:00")).timestamp()
                 if now - t > APPROVAL_MAX_H * 3600:
                     old.append(now - t)
         if old:
@@ -158,9 +197,23 @@ def log_break(signal, why, now):
         pass
 
 
+def log_run(st, now):
+    """#4571: one line per --facts run: time, fleet %, top cause, signals."""
+    try:
+        with open(os.path.join(sd(), "p0-support.log"), "a") as f:
+            f.write("%s fleet=%s%% top=%s signals=%s\n" % (
+                time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)),
+                FLEET.get("pct", "?"), FLEET.get("top", "?"),
+                ",".join(n for n, _, _ in st) or "none"))
+    except OSError:
+        pass
+
+
 def main(mode):
     now = time.time()
     st = state(now)
+    if mode == "--facts":
+        log_run(st, now)
     if mode == "--key":
         ks = [k for _, _, kk in st for k, _ in kk[:1]]
         if any(not kk for _, _, kk in st):

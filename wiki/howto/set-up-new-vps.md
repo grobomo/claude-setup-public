@@ -130,9 +130,14 @@ session open until it ends: the run changes how you log in.
 Claude reads `~/vb/real-run.log` (`PLAY RECAP`) after you
 type `cd`, then restart it with `claude -c`.
 
-Claude then finds the line that starts with `before:` in
-`~/vb/real-run.log` (ansible may put `"msg": "` in front of it),
-and shows it to you unchanged, in the shape
+Claude then finds the line that starts with `before:` (ansible
+may put `"msg": "` in front of it) with this box; any line it
+prints counts:
+
+    L=~/vb/real-run.log
+    grep -F 'before:' $L
+
+Claude shows the line to you unchanged, in the shape
 `before: 7 failing; after: 2 failing`. If the after count is
 higher than the before count, or not lower while the before count
 is above 0, Claude tells you to stop, change nothing, and ask for
@@ -154,8 +159,14 @@ Then read the status, **[customer box]**:
 Check: it shows `password login: no` and either
 `trial: running, key login seen` or `trial: done, change kept`.
 
-If any line of `~/vb/real-run.log` starts with `reboot by hand:`,
-reboot only once the status says `trial: done, change kept`.
+Claude looks for the reboot notice, a line that
+starts with `reboot by hand:` (ansible puts `msg: ` in front of
+it), with this box (any line it prints counts):
+
+    L=~/vb/real-run.log
+    grep -F 'reboot by hand:' $L
+
+If it prints a line, reboot only once the status says `trial: done, change kept`.
 Paste this **[customer box]**:
 
     sudo systemctl reboot

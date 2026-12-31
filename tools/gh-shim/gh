@@ -202,6 +202,10 @@ def main():
             return gl.RC_BLOCKED
         if b > 0:
             gl._sleep(b)
+        _, pmsg = gl.pace(caller(), args[:2])  # #4586: per-caller budget
+        if pmsg:
+            print(pmsg, file=sys.stderr)
+            return gl.RC_BLOCKED
         log(args)
     # stdout/stdin are inherited; stderr is copied through so a limit answer
     # can be seen and written to the shared block (no retry here: the caller

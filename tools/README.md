@@ -95,6 +95,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `claude-unattended`: old path, forwards to modules/claude/lock/claude-unattended
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
+- `count-hand-chores`: the manager's tool calls by chore, calls and minutes (#4580)
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
@@ -104,6 +105,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log, decision 0319, #4498)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
 - `draft-shadow-reply`: one draft reply for the replies shadow
@@ -121,10 +123,12 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `follow-up`: check an announced fix after a delay (#3522)
 - `journal-flag-waits`: journal worker FLAGs as manager_wait / manager_done hub rows (#4378)
+- `journal-secretary-waits`: journal open secretary items as manager_wait / manager_done hub rows, read-only (#4579)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
 - `run-pain-detectors`: run every pain sensor once; read-only unless PAIN_DETECT_LIVE=1
+- `fix-home-paths-in-pr-reviews`: rewrite the home dir as ~ in old public PR reviews; `--home DIR` for another user's home (#4483)
 - `find-ci-flake`: is this red CI job a known flake
 - `find-relevant-notes`: find lessons and decisions that fit a text
 - `finish-deploy-requests`: after a good approval run, move cards out of Pending approval
@@ -211,6 +215,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
 - `prune-unpinned-images`: remove podman images no module or tool names; dry run unless --apply (#4151)
+- `public_text.py`: shared helper that writes the home dir as ~ in public posts and finds any left (#4483)
 - `push-and-open-pr`: detached git push, then open the PR unless one exists; `--wait STATUSFILE` reads the result (#3773)
 - `print-hub-tasks`: print the hub GET /tasks body (source for the state-mismatch pain producer, #3139).
 - `promote-release`: move prod to a release tag
@@ -254,6 +259,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `route-if-run-ended`: start a router pass as soon as a local worker run ends
 - `route-merge-green-prs`: merge green worker PRs on each timer tick
 - `route-prs`: list a worker's PRs for a card as JSON
+- `rollup-user-sentiment`: day or week rollup of scored user messages (#4446)
 - `route-start`: start a worker on one card
 - `route-stop`: stop a worker started by route-start
 - `run-after-deploy`: run each merged PR's "After deploy:" lines and report on its card
@@ -285,6 +291,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `save-worker-wip-run`: the part of save-worker-wip that runs as the worker
 - `scan-allowlist.txt`: reviewed false positives for the private-data scan
 - `scan-for-private-data.py`: find secrets and personal data before publishing
+- `score-user-messages`: score new user messages pain, neutral or pleasure with claude -p (#4446)
 - `secretary`: feed Claude GitHub updates one at a time and relay replies
 - `select-ci-jobs`: which test-module CI jobs a change needs
 - `self-merge-pr`: a worker merges its own PR when every gate passes

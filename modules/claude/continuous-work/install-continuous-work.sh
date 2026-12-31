@@ -88,7 +88,9 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"'),
                          # auto-recall again after a compaction (#1415)
                          dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="compact")],
         "Stop": [c(f'python3 -I "{rel}/keep-working-on-stop.py"')],
-        "UserPromptSubmit": [c(f'sh "{rel}/mark-board-working.sh"')],
+        "UserPromptSubmit": [c(f'sh "{rel}/mark-board-working.sh"'),
+                             # each direct chat has a manager card (#4589)
+                             dict(c(f'python3 -I "{rel}/open-direct-chat-card.py"'), timeout=90)],
         # blocks `sudo -n true` style window probes (lesson 18)
         "PreToolUse": [c(f'python3 -I "{rel}/block-sudo-probes.py"'),
                        # blocks plain `systemd-analyze --user verify` (lessons 10, 41)
@@ -105,6 +107,8 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"'),
                        # manager: no own work while an idle line is due (#3535)
                        dict(c(f'python3 -I "{rel}/deny-own-work-while-workers-idle.py"'),
                             _matcher="Bash|Edit|Write|NotebookEdit"),
+                       # manager: 8 calls on one item, then no code reads (#4574)
+                       c(f'python3 -I "{rel}/limit-manager-item-reads.py"'),
                        # feedback memory names its enforcer (#4004)
                        dict(c(f'python3 -I "{rel}/require-memory-enforcer.py"'),
                             _matcher="Write|Edit"),

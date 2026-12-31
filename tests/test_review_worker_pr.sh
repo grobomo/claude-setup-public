@@ -92,7 +92,7 @@ nofile() {
   local f
   for f in "$T/out"/*; do
     [ -e "$f" ] || continue
-    case $f in *.refused) ;; *) return 1 ;; esac
+    case $f in *.refused|*.retry) ;; *) return 1 ;; esac
   done
   return 0
 }

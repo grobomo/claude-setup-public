@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""fix-home-paths-in-pr-reviews: rewrite the home dir as ~ in past
+PR review bodies (#4483).
+
+  tools/fix-home-paths-in-pr-reviews [--dry-run] [--home DIR] FROM [TO]
+
+For each PR FROM..TO (TO defaults to FROM) in PR_REPO, else
+PUBLIC_REPO (env, then board.env), reads the reviews with gh api and
+edits each body that holds the home dir (tools/public_text.py) to
+the ~ form. --home DIR: the home dir to look for (default HOME;
+the user that posted the reviews may differ). --dry-run prints what it would change and edits nothing.
+Prints one line "fixed PR N review ID" (or "would fix") per review,
+then "N reviews fixed". Safe to run again: a fixed body no longer
+matches. Exit: 0 done, 1 a gh call failed, 2 usage or no repo.
+Env: GH (default gh) for tests."""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import public_text  # noqa: E402
+
+
+def repo():
+    r = os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
+    if r:
+        return r
+    cfg = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(cfg):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def gh(args):
+    return subprocess.run([os.environ.get("GH") or "gh"] + args,
+                          capture_output=True, text=True)
+
+
+def main(a):
+    dry = "--dry-run" in a
+    a = [x for x in a if x != "--dry-run"]
+    home = None
+    if "--home" in a:
+        i = a.index("--home")
+        home = a[i + 1] if i + 1 < len(a) else ""
+        if not home.startswith("/") or home.rstrip("/") == "":
+            print("--home needs an absolute dir", file=sys.stderr)
+            return 2
+        a = a[:i] + a[i + 2:]
+    if not 1 <= len(a) <= 2 or not all(x.isdigit() for x in a):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    lo, hi = int(a[0]), int(a[-1])
+    r = repo()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", r):
+        print("no repo (PR_REPO or PUBLIC_REPO)", file=sys.stderr)
+        return 2
+    done = 0
+    for n in range(lo, hi + 1):
+        p = gh(["api", "--paginate", "--slurp",
+                f"repos/{r}/pulls/{n}/reviews"])
+        if p.returncode:
+            if "Not Found" in p.stderr:  # an issue number, not a PR
+                continue
+            print(f"PR {n}: cannot read reviews: {p.stderr.strip()[:200]}")
+            return 1
+        reviews = [x for page in json.loads(p.stdout or "[]") for x in page]
+        for rv in reviews:
+            body = rv.get("body") or ""
+            if not public_text.holds_home(body, home):
+                continue
+            if dry:
+                print(f"would fix PR {n} review {rv['id']}")
+                done += 1
+                continue
+            e = gh(["api", "-X", "PUT", "-f",
+                    f"body={public_text.tilde(body, home)}",
+                    f"repos/{r}/pulls/{n}/reviews/{rv['id']}"])
+            if e.returncode:
+                print(f"PR {n} review {rv['id']}: edit failed:"
+                      f" {e.stderr.strip()[:200]}")
+                return 1
+            print(f"fixed PR {n} review {rv['id']}")
+            done += 1
+    print(f"{done} reviews {'to fix' if dry else 'fixed'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
