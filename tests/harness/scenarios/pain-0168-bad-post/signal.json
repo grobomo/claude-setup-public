@@ -1,8 +1,8 @@
 {
- "source": "rca.0166",
+ "source": "rca.0168",
  "kind": "bad_post",
  "severity": 2,
  "subject": "split drops plan items",
  "text": "A split filed 2 of 3 Plan items and logged nothing for the third",
- "evidence": "wiki/rca 0166: A split filed 2 of 3 Plan items and logged nothing for the third"
+ "evidence": "wiki/rca 0168: A split filed 2 of 3 Plan items and logged nothing for the third"
 }
