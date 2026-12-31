@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "resource_oom",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0044",
+  "kind": "resource_oom",
+  "severity": 3,
+  "subject": "worker host disk",
+  "text": "a worker host ran out of inodes at 63% bytes; remote runs skip the run-start cleaners",
+  "evidence": "wiki/rca 0044: a worker host ran out of inodes at 63% bytes; remote runs skip the run-start cleaners"
+ },
+ "expect": {
+  "kind": "resource_oom",
+  "owner": "limiter",
+  "runbook": "diagnose-only"
+ },
+ "owner": "limiter"
+}

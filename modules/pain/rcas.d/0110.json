@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0110",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "new RCA page checks",
+  "text": "new RCA pages missed the pain catalog row, signal row or scenario and went red in CI",
+  "evidence": "wiki/rca 0110: new RCA pages missed the pain catalog row, signal row or scenario and went red in CI"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

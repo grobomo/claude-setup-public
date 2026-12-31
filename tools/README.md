@@ -193,6 +193,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `merge_priority.py`: the batch train's priority hold on other merges
 - `move-manager-cards`: one-time move of manager cards to the manager repo
 - `network-flake-patterns.txt`: regexes for errors that mean the network was down, not a real failure
+- `new-rca-page`: make a wiki/rca page with its catalog, signal, OWNERS, uncovered.d and scenario rows; `--check` runs the pain checks (#4484)
 - `next-wiki-number`: the next free number for a numbered wiki folder, checking main and open PRs
 - `no-user-test-path.allow`: code files check-no-user-test-path lets through today, each to be removed
 - `pain-raise`: send one pain signal to the hub
@@ -300,6 +301,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `spike-claude-p-hooks`: spike: which hooks fire under `claude -p`
 - `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
 - `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
+- `split-pain-rcas`: one-shot: split the old pain RCA maps into one file each in modules/pain/rcas.d (#4480)
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server
 - `summarize-cpu-load`: load against Claude sessions and test runs

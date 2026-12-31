@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0008",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "job comms-app-browser",
+  "text": "a // comment cut chat.js short",
+  "evidence": "wiki/rca 0008: a // comment cut chat.js short"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

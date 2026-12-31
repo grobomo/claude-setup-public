@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0048",
+  "kind": "past_due",
+  "severity": 2,
+  "subject": "security updates",
+  "text": "security updates sat 3 weeks, no card, the runner could not run",
+  "evidence": "wiki/rca 0048: security updates sat 3 weeks, no card, the runner could not run"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

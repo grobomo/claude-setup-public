@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "idle_with_work",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0021",
+  "kind": "idle_with_work",
+  "severity": 2,
+  "subject": "workers",
+  "text": "workers idle for hours with cards queued",
+  "evidence": "wiki/rca 0021: workers idle for hours with cards queued"
+ },
+ "expect": {
+  "kind": "idle_with_work",
+  "owner": "limiter",
+  "runbook": "route-now"
+ },
+ "owner": "limiter"
+}

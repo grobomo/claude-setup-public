@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0103",
+  "kind": "past_due",
+  "severity": 2,
+  "subject": "user correction",
+  "text": "user correction waited past 60 min with no RCA page",
+  "evidence": "wiki/rca 0103: user correction waited with no RCA page"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

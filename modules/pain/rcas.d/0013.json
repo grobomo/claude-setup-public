@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0013",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "issue comment",
+  "text": "long reply cut or lost",
+  "evidence": "wiki/rca 0013: long reply cut or lost"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
