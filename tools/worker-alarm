@@ -1369,6 +1369,8 @@ def pain(k, line, now, tmo=20):
         c = [PAIN_CMD, "--kind", "stuck_pr", "--source", "rca.0027", "--subject", "PR review", "--key", f"stuck-pr-{s.group(1)}"]
     elif k in ("router:allidle", "flow:lowsupply") or k.startswith("lowbusy:fleet:"):
         c = [PAIN_CMD, "--kind", "idle_with_work", "--source", "rca.0021", "--subject", "workers", "--key", f"idle-{k.split(':')[-1]}-{day}"]
+    elif k.endswith(":p0standby"):
+        c = [PAIN_CMD, "--kind", "idle_with_work", "--source", "rca.0108", "--subject", "workers borrowing normal cards under a P0", "--key", f"p0standby-{k.split(':')[0]}-{day}"]
     else:
         return
     try:

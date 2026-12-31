@@ -185,10 +185,10 @@ chk "R7 no host label, local only: claude2 starts" '[[ $LOG == *"start claude2 5
 p0() { printf '{"card":1728,"when":%s}' "$(date +%s)" >"$T/state/P0"
   printf '{"claude2":%s,"claude5":%s}' "$(($(date +%s) - 1200))" "$(($(date +%s) - 1200))" >"$T/state/p0-standby-seen.json"; }
 pr "$BOTH"; p0; cards "$(rh 5)"; r
-chk "B1 P0 borrow: claude5 borrows the remote-host card" '[[ $SSH == *"vps2 start claude5 5"* ]]'
+chk "B1 no P0 borrow (#4453): claude5 does not start the remote-host card" '[[ $SSH != *"start claude5 5"* ]]'
 chk "B2 P0 borrow: claude2 never starts it" '[[ $LOG != *"start claude2"* ]]'
 pr "$BOTH"; p0; cards "$(card 5 Queued)"; r
-chk "B3 P0 borrow control: a plain card is borrowed" '[[ $LOG == *"start claude2 5"* || $SSH == *"start claude5 5"* ]]'
+chk "B3 no P0 borrow control (#4453): a plain card is not borrowed" '[[ $LOG != *"start claude2 5"* && $SSH != *"start claude5 5"* ]]'
 
 # spare assign-card overflow: claude6 (remote) is assigned to #100 and busy on it
 ov() { pr "$1"; p0; mkdir -p "$T/state/ASSIGN"; echo 100 >"$T/state/ASSIGN/claude6"
