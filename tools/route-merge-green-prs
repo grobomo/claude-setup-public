@@ -85,6 +85,9 @@ sub-card PR: verify M (N stays open), on both merge paths. Only
 merged PRs of the last 24 h that took the old skip get one verify of
 their lead card if it is still open outside Verify/Done (once per PR,
 seen["healed"]; at most once an hour).
+#4511: "#N ... part N" (or "part N of M", N < M) keeps N open too; the
+same hourly heal moves a Verify card back to Queued once when a part-N
+PR of the last 24 h verified it under the old rule.
 #949: after a worker PR merges, if its saved review of the merged
 head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
 changes", one Queued card (no label needed, #1499; a p0-of-N label of the parent is copied, #1952) "Review follow-up: PR N (part
@@ -606,7 +609,17 @@ def skip_verify(title):
     if lead and pr and int(pr.group(1)) < int(pr.group(2)):
         return (f" (PR {pr.group(1)} of {pr.group(2)}:"
                 f" #{lead.group(1)} stays open)")
+    # #4511: "#N ... part N" (no "of M", or N < M) is partial too.
+    pn = part_n(title)
+    if lead and pn and (not pn[1] or int(pn[0]) < int(pn[1])):
+        return f" (part {pn[0]}: #{lead.group(1)} stays open)"
     return None if lead else " (no leading #N in the title)"
+
+
+def part_n(title):
+    """#4511: (N, M or None) if the title names "part N" or "part N of M"."""
+    m = re.search(r"\bpart ([0-9]+)(?: of ([0-9]+))?\b", title or "", re.I)
+    return (m.group(1), m.group(2)) if m else None
 
 
 HEAL_EVERY = 3600
@@ -1967,16 +1980,21 @@ class Sweep:
                        "-L", "50", "--json", "number,title,mergedAt")
         try:
             prs = json.loads(out) if rc == 0 else []
-            todo = []
+            todo, back = [], []
             for p in prs:
                 title, n = p.get("title") or "", str(p.get("number"))
                 at = time.mktime(time.strptime(p["mergedAt"][:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
                 if (now - at < 86400 and part_of(title) and not skip_verify(title)
                         and n not in self.seen.get("healed", [])):
                     todo.append((n, re.match(r"#([0-9]+)", title).group(1)))
+                # #4511: a part-N PR the old rule verified: card back to Queued.
+                lead = re.match(r"#([0-9]+)\b", title)
+                if (now - at < 86400 and lead and part_n(title) and skip_verify(title)
+                        and not part_of(title) and n not in self.seen.get("healed", [])):
+                    back.append((n, lead.group(1)))
         except (ValueError, TypeError, KeyError, AttributeError):
             return
-        if not todo:
+        if not todo and not back:
             return
         rc, out = call(self.board, "cards-json")
         try:
@@ -1994,6 +2012,13 @@ class Sweep:
             if m in cols and cols[m] in HEAL_COLUMNS:
                 log(f"PR {n} (#{m}): self-heal (#1760): verify the sub-card the old part-of skip left open")
                 self.verify(f"PR {n} (#{m})", n, m)
+        for n, m in back:
+            healed.append(n)
+            if cols.get(m) == "Verify":
+                log(f"PR {n} (#{m}): self-heal (#4511): part-N PR verified the"
+                    " whole card; back to Queued, more parts to come")
+                if not self.dry:
+                    call(self.board, "move", m, "Queued")
         del healed[:-200]
 
     def scan_steps(self):
