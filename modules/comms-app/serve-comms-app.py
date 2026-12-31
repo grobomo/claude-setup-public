@@ -3849,6 +3849,7 @@ def alarm_env():
 
 _ALARM_LOCK = threading.Lock()
 _ALARM_BUSY = []  # #4622: non-empty while the one refresh thread runs
+_ALARM_STALE_MAX = 300  # #4636: a failing check may hide behind an old copy this long (s)
 _ALARM_NEXT = [0.0]  # #4622: no new try before this time (after a failure)
 
 
@@ -3868,8 +3869,11 @@ def _run_alarm(argv, e):
 
 def _alarm_refresh_bg(e=None):
     """#4622: at most one worker-alarm run in flight, in a daemon thread
-    (the shape of _sched_refresh_bg). A failed run is stored too (an
-    old OK must never hide a broken check, #504) and waits 15 s to retry."""
+    (the shape of _sched_refresh_bg). A failed run keeps the old copy
+    (one slow or failed run must not flip the row) and waits 15 s to
+    retry. The error is stored when there is no copy, or the copy is
+    older than _ALARM_STALE_MAX: an old OK must not hide a broken
+    check for good (#504)."""
     with _ALARM_LOCK:
         if _ALARM_BUSY or time.time() < _ALARM_NEXT[0]:
             return
@@ -3882,7 +3886,9 @@ def _alarm_refresh_bg(e=None):
     def run():
         try:
             ok, v = _run_alarm(argv, e)
-            ALARM_CACHE.update(t=time.time(), v=v)
+            c = ALARM_CACHE.copy()
+            if ok or not c or time.time() - c["t"] >= _ALARM_STALE_MAX:
+                ALARM_CACHE.update(t=time.time(), v=v)
             if not ok:
                 print(f"comms-app: worker alarm refresh failed: {v['lines'][0]}",
                       file=sys.stderr, flush=True)
