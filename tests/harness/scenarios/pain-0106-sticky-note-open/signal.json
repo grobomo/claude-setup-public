@@ -1,0 +1,8 @@
+{
+ "source": "sticky-note-pain",
+ "kind": "sticky_note_open",
+ "severity": 2,
+ "subject": "request-1",
+ "text": "request-1 open 61 min, no answer",
+ "evidence": "wiki/rca 0106: pain job read only questions"
+}
