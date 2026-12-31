@@ -92,30 +92,6 @@ if not m:
 TOKEN = m.group(1)
 
 
-def post(u, body):
-    r = urllib.request.Request(base + u, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    try:
-        x = urllib.request.urlopen(r, timeout=60)
-        return x.status, json.loads(x.read())
-    except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b"{}")
-
-
-page = ""
-for _ in range(60):
-    try:
-        page = urllib.request.urlopen(base + "/chat", timeout=10).read().decode()
-        break
-    except OSError:
-        time.sleep(0.3)
-m = re.search(r'data-token="([^"]+)"', page)
-check("app is up", bool(m), open(LOG).read()[-400:])
-if not m:
-    print("failed", len(fails))
-    sys.exit(1)
-TOKEN = m.group(1)
-
-
 SID = "11111111-2222-3333-4444-555555555555"
 
 
