@@ -68,6 +68,23 @@ def local_events(user):
     return ev
 
 
+CARD_RUN = re.compile(r"route-(\d+)")
+
+
+def run_id(raw):
+    """#4644: one id form for every host. A remote worker-ctl row names a
+    card run by its bare number ("4317"); local logs say "route-4317".
+    Bare N -> route-N; other ids (fix, wake) stay as they are."""
+    raw = str(raw)
+    return "route-" + raw if raw.isdigit() else raw
+
+
+def card_of(i):
+    """The card number of run id i ("route-N"), else None."""
+    m = CARD_RUN.fullmatch(i)
+    return int(m.group(1)) if m else None
+
+
 def remote_events(rt, host):
     """({user: [(epoch, id, event)]}, error) for one host."""
     argv = (shlex.split(os.environ.get("ROUTE_SSH") or rt.SSH_DEFAULT)
@@ -83,7 +100,7 @@ def remote_events(rt, host):
     for ln in r.stdout.splitlines():
         try:
             j = json.loads(ln)
-            out[j["user"]] = [(float(e[0]), str(e[1]), e[2]) for e in j["runs"]]
+            out[j["user"]] = [(float(e[0]), run_id(e[1]), e[2]) for e in j["runs"]]
         except (ValueError, KeyError, TypeError, IndexError):
             continue
     return out, None
@@ -192,7 +209,7 @@ def p0_cards(ev, now, hours):
     unknown = False
     seen = set()   # only runs inside the window need a label (#4536)
     intervals(ev, now, hours, lambda i: seen.add(i) or True)
-    for n in sorted({int(m.group(1)) for i in seen for m in [re.fullmatch(r"route-(\d+)", i)] if m}):
+    for n in sorted({card_of(i) for i in seen} - {None}):
         if n == p0:
             out.add(n)
             continue
@@ -222,8 +239,7 @@ def measure(ev, now, hours):
     lo = now - hours * 3600
     merged, runs = intervals(ev, now, hours)
     p0 = p0_cards(ev, now, hours)
-    pm, _ = intervals(ev, now, hours, lambda i: re.fullmatch(r"route-(\d+)", i) is not None
-                      and int(i[6:]) in (p0 or ()))
+    pm, _ = intervals(ev, now, hours, lambda i: card_of(i) in (p0 or ()))
     p0busy = sum(e - s for s, e in pm)
     busy = sum(e - s for s, e in merged)
     gap, prev = 0.0, lo
