@@ -8,7 +8,13 @@ usage: post-assign-progress [--dry-run] [--force] [--card N]
 Counts VPS setup cards only (assign-of-N label and a title matching
 PROGRESS_TITLE_RE, default "VPS"): closed, still open, in Verify, waiting
 in Pending approval, and the next Queued one. PRs merged in the last 24 h
-whose title names one of those cards. The text goes through the claim gate
+whose title names one of those cards. Before the gate, one evidence file is
+kept under claim_gate.kept_dir() (#4357): a row per counted VPS card (number,
+state, status), a row per counted PR (title, mergedAt), then the summary lines
+word for word. Each count line of the post is an exact copy of its kept line
+plus "(evidence 1)", so check-claims clears it in code with no model call; the
+kept file is the first Evidence entry, ahead of the assign card, and a reader
+can recount from its rows. The text goes through the claim gate
 (poster post-assign-progress), then `secretary say`. The day goes in
 STATE_DIR/assign-progress.last only after a good post; a failed post is
 retried by the next call. The old name of the file (pinned-progress.last) is read once so a day is not posted twice
@@ -63,7 +69,8 @@ def vps_cards(cards, n, title_re):
             and re.search(title_re, c.get("title") or "", re.I)]
 
 
-def build(cards, prs, n, title_re, now, repo=""):
+def build(cards, prs, n, title_re, now):
+    """-> (summary lines, rows the counts rest on) (#4357)."""
     mine = vps_cards(cards, n, title_re)
     nums = {c["number"] for c in mine}
     closed = [c for c in mine if c.get("state") == "CLOSED"]
@@ -73,6 +80,8 @@ def build(cards, prs, n, title_re, now, repo=""):
     queued = sorted(c["number"] for c in opn if c.get("status") == "Queued")
     cut = now - 86400
     merged = 0
+    rows = ["card #%d: state %s, status %s" % (c["number"], c.get("state"), c.get("status"))
+            for c in sorted(mine, key=lambda c: c["number"])]
     for p in prs:
         try:
             t = datetime.datetime.fromisoformat(p["mergedAt"].replace("Z", "+00:00")).timestamp()
@@ -81,6 +90,7 @@ def build(cards, prs, n, title_re, now, repo=""):
         ids = {int(x) for x in re.findall(r"#(\d+)", p.get("title") or "")}
         if t >= cut and ids & nums:
             merged += 1
+            rows.append("PR merged: %s, mergedAt %s" % (p.get("title"), p["mergedAt"]))
     nxt = ("next: #%d" % queued[0]) if queued else "next: no Queued VPS card"
     lines = ["VPS setup progress (daily)",
              "Cards closed: %d, open: %d (Verify %d)." % (len(closed), len(opn), len(ver)),
@@ -89,9 +99,25 @@ def build(cards, prs, n, title_re, now, repo=""):
              "Steps waiting on approval: %d." % len(appr)]
     if appr:
         lines[-1] += " " + " ".join("#%d" % c["number"] for c in sorted(appr, key=lambda c: c["number"])[:6])
-    if repo:
-        lines.append("Evidence: %s#%d" % (repo, n))  # the gate wants a source
-    return "\n".join(lines) + "\n"
+    return lines, rows
+
+
+def keep_rows(lines, rows):
+    """Save the rows and the summary lines word for word, like
+    tools/keep-output (#4357); returns the path."""
+    d = claim_gate.kept_dir()
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, time.strftime("%Y%m%d-%H%M%S-") + "post-assign-progress-%d.txt" % os.getpid())
+    write_atomic(path, "$ tools/post-assign-progress (rows behind the counts)\n"
+                 + "\n".join(rows + lines) + "\nexit: 0\n")
+    return path
+
+
+def post_text(lines, path, ref):
+    """The head line, then each count line tagged as a copy of its kept
+    line, then Evidence: the kept file first (#4357)."""
+    body = lines[:1] + [l + " (evidence 1)" for l in lines[1:]]
+    return "\n".join(body) + "\nEvidence: %s %s\n" % (path, ref)
 
 
 def main(argv):
@@ -122,13 +148,13 @@ def main(argv):
     # the clock job does not run inside the repo: name it with -R (#4279)
     prs = json.loads(run(gh + ["pr", "list", "-R", board_repo(), "--state", "merged", "--limit", "100",
                                "--json", "title,mergedAt"]))
-    text = build(cards, prs, n, os.environ.get("PROGRESS_TITLE_RE", "VPS"), now,
-                 "" if dry else board_repo())
+    lines, rows = build(cards, prs, n, os.environ.get("PROGRESS_TITLE_RE", "VPS"), now)
     if dry:
-        sys.stdout.write(text)
+        sys.stdout.write("\n".join(lines) + "\n")
         return 0
-    claim_gate.require(text, POSTER)
     ref = "%s#%d" % (board_repo(), n)
+    text = post_text(lines, keep_rows(lines, rows), ref)
+    claim_gate.require(text, POSTER)
     run(cmd_of("PROGRESS_SECRETARY", "secretary") + ["say", "--no-ask", "--as", "L4 service", ref, text])
     os.makedirs(sd, exist_ok=True)
     write_atomic(last, day + "\n")

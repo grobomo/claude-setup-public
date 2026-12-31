@@ -6,8 +6,8 @@ When a customer asks us to delete their data, work through every item the terms 
 ## Items we keep
 
 - **Setup issue**
-  - Check: the private setup issue is closed and its body and comments are removed on the private board; searching the board for REF finds nothing of the customer's.
-  - Undo: not possible once deleted; ask the customer to open a new setup issue.
+  - Check: the customer's own private setup repo is deleted (`gh repo delete OWNER/setup-CUSTOMER`) or, if kept, the issue is closed with its body and comments removed and the customer's collaborator invite removed; the repo's Collaborators list no longer shows them.
+  - Undo: not possible once deleted; make a new private repo, invite the customer again and open a new setup issue. A removed collaborator can be invited again.
 - **Acceptance record**
   - Check: run `tools/forget-customer-records --issue REF --log TERMS_LOG --log CONSENT_LOG --dry-run` first to see the counts, then without `--dry-run`; run it again: it must print `removed 0 lines` for each log.
   - Undo: record the acceptance again with `tools/record-terms-acceptance` and `tools/record-consent-acceptance`, only if the customer accepts again.

@@ -25,3 +25,5 @@ Slow-lane jobs with a weekday: `weekly-deep-review` (#3968) runs daily at 03:30 
 - weekly-file-organizer: Saturday file organizer (#3973): one worker-ok card per project in the inventory; each run moves files with git mv after tools/check-move-references passes.
 - weekly-rca-review: Tuesday RCA review (#4025): a fresh reviewer reads each new or edited wiki/rca file (sha256 kept) and files one Parked card per missing check; twins of open cards are skipped.
 - check-hot-append-files: daily hot append file check (#4128, RCA 0056): one pain alarm per file that 8 or more merged PRs changed in 48 h, every change only appending lines (or map rows); split-up files are skipped; each file alarms once.
+- detect-manager-wait: every minute, runs modules/pain/detect-manager-wait with PAIN_RAISE=1; each manager wait over MANAGER_WAIT_LONG_MIN raises one pain signal (#4362, RCA 0037).
+- check-sudo-log-span: daily run of `modules/monitoring/check-sudo-log-span` (#4352): a short `sudo.log` span (under 24 h) writes one level 2 master-log line; the job itself exits 0.

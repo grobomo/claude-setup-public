@@ -616,6 +616,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### journal-flag-waits (clock job)
+- Does: journals worker FLAGs as manager_wait / manager_done hub rows for the meter of #4067 (tools/journal-flag-waits, #4378)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s); a refused row is retried next run
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### label-issue-types (clock job)
 - Does: type labels for new issues, every 4th tick (about hourly; was label-issue-types.timer, 780). Add-only, never removes a label. ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
@@ -809,6 +818,15 @@ How to read it:
 - Does: start the UX walker when an entry waits and the cooldown allows (#1057); was ux-walk-trigger.timer (hourly). every=4 in the json = 4 ticks of 15 min ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
 - Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
+- Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### tend-wiki-daily-prs (clock job)
+- Does: hourly find open wiki-daily-* PRs; close one over 24 h old with a reason, rebase one that is behind main or conflicting and force-push with lease, close it if the rebase stops (#4329, RCA 0095).
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 120 s)
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
 - Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
@@ -1270,6 +1288,24 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
+
+### detect-manager-wait (clock job)
+- Does: raises one pain signal per manager wait that lasts over MANAGER_WAIT_LONG_MIN (#4362)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every tick (timeout 30 s)
+- Restarts: not restarted: the next tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts
+- Reports to: the pain hub (one signal per subject); exit 2 is mapped to 0
+- Channel: pain signal
+- Level does: raises at the pain level of its kind; none when no wait is long
+
+### check-sudo-log-span (clock job)
+- Does: once a day checks that the sudo.log copies cover at least 24 h, and writes a level 2 master-log line when they cover less (#4352)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every 96 ticks, about daily (timeout 300 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the master log (a level 2 line); the job exits 0 on a short span so the clock raises no second pain
+- Channel: master-log line
+- Level does: level 2 writes the line; none at level 0
 
 ### weekly-token-budget-review (clock job)
 - Does: on Mondays prints top token spenders and the weekly-limit percent, and files one card per waste sign (max 3) with its measured saving (#4008)

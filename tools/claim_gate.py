@@ -62,8 +62,13 @@ COUNT = re.compile(
 
 def plan_residue(m):
     """#4124: the text of a Plan block that is still a result claim."""
+    return residue_of(m.group(0))
+
+
+def residue_of(block):
+    """The sentences of BLOCK that still read as a result (#4124)."""
     keep = []
-    for n, line in enumerate(m.group(0).split("\n")):
+    for n, line in enumerate(block.split("\n")):
         if n == 0:
             line = PLAN_HEAD.sub("", line)
         if PLAN_HIDE_LINE.match(line):
@@ -78,6 +83,23 @@ def plan_residue(m):
                     keep.append(sent)
                     break
     return " " + " ".join(keep) + " "
+
+
+# #4356 (wiki/rca/0101): the planner
+# posts "Plan:" then a blank line, so PLAN ends at once and each item's
+# title, Approach:, Unknowns:, Files: and Acceptance: line (instructions)
+# went to the extractor. For the planner voice those lines keep only
+# their residue_of(); Problem: and Found: lines stay whole (findings).
+PLANNER_POSTERS = {"secretary say --as L4 planner"}
+PLANNER_PLAN_LINE = re.compile(
+    r"(?im)^[ \t>*_-]*(?:\d+\.[ \t]|(?:approach|unknowns|files|acceptance)"
+    r"[ \t]*:).*$")
+
+
+def drop_planner_plan_lines(text):
+    """#4356: TEXT with each planner plan line cut to its residue."""
+    return PLANNER_PLAN_LINE.sub(
+        lambda m: plan_residue(m).strip(), text)
 
 
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
@@ -324,6 +346,8 @@ def check(text, poster):
         pp = promise_problems(text)
         if pp:
             return [] if break_glass(poster) else pp
+    if poster in PLANNER_POSTERS:  # #4356: before split and the hook
+        text = drop_planner_plan_lines(text)
     body, entries = split(text)
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions

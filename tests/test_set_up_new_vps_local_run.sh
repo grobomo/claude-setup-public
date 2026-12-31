@@ -6,12 +6,23 @@
 # without systemd, and need failed=0. deploy_user is in --tags on
 # purpose: only the guide's --skip-tags keeps it out (it would fail
 # on the missing vps_deploy_from). Runs as root with ansible-playbook
-# (the vps-idempotence CI job); elsewhere it says so and exits 0.
+# (the vps-idempotence CI job). Anywhere else with rootless podman
+# (#4372) it re-runs itself in an almalinux:10 container (installs
+# ansible-core, ~1 min); with neither it says so and exits 0.
+# It also needs the fleet roles (vps_remote_workers, vps_monitoring)
+# to show "skipping": a customer's VPS gets no fleet role.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 G=$D/wiki/howto/set-up-new-vps.md
-command -v ansible-playbook >/dev/null && [ "$(id -u)" = 0 ] \
-  || { echo "ok (skipped: needs ansible-playbook and root)"; exit 0; }
+if ! { command -v ansible-playbook >/dev/null && [ "$(id -u)" = 0 ]; }; then
+  podman info >/dev/null 2>&1 \
+    || { echo "ok (skipped: needs ansible-playbook and root, or rootless podman)"; exit 0; }
+  # the container's root is this user; the repo is mounted read-only
+  timeout 500 podman run --rm -v "$D:/repo:ro,Z" -e RUN_LOCAL_TESTS_SANDBOX=1 \
+    docker.io/library/almalinux:10 sh -c \
+    'dnf -y -q install ansible-core >/dev/null 2>&1 && bash /repo/tests/test_set_up_new_vps_local_run.sh'
+  exit $?
+fi
 # a throwaway copy and HOME; the real tree and login stay untouched
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 cp -r "$D/modules/vps-builder" "$W/vb"
@@ -32,6 +43,14 @@ cd "$W/vb" || exit 1
 out=$(eval "$L --tags $T" 2>&1); rc=$?
 echo "$out" | tail -4
 recap=$(echo "$out" | grep -A1 'PLAY RECAP' | tail -1)
-case $recap in *"failed=0 "*) [ $rc = 0 ] && { echo ok; exit 0; };; esac
+case $recap in *"failed=0 "*) [ $rc = 0 ] && {
+  # fleet roles must skip on a customer VPS (#4372)
+  for r in vps_remote_workers vps_monitoring; do
+    echo "$out" | awk -v t="TASK [$r : " 'index($0,"TASK [")==1{on=index($0,t)==1}
+      on&&/^skipping:/{f=1} END{exit !f}' \
+      || { echo "FAIL fleet role $r did not skip"; exit 1; }
+  done
+  echo ok; exit 0; };; esac
 echo "$out" | grep -B3 -A6 -E "ERROR|fatal:" | head -30
-echo "FAIL 5c dry run: rc=$rc"; exit 1
+bad=$(echo "$out" | awk '/^TASK \[/{t=$0} /^fatal:/{sub(/^TASK \[/,"",t); sub(/ :.*/,"",t); print t; exit}')
+echo "FAIL ${bad:+$bad: }5c dry run rc=$rc"; exit 1

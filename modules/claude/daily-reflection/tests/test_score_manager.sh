@@ -91,6 +91,10 @@ _p = [{"number": 674, "headRefName": "claude3/844-x",
 check("pr: age counts from createdAt, not updatedAt (#1063)",
       round(s.oldest_pr(_p, NOW)[0], 1) == 10.6)
 
+check("pr: a draft (held on purpose) is not counted (#2663)",
+      s.oldest_pr([dict(PRS[0], isDraft=True)], NOW) is None
+      and s.oldest_pr([dict(PRS[0], isDraft=True), PRS[2]], NOW)[1] == 7)
+
 db = os.path.join(t, "secretary.db")
 c = sqlite3.connect(db)
 c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER,"
@@ -323,5 +327,39 @@ txt = s.score("o/r", 24, NOW, gh("[]"))
 check("score: no CSV -> old wait + no data line",
       "wait 178 min, item 7 (#14); limit 60" in txt
       and "- no data: usage limits" in txt)
+# #2087: under replies new the hub owns comment/issue items, so an
+# open one is never given to the manager and its wait is not scored
+db2 = os.path.join(t, "hub.db")
+c = sqlite3.connect(db2)
+c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER,"
+          " created TEXT, due TEXT, closed_at TEXT, status TEXT,"
+          " kind TEXT)")
+c.executemany("INSERT INTO items VALUES(?,?,?,?,?,?,?)", [
+    (1, 10, "2026-12-13T04:00:00Z", None, None, "waiting", "comment"),
+    (2, 11, "2026-12-13T05:00:00Z", None, None, "waiting", "issue"),
+    (3, 12, "2026-12-13T08:00:00Z", None, None, "given", "alert"),
+    (4, 13, "2026-12-13T06:00:00Z", None, "2026-12-13T07:00:00Z",
+     "done", "comment")])
+c.commit(); c.close()
+check("item: hub off -> open hub item counts",
+      s.longest_item(db2, NOW - 24 * H, NOW)[:2] == (360, 1))
+check("item: hub on -> open hub kinds skipped, closed one counts",
+      s.longest_item(db2, NOW - 24 * H, NOW, (), True)[:2] == (120, 3))
+sd = os.path.join(t, "st"); os.makedirs(os.path.join(sd, "cutover"))
+s.STATE = sd
+check("hub_owns_items: no switch file -> False", not s.hub_owns_items())
+for w, want in (("old", False), ("shadow", False), ("new", True),
+                ("retired", True)):
+    open(os.path.join(sd, "cutover", "replies"), "w").write(w + "\n")
+    check("hub_owns_items: " + w, s.hub_owns_items() == want)
+os.environ.update(USAGE_CSV=os.path.join(t, "nousage"),
+                  SECRETARY_DB=db2)
+txt = s.score("o/r", 24, NOW, gh("[]"))
+check("score: replies new -> wait 120 min, item 3",
+      "longest secretary item wait 120 min, item 3" in txt)
+open(os.path.join(sd, "cutover", "replies"), "w").write("old\n")
+txt = s.score("o/r", 24, NOW, gh("[]"))
+check("score: replies old -> hub item 1 counts",
+      "longest secretary item wait 360 min, item 1" in txt)
 sys.exit(1 if fails else 0)
 EOF

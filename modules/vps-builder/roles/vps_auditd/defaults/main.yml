@@ -1,2 +1,4 @@
 # Group that may READ the audit log (digest counts root commands).
 vps_auditd_log_group: wheel
+# Daemon binary; a dry run without it skips the system role (#4366).
+vps_auditd_daemon_path: /usr/sbin/auditd

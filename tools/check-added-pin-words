@@ -1,0 +1,53 @@
+#!/bin/bash
+# check-added-pin-words (#4338, part of #1728): fail when a PR ADDS a
+# worker-sense "pin" word. We say "assign" (#3950). The old lint
+# (tests/test_no_retired_assign_words.sh) lists old names only, so a
+# new name such as PIN_TOPICS slipped through. This reads only the
+# lines a diff adds, so old text is never blamed.
+# Usage: check-added-pin-words            diff vs merge base of BASE
+#        check-added-pin-words --stdin    read a unified diff on stdin
+# Env: BASE (default origin/main).
+# Words: "pinned card", PIN_x, x_PIN, "pin label", and an added file
+# name with -pin- or -pinned-.
+# Passes: a line with "retired-ok"; a hash or version pin (sha, hash,
+# digest, checksum, version, commit, tag, lockfile words); the app
+# card pin (api/pin, #145); history files (same list as the old lint).
+# Exit 0 clean, 1 hits (each printed with a fix), 2 usage.
+if [ "${1:-}" = "--stdin" ]; then
+  diff=$(cat)
+elif [ $# -eq 0 ]; then
+  base=$(git merge-base "${BASE:-origin/main}" HEAD 2>/dev/null)
+  if [ -z "$base" ]; then
+    echo "check-added-pin-words: no ${BASE:-origin/main} (shallow or no remote); using HEAD~1" >&2
+    base=$(git rev-parse --verify -q HEAD~1) || { echo "check-added-pin-words: no HEAD~1 either" >&2; exit 2; }
+  fi
+  diff=$(git diff -U0 --no-color "$base")
+else
+  echo "usage: check-added-pin-words [--stdin]" >&2; exit 2
+fi
+printf '%s\n' "$diff" | python3 -I -c '
+import re, sys
+ALLOW = re.compile(r"^(wiki/(decisions/|lessons/|lessons\.md|lessons-archive\.md|plans/|rca/|reviews/|reports/|research/|queue/|todo\.md|ideas\.md|releases/)|tests/test_no_retired_assign_words\.sh|tests/test_check_added_pin_words\.sh|tools/check-added-pin-words|tools/local-tests\.d/check-added-pin-words\.conf|tests/test_migrate_assign_names\.sh|tools/migrate-assign-names|tests/pain/rca-signals\.json|tests/harness/scenarios/pain-[0-9])")
+WORD = re.compile(r"pinned card|\bPIN_[A-Z]|\b[A-Z][A-Z0-9_]*_PIN\b|pin label", re.I if False else 0)
+WORD2 = re.compile(r"pinned card|pin label", re.I)
+OK = re.compile(r"retired-ok|sha-?\d+|sha pin|hash|digest|checksum|version pin|pin(ned)? (the )?(version|commit)|commit pin|api/pin|app card pin|lockfile|@v\d", re.I)
+bad, f = [], None
+for line in sys.stdin.read().splitlines():
+    if line.startswith("+++ "):
+        f = line[6:] if line.startswith("+++ b/") else None
+        if f and not ALLOW.match(f) and re.search(r"-(pin|pinned)-", f.rsplit("/", 1)[-1]) \
+           and "retired-ok" not in f:
+            bad.append((f, "file name"))
+        continue
+    if not line.startswith("+") or f is None or ALLOW.match(f):
+        continue
+    t = line[1:]
+    if (WORD.search(t) or WORD2.search(t)) and not OK.search(t):
+        bad.append((f, t.strip()[:100]))
+if bad:
+    print("FAIL added worker-pin words (say assign, #3950; or mark the line retired-ok):")
+    for f, t in bad[:40]:
+        print(f"  {f}: {t}")
+    sys.exit(1)
+print("PASS no added worker-pin words")
+'

@@ -50,5 +50,19 @@ chk $? "the copy of the guide lost the wheel group from useradd"
 timeout 300 "$T" "$M" >"$O" 2>&1; rc=$?
 [ $rc = 1 ] && grep -q 'FAIL step 7b: id -nG has no wheel' "$O"; chk $? "useradd without wheel exits 1 with FAIL step 7b (#4239)"
 
+grep -q '^ok: leftovers: ' "$O0"; chk $? "good run: the whole-host diff has only lines the keep file allows (#4373)"
+# #4373: a guide copy whose step 7 box also writes a file under /etc leaves it behind.
+python3 -I - "$D/wiki/howto/customer-quickstart.md" "$M" <<'EOP2'
+import sys
+t=open(sys.argv[1]).read()
+o="grep PRETTY_NAME /etc/os-release\n```"
+n=t.count(o)
+open(sys.argv[2],'w').write(t.replace(o,"grep PRETTY_NAME /etc/os-release\necho x > /etc/qs-leftover.conf\n```"))
+sys.exit(0 if n==1 else 1)
+EOP2
+chk $? "the copy of the guide got an extra /etc file in step 7"
+timeout 300 "$T" "$M" >"$O" 2>&1; rc=$?
+[ $rc = 1 ] && grep -q '^FAIL leftover: etc /etc/qs-leftover.conf ' "$O"; chk $? "extra /etc file exits 1 with FAIL leftover naming it (#4373)"
+
 [ "$(podman ps -aq --filter name=qs-sshd- | sort)" = "$B" ]; chk $? "no container left behind"
 exit $fail

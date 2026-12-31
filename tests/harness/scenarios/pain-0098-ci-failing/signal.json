@@ -1,0 +1,8 @@
+{
+ "source": "rca.0098",
+ "kind": "ci_failing",
+ "severity": 1,
+ "subject": "test_run_secretary M3",
+ "text": "M3 failed under load: fixed wait before TERM",
+ "evidence": "wiki/rca 0098: M3 failed under load: fixed wait before TERM"
+}

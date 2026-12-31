@@ -15,4 +15,4 @@ The receptionist read only snapshot files and answered a status question from a 
 Option 3. Plan: wiki/plans/receptionist-investigates.md (phases, cost cap, tests).
 
 ## Why
-Least privilege: the model gets no token and no shell, so injected text in a comment cannot act. The fetch time on line 1 makes freshness checkable, and "say when you can't" becomes a rule with a test. Same split as the web lookup (decision 0033 pattern).
+Least privilege: the model gets no token and no shell, so injected text in a comment cannot act. The fetch time on line 1 makes freshness checkable, and "say when you can't" becomes a rule with a test. Same split as the web lookup (the pattern of wiki/decisions/0033-agent-firewall.md).

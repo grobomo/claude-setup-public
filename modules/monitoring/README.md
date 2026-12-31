@@ -5,7 +5,7 @@ Watchers that run on the server by timer: disk, health checks, logins, leaks, to
 
 ## Parts
 
-- `check-sudo-log-span`: no-root check (stat only) that the `/var/log/sudo.log*` copies cover at least 24 h (newest mtime minus oldest); less is one level 2 master-log line, no file is a level 1 skip (#4070, part of #2056). Not on a timer yet.
+- `check-sudo-log-span`: no-root check (stat only) that the `/var/log/sudo.log*` copies cover at least 24 h (newest mtime minus oldest); less is one level 2 master-log line, no file is a level 1 skip (#4070, part of #2056). Run daily by the clock user job `modules/clock/user-jobs.d/check-sudo-log-span` (#4352).
 - `cleanups/`: one minutely timer runs the housekeeping jobs (disk snapshot, scratch, podman, done cards) under one lock (#1861).
 - `disk-monitor/`: disk-fill cards at 70/80/90% and daily cleanup of Claude scratch dirs (#720); its jobs are called by `cleanups/`.
 - `health-checks/`: one manifest (`checks.conf`), one timer; `run-health-checks.py` runs each due check and opens a card on failure (#224).

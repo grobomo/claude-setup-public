@@ -5,6 +5,33 @@ Part of #1199. When a new customer signs up, we open one setup issue for them. T
 
 Replace OWNER with the GitHub owner name, and the words in capitals with the customer's values, before you open the issue.
 
+## Give the customer a private place (#4405)
+Each customer gets their own private repo, never a shared one ([decision 0304](../decisions/0304-customer-setup-repo.md)). Do this before Opening text. Replace USER with the customer's GitHub user name (ask for it; it is public) and CUSTOMER with a short name for them.
+
+1. Make the repo (private, one per customer):
+```
+gh repo create OWNER/setup-CUSTOMER \
+  --private --add-readme
+```
+Check: `gh repo view OWNER/setup-CUSTOMER --json isPrivate` says true.
+Undo: `gh repo delete OWNER/setup-CUSTOMER` (asks to confirm).
+
+2. Invite the customer:
+```
+gh api -X PUT \
+ repos/OWNER/setup-CUSTOMER/\
+ collaborators/USER
+```
+Check: the repo's Collaborators list shows USER as pending; the customer taps Accept on the e-mail or invite page.
+Undo: remove the invite or the collaborator:
+```
+gh api -X DELETE \
+ repos/OWNER/setup-CUSTOMER/\
+ collaborators/USER
+```
+
+3. Open the setup issue in that repo with the text below, then send the customer its link. Check: the link opens for USER only (a signed-out browser shows 404). Undo: close the issue.
+
 ## Opening text
 Paste this as the first post of the issue:
 ```
@@ -53,6 +80,13 @@ WORDS
 N is the step number, and WORDS describe the message in plain words. Do not paste keys, passwords or IP addresses in the comment. The `.pub` file is safe to share; the file without `.pub` never is. Each stuck point becomes one fix card.
 To list them, run `tools/list-customer-stuck-points OWNER/REPO#N --card CARD`: it prints one JSON row per stuck comment (a comment with no step number is skipped with one line on stderr; IP addresses and key lines print as [redacted]).
 
+### Feed them to the planner (#4419)
+The planner reads every setup issue listed in one private file, `~/.config/claude-setup/customer-setup-issues.txt` (outside the repo, mode 0600, not a symlink; a symlink or a group- or world-writable file is refused). Add one line per customer when you open their issue:
+```
+OWNER/setup-CUSTOMER#N CARD
+```
+CARD is the parent card number. The planner clock job runs `tools/list-customer-stuck-points --from` that file each minute, so each stuck comment becomes a fix card draft with no hand work. A missing file means no customers yet. The repo names stay in the private file, never in the public repo.
+
 ## Assisted run: the lines you send back
 In an assisted run you send back two lines, one after each part. ID is your server ID and HASH12 is 12 characters, both as we show them:
 ```
@@ -66,4 +100,4 @@ change done ID HASH12
 A survey line with one changed character stops the change session with nothing done (the runner exits 2).
 
 ## Where it lives
-A filled setup issue lives in the private place per customer, never the public repo. This page holds only the empty form, with placeholders.
+A filled setup issue lives in the private place per customer, never the public repo: their own private repo (see the part above), not the board. This page holds only the empty form, with placeholders.

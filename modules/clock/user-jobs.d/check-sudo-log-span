@@ -1,0 +1,12 @@
+#!/bin/bash
+# Clock user job (#4352, part of #1728): once a day run
+# modules/monitoring/check-sudo-log-span, so its level 2
+# master-log line can fire when the sudo.log copies cover
+# under 24 h. The master-log line is the alarm; the job exits
+# 0 on a short span so the clock raises no second pain.
+# Env (tests): SUDO_LOG_GLOB, MIN_SPAN_H, MASTER_LOG_CMD.
+here=$(cd "$(dirname "$0")" && pwd)
+"$here/../../monitoring/check-sudo-log-span"
+rc=$?
+[ "$rc" -eq 2 ] && exit 0
+exit "$rc"

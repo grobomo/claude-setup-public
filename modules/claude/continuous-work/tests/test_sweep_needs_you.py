@@ -27,6 +27,7 @@ os.environ["ROUTE_FLAGS"] = os.path.join(T, "worker-flags.jsonl")
 sp = importlib.util.spec_from_file_location("sweep", os.path.join(H, "..", "sweep-needs-you.py"))
 sw = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(sw)
+sw.held_by_switch = lambda: {2148}  # never run the real tools/approval-queue
 app = sw.load_app()
 RB = os.path.join(app.STATE, "reception-board.txt")  # #3264: fresh copy
 open(RB, "w").close()  # mtime now: the fixed small test clocks see it fresh
@@ -117,13 +118,48 @@ row, _ = sw.sweep([c(1)], old, 25 * H1)
 check("10 one card at 25 h: flag, wait shown", row and "waiting over 24 h" in row["text"]
       and "#1 Needs decision, 25 h" in row["full"])
 A = "Needs approval"
-row, _ = sw.sweep([c(1, A, "Run gsu? [ok]"), c(2, A, "x", "gsu plan for Y")], {}, 1000)
+row, _ = sw.sweep([c(1, A, "Run gsu? [ok]"), c(2, A, "run gsu too")], {}, 1000)
 check("11 two gsu asks: merge hint #559", row and "2 cards ask for gsu (#1 #2)" in row["text"]
       and "#559" in row["text"])
 row, _ = sw.sweep([c(1, A, "Run gsu?"), c(2, "Needs decision", "gsu or not?")], {}, 1000)
 check("12 gsu in a decision card is no gsu ask", row is None)
+row, _ = sw.sweep([c(1, A, "x", "gsu plan for Y"), c(2, A, "y", "gsu plan for Z")], {}, 1000)
+check("12b gsu only in the title is no gsu ask (#2227)", row is None)
 row, _ = sw.sweep([c(1, A, "deploy tap"), c(2, A, "deploy tap")], {}, 1000)
 check("13 two approvals without gsu: no flag", row is None)
+
+# #2227: asks already folded into the approval queue
+def cq(n, via="", queue=False, **k):
+    return {**c(n, **k), "via": via, "queue": queue}
+
+
+five = [cq(559, queue=True, grp=A, ask="Approval queue: gsu [gsu done | hold]"),
+        cq(1970, ask="Decide? [a | b]"),
+        cq(2148, "held", grp=A, ask="How to test #2148: [ok | problem]", title="gsu switch"),
+        cq(2212, "queue", grp=A, ask="How to test #2212: [ok | problem]"),
+        cq(2213, "queue", grp=A, ask="Run gsu? [ok]")]
+row, _ = sw.sweep(five, {}, 1000)
+check("12c folded cards: no need-the-user line, no gsu line, no flag", row is None)
+row, _ = sw.sweep([cq(1, grp=A, ask="Run gsu?"), cq(2, grp=A, ask="gsu too")], {}, 1000)
+check("12d two gsu asks with no queue ask: hint stays", row and "make it one approval-queue run" in row["text"])
+row, _ = sw.sweep([cq(n) for n in (1, 2, 3, 4)], {}, 1000)
+check("12e four you cards: need-the-user line stays", row and "4 cards need the user" in row["text"])
+row, _ = sw.sweep(five + [cq(7), cq(8)], {}, 1000)
+check("12f flag still lists folded cards on their own lines", row
+      and "in the approval queue: #2212 #2213" in row["full"]
+      and "held by a switch: #2148" in row["full"] and "5 cards need" not in row["text"]
+      and "#2212 Needs" not in row["full"])
+cs = [{**c(559, A, "q"), "queue": True, "listed": {2212, 2213}},
+      {**c(2148, A, "t"), "queue": False, "listed": set()},
+      {**c(2212, A, "t"), "queue": False, "listed": set()},
+      {**c(1970, "Needs decision", "t"), "queue": False, "listed": set()}]
+sw.mark_folded(cs, A)
+check("12g mark_folded: queue ask lists, switch holds, others none",
+      [x["via"] for x in cs] == ["", "held", "queue", ""])
+body = "Approval queue: 2 card(s).\n```text\n#2212 gsu: a\n#2213 gsu: b\n#9 you: c\n```\n"
+check("12h queue lines read as listed cards", sorted(map(int, sw.QUEUE_LINE.findall(body))) == [2212, 2213])
+check("12i held line read from approval-queue stderr",
+      sw.HELD_LINE.findall("#2148 held: switch s reads x, needs y\n") == ["2148"])
 
 four = [c(1), c(2), c(3), c(4)]
 row, st = sw.sweep(four, {}, 1000)

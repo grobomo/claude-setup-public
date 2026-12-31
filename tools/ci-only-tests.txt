@@ -4,3 +4,4 @@
 modules/hardening/ssh/tests/test_enable_ssh_key_only_login.sh	needs root in a throwaway container (changes sshd)
 modules/claude/claude-user/tests/test_remove_admin_claude_copies.sh	needs root + accounts in a throwaway container (#807)
 modules/vps-builder/tests/test_vps_monitoring.sh	needs root in a throwaway container with ansible-core (writes /etc)
+modules/vps-builder/tests/test_vps_admin_user.sh	needs root + an account in a throwaway container with ansible-core (#1199)

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0101",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "planner",
+ "text": "claim gate checked planner plan lines (title, Approach, Unknowns, Files, Acceptance) as claims: the Plan: exemption ends at the blank line after Plan:",
+ "evidence": "wiki/rca 0101: claim gate checked planner plan lines (title, Approach, Unknowns, Files, Acceptance) as claims: the Plan: exemption ends at the blank line after Plan:"
+}

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0096",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "QA watch note",
+ "text": "Deploy line said live since for a docs-only PR",
+ "evidence": "wiki/rca 0096: Deploy line said live since for a docs-only PR"
+}

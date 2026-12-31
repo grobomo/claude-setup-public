@@ -92,6 +92,7 @@ echo "$s10" | grep -qiE 'claude (may )?asks? for the password|runs those with `s
 grep -qF 'the `/exit`, `cd`, `claude -c` and `done`' "$Q" || bad "typed-values rule lacks the customer box words"
 echo "$un" | grep -q '^\$R "sudo sed -i .*/root/\$F"$' || bad "uninstall: no box removing the key line of root"
 echo "$un" | grep '^Stays: ' | grep -q 'step 7b' || bad "uninstall Stays: does not name the login from step 7b"
+echo "$un" | grep '^Stays: ' | grep -qF "root's \`.ssh\` folder" || bad "uninstall Stays: does not name root's .ssh folder"
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
@@ -105,6 +106,21 @@ done
 for w in 'Action log' 'Masked screenshots'; do
   echo "$keep" | grep "^- \*\*$w\*\*" | grep -q 'retention_days' || bad "What we keep: $w lacks retention_days"
 done
+# #4404: the terms page names every role of the first play of site.yml (read from it, no hand list), says the run as root is the customer's paste, and has the Risks lines
+SY=${3:-$D/modules/vps-builder/site.yml}
+roles=$(awk '/^- name:/{n++} n==1 && /role: /{sub(/.*role: /,""); sub(/[ ,}].*/,""); print}' "$SY")
+[ -n "$roles" ] || bad "no roles read from site.yml"
+root=$(awk '/^## /{k=($0=="## What step 10 changes as root");next} k' "$T")
+[ -n "$root" ] || bad "no What step 10 changes as root part"
+for r in $roles; do
+  echo "$root" | grep -q "^- .*\[$r\]\$" || bad "terms: no line ending in [$r]"
+done
+risks=$(awk '/^## /{k=($0=="## Risks");next} k' "$T")
+echo "$risks" | grep -qi 'lost login' || bad "Risks: no lost login line"
+echo "$risks" | grep -qi 'root ssh login' || bad "Risks: no root ssh login line"
+echo "$risks" | grep -qi 'reboot' || bad "Risks: no reboot line"
+grep -qF 'as root only where a step says so' "$T" && bad "terms: old Claude-as-root sentence"
+grep -qi 'board' "$T" && bad "terms: the word board"
 grep '^Data flow: ' "$Q" | sed 's/^Data flow: //; s/ (.*//' | while read -r d; do
   grep -qi -- "$d" "$T" || { echo "FAIL flow not in terms: $d"; exit 1; }
 done || f=1

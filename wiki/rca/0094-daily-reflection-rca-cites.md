@@ -14,5 +14,10 @@ On 2026-12-30 05:11 the daily run posted facts only (secretary item 9151). The g
 ## Fix
 - post-daily-reflection.py rewrite_rca_cites: "(evidence N: rca/F line L)" becomes wiki/rca/F:L when line L of the day copy equals line L on main; wiki_cites then lists it.
 - run-daily-reflection.py prompt: quote verbatim, cite wiki pages as wiki/PATH.md:N.
-- Tests: tests/test_post_daily_reflection.sh (end to end through main, mutation: dropping the rewrite fails it).
+- Tests: modules/claude/daily-reflection/tests/test_post_daily_reflection.sh (end to end through main, mutation: dropping the rewrite fails it).
 - Still open: a full writer-to-gate run; the next daily run shows it.
+
+## Follow-up (#4340)
+- The first gate test (posted text through tools/claim_gate.py and tools/check-claims, fake model that always says no) refused an exact quote: the gate's code pass strips only a plain "(evidence N)" tag, and a path:line entry loads as rows "N: text", so the whole-line rule never matches it. The fix above alone sent every rca quote to the model.
+- Fix: post-daily-reflection.py number_wiki_tags. After the Evidence list is built, a line that is only a quote plus "(evidence N: wiki/rca/F:L)" becomes 'wiki/rca/F:L says: "TEXT" (evidence J)' (the #4133 form, checked in code by says_ok); any other such tag becomes "(evidence J)". J is the entry's number in the list.
+- Test: an exact quote passes the real gate with no model "yes"; a paraphrase is judged and refused. Mutations: dropping number_wiki_tags or breaking says_ok fails the exact-quote test.

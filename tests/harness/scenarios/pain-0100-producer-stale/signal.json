@@ -1,0 +1,8 @@
+{
+ "source": "rca.0100",
+ "kind": "producer_stale",
+ "severity": 2,
+ "subject": "transcript cap",
+ "text": "transcript cap set only at first run; old accounts kept 896 MB of old transcripts",
+ "evidence": "wiki/rca 0100: transcript cap set only at first run; old accounts kept 896 MB of old transcripts"
+}

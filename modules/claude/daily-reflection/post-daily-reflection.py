@@ -194,6 +194,36 @@ def rewrite_rca_cites(d, text):
     return RCA_CITE.sub(fix, text)
 
 
+# #4340: the gate's code pass for a path:line entry is the #4133 form
+# 'PATH:LINE says: "TEXT" (evidence J)' (tools/check-claims says_ok,
+# J = the entry's number); "(evidence 1: wiki/rca/F:L)" always went to
+# the model. So once the Evidence list is known, a line that is only a
+# quote plus that tag takes the says form, and any other such tag
+# becomes "(evidence J)". The gate still checks TEXT against line L.
+WIKI_TAG = re.compile(r"\(evidence \d+: (wiki/[\w./-]+\.md:\d+)\)")
+QUOTE_LINE = re.compile(
+    r'(?P<b>\s*(?:[-*+]\s+)?)["\u201c]?(?P<t>[^"\u201c\u201d\n]+?)'
+    r'["\u201d]?\s*\(evidence \d+: (?P<c>wiki/[\w./-]+\.md:\d+)\)'
+    r'\s*\.?\s*')
+
+
+def number_wiki_tags(text, kept):
+    """See above; a tag whose cite is not in KEPT stays as written."""
+    pos = {p: i for i, (_, p) in enumerate(kept, 1)}
+    out = []
+    for line in text.split("\n"):
+        m = QUOTE_LINE.fullmatch(line)
+        if m and m.group("c") in pos:
+            line = (f'{m.group("b")}{m.group("c")} says: '
+                    f'"{m.group("t").strip()}" (evidence {pos[m.group("c")]})')
+        else:
+            line = WIKI_TAG.sub(
+                lambda t: f"(evidence {pos[t.group(1)]})"
+                if t.group(1) in pos else t.group(0), line)
+        out.append(line)
+    return "\n".join(out)
+
+
 def evidence_part(kept):
     """Comment tail: what the entry holds (a whole-line copy of the
     bundle's first line, so no model call), then the gate's list."""
@@ -336,7 +366,8 @@ def say_part(d, day, target, key, sections, st, runner):
     comment = head + "\n\n" + "\n\n".join(sections) + "\n"
     path = comment_path(d, key)
     comment = rewrite_rca_cites(d, comment)
-    comment += evidence_part(keep_facts(d, day, comment))
+    kept = keep_facts(d, day, comment)
+    comment = number_wiki_tags(comment, kept) + evidence_part(kept)
     comment = fix_evidence_cites(comment)
     with open(path, "w", encoding="utf-8") as f:
         f.write(comment)

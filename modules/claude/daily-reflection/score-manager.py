@@ -154,27 +154,47 @@ def iso(ts):
 
 
 def oldest_pr(prs, now):
-    """(hours, number) of the oldest worker PR, or None."""
+    """(hours, number) of the oldest worker PR, or None. A draft is a
+    PR held on purpose (waits for another card): not counted (#2663)."""
     ws = [(now - iso(p["createdAt"]), p["number"]) for p in prs
-          if WORKER_BRANCH.match(p.get("headRefName") or "")]
+          if WORKER_BRANCH.match(p.get("headRefName") or "")
+          and not p.get("isDraft")]
     if not ws:
         return None
     s, n = max(ws)
     return s / 3600, n
 
 
-def longest_item(db, since, now, merged=()):
+HUB_KINDS = ("comment", "issue")  # same as tools/secretary (#3222)
+
+
+def hub_owns_items():
+    """True when the replies switch is new or retired (#2087): the
+    hub, not the manager, handles comment and issue items."""
+    try:
+        with open(os.path.join(STATE, "cutover", "replies")) as f:
+            return f.read().strip() in ("new", "retired")
+    except OSError:
+        return False
+
+
+def longest_item(db, since, now, merged=(), hub=False):
     """(minutes, item id, issue) of the longest secretary wait
     that was still running after SINCE, or None. Time inside the
-    MERGED limit windows does not count."""
+    MERGED limit windows does not count. HUB true: an item of a hub
+    kind that is still open is never given to the manager, so its
+    wait is not the manager's (#2087); a closed one still counts."""
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
     try:
         rows = c.execute("SELECT id, issue, COALESCE(due, created),"
-                         " closed_at, status FROM items").fetchall()
+                         " closed_at, status, %s FROM items"
+                         % ("kind" if hub else "NULL")).fetchall()
     finally:
         c.close()
     best = None
-    for iid, issue, start, closed, st in rows:
+    for iid, issue, start, closed, st, kind in rows:
+        if hub and kind in HUB_KINDS and st not in ("done", "deferred"):
+            continue
         try:
             a = iso(start)
             b = iso(closed) if st in ("done", "deferred") else now
@@ -306,7 +326,7 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
     lim = env_int("SCORE_PR_HOURS", 4)
     cmd = shlex.split(os.environ.get("SCORE_PRS_CMD") or
                       "gh pr list --state open --limit 100 --json "
-                      "number,createdAt,headRefName -R") + [pr_repo]
+                      "number,createdAt,headRefName,isDraft -R") + [pr_repo]
     try:
         r = runner(cmd, capture_output=True, text=True, timeout=60,
                    stdin=subprocess.DEVNULL)
@@ -338,7 +358,8 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
     db = os.environ.get("SECRETARY_DB") or os.path.join(
         STATE, "secretary.db")
     try:
-        it = longest_item(db, since, now, merged) if os.path.exists(db) \
+        it = longest_item(db, since, now, merged,
+                          hub_owns_items()) if os.path.exists(db) \
             else "none"
     except sqlite3.Error:
         it = "none"

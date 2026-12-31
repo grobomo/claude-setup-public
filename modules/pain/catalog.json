@@ -135,6 +135,15 @@
   "0091": {"kind": "idle_with_work", "fixes_cause": "y"},
   "0092": {"kind": "past_due", "fixes_cause": "y"},
   "0093": {"kind": "guard_refused", "fixes_cause": "y"},
-  "0094": {"kind": "guard_refused", "fixes_cause": "y"}
+  "0094": {"kind": "guard_refused", "fixes_cause": "y"},
+  "0095": {"kind": "past_due", "fixes_cause": "y"},
+  "0096": {"kind": "bad_post", "fixes_cause": "y"},
+  "0097": {"kind": "idle_with_work", "fixes_cause": "y"},
+  "0098": {"kind": "ci_failing", "fixes_cause": "y"},
+  "0099": {"kind": "past_due", "fixes_cause": "y"},
+  "0100": {"kind": "producer_stale", "fixes_cause": "y"},
+  "0101": {"kind": "planner_starved", "fixes_cause": "y"},
+  "0102": {"kind": "idle_with_work", "fixes_cause": "y"},
+  "0103": {"kind": "past_due", "fixes_cause": "y"}
  }
 }

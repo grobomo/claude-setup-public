@@ -1,0 +1,20 @@
+# #4373: lines the quickstart sshd run may leave on the host (extended regexes, one per line).
+# run-quickstart-ssh-steps diffs a before-step-3 and an after-Uninstall snapshot of the
+# container; a + line that matches none of these prints "FAIL leftover: LINE".
+# Format of the snapshot lines: tools/snapshot-host-state.
+
+# Step 7b makes the login (useradd -m -G wheel qsuser): user and its same-name group.
+^user qsuser$
+^group qsuser$
+# useradd/chpasswd rewrite the account files and their backups.
+^etc /etc/(passwd|group|shadow|gshadow|subuid|subgid)-? [0-9a-f]+$
+# The run's own edits (not guide text): sudoers.d/qs and the sudo PAM account line.
+^etc /etc/sudoers\.d/qs [0-9a-f]+$
+^etc /etc/pam\.d/sudo [0-9a-f]+$
+# Kept on purpose (#4414): root's .ssh folder and its authorized_keys stay; step 6
+# (ssh-copy-id) creates them and they may hold other keys. The Stays line of the
+# Uninstall names them.
+^home \.ssh$
+^home \.ssh/authorized_keys$
+# Kept on purpose (#4414): the step 7b login and its /home/qsuser files (outside the root
+# home snapshot) stay. The Stays line of the Uninstall names the login.

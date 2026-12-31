@@ -8,6 +8,7 @@ Reads the dispatch entries of the L2 log and prints:
 - counts: asked, labelled, no, errors
 - top "no" reasons
 - error reasons by prefix (say:, gh:, label:, ...), top 5 plus "other" with up to 3 issues each
+  and the 2 most common details under each (#2398)
 - labelled cards (for the accept/reject report on #239)
 - label missing: the Brief was queued but the label failed, so later
   runs skip the card. Fix: gh issue edit N --add-label worker-ok
@@ -77,9 +78,18 @@ def main(argv, now=None):
         eissues.setdefault(prefix(e), []).append(
             "#" + str(e.get("issue", "?")).rsplit("#", 1)[-1])
     ec = collections.Counter(prefix(e) for e in err)
+    detail = collections.defaultdict(collections.Counter)
+    for e in err:
+        w = str(e.get("why", ""))
+        d = " ".join(w[len(prefix(e)):].split()) if ":" in w else ""
+        if d:
+            detail[prefix(e)][d] += 1
     top = ec.most_common(5)
     for w, n in top:
         print(f"  error x{n}: {w} ({' '.join(eissues[w][:3])})")
+        # the real cause after the prefix, top 2 (#2398)
+        for d, k in detail[w].most_common(2):
+            print(f"    x{k:<2} {d}"[:38])
     rest = len(err) - sum(n for _, n in top)
     if rest:
         print(f"  error x{rest}: other")

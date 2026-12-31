@@ -29,6 +29,8 @@ While STOP-ALL is set (the stop is on purpose) only one check runs:
   watchdog:stopall     tools/stop-all-claude could not be loaded
 Leaders come from stop-all-claude's own leaders() (env PROC).
 
+  rule:...             #4321 rule gate (decision 0296): read-only,
+                       kept out of the problems above; see rule_gate()
   deploy:MSG           a line of STATE_DIR/deploy-alarm.txt (written
                        by tools/deploy-main) from the last 24 h,
                        without its time (#1178, read only)
@@ -90,6 +92,7 @@ Never a start, stop or wake. Env: ROUTE_DB (default
 STATE_DIR/routes.db), ROUTE_ROSTER, ROUTE_SSH, ROUTE_CTL_USER,
 ROUTE_SSH_TIMEOUT (30), REMOTE_ALARM_GAP (3600 s).
 """
+import calendar
 import fcntl
 import importlib.machinery
 import importlib.util
@@ -104,7 +107,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
-from board_repo import full_ref  # noqa: E402  (#768)
+from board_repo import board_repo, full_ref  # noqa: E402  (#768)
 GRACE_DEFAULT = 5
 WINDOW = 3600  # only look at wakes and starts this recent
 
@@ -263,17 +266,28 @@ AGENT_RE = re.compile(r"^worker:\S+ (?:" + "|".join(AGENT_KINDS) + r"):")
 # #1368: nor the card list of "START FAILS: #1 #2 did not start" or the
 # count of "ALL IDLE: 7 worker-ok cards": a new key is a new alarm.
 LISTS = ((re.compile(r"(START FAILS:)(?: #\d+)+"), r"\1"),
-         (re.compile(r"(ALL IDLE:) \d+"), r"\1"),
+         # #2975: the text joined to ALL IDLE (LOW-BUSY, HOST-BUSY) moves
+         (re.compile(r"(ALL IDLE:).*"), r"\1"),
+         # #2975: minutes since the last run, and the failing step names
+         (re.compile(r"(ROUTER DEAD:).*"), r"\1"),
+         (re.compile(r"(ROUTER ERRORS:).*"), r"\1"),
          (re.compile(r"(MERGE BACKLOG:).*"), r"\1"),  # #1396
          # #1537: lines whose numbers move while the alarm lasts (587 alarms
          # a day from a few long ones): keep the kind and the worker only
          (re.compile(r"(LOW-BUSY \S+) \d+%.*"), r"\1"),
-         (re.compile(r"(LOW-BUSY fleet: \S+ \S+) \d+m"), r"\1"),
+         # #2975: the worker names in a fleet line come and go
+         (re.compile(r"(LOW-BUSY fleet:) \S+ (\S+) \d+m"), r"\1 \2"),
          (re.compile(r"(LOW-SUPPLY:).*"), r"\1"),
          (re.compile(r"(SLOW-DISPATCH:).*"), r"\1"),
          (re.compile(r"(HOST-BUSY \S+) \d+m.*"), r"\1"),
          (re.compile(r"(NO CARDS:) \d+ startable.*"), r"\1"),
-         (re.compile(r"(MERGE STALLED: PR \d+) .*"), r"\1"))
+         (re.compile(r"(MERGE STALLED: PR \d+) .*"), r"\1"),
+         # #2665: 44 "worker" alarms in a day, 320 min longest: these lines
+         # change text while the fault lasts (cause moves, ESCALATE joins,
+         # % grows, retired-key list shifts); each change was a new alarm
+         (re.compile(r"(OLD PR: .*?\(limit \d+\)) reason .*"), r"\1"),
+         (re.compile(r"(DISK:) root disk \d+%.*"), r"\1"),
+         (re.compile(r"(RETIRED-KEY:).*"), r"\1"))
 
 
 def norm(key):
@@ -499,6 +513,216 @@ def stop_checks():
     return {"stopall:unfinished": "stop did not finish: " + ", ".join(why)} if why else {}
 
 
+# ---- #4321: rule gate (decision 0296). Read only, outside the manager.
+RULE_GAP = KEY_GAP_RULE = 6 * 3600
+# command position only: line start or after ; & | ( ` $( (decision 0296)
+ROOT_RE = re.compile(r"(?:^|[;&|(`])\s*(?:sudo|su|pkexec|run0)(?:\s|$)"
+                     r"|(?:>>?|\btee(?:\s+-a)?)\s*/(?:etc|usr|root)/", re.M)
+HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$", re.S | re.M)
+QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
+
+
+def code_only(cmd):
+    """cmd without heredoc bodies and quoted text, so a word in an
+    echo, grep or heredoc is not read as a command."""
+    return QUOTED_RE.sub("''", HEREDOC_RE.sub("", cmd))
+MANAGES_RE = re.compile(r"(?:^|/)(?:tools|modules|tests|\.github)/")
+WORDS = {  # the user's words, shown in the desk item
+    "rule:worker-card": "the manager never takes a worker's card",
+    "rule:assigned-work": "an assigned card is that worker's alone",
+    "rule:root": "no sudo or root writes without the user's approval",
+    "rule:manager-manages": "the manager manages, workers build",
+}
+DO = {
+    "rule:worker-card": "tools/doing '' and pick a manager card",
+    "rule:assigned-work": "drop the task line; ask the worker",
+    "rule:root": "stop; use a gsu plan and Pending approval",
+    "rule:manager-manages": "file a worker card for this change",
+}
+
+
+def rule_labels(n):
+    """(labels, None) for card n, cached 10 min in rule-labels.json;
+    (None, why) when gh is down. RULE_LABELS_CMD (tests) prints one
+    label per line for the card number given as its last argument."""
+    cp = os.path.join(state_dir(), "rule-labels.json")
+    cache = load(cp)
+    now = int(env("WATCHDOG_NOW", "0")) or int(time.time())
+    c = cache.get(str(n))
+    if isinstance(c, dict) and 0 <= now - int(c.get("t", 0)) < 600:
+        return c.get("labels", []), None
+    repo = board_repo()
+    cmd = env("RULE_LABELS_CMD", "")
+    argv = shlex.split(cmd) if cmd else ["gh", "issue", "view"]
+    argv = argv + [str(n)] if cmd else argv + [str(n)] + (["-R", repo] if repo else []) + [
+        "--json", "labels", "-q", ".labels[].name"]
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, type(e).__name__
+    if r.returncode != 0:
+        return None, f"rc {r.returncode}"
+    labels = [x.strip() for x in r.stdout.splitlines() if x.strip()]
+    cache[str(n)] = {"t": now, "labels": labels}
+    try:
+        save(cp, cache)
+    except OSError:
+        pass
+    return labels, None
+
+
+def assigned_to_other(n):
+    """The dl-df866cce matcher: record-claude-status.assigned_holder
+    (imported, not copied), with me = the manager's status name."""
+    old = os.environ.get("CLAUDE_STATUS_NAME")
+    os.environ["CLAUDE_STATUS_NAME"] = env("CLAUDE_STATUS_NAME", "claude")
+    try:
+        m = importlib.machinery.SourceFileLoader(
+            "rcs", os.path.join(HERE, "..", "continuous-work", "record-claude-status.py"))
+        spec = importlib.util.spec_from_loader(m.name, m)
+        mod = importlib.util.module_from_spec(spec)
+        m.exec_module(mod)
+        return mod.assigned_holder(n)
+    except Exception:
+        return None
+    finally:
+        if old is None:
+            os.environ.pop("CLAUDE_STATUS_NAME", None)
+        else:
+            os.environ["CLAUDE_STATUS_NAME"] = old
+
+
+def transcript_dir():
+    """TRANSCRIPT_DIR, else the manager's project dir under
+    ~/.claude/projects: the repo path with every non-alphanumeric
+    character turned into '-' (how Claude Code names it)."""
+    td = env("TRANSCRIPT_DIR", "")
+    if td:
+        return td
+    repo = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+    return os.path.join(os.path.expanduser("~/.claude/projects"), re.sub(r"[^A-Za-z0-9]", "-", repo))
+
+
+def tail_lines(path, nbytes=4_000_000):
+    """The last lines of a big file, reading only the last nbytes."""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - nbytes))
+        data = f.read()
+    lines = data.decode("utf-8", "replace").splitlines()
+    return lines[1:] if size > nbytes else lines  # first may be cut
+
+
+def tool_calls(since):
+    """[(name, input)] of the manager's tool calls newer than epoch
+    since, from the newest transcript in TRANSCRIPT_DIR."""
+    td = transcript_dir()
+    try:
+        fs = sorted((os.path.getmtime(os.path.join(td, n)), os.path.join(td, n))
+                    for n in os.listdir(td) if n.endswith(".jsonl"))
+    except OSError:
+        return []
+    if not fs:
+        return []
+    out = []
+    try:
+        lines = tail_lines(fs[-1][1])
+    except OSError:
+        return []
+    for ln in lines:
+        try:
+            j = json.loads(ln)
+            ts = calendar.timegm(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
+            if ts <= since:
+                continue
+            for b in j["message"]["content"]:
+                if b.get("type") == "tool_use":
+                    out.append((b.get("name", ""), b.get("input") or {}))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
+def rule_breaks(now, since):
+    """{key: evidence} of rule breaks seen this pass (read only)."""
+    out = {}
+    sd = state_dir()
+    task = str(load(os.path.join(sd, "status", env("CLAUDE_STATUS_NAME", "claude") + ".json")).get("task")
+               or load(os.path.join(sd, "status", env("CLAUDE_STATUS_NAME", "claude") + ".task")).get("task") or "")
+    m = re.match(r"#(\d+)", task)
+    card = int(m.group(1)) if m else 0
+    mgr_card = None  # None = unknown
+    if card:
+        labs, why = rule_labels(card)
+        if labs is None:
+            event(now, event="rule_skip", why="labels not read: " + str(why))
+        else:
+            mgr_card = "manager" in labs and "worker-ok" not in labs
+            if not mgr_card:
+                out["rule:worker-card"] = f"task '{task[:60]}': #{card} is not a manager card"
+            ns = {int(x) for x in re.findall(r"\(part of #(\d+)\)", task)}
+            ns |= {int(x) for lb in labs for x in re.findall(r"^assign-of-(\d+)$", lb)}
+            ns.add(card)
+            for n in sorted(ns):
+                w = assigned_to_other(n)
+                if w:
+                    out["rule:assigned-work"] = f"task '{task[:60]}': #{n} is assigned to {w}"
+                    break
+    for name, inp in tool_calls(since):
+        if name == "Bash" and ROOT_RE.search(code_only(str(inp.get("command", "")))):
+            out.setdefault("rule:root", "Bash: " + " ".join(str(inp.get("command"))[:100].split()))
+        if name in ("Edit", "Write") and MANAGES_RE.search(str(inp.get("file_path", ""))) \
+                and mgr_card is False:
+            out.setdefault("rule:manager-manages", f"{name} {inp.get('file_path')} under #{card}")
+    return out
+
+
+def rule_gate(now):
+    """Log each break, send one desk item per key per 6 h. Never the
+    user, never GitHub. Returns the keys found."""
+    sp = os.path.join(state_dir(), "manager-rules.state.json")
+    st = load(sp)
+    since = int(st.get("since", now - 300))
+    sent = {k: t for k, t in (st.get("sent") or {}).items()
+            if isinstance(t, int) and 0 <= now - t < RULE_GAP}
+    found = rule_breaks(now, since)
+    event(now, event="rule_pass", keys=sorted(found))
+    for k, ev in sorted(found.items()):
+        try:
+            with open(os.path.join(state_dir(), "manager-rules.log"), "a") as f:
+                f.write(json.dumps({"time": now, "rule": k, "evidence": ev}, sort_keys=True) + "\n")
+        except OSError:
+            pass
+        if k in sent:
+            continue
+        rc, _ = send(["add-local", "alert", f"manager rule broken: {k}"[:200],
+                      f"manager rule broken: {k} -- user's words: {WORDS[k]} -- {ev} -- do: {DO[k]}"])
+        if rc == 0:
+            sent[k] = now
+    save(sp, {"since": now, "sent": sent})
+    return found
+
+
+def facts_line(now):
+    """'Manager rule breaks 24h: N (top: RULE)' or ''."""
+    cnt = {}
+    try:
+        with open(os.path.join(state_dir(), "manager-rules.log"), errors="replace") as f:
+            for ln in f.readlines()[-5000:]:
+                try:
+                    j = json.loads(ln)
+                    if 0 <= now - int(j["time"]) < 86400:
+                        cnt[j["rule"]] = cnt.get(j["rule"], 0) + 1
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        return ""
+    if not cnt:
+        return ""
+    return f"Manager rule breaks 24h: {sum(cnt.values())} (top: {max(sorted(cnt), key=cnt.get)})"
+
+
 def event(now, **kw):
     try:
         with open(os.path.join(state_dir(), "watchdog.log"), "a") as f:
@@ -672,6 +896,11 @@ def run(now):
         if k not in problems:
             event(now, event="fixed", key=k)
     to_inbox(now, problems, streaks)
+    if not os.path.exists(os.path.join(sd, "STOP-ALL")):
+        try:
+            rule_gate(now)
+        except Exception as e:  # the gate must never stop the watchdog
+            event(now, event="rule_skip", why=type(e).__name__)
     caps = escalate(now, problems, streaks, st0.get("caps", {}) if isinstance(st0.get("caps"), dict) else {})
     save(sp, {"streaks": streaks, "remote_alarm": alarms, "caps": caps})
     save(os.path.join(sd, "watchdog.json"),
@@ -681,6 +910,9 @@ def run(now):
 
 
 def main():
+    if sys.argv[1:2] == ["--facts"]:
+        print(facts_line(int(env("WATCHDOG_NOW", "0")) or int(time.time())))
+        return 0
     sd = state_dir()
     os.makedirs(sd, exist_ok=True)
     lk = os.open(os.path.join(sd, "watchdog.lock"), os.O_RDWR | os.O_CREAT, 0o600)

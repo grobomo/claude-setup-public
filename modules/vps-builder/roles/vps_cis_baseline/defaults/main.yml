@@ -4,3 +4,7 @@ vps_cis_profile: xccdf_org.ssgproject.content_profile_cis_server_l1
 # Data stream: auto-detected from /etc/os-release ID + major version.
 vps_cis_ds: "/usr/share/xml/scap/ssg/content/ssg-{{ ansible_distribution | lower }}{{ ansible_distribution_major_version }}-ds.xml"
 vps_cis_rules_file: group-a-rules.txt
+# oscap binary (#4365): a dry run on a host without it prints "would scan"; a test points it at a stub.
+vps_cis_oscap: /usr/bin/oscap
+# Where the remediation output goes (a test points it at a temp dir).
+vps_cis_log_dir: /var/log
