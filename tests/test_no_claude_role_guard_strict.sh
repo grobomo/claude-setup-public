@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # The "Claude todo" allowance in test_no_claude_role_in_ui.sh holds for
 # the <title> only, not for prompts, buttons or messages (#4594).
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
