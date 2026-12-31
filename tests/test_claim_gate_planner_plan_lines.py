@@ -65,5 +65,27 @@ ok("The bug is fixed." in seen, "result word in Approach: still checked")
 probs, seen = run(DRAFT.format(EXTRA=""), "secretary say")
 ok("Approach:" in seen, "non-planner poster unchanged")
 
+# #4435: a numbered Evidence list (shape of refused planner draft 3,
+# card #4435) keeps its entries; a trigger word is in the Problem line.
+LISTED = """[L4 planner] Plan:
+
+1. dl-516bf184: Claim gate cuts plan lines above Evidence only
+Problem: the planner tick failed because each entry was cut.
+Found: tools/claim_gate.py:1 says: "x" (evidence 1)
+Approach: cut plan lines only above the header
+
+Evidence:
+1. tools/claim_gate.py:1
+2. tests/test_claim_gate_planner_plan_lines.py:1
+"""
+probs, seen = run(LISTED, PLANNER)
+ok(not any("is empty" in p for p in probs),
+   "numbered Evidence list not empty: %r" % probs)
+ok(probs == [], "numbered Evidence draft allowed: %r" % probs)
+for e in ("1. tools/claim_gate.py:1",
+          "2. tests/test_claim_gate_planner_plan_lines.py:1"):
+    ok(e in seen, "hook sees entry %r" % e)
+ok("1. dl-516bf184" not in seen, "title above header still cut")
+
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)
