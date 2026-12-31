@@ -1627,6 +1627,10 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS assign_steps(id INTEGER PRIMARY KEY AUTOINCREMENT,"
               " card INTEGER, worker TEXT, started INTEGER, pid INTEGER, st INTEGER,"
               " state TEXT, ended INTEGER DEFAULT 0)")
+    # #4637: peer-verify runs (a p0-standby worker verifies a Verify card)
+    c.execute("CREATE TABLE IF NOT EXISTS peer_verifies(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+              " worker TEXT, started INTEGER, pid INTEGER, st INTEGER,"
+              " state TEXT, ended INTEGER DEFAULT 0)")
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
         c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
     if "cap_head" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
@@ -3659,7 +3663,9 @@ class Router:
                     or w in self.deferred or w in self.p0_rebase
                     or self.c.execute("SELECT 1 FROM splits WHERE worker=? AND state='running'"
                                       " UNION SELECT 1 FROM assign_steps WHERE worker=?"
-                                      " AND state='running'", (w, w)).fetchone()
+                                      " AND state='running'"
+                                      " UNION SELECT 1 FROM peer_verifies WHERE worker=?"
+                                      " AND state='running'", (w, w, w)).fetchone()
                     or stopped_hard(w) or worker_stopped(w) or login_missing(w)
                     or not self.room(w) or self.limits(w, now)):
                 continue
@@ -4502,6 +4508,65 @@ class Router:
                 self.c.execute("UPDATE assign_steps SET state='stopped', ended=? WHERE id=?",
                                (int(time.time()), id_))
         return ok
+
+    def peer_verify_check(self, now):
+        """#4637: a peer-verify run that ended: row 'done', so the worker can
+        start the next one after PEER_VERIFY_GAP_MIN. Local workers only."""
+        for id_, worker, pid, st in self.c.execute(
+                "SELECT id, worker, pid, st FROM peer_verifies WHERE state='running'").fetchall():
+            if pid and alive(pid, st):
+                print(f"peer-verify {worker}: running (pid {pid})")
+                continue
+            print(f"peer-verify {worker}: ended")
+            if not self.dry:
+                self.c.execute("UPDATE peer_verifies SET state='done', ended=? WHERE id=?",
+                               (now, id_))
+
+    def peer_verify(self, w, now):
+        """#4637 (dl-43e022b1, part of #1728): w sits in p0-standby with no P0
+        card to start. If the P0 Verify backlog is not empty
+        (pick-peer-verify --count), start one run, route-start --peer-verify:
+        it verifies a Verify card w did not build. One per worker at a time,
+        PEER_VERIFY_GAP_MIN (10) min apart. ROUTE_PEER_VERIFY=off: never.
+        Local workers only. True if it started."""
+        if env("ROUTE_PEER_VERIFY", "on") == "off" or self.where(w):
+            return False
+        if self.c.execute("SELECT 1 FROM peer_verifies WHERE worker=? AND state='running'",
+                          (w,)).fetchone():
+            return True
+        last = self.c.execute("SELECT ended FROM peer_verifies WHERE worker=? ORDER BY id DESC"
+                              " LIMIT 1", (w,)).fetchone()
+        gap = int(env("PEER_VERIFY_GAP_MIN", "10")) * 60
+        if last and now - (last[0] or 0) < gap:
+            return False
+        if worker_stopped(w) or os.path.exists(stop_file()):
+            return False
+        try:
+            out = run(env("ROUTE_PEER_VERIFY_CMD", os.path.join(HERE, "pick-peer-verify")), "--count")
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            return False
+        m = re.search(r"VERIFY-BACKLOG (\d+)", out or "")
+        if not m or int(m.group(1)) < 1:
+            return False
+        print(f"peer-verify {w}: p0-standby, Verify backlog {m.group(1)} -> peer-verify run")
+        if self.dry:
+            return False
+        why = start_hold(now, self.dry)
+        if why:
+            print(f"peer-verify {w}: not started: {why}")
+            return False
+        cur = self.c.execute("INSERT INTO peer_verifies(worker, started, pid, st, state)"
+                             " VALUES(?,?,0,0,'running')", (w, now))
+        try:
+            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
+                                   w, "--peer-verify").split()[-2:])
+            self.c.execute("UPDATE peer_verifies SET pid=?, st=? WHERE id=?", (pid, st, cur.lastrowid))
+            return True
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            print(f"peer-verify {w}: start failed: {e}")
+            self.c.execute("UPDATE peer_verifies SET state='failed', ended=? WHERE id=?",
+                           (now, cur.lastrowid))
+            return False
 
     def assign_step_check(self, now):
         """#3580: an assign-step run that ended: 'done' (a PR of the worker for
@@ -6171,6 +6236,8 @@ class Router:
             "SELECT worker FROM splits WHERE state='running'")}
         busy |= {w for (w,) in self.c.execute(  # #3580: so does an assign-step run
             "SELECT worker FROM assign_steps WHERE state='running'")}
+        busy |= {w for (w,) in self.c.execute(  # #4637: and a peer-verify run
+            "SELECT worker FROM peer_verifies WHERE state='running'")}
         cap = int(env("ROUTE_MAX_OPEN_PRS", "0") or 0)  # #1174: 0 = no cap
         by = {x["number"]: x for x in cards}
         waiting = {}
@@ -6283,6 +6350,10 @@ class Router:
                         v["state"] = "busy"
                         v["why"] = f"standby-fix #{c_}"
                         continue
+                if p0 and not self.has_running(w) and self.peer_verify(w, now):  # #4637
+                    v["state"] = "busy"
+                    v["why"] = "peer-verify (P0 Verify backlog)"
+                    continue
                 if p0 and not self.has_running(w):  # #1542: orphan PR send-back
                     oc = self.orphan_sendback(w, now, cards)
                     if oc:
@@ -6599,6 +6670,7 @@ def main(a):
             cards = reload_cards(cards, r.filed)
         step("label_orphans", r.label_orphans, cards)  # #3727
         step("assign_step_check", r.assign_step_check, int(time.time()))  # #3580
+        step("peer_verify_check", r.peer_verify_check, int(time.time()))  # #4637
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row
         step("exam_alert", exam_fail_card, w, dry)
