@@ -256,6 +256,29 @@ def bad_lesson_titles(diff):
     return bad
 
 
+def bare_lessons(diff):
+    """#2113: new wiki/lessons/*.md files with no non-empty line after
+    the title and the Topics line (the README asks for a story)."""
+    bare, cur, body = [], None, False
+    for ln in diff.splitlines() + ["diff "]:
+        if ln.startswith("diff "):
+            if cur and not body:
+                bare.append(cur)
+            cur, body, new = None, False, False
+        elif ln.startswith("--- "):
+            new = ln.startswith("--- /dev/null")
+        elif ln.startswith("+++ "):
+            p = ln[6:] if ln.startswith("+++ b/") else ""
+            if new and p.startswith("wiki/lessons/") and p.endswith(".md") \
+                    and p != "wiki/lessons/README.md":
+                cur = p
+        elif cur and ln.startswith("+"):
+            t = ln[1:].strip()
+            if t and not t.startswith("# Lesson:") and not t.startswith("Topics:"):
+                body = True
+    return bare
+
+
 DRY_ADD = re.compile(r"(?mi)^\+.*(\bDRY_RUN\b|--dry-run|dry[ -]run (mode|by default))")
 LIST_ITEM = re.compile(r"\s*([-*+]|\d+[.)])\s")
 
@@ -382,6 +405,7 @@ def grade(diff, body, files, show=None, title=None):
             wide.append(f"{cur}: {len(text)} cols")
     sp, cp = stat_problem(body, files), count_problem(diff, body)
     titles = bad_lesson_titles(diff)
+    bare = bare_lessons(diff)
     # tests row (#3231, decision 0069): a diff whose changed files all
     # end in .md passes as "docs only"; any other diff needs a path
     # with "test" in it.
@@ -397,9 +421,10 @@ def grade(diff, body, files, show=None, title=None):
         ("width", not wide, f"{len(wide)} code line(s) over 38: " + "; ".join(wide[:3])),
         ("lesson", (any(f == "wiki/lessons.md" or f.startswith("wiki/decisions/")
              or (f.startswith("wiki/lessons/") and f.endswith(".md") and f != "wiki/lessons/README.md")
-             for f in files) or bool(LESSON_WAIVER.search(body))) and not titles,
+             for f in files) or bool(LESSON_WAIVER.search(body))) and not titles and not bare,
          ("fix the first line of a new lesson to '# Lesson: the point (#CARD)': " + "; ".join(titles[:3])
-          if titles else "no lesson or decision record (or a 'Lesson: none because ...' line)")),
+          if titles else "add the story and a Check: line after the Topics line: " + "; ".join(bare[:3])
+          if bare else "no lesson or decision record (or a 'Lesson: none because ...' line)")),
         ("source", bool(re.search(r"https?://|\bman \w|command output", body + diff, re.I))
          or bool(BARE_CARD_REF.search(body + diff))
          or bool(SOURCE_WAIVER.search(body)),
