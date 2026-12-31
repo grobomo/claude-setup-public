@@ -285,6 +285,10 @@ def report(comments, days, now=None):
                         "typed-nobtn", "reaction", "open")}
     hours, typed = [], []
     tests = tests_ans = 0
+    # #2399: who asks and where, and how old the open ones are, so
+    # a flood from one sender is told apart from a slow user.
+    senders, issues = {}, {}
+    age = {"<4h": 0, "4-24h": 0, ">24h": 0}
     for url, cs in by.items():
         num = url.rsplit("/", 1)[-1]
         for i, c in enumerate(cs):
@@ -304,9 +308,16 @@ def report(comments, days, now=None):
                 up = (c.get("reactions") or {}).get("+1", 0)
                 tests_ans += bool(ans or up)
                 continue
+            tag = TAG.match(c.get("body") or "").group(0)
+            senders[tag] = senders.get(tag, 0) + 1
+            issues[num] = issues.get(num, 0) + 1
             if not ans:
                 up = (c.get("reactions") or {}).get("+1", 0)
                 n["reaction" if up else "open"] += 1
+                if not up:
+                    h = (now - when(c["created_at"])).total_seconds() / 3600
+                    age["<4h" if h < 4 else
+                        "4-24h" if h < 24 else ">24h"] += 1
                 continue
             kind, _ = classify(opts, ans.get("body") or "")
             if kind == "typed":
@@ -334,11 +345,20 @@ def report(comments, days, now=None):
         row("typed, no buttons", "typed-nobtn")
         row("typed, had buttons", "typed-btn")
         row("no answer yet", "open")
+        if n["open"]:
+            lines.append("Open age: " + ", ".join(
+                f"{k} {v}" for k, v in age.items()))
+        top = sorted(senders.items(), key=lambda x: (-x[1], x[0]))[:3]
+        lines.append("Top senders:")
+        lines += [f"- {k} {v}"[:W] for k, v in top]
+        top = sorted(issues.items(), key=lambda x: (-x[1], x[0]))[:3]
+        lines.append("Top issues:")
+        lines += [f"- #{k} {v}"[:W] for k, v in top]
     if tests:
         lines.append(f"Test prompts: {tests}, answered {tests_ans}")
     if hours:
         med = statistics.median(hours)
-        lines.append(f"Median answer: {med:.1f} h")
+        lines.append(f"Median answer: {med:.1f} h (n={len(hours)})")
     if typed:
         lines += ["", "Typed answers:"] + [f"- {t}"[:W] for t in typed]
     return "\n".join(lines)
