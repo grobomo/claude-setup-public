@@ -23,6 +23,9 @@ import sys
 from importlib.machinery import SourceFileLoader
 m = SourceFileLoader("rs", sys.argv[1]).load_module()
 print(" ".join(m.p0_step_keys("claude2", m.p0_step_keys_max(sys.argv[2]))))
+import os
+for f in m.MAIN_LOGS:  # route-start unlinks these at exit; a caller of p0_step_keys must too
+    os.path.exists(f) and os.unlink(f)
 PY
 }
 # (a) k 8, 10 free keys: 8 claimed (was 3)
