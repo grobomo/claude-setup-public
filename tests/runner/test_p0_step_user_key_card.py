@@ -82,11 +82,13 @@ def run(d):
     os.unlink(claims + ".carded")
     if go():
         fails.append("FAIL filed with unreadable titles")
-    # main(): pick files a card only when P0_STEP_BOARD is set (#4447)
+    # main(): file-cards files a card only when P0_STEP_BOARD is set; pick
+    # never files one (#4488)
     import subprocess
     script = os.path.join(HERE, "..", "..", "modules", "runner", "p0_step.py")
-    for want, setb in ((1, True), (0, False)):
-        sd = os.path.join(d, "sub%d" % want)
+    for want, setb, cmd in ((1, True, "file-cards"), (0, False, "file-cards"),
+                            (0, True, "pick")):
+        sd = os.path.join(d, "sub%d%s" % (want, cmd))
         os.mkdir(sd)
         sf, sc = os.path.join(sd, "feed.jsonl"), os.path.join(sd, "claims")
         slog = os.path.join(sd, "board.log")
@@ -102,18 +104,72 @@ def run(d):
         env.pop("P0_STEP_BOARD", None)
         if setb:
             env["P0_STEP_BOARD"] = sb
-        r = subprocess.run([sys.executable, script, "pick", "--workers", "w1",
+        r = subprocess.run([sys.executable, script, cmd, "--workers", "w1",
                         "--feed", sf, "--claims", sc], env=env,
                        capture_output=True, check=False, timeout=60)
         if r.returncode != 0:
-            fails.append("FAIL main pick exit %d" % r.returncode)
+            fails.append("FAIL main %s exit %d" % (cmd, r.returncode))
         try:
             n = len(open(slog).read().splitlines())
         except OSError:
             n = 0
         if n != want:
-            fails.append("FAIL main pick with board=%s filed %d, want %d"
-                         % (setb, n, want))
+            fails.append("FAIL main %s with board=%s filed %d, want %d"
+                         % (cmd, setb, n, want))
+    # default titles command names the board repo with -R (#4488); the
+    # manager repo too when it differs; no repo: unreadable
+    os.environ.pop("P0_STEP_TITLES_CMD", None)
+    os.environ.pop("GH", None)
+    cfg = os.path.join(d, "board.env")
+    os.environ["BOARD_CONFIG"] = cfg
+    for k in ("REPO", "MANAGER_REPO"):
+        os.environ.pop(k, None)
+    open(cfg, "w").write("REPO=o/work\n")
+    c = p0_step.titles_cmds()
+    if len(c) != 1 or " -R o/work " not in c[0]:
+        fails.append("FAIL default titles cmd %r" % c)
+    open(cfg, "w").write("REPO=o/work\nMANAGER_REPO=o/mgr\n")
+    c = p0_step.titles_cmds()
+    if len(c) != 2 or " -R o/mgr " not in c[1]:
+        fails.append("FAIL manager repo titles cmd %r" % c)
+    open(cfg, "w").write("")
+    if p0_step.titles_cmds() or p0_step.titles_text() is not None:
+        fails.append("FAIL no repo must mean unreadable titles")
+    # a slow board: pick prints its keys at once; file-cards is
+    # non-blocking against a second run (#4488)
+    sd = os.path.join(d, "slow")
+    os.mkdir(sd)
+    sf, sc = os.path.join(sd, "feed.jsonl"), os.path.join(sd, "claims")
+    sb = os.path.join(sd, "board")
+    with open(sb, "w") as f:
+        f.write("#!/bin/sh\nsleep 30\n")
+    os.chmod(sb, os.stat(sb).st_mode | stat.S_IEXEC)
+    with open(sf, "w") as f:
+        f.write(json.dumps({"kind": "delegate", "key": "dl-slow",
+                            "priority": "user", "title": "t",
+                            "t": time.time() - 13 * 3600}) + "\n")
+    env = dict(os.environ, P0_STEP_TITLES_CMD="true", P0_STEP_BOARD=sb)
+    t0 = time.time()
+    r = subprocess.run([sys.executable, script, "pick", "--workers", "w1",
+                        "--feed", sf, "--claims", sc], env=env,
+                       capture_output=True, text=True, timeout=60)
+    if time.time() - t0 > 5 or "w1 dl-slow" not in r.stdout:
+        fails.append("FAIL slow-board pick took %.1fs, out %r"
+                     % (time.time() - t0, r.stdout))
+    fc = subprocess.Popen([sys.executable, script, "file-cards", "--feed",
+                           sf, "--claims", sc], env=env,
+                          stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.5)
+        t0 = time.time()
+        r2 = subprocess.run([sys.executable, script, "file-cards", "--feed",
+                             sf, "--claims", sc], env=env, timeout=10,
+                            capture_output=True, text=True)
+        if time.time() - t0 > 5 or "already running" not in r2.stderr:
+            fails.append("FAIL second file-cards blocked: %r" % r2.stderr)
+    finally:
+        fc.kill()
+        fc.wait()
     for x in fails:
         print(x)
     if not fails:

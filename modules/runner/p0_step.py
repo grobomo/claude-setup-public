@@ -69,7 +69,9 @@ or main commit names it, and prints those keys.
 #4447 (part of #1728): prints how many user keys are older than
 P0_STEP_USER_AGE_H (12) h, or at the claim limit, with no card (the
 scorecard line). With env P0_STEP_BOARD set (route-start sets it to
-tools/board), `pick` also files one Queued card per such key through
+tools/board), `file-cards` (#4488: not `pick`; route-start runs it as a
+detached child after pick returned, so a slow board never delays the
+keys) files one Queued card per such key through
 `board add` (after the claims lock is released), titled "KEY: request",
 so the router hands it to a worker and the manager is not the path.
 Never two cards for a key: a card whose title names the key (open or
@@ -330,18 +332,50 @@ def user_age_s():
         return 12 * 3600.0
 
 
+def title_repos():
+    """#4488: the repos whose card titles count: board repo, plus the
+    manager repo when it differs. [] when no repo is known."""
+    sys.path.insert(0, os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "..", "..", "tools"))
+    import board_repo
+    out = []
+    for r in (board_repo.board_repo(), board_repo.manager_repo()):
+        if r and r not in out:
+            out.append(r)
+    return out
+
+
+def titles_cmds():
+    """#4488: the gh commands that list titles, one per repo (#4447 ran
+    gh with no -R, so it read whatever repo the cwd named). With env
+    P0_STEP_TITLES_CMD: just that. No known repo: [] (unreadable)."""
+    cmd = os.environ.get("P0_STEP_TITLES_CMD")
+    if cmd:
+        return [cmd]
+    gh = os.environ.get("GH") or "gh"
+    return [shlex.quote(gh) + " issue list -R " + r + " --state all "
+            "--limit 1000 --json title --jq .[].title"
+            for r in title_repos()]
+
+
 def titles_text():
-    """#4447: all card titles (open and closed); None when unreadable."""
-    cmd = os.environ.get("P0_STEP_TITLES_CMD") or (
-        "gh issue list --state all --limit 1000 --json title "
-        "--jq .[].title")
-    try:
-        r = subprocess.run(shlex.split(cmd), capture_output=True,
-                           text=True, timeout=60,
-                           stdin=subprocess.DEVNULL)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    """#4447: all card titles (open and closed) of every repo; None when
+    any is unreadable or no repo is known."""
+    cmds = titles_cmds()
+    if not cmds:
         return None
-    return r.stdout if r.returncode == 0 else None
+    text = ""
+    for cmd in cmds:
+        try:
+            r = subprocess.run(shlex.split(cmd), capture_output=True,
+                               text=True, timeout=60,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        text += r.stdout
+    return text
 
 
 def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
@@ -424,7 +458,8 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="p0_step.py")
-    ap.add_argument("cmd", choices=["pick", "free", "hold", "reset", "uncarded"])
+    ap.add_argument("cmd", choices=["pick", "free", "hold", "reset", "uncarded",
+                                     "file-cards"])
     ap.add_argument("--open", default="")
     ap.add_argument("--hold", action="append", default=[])
     ap.add_argument("--titles", default="")
@@ -471,6 +506,21 @@ def main(argv):
         print(len(cardless_user_keys(a.feed, a.claims, a.main_log,
                                      time.time(), t, mx)))
         return 0
+    if a.cmd == "file-cards":
+        board = os.environ.get("P0_STEP_BOARD")
+        if not board:
+            return 0
+        # #4488: own non-blocking lock: a second run exits at once
+        with open(a.claims + ".filecards.lock", "a") as lk:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                print("p0_step: file-cards already running",
+                      file=sys.stderr)
+                return 0
+            file_user_cards(a.feed, a.claims, a.main_log, time.time(), mx,
+                            board)
+        return 0
     if a.cmd == "free":
         for k in pick([], a.feed, a.claims, a.ticks, lease, time.time(),
                       a.main_log, mx, write=False):
@@ -483,9 +533,6 @@ def main(argv):
     for w, k in pick(workers, a.feed, a.claims, a.ticks, lease, time.time(),
                        a.main_log, mx):
         print(w, k)
-    if os.environ.get("P0_STEP_BOARD"):
-        file_user_cards(a.feed, a.claims, a.main_log, time.time(), mx,
-                        os.environ["P0_STEP_BOARD"])
     return 0
 
 
