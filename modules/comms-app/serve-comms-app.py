@@ -265,14 +265,14 @@ RECEPTION_PROMPT = (
     "Before you quote a decision (wiki/decisions), read wiki/decisions/superseded-by.md: if the record is listed, follow the chain and quote the newest one (#2091). "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
-    "chats with the user, what each Claude is doing now, and the latest "
+    "chats with the user, what each worker is doing now, and the latest "
     "comments on active cards; for how is X going, read it; its section Latest digest holds the newest "
     "digest posts: use it to summarize the digest). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, open your reply with a short "
     "acknowledgment in your own words (never in the middle or at the end), "
     "saying you are passing it on: say I sent it, never I filed (a card "
-    "number exists only once Claude files one, #3880). Then write the request yourself from the chat, do not ask the "
+    "number exists only once the manager files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
     "request makes no sense without it. Say I cannot only when the request "
@@ -296,13 +296,14 @@ RECEPTION_PROMPT = (
     "say you cannot edit or cancel (#4248). "
     "Send every request in this reply: never promise to send one in a later "
     "reply (#4240). "
-    "The ROUTE line is how you reach the secretary: the server queues the "
-    "chat for Claude, who reads it and answers on GitHub. Use it for questions "
+    "The ROUTE line is how you reach the manager: the server queues the "
+    "chat for the manager, who reads it and answers on GitHub. "
+    "Name who handles a request as the manager, never as the secretary or the model (#4520). Use it for questions "
     "the files cannot answer too. Never tell the user you cannot reach the "
-    "secretary or file things; if you said so earlier in this chat, that was "
+    "manager or file things; if you said so earlier in this chat, that was "
     "wrong, routing works now. If the user answers a question from an "
     "issue or reports a test result (even a short ok, cool, works), ROUTE "
-    "it to that issue with why = answer: (their answer), so Claude "
+    "it to that issue with why = answer: (their answer), so the manager "
     "records it there without being asked (#80). For your own limits and "
     "how your behavior gets changed, read wiki/howto/receptionist.md (#117). "
     "You cannot open web links yourself; when the user sends one, the app "
@@ -830,7 +831,7 @@ def refresh_reception(text="", sid=""):
     with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
-                + "\n\nWho is doing what now (each Claude's status line, #270):\n"
+                + "\n\nWho is doing what now (each worker's status line, #270):\n"
                 + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
                 + ("\n".join(recent_comments(lines)) or "(none)")
@@ -6529,7 +6530,7 @@ SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button id="undo">undo</button><button id="clear">clear</button>
 <button id="kpic" title="Draw on a picture (or paste one)">picture</button><input id="kpicf" type="file" accept="image/*" hidden></div>
 <canvas id="pad"></canvas><small>Two fingers: zoom and move.</small><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
-<button id="ksend">Send to Claude</button><p id="msg"></p>
+<button id="ksend">Send to the manager</button><p id="msg"></p>
 <script src="sketch.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 # Strokes are kept as data (page coordinates), so undo = redraw all but
@@ -6588,7 +6589,7 @@ $("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disab
  fetch("api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({png:png,note:$("note").value,token:T})}).then(function(r){
  return r.json().then(function(d){$("ksend").disabled=false;
- if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
+ if(r.ok){$("msg").textContent="sent; the manager will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
  else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("ksend").disabled=false;$("msg").textContent="failed: no connection"})};
 window.onresize=size;pick();size()})();"""
 
