@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Flag claude/agent processes that are not on the allow-list (#4413).
+
+Read-only. One sensor, local or remote: list_procs(host) runs
+`ps -eo user:32=,pid=,args=` here (host None) or through ssh. A process
+whose program is `claude` must run under an account on the list:
+worker accounts parsed from the org chart (wiki/howto/agent-org-chart.md),
+manager_accounts, or a recorded operator rule (user, host, reason, ref)
+in agent-process-rules.json. Else: one flag-only finding per process,
+logged to the guard's chained log. Exit 0 clean, 1 findings.
+
+  check-agent-processes [--hosts] [--ps-file FILE]
+Env: AGENT_RULES (rules file), AGENT_ORG_CHART, ROUTE_ROSTER (hosts:
+first column of each line), ROUTE_SSH (ssh prefix), GUARD_STATE.
+--hosts also asks every roster host. --ps-file reads ps output (tests).
+"""
+import importlib.machinery, importlib.util, json, os, re, shlex, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SSH = "ssh -o BatchMode=yes -o ConnectTimeout=10"
+PS = "ps -eo user:32=,pid=,args="
+
+
+def list_procs(host=None, ps_file=None):
+    """[(user, pid, args)] from this host or HOST (one code path)."""
+    if ps_file:
+        out = open(ps_file).read()
+    else:
+        cmd = PS.split() if not host else shlex.split(os.environ.get("ROUTE_SSH", SSH)) + [host, PS]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            raise RuntimeError("ps failed rc=%d" % r.returncode)
+        out = r.stdout
+    rows = []
+    for line in out.splitlines():
+        t = line.split(None, 2)
+        if len(t) == 3 and t[1].isdigit():
+            rows.append((t[0], int(t[1]), t[2]))
+    return rows
+
+
+def is_agent(args):
+    return os.path.basename(args.split()[0]) == "claude"
+
+
+def worker_accounts(chart):
+    txt = open(chart).read()
+    out = set()
+    for m in re.finditer(r"^### (\S+) \(part\)\n((?:- .*\n)+)", txt, re.M):
+        if "a worker account" in m.group(2):
+            out.add(m.group(1))
+    return out
+
+
+def find(procs, host, allowed, operators):
+    res = []
+    for user, pid, args in procs:
+        if not is_agent(args) or user in allowed:
+            continue
+        if any(o.get("user") == user and o.get("host", "local") == (host or "local")
+               and o.get("reason") and o.get("ref") for o in operators):
+            continue
+        res.append(("agent-process", "%s:%s" % (host or "local", user),
+                    "claude process pid %d not on the allow-list (account %s)" % (pid, user)))
+    return res
+
+
+def main(a):
+    rules = json.load(open(os.environ.get("AGENT_RULES", os.path.join(HERE, "agent-process-rules.json"))))
+    chart = os.environ.get("AGENT_ORG_CHART", os.path.join(HERE, "../../../wiki/howto/agent-org-chart.md"))
+    allowed = worker_accounts(chart) | set(rules.get("manager_accounts", []))
+    if not allowed:
+        print("agent-process: no accounts read from the org chart")
+        return 1
+    ps_file = a[a.index("--ps-file") + 1] if "--ps-file" in a else None
+    hosts = [None]
+    if "--hosts" in a:
+        try:
+            for l in open(os.environ.get("ROUTE_ROSTER", os.path.expanduser("~/.config/claude-setup/workers"))):
+                t = l.split("#")[0].split()
+                if t and t[0] not in hosts:
+                    hosts.append(t[0])
+        except OSError:
+            pass
+    spec = importlib.util.spec_from_loader("g", importlib.machinery.SourceFileLoader(
+        "g", os.path.join(HERE, "check-security-drift.py")))
+    g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+    found = []
+    for h in hosts:
+        try:
+            found += find(list_procs(h, ps_file), h, allowed, rules.get("operator", []))
+        except Exception as e:  # unreadable host is a finding, not a pass
+            found.append(("agent-process", "%s:unreadable" % (h or "local"), type(e).__name__))
+    for k, n, d in found:
+        g.log_append(k, n, d)
+        print("%s %s: %s" % (k, n, d))
+    if not found:
+        print("agent-process: clean (%d host%s)" % (len(hosts), "" if len(hosts) == 1 else "s"))
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

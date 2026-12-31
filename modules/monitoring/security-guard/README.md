@@ -13,6 +13,8 @@ Flags drift of security boundaries (receptionist tool limits, Claude settings an
 - `claude-guard.rules`: auditd rules that watch sudoers, `/usr/local/sbin` and sshd config for the root scan.
 - `install-root-scan.sh`: root installer (and `--undo`) for the root scan.
 - `claude-guard-approve-anchor.py`: root tool that records a TOTP-approved baseline anchor (phase 4).
+- `check-agent-processes`: read-only; lists `claude` processes on this host (and every roster host with `--hosts`) and logs one finding for each one whose account is not on the allow-list (#4413).
+- `agent-process-rules.json`: manager accounts and recorded operator rules (user, host, reason, ref) for that check; worker accounts come from the org chart.
 - `install-security-guard.sh`: user installer: env file, units and timer.
 - `tests/`: offline tests (see Tests below) and the helper `run-guard-with-anchor.py`.
 
