@@ -392,6 +392,11 @@ cg=$(timeout 8 python3 -I "$(dirname "$0")/user-corrections.py" --facts 2>/dev/n
 # fails. Env (tests): PLANNER_FACTS (empty = off).
 PF=${PLANNER_FACTS-$(dirname "$0")/planner-facts.py}
 [ -n "$PF" ] && timeout 5 python3 -I "$PF" "$ST" "$CC" 2>/dev/null
+# P0 support (#4497, decision 0318): a P0 signal over its threshold shows the
+# open delegate key that covers it, or "none" + a rule break. Local files.
+# Env (tests): P0_SUPPORT_CMD (empty = off).
+PS=${P0_SUPPORT_CMD-$(dirname "$0")/p0-support.py}
+[ -n "$PS" ] && STATE_DIR="$ST" timeout 5 python3 -I "$PS" --facts 2>/dev/null
 # Decisions backlog (#3401, part of #1728): records in wiki/decisions
 # whose Status line starts with "proposed" (also after a "Date: ..."
 # part, or in bold): count and lowest number.
