@@ -4554,11 +4554,16 @@ class Router:
             return False
         m = assigned_min(w, n, now)
         after = int(env("ASSIGN_STEP_AFTER_MIN", "10"))
-        if m < after:
-            print(f"assign-step #{n} {w}: assigned {m} min, assign-step after {after}")
-            return False
         last = self.c.execute("SELECT state, ended FROM assign_steps WHERE worker=? AND card=?"
                               " ORDER BY id DESC LIMIT 1", (w, n)).fetchone()
+        # #4526: a step that ended 'done' made progress: chain the next one
+        # on the next tick; the idle wait is for a fresh assignment (it
+        # gives the planner a turn, but the planner is slower than the wait).
+        chain = int(env("ASSIGN_STEP_CHAIN_MIN", "60")) * 60
+        chained = bool(last and last[0] == "done" and now - (last[1] or 0) < chain)
+        if m < after and not chained:
+            print(f"assign-step #{n} {w}: assigned {m} min, assign-step after {after}")
+            return False
         wait = int(env("ASSIGN_STEP_RETRY_MIN", "60")) * 60
         if last and last[0] in ("stuck", "waiting") and now - (last[1] or 0) < wait:
             print(f"assign-step #{n} {w}: last one ended {last[0]};"
@@ -4571,7 +4576,8 @@ class Router:
         if h and not self.room(w):
             print(f"assign-step #{n} {w}: {h} down or full; no assign-step")
             return False
-        print(f"assign-step #{n} {w}: assigned {m} min, no startable assign card -> assign-step run")
+        why_ = "chain after done" if chained and m < after else f"assigned {m} min"
+        print(f"assign-step #{n} {w}: {why_}, no startable assign card -> assign-step run")
         if self.dry:
             return False
         why = start_hold(now, self.dry)

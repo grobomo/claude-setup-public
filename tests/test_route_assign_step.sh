@@ -118,6 +118,28 @@ python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDA
 ticks 11; r
 chk "R6 after a stopped row: a new assign-step starts" '[ "$(grep -c -- "--assign-step" "$T/log")" = 1 ]'
 
+# #4526: after a step ended 'done' the next one starts on the next tick
+# (no idle ASSIGN_STEP_AFTER_MIN); after 'waiting' it holds; a fresh
+# assignment still waits.
+endstep() { # $1: done | waiting | stuck
+  reset; ticks 11; r; rm -rf "$T/proc"/*
+  case $1 in
+    done) printf '[{"number":9,"state":"OPEN","url":"u/pull/9","head":"h"}]' >"$T/prs/20"; echo new >"$T/view/9" ;;
+    waiting) echo "ASSIGN-STEP: all steps wait on the user or a review" >"$T/out/assign-step-20.out" ;;
+    stuck) echo "did nothing" >"$T/out/assign-step-20.out" ;;
+  esac
+  ROUTE_ASSIGN_STEP=off r; rm -f "$T/prs/20"; rm -rf "$T/proc"/*; : >"$T/log"; }
+endstep done; ticks 2; r
+chk "C1 after done, 2 min assigned: next step starts, reason logged" '[ "$(grep -c -- "--assign-step" "$T/log")" = 1 ] && [[ $OUT == *"chain after done"* ]]'
+endstep waiting; ticks 2; r
+chk "C2 after waiting: no step (holds)" '[[ $LOG != *"--assign-step"* ]]'
+endstep stuck; ticks 11; r
+chk "C3 after stuck, 11 min: still held 60 min" '[[ $LOG != *"--assign-step"* ]] && [[ $OUT == *"last one ended stuck"* ]]'
+reset; ticks 2; r
+chk "C4 fresh assignment, 2 min: waits" '[[ $LOG != *"--assign-step"* ]]'
+endstep done; ticks 2; ASSIGN_STEP_CHAIN_MIN=0 r
+chk "C5 done older than CHAIN_MIN: waits again" '[[ $LOG != *"--assign-step"* ]]'
+
 # #3639: the assigned worker on a remote host (roster). Fake ssh =
 # worker-ctl with its state in remote.json; rstart = route-start
 # (ROUTE_PROMPT_ONLY=1: a prompt, as the remote path asks).
