@@ -244,6 +244,8 @@ def root_findings(n, head, files):
         for ln in b[1].decode("utf-8", "replace").splitlines():
             m = GSU_LINE.match(ln)
             if not m:
+                if ln.lstrip().lstrip("$").lstrip().startswith("gsu-file"):
+                    out.append(f"{sp}: unparsed gsu-file line: {clean(ln.strip())[:80]}")  # #4620
                 continue
             src, want = m.group(1), m.group(3)
             s = blob_at(head, src)
@@ -291,6 +293,9 @@ def drop_ok(n, out_dir):
         os.remove(f)
 
 
+GUARDED_REFUSALS = (5, 8)  # approve-pr rc: rca and one more gate (#4620); rc 7 (head moved) is a push race, not a worker fault
+
+
 def approve(n, head, out_dir, guarded):
     """Approve verdict. A guarded PR goes through tools/approve-pr
     (it also posts the review a protected merge needs); the rest write
@@ -303,7 +308,12 @@ def approve(n, head, out_dir, guarded):
                         f"Auto reviewer: no blocking findings; kept CI result {os.path.basename(log)}"],
                        capture_output=True, text=True)
     if r.returncode:
-        die(f"approve-pr refused (rc {r.returncode}): {r.stderr.strip()[:200]}", 3)
+        text = (r.stdout.strip() + "\n" + r.stderr.strip()).strip()  # approve-pr print()s to stdout
+        why = f"approve-pr refused (rc {r.returncode}): {text[:200]}"
+        if r.returncode in GUARDED_REFUSALS:
+            return why  # #4620: a send-back, not exit 3
+        die(why, 3)
+    return None
 
 
 def write_ok(n, head, out_dir):
@@ -669,7 +679,16 @@ def main(a):
         drop_ok(n, out_dir)  # the router posts the send-back (3b-1)
     if (verdict == "no-blocking-findings" and pr.get("state") == "OPEN"
             and os.environ.get("AUTO_APPROVE", "1") != "0"):
-        approve(n, head, out_dir, auto_guard)
+        refusal = approve(n, head, out_dir, auto_guard)
+        if refusal:
+            # #4620: the OK tool refused: send the worker back with the
+            # refusal text as the fix, like any changes verdict.
+            verdict = "changes"
+            body = render(n, head, verdict, grade_lines, [clean(refusal)[:MAX_FIX]], 0, sent)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(body)
+            os.replace(path + ".tmp", path)
+            drop_ok(n, out_dir)
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")
     retry = os.path.join(out_dir, f"pr-{n}-{head[:12]}.retry")
