@@ -68,7 +68,7 @@ run() { podman exec -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$1"; 
 runp() { printf '\n' | podman exec -i -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$1" 2>&1; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$1" | grep -B3 -A8 -E "ERROR|fatal:" | head -40; exit 1; }
 recap() { printf '%s\n' "$1" | grep -A1 'PLAY RECAP' | tail -1; }
-b5o=$(run "$B5" 2>&1) || { echo "FAIL 5b box"; printf "%s\n" "$b5o" | tail -40; exit 1; }
+b5o=$(run "$B5" 2>&1) || { echo "FAIL 5b box"; printf "%s\n" "$b5o" | tail -40 | sed "s/^/out: /"; exit 1; }
 
 out=$(runp "$B5D"); rc=$?
 case $(recap "$out") in *"failed=0 "*) [ $rc = 0 ] || fail "5d real run rc=$rc" "$out";;
