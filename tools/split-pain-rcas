@@ -32,17 +32,17 @@ for n in nums:
            "signal": sigs.get(n, {}).get("signal", old.get("signal")),
            "expect": sigs.get(n, {}).get("expect", old.get("expect")),
            "owner": owners.get(n, old.get("owner"))}
-    with open(p, "w") as f:
+    with open(p, "w") as f:  # plain-write: one-shot migration
         json.dump(row, f, indent=1)
         f.write("\n")
 if cats:  # drop the map at text level so the other lines keep their format
     t = open(cat_p).read()
     t = re.sub(r',\n "rcas": \{.*?\n \}\n\}\n$', "\n}\n", t, flags=re.S)
     json.loads(t)
-    open(cat_p, "w").write(t)
+    open(cat_p, "w").write(t)  # plain-write: one-shot migration
 if m:
-    open(tc_p, "w").write(tc.replace(m.group(0), ""))
+    open(tc_p, "w").write(tc.replace(m.group(0), ""))  # plain-write: one-shot migration
 if sigs:
-    json.dump(sig, open(sig_p, "w"), indent=1)
-    open(sig_p, "a").write("\n")
+    json.dump(sig, open(sig_p, "w"), indent=1)  # plain-write: one-shot migration
+    open(sig_p, "a").write("\n")  # plain-write: one-shot migration
 print("split %d RCAs into %s" % (len(nums), out_d))
