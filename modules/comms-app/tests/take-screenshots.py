@@ -326,12 +326,10 @@ def shots(page, mode):
     # (5 s) draws it, nothing above the thread before.
     if page.query_selector("#mwork .cb"):
         fail("#4540 status block shown for a free card")
-    def iw(r):
-        d = r.fetch().json()
+    def iw(d):
         d["block"] = {"name": "claude2", "task": "#2 fixing",
                       "step": "Writing tests", "idle": "", "effort": "low"}
-        r.fulfill(json=d)
-    page.route("**/api/issue/2*", iw)
+    iw = route_issue(page, base, 2, iw)  # #378: fetch once, then route
     try:
         page.wait_for_selector("#mwork .cb[data-w=claude2]", timeout=12000)
     except Exception:
