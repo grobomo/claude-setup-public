@@ -1347,6 +1347,8 @@ def active(now, seen=None, mode="check"):
     low_busy(now, qok, workers, a, mode)
     a.update(old_prs(now))
     flow_alarms(now, workers, a)
+    p0 = read_p0_card()
+    held = []
     for r in rs:
         if r[0] == "db":
             a["router:db"] = (0, f"router ROUTER DEAD: routes.db unreadable ({r[1][:80]})")
@@ -1358,6 +1360,11 @@ def active(now, seen=None, mode="check"):
         # is hit and cleared when the PR no longer needs a fix
         n_fix, noted = fx.get(pr) or (0, 0)
         if state == "review" and pr and n_fix >= MAX_FIXES and noted:
+            # dl-f45b72ce: under a P0 the router holds a non-P0 card's fix
+            # (#555): one held line, no alert; STUCK PR returns after the P0
+            if p0 is not None and not card_in_p0(int(card), p0):
+                held.append(f"#{card} PR {pr}")
+                continue
             a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still needs a fix "
                                              f"after {n_fix} fix runs")
         if state != "running":
@@ -1372,6 +1379,8 @@ def active(now, seen=None, mode="check"):
         quiet = now - max(step_time(w), int(started or 0))
         if quiet >= mins("ALARM_HUNG_MIN", 15):
             a[f"{w}:hung:{card}"] = (0, f"{w} HUNG: #{card} no new step for {quiet // 60} min")
+    if held:
+        a["p0:heldstuck"] = (0, "held by P0: " + ", ".join(sorted(held)) + " (fix waits for the P0 to end)")
     return a
 
 
@@ -1494,6 +1503,12 @@ def run(a, sp):
     for k, e, line in due(now, cur, st, repeat):
         if k == "router:off" and a == []:
             continue  # off on purpose: only `show` says so
+        if k == "p0:heldstuck":
+            # dl-f45b72ce: held line, not an alarm: shown, never fires,
+            # no master-log or pain item
+            if a == ["show"]:
+                print(line)
+            continue
         firing = True
         was = e.get("raised")
         if a == ["show"]:
