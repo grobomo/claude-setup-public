@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Test (#4624): the file-cards filer runs as its own
 # fast-lane clock job (not a child of route-start) as a 10 s launcher: every 5,
 # timeout 10; one systemd-run with RuntimeMaxSec and flock -n;
