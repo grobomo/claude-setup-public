@@ -1,5 +1,5 @@
-# 0325: chat topics are a derived key per turn, not a new store (#4522)
-<!-- Index: 0325 Receptionist topic memory: a derived key per chat turn (#4522) -->
+# 0323: chat topics are a derived key per turn, not a new store (#4522)
+<!-- Index: 0323 Receptionist topic memory: a derived key per chat turn (#4522) -->
 
 Topics: comms-app
 
