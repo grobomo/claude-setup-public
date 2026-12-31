@@ -5,6 +5,8 @@ R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 JOB = os.path.join(R, "modules", "clock", "user-jobs.d", "sticky-note-pain")
 T = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, T, True)
+sys.path.insert(0, os.path.join(R, "modules", "comms-app"))
+import notes_chain as nc  # noqa: E402
 fails = []
 
 
@@ -29,7 +31,12 @@ for i, st, cr in ROWS:
 db.commit()
 db.close()
 # no notes file (receptionist-notes) exists here: the job must still see the request (#4459)
-check("setup: no notes file, one old request item", not os.path.exists(os.path.join(T, "receptionist-notes")) and os.listdir(T) == ["chat-watch.json", "secretary.db"], os.listdir(T))
+nf = os.path.join(T, "receptionist-notes")
+try:
+    got = nc.notes(T)
+except Exception as e:  # the missing-file guard in _read_all failed
+    got = e
+check("no notes file: notes() returns []", not os.path.exists(nf) and got == [], got)
 LOG = os.path.join(T, "calls")
 FAKE = os.path.join(T, "fake-pain-raise")
 with open(FAKE, "w") as f:
@@ -38,7 +45,7 @@ os.chmod(FAKE, 0o755)
 env = dict(os.environ, STATE_DIR=T, PAIN_RAISE_CMD=FAKE, NOW=str(NOW), PAIN_RAISE="1")
 p = subprocess.run([sys.executable, "-I", JOB], env=env, capture_output=True, text=True)
 c = open(LOG).read().splitlines() if os.path.exists(LOG) else []
-check("exit 0, one call (the 61 min open request)", p.returncode == 0 and len(c) == 1, (p, c))
+check("exit 0, one request-N call (the 61 min open request)", p.returncode == 0 and len(c) == 1 and sum("request-" in x for x in c) == 1, (p, c))
 check("subject is request-1 and shows 61 min", bool(c) and "request-1" in c[0] and "61 min" in c[0], c)
 check("59 min and answered raise nothing", not any("request-2" in x or "request-3" in x for x in c), c)
 sys.exit(1 if fails else 0)

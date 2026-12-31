@@ -1,0 +1,35 @@
+#!/bin/bash
+# Lint: no new code path may post or demand "How to test" steps
+# for the user (#4464, part of #1728). Workers verify cards now
+# (user rule 2026-12-30 13:28; wiki/howto/watch-verify.md).
+# Scans code under tools/ and modules/ (skips tests/ dirs and *.md)
+# for the text "How to test". Every matching file must be listed in
+# the allowlist (tools/no-user-test-path.allow: PATH #CARD reason,
+# the card that removes it). Exit 0: all known. Exit 1: a new path.
+# Usage: check-no-user-test-path [ROOT] (default: this repo).
+# Env NO_USER_TEST_ALLOW: another allowlist file (tests).
+set -u
+ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+ALLOW=${NO_USER_TEST_ALLOW:-$ROOT/tools/no-user-test-path.allow}
+cd "$ROOT" || exit 2
+known=$(grep -v '^[[:space:]]*\(#\|$\)' "$ALLOW" 2>/dev/null | awk '{print $1}')
+bad=0
+n=0
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  n=$((n + 1))
+  if ! printf '%s\n' "$known" | grep -qxF "$f"; then
+    echo "FAIL $f: new path asks the user for How to test steps;"
+    echo "     workers verify (watch-verify.md), or allowlist it"
+    echo "     in tools/no-user-test-path.allow with its card"
+    bad=1
+  fi
+done < <(grep -rlI --exclude='*.md' --exclude-dir=tests \
+  --exclude=check-no-user-test-path --exclude='no-user-test-path.allow' \
+  'How to test' tools modules 2>/dev/null | sort)
+for k in $known; do
+  grep -qI 'How to test' "$k" 2>/dev/null ||
+    echo "note: $k no longer matches; drop it from the allowlist"
+done
+[ "$bad" = 0 ] && echo "ok: $n known user-test paths, none new"
+exit "$bad"

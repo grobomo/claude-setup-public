@@ -37,3 +37,9 @@ Write "auto-checked by watch" for a step the watch covers, so the user is not as
 
 ## Tests
 `bash tests/test_watch_verify.sh` (fake /proc files, fake router log, fake secretary and snap tools).
+
+## Workers verify, not the user
+Since 2026-12-30 (#4347, RCA [0109](../rca/0109-verify-still-targets-user.md)) a worker verifies each card by peer review, not the user:
+- The peer is never the worker that built the card.
+- A card that changes a screen needs a `tools/run-app-flow` run at 390x844 with one screenshot per step. Grep-only evidence does not count.
+- No new code may ask the user for How to test steps: `tools/check-no-user-test-path` fails on a path not in `tools/no-user-test-path.allow` (each line names the card that removes it).
