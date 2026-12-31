@@ -643,6 +643,23 @@ def pr_open(num, cache):
 
 
 DELEGATE_KINDS = ("delegate", "feed-dropped")
+# #4570: a delegate whose text holds one of these fixes the P0 card supply;
+# it goes right after the user-priority keys (decision 0310 option c).
+SUPPLY_WORDS = ("p0-support:", "follow-up of #4434", "start-planner-run",
+                "p0_step.py", "route-cards-to-workers", "route-start",
+                "check-claims", "claim_gate.py", "claim gate")
+
+
+def supply_key(r):
+    t = str(r.get("fact", "")).lower()
+    return any(w in t for w in SUPPLY_WORDS)
+
+
+def feed_rank(r):
+    """0 user-priority, 1 supply fix, 2 the rest (sort is stable)."""
+    if r.get("priority") == "user":
+        return 0
+    return 1 if r["kind"] == "delegate" and supply_key(r) else 2
 
 
 def src_delegate(state):
@@ -696,6 +713,7 @@ def src_delegate(state):
                            "planner-ticks.jsonl"))
         elif n == 0 or now - t >= hold:
             res.append(r)
+    res.sort(key=feed_rank)  # #4570: user, supply, rest; each in file order
     return res
 
 

@@ -1,9 +1,9 @@
 # Lawyer brief: open business points of the customer pages
-<!-- Index: Lawyer brief (#3621) || six questions for a lawyer; each has Now and Decide -->
+<!-- Index: Lawyer brief (#3621) || seven questions for a lawyer; each has Now and Decide -->
 
 Draft. Not legal advice. Needs review by a lawyer before use with real customers.
 
-Purpose: the customer pages (wiki/howto/customer-quickstart.md and wiki/legal/terms-and-risks.md) leave business points open. This page turns each into one question to take to a lawyer. "Now:" says what covers it today. "Decide:" is the choice the owner must make before real customers.
+Purpose: the customer pages (wiki/howto/customer-quickstart.md, wiki/legal/terms-and-risks.md and the assisted console consent page wiki/legal/assisted-setup-consent.md) leave business points open. This page turns each into one question to take to a lawyer. "Now:" says what covers it today. "Decide:" is the choice the owner must make before real customers.
 
 ## 1. Business entity
 Which legal form do we sell under (sole trader, company), and who signs?
@@ -34,6 +34,11 @@ Decide: the owner accepts the lawyer's wording, or limits the claim to what the 
 What customer data do we hold or see (setup issue text, acceptance record, logs shared for help), for how long, and what do we owe the customer?
 Now: wiki/legal/terms-and-risks.md, part "What we keep": the setup issue, acceptance record and server IPs are kept until the customer asks for deletion; the action log and masked screenshots are kept for the consent profile retention_days, then deleted.
 Decide: the owner picks the retention time and a deletion on request, and whether any privacy law applies.
+
+## 7. Assisted console consent
+May one comment on the private setup issue authorize an automated browser to act in the customer's provider account with root-level effect on one server, and who carries the loss of a console mistake made inside the approved change lines?
+Now: wiki/legal/assisted-setup-consent.md says console access means root access to that server; its acceptance line is a comment on the private setup issue. It names no cap, and Open there leaves the contract to the lawyer. Whether the provider allows scripted sign-in is a separate check: wiki/howto/provider-terms-review.md.
+Decide: the owner picks whether that one comment is enough or a signed contract is needed, and who bears a console mistake made inside the approved lines (customer, us up to a cap, or shared).
 
 ## Sources
 - Choosing a business structure (official small-business guidance): https://www.sba.gov/business-guide/launch-your-business/choose-business-structure

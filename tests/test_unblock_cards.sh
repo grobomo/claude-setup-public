@@ -15,6 +15,7 @@ cat >"$T/bin/gh" <<XEOF
 echo "\$*" >>"$T/gh.log"
 if [ "\$1 \$2" = "issue edit" ]; then exit 0; fi
 if [ "\$1" = api ]; then cat "$T/s/body-\${2##*/}" 2>/dev/null || exit 1; exit 0; fi
+if [ "\$1 \$2" = "pr list" ]; then cat "$T/s/prlist" 2>/dev/null || exit 1; exit 0; fi
 if [ "\$1 \$2" = "issue list" ]; then cat "$T/s/list" 2>/dev/null || exit 1; exit 0; fi
 kind=\$1 n=\$3
 f="$T/s/\$kind-\$n"
@@ -96,6 +97,30 @@ reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'Unblocked: #3 closed or merged.')"
 t "U24 untagged Unblocked: line also counts" '[ "$(edits)" = 0 ]'
 reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'not Unblocked: yet, see #3')"; st issue 3 CLOSED; go
 t "U25 Unblocked: mid-line is not a note -> lifted" '[ "$(edits)" = 1 ]'
+# #4582: an After: hold ends when the card's own PR shares no file
+pl() { printf '[%s]' "$1" >"$T/s/prlist"; }
+pr() { printf '{"number":%s,"title":"%s","files":[%s]}' "$1" "$2" "$3"; }  # N TITLE FILES
+fl() { local o="" f; for f in "$@"; do o="$o{\"path\":\"$f\"},"; done; printf '%s' "${o%,}"; }
+AB='Blocked: After: PR 7'
+reset; cm 9 "$(c "$AB")"; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$(fl tools/a)"),$(pr 30 '#9 mine' "$(fl tools/b)")"; go
+t "L1 own PR shares no file -> lifted, note says why" '[ "$(edits)" = 1 ] && grep -q "shares no file" "$T/say.log"'
+reset; cm 9 "$(c "$AB")"; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$(fl tools/a tools/b)"),$(pr 30 '#9 mine' "$(fl tools/b)")"; go
+t "L2 shared file -> stays held" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c "$AB")"; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$(fl wiki/README.md)"),$(pr 30 '#9 mine' "$(fl wiki/README.md tools/b)")"; go
+t "L3 only a SHARED_INDEX file in common -> lifted" '[ "$(edits)" = 1 ]'
+reset; cm 9 "$(c "$AB")"; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$(fl tools/a)")"; go
+t "L4 card has no open PR -> stays held" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c "$AB")"; st pr 7 OPEN; rm -f "$T/s/prlist"; go
+t "L5 PR list unreadable -> stays held" '[ "$(edits)" = 0 ]'
+BIG=$(fl $(seq -f "tools/f%g" 1 100))
+reset; cm 9 "$(c "$AB")"; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$BIG"),$(pr 30 '#9 mine' "$(fl tools/b)")"; go
+t "L6 blocker PR lists 100 files -> stays held" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: waits on PR 7')"; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$(fl tools/a)"),$(pr 30 '#9 mine' "$(fl tools/b)")"; go
+t "L7 not an After: reason -> stays held" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: After: #3 and PR 7')"; st issue 3 OPEN; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$(fl tools/a)"),$(pr 30 '#9 mine' "$(fl tools/b)")"; go
+t "L8 open card blocker too -> stays held" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c "$AB")"; st pr 7 OPEN; pl "$(pr 7 '#5 x' "$(fl tools/a)"),$(pr 30 '#9 mine' "$(fl tools/b)")"; go --dry-run
+t "L9 --dry-run: would unblock, no change" '[[ $OUT == *"would unblock"* ]] && [ "$(edits)" = 0 ]'
 # #1336: "After: #N / PR N" in a Queued card body blocks it until done
 aft() { rm -f "$T"/s/* "$T"/*.log "$T/after.json"; : >"$T/board.log"; upd 2026-12-01
   echo '[{"number":20,"status":"Queued","state":"OPEN","updated":"'"$U"'","labels":['"${2:-}"']}]' >"$T/cards.json"

@@ -69,7 +69,17 @@ iPhone (iSH):
 apk add openssh-client
 ```
 
-Android (Termux):
+Android (Termux): paste the first box and wait for the prompt, then the second box.
+<!-- ci-skip: runs only in Termux on Android -->
+```
+pkg upgrade -y
+```
+
+Android first box, Does: brings Termux up to date. On an old Termux, ssh installs but then does not start (a "library not found" error).
+Android first box, You should see: many lines of text (it can take a few minutes), then the prompt again. If it asks about a config file (`Y/I/N/O/D/Z`), type `n` and tap Enter.
+Android first box, If you see "temporary error" or "unable to fetch" instead: your phone is offline. Turn on Wi-Fi or mobile data and paste the command again.
+Android first box, Undo: not needed (updates are safe to keep).
+
 <!-- ci-skip: runs only in Termux on Android -->
 ```
 pkg install openssh

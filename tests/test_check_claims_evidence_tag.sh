@@ -21,8 +21,16 @@ if "list the factual claims" in s:
     for l in s.splitlines():
         m = re.search(r'"[^"]+"', l)
         if "(evidence" in l:
+            if os.environ.get("MARKQ") == "2":
+                for q in re.findall(r'"[^"]+"', l):
+                    out.append({"claim": "c", "quote": q, "evidence": os.environ["R2"]})
+                continue
             out.append({"claim": "c", "quote": m.group(0) if m and os.environ.get("MARKQ") else l.strip(), "evidence": os.environ["R2"]})
     print(json.dumps({"claims": out})); sys.exit(0)
+if "TWOFACT" in os.environ:
+    cl, rest = s.split("CLAIM:", 1)[1].split("\n", 1)
+    ok = all(w in rest for w in ("ALPHA", "BETA", "GAMMA") if w in cl)
+    print(json.dumps({"verdict": "yes" if ok else "no"})); sys.exit(0)
 open(os.environ["LOG"], "a").write("verdict-call\n")
 print(json.dumps({"verdict": "yes" if "GOODMARK" in s else "no"}))
 PY
@@ -107,4 +115,32 @@ check "two tags: x1 -> 1" '[ "$r1" = 1 ]'
 check "two tags: y2 -> 2" '[ "$r2" = 2 ]'
 check "two tags, none after quote: refused" '[ "$r3" = refuse ]'
 check "one tag before quote: kept (1)" '[ "$r4" = 1 ]'
+# #4513: an Evidence: line that opens a numbered list starts at entry 1
+EE() { cat > "$T/ee.in"; python3 -I - "$ROOT/tools/check-claims" "$T/ee.in" <<'PY' 2>&1
+import importlib.machinery as m, importlib.util as u, sys
+ld = m.SourceFileLoader("cc", sys.argv[1])
+mod = u.module_from_spec(u.spec_from_loader("cc", ld)); ld.exec_module(mod)
+print(" ".join(mod.evidence_entries(open(sys.argv[2]).read())))
+PY
+}
+own=$(printf 'Evidence:\n1. %s\n2. %s\n' "$R1" "$R2" | EE)
+inl=$(printf 'Evidence: 1. %s\n2. %s\n' "$R1" "$R2" | EE)
+inp=$(printf 'Evidence: 1) %s\n2) %s\n' "$R1" "$R2" | EE)
+one=$(printf 'Evidence: 1. %s 2. %s\n' "$R1" "$R2" | EE)
+export own inl inp one
+check "own-line numbered list: two paths" '[ "$own" = "$R1 $R2" ]'
+check "inline numbered list: same two paths" '[ "$inl" = "$own" ]'
+check "inline 1) form: same two paths" '[ "$inp" = "$own" ]'
+check "entries 1 and 2 on one Evidence: line: same two paths" '[ "$one" = "$own" ]'
+printf '%s\n' 'The suite is green (evidence 2)' "Evidence: 1. $R1" "2. $R2" > "$T/reply"
+cc; check "inline list, tag 2 judged against the second file: refused" '[ $? -eq 1 ]'
+printf '%s\n' 'The suite is green (evidence 1)' "Evidence: 1. $R1" "2. $R2" > "$T/reply"
+cc; check "inline list, tag 1 judged against the first file: allow" '[ $? -eq 0 ]'
+# #4600: each tagged fact of one line is judged on its own entry
+echo "ALPHA is here" > "$E1"; echo "BETA is here" > "$E2"
+export TWOFACT=1 MARKQ=2
+printf '%s\n' '"ALPHA found" (evidence 1) and "BETA found" (evidence 2)' "Evidence: $R1 $R2" > "$T/reply"
+cc; check "two facts, entries 1 and 2, both true: allow" '[ $? -eq 0 ]'
+printf '%s\n' '"ALPHA found" (evidence 1) and "GAMMA found" (evidence 2)' "Evidence: $R1 $R2" > "$T/reply"
+cc; check "two facts, second false: refused" '[ $? -eq 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

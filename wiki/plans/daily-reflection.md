@@ -54,6 +54,16 @@ after the other, read-only tools.
 - Cost per run (`total_cost_usd` from the JSON output) is
   appended to a log the usage report reads.
 
+## 3b. User mood input (#4446)
+
+`tools/score-user-messages` (clock job of the same name) scores each
+user message pain, neutral or pleasure with `claude -p` haiku (decision
+0313). The job writes
+`user-sentiment-day.txt` and `-week.txt` (from `tools/rollup-user-sentiment`)
+into the private state dir. Stage 1 reads the day file and Stage 2 the
+week file, so patterns can name the exact times of pain or pleasure.
+Scores only order and report; they never close or hide a case (0212).
+
 ## 4. What it replaces
 
 `plans/self-management.md` section 3 planned a twice-daily

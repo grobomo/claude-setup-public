@@ -165,6 +165,24 @@ def env(k, d):
     return os.environ.get(k) or d
 
 
+# #4537: one run has one total time (ALARM_TOTAL_S, default 45), under the
+# office watchdog's cap. Each gh/ssh/meter call gets the time left; a call
+# with none left is skipped (raises TimeoutExpired: callers treat it as a
+# failed call) and named in one line at the end of the run.
+DEADLINE = [None]
+SKIPPED = []
+
+
+def trun(cmd, timeout, **kw):
+    left = None if DEADLINE[0] is None else DEADLINE[0] - time.monotonic()
+    if left is not None and left <= 0.2:
+        name = os.path.basename(str(cmd[0]))
+        if name not in SKIPPED:
+            SKIPPED.append(name)
+        raise subprocess.TimeoutExpired(cmd, 0)
+    return subprocess.run(cmd, timeout=timeout if left is None else min(timeout, left), **kw)
+
+
 # #937: settings read from the wake env file when the process env
 # lacks them (the office watchdog runs `show` with no wake env)
 FILE_KEYS = ("ROUTE_", "ALARM_", "STATE_DIR", "WORKER_STATUS_DIR")
@@ -340,7 +358,7 @@ def open_prs(now):
     if not os.environ.get("ALARM_PRS_CMD") and os.environ.get("PUBLIC_REPO"):
         cmd += ["-R", os.environ["PUBLIC_REPO"]]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+        r = trun(cmd, capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
         prs = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
@@ -415,7 +433,7 @@ def carried_ok(n, head):
                 guard = importlib.util.module_from_spec(sp)
                 sp.loader.exec_module(guard)
                 guard._deadline[0] = guard.time.monotonic() + 20
-            r = subprocess.run(["git", "rev-parse", "--verify", "-q", o + "^{commit}"],
+            r = trun(["git", "rev-parse", "--verify", "-q", o + "^{commit}"],
                                capture_output=True, text=True, cwd=root, timeout=10)
             if r.returncode == 0 and guard.carries(r.stdout.strip(), str(head), root):
                 return True
@@ -509,7 +527,7 @@ def card_in_p0(n, p0):
             return True
         cmd += ["--json", "labels", "-q", ".labels[].name", "-R", repo]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+        r = trun(cmd, capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
     except (OSError, subprocess.TimeoutExpired):
         return True
@@ -605,7 +623,7 @@ def merged_prs(now):
     if not os.environ.get("ALARM_MERGED_CMD") and os.environ.get("PUBLIC_REPO"):
         cmd += ["-R", os.environ["PUBLIC_REPO"]]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+        r = trun(cmd, capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
         prs = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
@@ -735,7 +753,7 @@ def card_open(n):
             return False
         cmd += ["-R", repo]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+        r = trun(cmd, capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -863,7 +881,7 @@ def slow_dispatch(now, workers, rows, gate=()):
 def cmd_text(var, default):
     """stdout of the command in env var (default if unset); "" on error."""
     try:
-        r = subprocess.run(shlex.split(env(var, default)), capture_output=True,
+        r = trun(shlex.split(env(var, default)), capture_output=True,
                            text=True, timeout=60, stdin=subprocess.DEVNULL)
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired, ValueError):
@@ -900,7 +918,16 @@ def still_out(keys, d):
             built = {ln.split()[0] for ln in f if ln.split()}
     except OSError:
         pass
+    carded = {}
+    try:  # #4514: the filer writes keys a card body names to .carded
+        with open(rp[:-len(".retired")] + ".carded", encoding="utf-8") as f:
+            carded = json.load(f)
+    except (OSError, ValueError, NameError):
+        pass
+    if not isinstance(carded, dict):
+        carded = {}
     keys = {k: u for k, u in keys.items() if k not in built and
+            k not in carded and
             isinstance(counts.get(k), int) and counts[k] >= mx}
     if not keys:
         return keys
@@ -981,7 +1008,7 @@ def drift_alarm(workers):
     """#4454 (decision 0315): DRIFT when a worker runs a card that is neither
     its assignment nor, under P0, a P0 card (tools/assignments-board)."""
     try:
-        r = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "assignments-board"), "--json"],
+        r = trun([os.path.join(os.path.dirname(os.path.abspath(__file__)), "assignments-board"), "--json"],
                            capture_output=True, text=True, timeout=60,
                            env=dict(os.environ, ROUTE_WORKERS=" ".join(workers)))
         rows = json.loads(r.stdout)
@@ -1008,7 +1035,7 @@ def top_cpu():
     `ps -eo user,pcpu,etime,comm --sort=-pcpu` (ALARM_PS_CMD in tests)."""
     cmd = shlex.split(env("ALARM_PS_CMD", "ps -eo user,pcpu,etime,comm --sort=-pcpu"))
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10,
+        r = trun(cmd, capture_output=True, text=True, timeout=10,
                            stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return "ps failed"
@@ -1064,11 +1091,17 @@ def busy_rows(now, qok):
             os.path.dirname(os.path.abspath(__file__)), "measure-worker-busy") + \
             f" --json --causes --hours {hours}"
         try:
-            r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=60)
+            r = trun(shlex.split(cmd), capture_output=True, text=True, timeout=60)
             got = json.loads(r.stdout) if r.returncode == 0 else None
         except (OSError, ValueError, subprocess.TimeoutExpired):
             got = None
-        if isinstance(got, list):
+        if not isinstance(got, list):
+            # #4537: a failed or timed-out run is stamped too: the old rows
+            # stay (marked stale) and no new meter run starts inside the TTL
+            c["time"] = now
+            c["stale"] = True
+        else:
+            c["stale"] = False
             c["time"] = now
             c["rows"] = [x for x in got if isinstance(x, dict) and x.get("worker")]
             old = c["unread"]
@@ -1314,6 +1347,8 @@ def active(now, seen=None, mode="check"):
     low_busy(now, qok, workers, a, mode)
     a.update(old_prs(now))
     flow_alarms(now, workers, a)
+    p0 = read_p0_card()
+    held = []
     for r in rs:
         if r[0] == "db":
             a["router:db"] = (0, f"router ROUTER DEAD: routes.db unreadable ({r[1][:80]})")
@@ -1325,6 +1360,11 @@ def active(now, seen=None, mode="check"):
         # is hit and cleared when the PR no longer needs a fix
         n_fix, noted = fx.get(pr) or (0, 0)
         if state == "review" and pr and n_fix >= MAX_FIXES and noted:
+            # dl-f45b72ce: under a P0 the router holds a non-P0 card's fix
+            # (#555): one held line, no alert; STUCK PR returns after the P0
+            if p0 is not None and not card_in_p0(int(card), p0):
+                held.append(f"#{card} PR {pr}")
+                continue
             a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still needs a fix "
                                              f"after {n_fix} fix runs")
         if state != "running":
@@ -1339,6 +1379,8 @@ def active(now, seen=None, mode="check"):
         quiet = now - max(step_time(w), int(started or 0))
         if quiet >= mins("ALARM_HUNG_MIN", 15):
             a[f"{w}:hung:{card}"] = (0, f"{w} HUNG: #{card} no new step for {quiet // 60} min")
+    if held:
+        a["p0:heldstuck"] = (0, "held by P0: " + ", ".join(sorted(held)) + " (fix waits for the P0 to end)")
     return a
 
 
@@ -1415,6 +1457,7 @@ def master_log(kind, level, key, line, tmo=20):
 
 def main(a):
     load_env_file()
+    DEADLINE[0] = time.monotonic() + float(env("ALARM_TOTAL_S", "45"))
     sp = env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json"))
     # #707: watchdog and comms app run `show` at the same time as each
     # other and as `check`; one lock around load..save so no caller
@@ -1460,6 +1503,12 @@ def run(a, sp):
     for k, e, line in due(now, cur, st, repeat):
         if k == "router:off" and a == []:
             continue  # off on purpose: only `show` says so
+        if k == "p0:heldstuck":
+            # dl-f45b72ce: held line, not an alarm: shown, never fires,
+            # no master-log or pain item
+            if a == ["show"]:
+                print(line)
+            continue
         firing = True
         was = e.get("raised")
         if a == ["show"]:
@@ -1485,6 +1534,8 @@ def run(a, sp):
     # #707: `show` saves too (it is the only caller now); else every
     # call is first sight and no alarm with a threshold ever shows.
     # It never sets `shown` or logs, so it cannot eat a `check` repeat.
+    if SKIPPED:
+        print("worker-alarm: out of time (ALARM_TOTAL_S), skipped: " + " ".join(SKIPPED))
     try:
         save(sp, st)
     except OSError as e:

@@ -53,7 +53,10 @@ NOT_READY_RX = re.compile(r"\b(blocked|not (yet )?ready|(waits?|waiting) (on|for
 QUOTE_RULE = ("A question that starts with a line '> [AUTHOR, TIME] text' is "
               "about that quoted message: answer about what its author "
               "claimed. Do not apologize for a message you did not write "
-              "(an update is from the router or a worker, not from you). ")
+              "(an update is from the router or a worker, not from you). "
+              "A request to change a quoted message goes to its author (an "
+              "update -> the update writer, a worker -> that worker), never "
+              "to your own replies (#4524). ")
 
 Pick = namedtuple("Pick", "state buttons k total")
 NONE = Pick("none", [], 0, 0)

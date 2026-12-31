@@ -134,7 +134,7 @@ chmod +x "$T/slowboard"
 echo "{\"key\":\"dl-u1\",\"kind\":\"delegate\",\"priority\":\"user\",\"title\":\"U\",\"t\":1}" > "$T/ufeed"
 : > "$T/claims"; rm -f "$T/claims.counts" "$T/claims.carded" "$T/board.log" "$PLANNER_STATE_DIR/p0-step-file-cards.log"
 mkdir -p "$PLANNER_STATE_DIR"; : > "$T/titles"
-out=$(P0_STEP_FEED=$T/ufeed ROUTE_BOARD=$T/slowboard P0_STEP_TITLES_CMD="cat $T/titles" rs claude2 1)
+out=$(P0_STEP_FEED=$T/ufeed ROUTE_BOARD=$T/slowboard P0_STEP_TITLES_CMD="cat $T/titles" P0_STEP_BODY_CMD=true rs claude2 1)
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q "add Queued dl-u1" "$T/board.log" 2>/dev/null && break; sleep 0.5; done
 check "24 detached file-cards files the old user key and writes its log" 'grep -q "add Queued dl-u1" "$T/board.log" && grep -q "dl-u1 card filed" "$PLANNER_STATE_DIR/p0-step-file-cards.log"'
 echo "passed $pass, failed $fail"

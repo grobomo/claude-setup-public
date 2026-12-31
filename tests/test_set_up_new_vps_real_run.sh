@@ -39,6 +39,7 @@ case $B5D$B5C in *"$SKIPS"*"$SKIPS"*) ;; *) echo "FAIL stand-in did not match th
 N=c4433-$$
 cleanup() { podman rm -f "$N" >/dev/null 2>&1; }
 trap cleanup EXIT
+. "$D/tests/lib/systemd-box-lock.sh"
 podman run -d --name "$N" --privileged --cgroupns=host "$IMG" /usr/sbin/init \
   >/dev/null 2>&1 || skip "podman cannot start a systemd box"
 sx() { podman exec "$N" "$@"; }

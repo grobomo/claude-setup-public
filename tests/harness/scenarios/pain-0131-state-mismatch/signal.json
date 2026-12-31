@@ -1,0 +1,8 @@
+{
+ "source": "rca.0131",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "flag wait outlives handling",
+ "text": "flag wait stays open after its card is handled by another path",
+ "evidence": "wiki/rca 0131: flag wait stays open after its card is handled by another path"
+}

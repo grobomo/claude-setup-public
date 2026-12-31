@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Lint (#1658, #1640): a gh pr/issue/run command in tools/ needs -R or
 --repo (or a repo-carrying env like GH_REPO) within 4 lines, because the
-router's cwd is not a git repo. Allow-list: tools/lint-gh-needs-repo.allow,
+router's cwd is not a git repo. Also the Python helper form (#4598),
+and a call with a PR URL passes. Allow-list: tools/lint-gh-needs-repo.allow,
 lines "FILE reason". Exit 1 and list the hits when any are left."""
 import os, re, sys
 here = os.path.dirname(os.path.abspath(__file__))
@@ -12,7 +13,12 @@ SUB = (r"gh (pr|issue|run) (list|view|checks|comment|edit|close|merge|diff|"
 # with it and carries a --flag (not a log message or doc text).
 CMD = re.compile(r"(^\s*|\$\(|\bif |\|\| |&& |timeout \d+ )" + SUB +
                  r"|[\"']" + SUB + r".* --[a-z]")
-OK = re.compile(r"(^|[\s\"'+])(-R|--repo)([\s\"'=]|$)|GH_REPO")
+# #4598: the Python helper form gh("pr", "view", ...): separate strings
+HELP = re.compile(r"\bgh\(\s*[\"'](pr|issue|run)[\"'],\s*[\"']"
+                  r"(list|view|checks|comment|edit|close|merge|diff|status|"
+                  r"create|watch|rerun|ready|reopen)[\"']")
+URLARG = re.compile(r"gh\([^)]*,\s*(url|pr_url)\s*,")  # a PR URL names the repo
+OK = re.compile(r"(^|[\s\"'+,])(-R|--repo)([\s\"'=,]|$)|GH_REPO|https://github\.com/")
 allow = set()
 try:
     for l in open(os.path.join(here, "lint-gh-needs-repo.allow")):
@@ -30,7 +36,9 @@ for f in sorted(os.listdir(tools)):
     except (UnicodeDecodeError, OSError):
         continue
     for i, l in enumerate(lines):
-        if l.lstrip().startswith("#") or not CMD.search(l):
+        if l.lstrip().startswith("#") or not (CMD.search(l) or HELP.search(l)):
+            continue
+        if URLARG.search(l):
             continue
         if not OK.search("\n".join(lines[max(0, i - 1):i + 5])):
             bad.append(f"{f}:{i+1}: {l.strip()[:60]}")

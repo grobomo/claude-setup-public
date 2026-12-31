@@ -20,6 +20,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RENDER = os.path.join(ROOT, "tools", "render-consent")
 
 
+# #4542: a full OWNER/REPO#N, so two customers with issue number 1 never share a key.
+ISSUE_RE = r"(?=.{1,80}$)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+"
+
+
 def refuse(msg):
     print("record-consent-acceptance: %s" % msg, file=sys.stderr)
     return 2
@@ -43,8 +47,8 @@ def main(argv):
     a = parse(argv)
     if a is None:
         return refuse("usage: --profile NAME --issue REF --log FILE --line TEXT")
-    if not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", a["--issue"]):
-        return refuse("bad --issue")
+    if not re.fullmatch(ISSUE_RE, a["--issue"]):
+        return refuse("bad --issue: use the full form OWNER/REPO#N, e.g. acme/setup-acme#1 (#4542)")
     r = subprocess.run([RENDER, a["--profile"]], capture_output=True, text=True)
     if r.returncode != 0:
         return refuse("unknown or broken profile: %s" % a["--profile"])

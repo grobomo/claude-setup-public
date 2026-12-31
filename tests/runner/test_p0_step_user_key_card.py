@@ -26,6 +26,9 @@ def run(d):
         f.write('#!/bin/sh\necho "$@" >> %s\n' % log)
     os.chmod(board, os.stat(board).st_mode | stat.S_IEXEC)
     os.environ["P0_STEP_TITLES_CMD"] = "cat " + titles
+    os.environ["P0_STEP_BODY_CMD"] = "true"
+    os.environ["STATE_DIR"] = d
+    os.environ["GH"] = "false"
     rows = [{"kind": "delegate", "key": "dl-lim", "priority": "user",
              "title": "limit req", "t": now},
             {"kind": "delegate", "key": "dl-old", "priority": "user",
@@ -82,6 +85,38 @@ def run(d):
     os.unlink(claims + ".carded")
     if go():
         fails.append("FAIL filed with unreadable titles")
+    # #4514: a key named only in a card body gets no card, no user-flag
+    # row, and leaves the hold; a failed body search files nothing
+    bd = os.path.join(d, "bodies.txt")
+    bs = os.path.join(d, "bodysearch")
+    with open(bs, "w") as f:
+        f.write('#!/bin/sh\ngrep -q -- "$1" %s && echo 4466\nexit 0\n' % bd)
+    os.chmod(bs, os.stat(bs).st_mode | stat.S_IEXEC)
+    os.environ["P0_STEP_BODY_CMD"] = bs
+    os.environ["P0_STEP_TITLES_CMD"] = "cat " + titles
+    open(titles, "w").close()
+    open(bd, "w").write("twin of dl-lim, see card\n")
+    if os.path.exists(claims + ".carded"):
+        os.unlink(claims + ".carded")
+    open(log, "w").close()
+    if go() != ["dl-old"]:
+        fails.append("FAIL body-named key got a twin card")
+    if "dl-lim" not in json.load(open(claims + ".carded")):
+        fails.append("FAIL body-named key not written to carded")
+    ret = claims + ".retired"
+    f2 = os.path.join(d, "feed2.jsonl")
+    open(f2, "w").write(json.dumps(rows[0]) + "\n")
+    p0_step.pick([], f2, claims, "", 3600, now, "", 2)
+    rr = p0_step.read_jsonl(ret)
+    if any(r.get("key") == "dl-lim" and r.get("kind") == "user-flag"
+           for r in rr):
+        fails.append("FAIL body-named key still written to the hold")
+    os.environ["P0_STEP_BODY_CMD"] = "false"
+    os.unlink(claims + ".carded")
+    os.environ["P0_STEP_BODY_CMD"] = "false"
+    if go():
+        fails.append("FAIL filed with a failed body search")
+    os.environ["P0_STEP_BODY_CMD"] = bs
     # main(): file-cards files a card only when P0_STEP_BOARD is set; pick
     # never files one (#4488)
     import subprocess
@@ -172,6 +207,59 @@ def run(d):
     finally:
         fc.kill()
         fc.wait()
+    # #4561: a filed card carries p0-of-P under a P0, else worker-ok
+    os.environ["P0_STEP_TITLES_CMD"] = "true"
+    os.environ["P0_STEP_BODY_CMD"] = "true"
+    for p0, want in (('{"card": 77}', "p0-of-77"), (None, "worker-ok")):
+        pf = os.path.join(d, "P0")
+        if p0:
+            open(pf, "w").write(p0)
+        elif os.path.exists(pf):
+            os.unlink(pf)
+        if os.path.exists(claims + ".carded"):
+            os.unlink(claims + ".carded")
+        open(log, "w").close()
+        go()
+        ls = open(log).read().splitlines()
+        if not ls or not all(x.endswith("--label " + want) for x in ls):
+            fails.append("FAIL label %s: board calls %r" % (want, ls))
+    # #4561: relabel only the filer's open unlabeled cards, once
+    st = os.path.join(d, "gh.json")
+    mark = p0_step.FILED_MARK + ", part of #1728). Build it"
+    json.dump([{"number": 1, "body": mark, "labels": []},
+               {"number": 2, "body": mark, "labels": [{"name": "worker-ok"}]},
+               {"number": 3, "body": mark,
+                "labels": [{"name": "p0-of-9"}]},
+               {"number": 4, "body": "other card", "labels": []}],
+              open(st, "w"))
+    fg = os.path.join(d, "gh")
+    with open(fg, "w") as f:
+        f.write("""#!%s
+import json, sys
+a, st = sys.argv[1:], %r
+cs = json.load(open(st))
+if a[:2] == ["issue", "list"]:
+    print(json.dumps(cs))
+elif a[:2] == ["issue", "edit"]:
+    for c in cs:
+        if c["number"] == int(a[2]):
+            c["labels"].append({"name": a[a.index("--add-label") + 1]})
+    json.dump(cs, open(st, "w"))
+""" % (sys.executable, st))
+    os.chmod(fg, 0o755)
+    os.environ["GH"] = fg
+    open(cfg, "w").write("REPO=o/work\n")
+    got = p0_step.relabel_filed("worker-ok")
+    labs = {c["number"]: [x["name"] for x in c["labels"]]
+            for c in json.load(open(st))}
+    if got != [1] or labs != {1: ["worker-ok"], 2: ["worker-ok"],
+                              3: ["p0-of-9"], 4: []}:
+        fails.append("FAIL relabel %r -> %r" % (got, labs))
+    if p0_step.relabel_filed("worker-ok"):
+        fails.append("FAIL relabel ran twice")
+    os.environ["GH"] = "false"
+    if p0_step.relabel_filed("worker-ok") != []:
+        fails.append("FAIL relabel with failed gh")
     for x in fails:
         print(x)
     if not fails:

@@ -1,0 +1,2 @@
+[{"worker": "worker1", "host": "local", "busy": 40, "gap": 95, "runs": 6, "p0busy": 30, "causes": {"p0-standby/none-startable": 70, "p0-standby/in-review": 20, "no-cards/B": 10, "no-data": 5}},
+ {"worker": "worker2", "host": "host-b", "busy": 48, "gap": 60, "runs": 7, "p0busy": 25, "causes": {"p0-standby/none-startable": 50, "merge-backlog/p0-standby": 15, "no-data": 30}}]

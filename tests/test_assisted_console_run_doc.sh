@@ -57,6 +57,12 @@ check_page() {
         { echo "FAIL step 11: quote lacks both 'export ok SHA256' values"; rc=1; }
       grep -q '^> .*customer-undo-assisted-session.md' "$step" ||
         { echo "FAIL step 11: quote lacks customer-undo-assisted-session.md"; rc=1; }
+      for fl in '<export-check-link>' '<undo-link>'; do
+        grep '^> ' "$step" | grep -qF -- "$fl" ||
+          { echo "FAIL step 11: quote lacks $fl"; rc=1; }
+      done
+      grep -q '^Links: .*customer-setup-issue.md' "$step" ||
+        { echo "FAIL step 11: no Links: line naming customer-setup-issue.md"; rc=1; }
     fi
     # root / credential steps
     if grep -qE 'start-console-session\.sh|credential_intake\.py|^sh install-console-runner\.sh$' "$step" &&
@@ -151,6 +157,19 @@ check_page() {
   rp=$(sed -n 's/^  --recap \(.*\) .*/\1/p' "$dir/s14" 2>/dev/null | head -1)
   { [ -n "$rp" ] && grep -qF -- "| tee $rp" "$dir/s13" 2>/dev/null; } ||
     { echo "FAIL step 13: real run does not tee the recap into '$rp'"; rc=1; }
+  # #4548: a deploy_user pass as root comes before the first full
+  # site.yml line, and both full runs set -e ansible_user
+  local tl fl1 pl
+  tl=$(grep -n -- '--tags deploy_user' "$dir/s13" 2>/dev/null | head -1 | cut -d: -f1)
+  fl1=$(grep -n '^  site.yml' "$dir/s13" 2>/dev/null | grep -v -- '--tags' | head -1 | cut -d: -f1)
+  { [ -n "$tl" ] && [ -n "$fl1" ] && [ "$tl" -lt "$fl1" ]; } ||
+    { echo "FAIL step 13: no --tags deploy_user line before the first full site.yml line"; rc=1; }
+  # each full run (a site.yml line with no --tags) is followed by -e ansible_user
+  pl=$(awk '/^```$/ {b=!b; next} b {print}' "$dir/s13" 2>/dev/null | sed 's/ *[\\]$//' |
+    awk '/^ansible-playbook/ {if (cur != "") print cur; cur=$0; next} {cur=cur " " $0} END {if (cur != "") print cur}' |
+    grep -v -- '--tags' | grep -c -- '-e ansible_user=')
+  [ "$pl" = 2 ] ||
+    { echo "FAIL step 13: $pl of the 2 full runs set -e ansible_user"; rc=1; }
   # #1199: steps 5 and 8 sign in with the step 3 file; step 14 checks
   # that same path
   local cp
@@ -181,7 +200,7 @@ order=$(awk '
   /^```$/ {inb=!inb; if (!inb) print n": "blk; next}
   inb {blk=blk" "$0}' "$PAGE_USED" | sed 's/ *[\\]//g' | tr -s ' ')
 i=0
-exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "export_session.py" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --check --diff" "check_run_done.py" "start-console-session.sh prune" "start-console-session.sh stop")
+exp=("install-console-runner.sh --dry-run" "sh install-console-runner.sh" "credential_intake.py intake" "render-consent" "start-console-session.sh survey" "survey_summary.py" "run_change.py --print-line" "start-console-session.sh change" "change_summary.py" "log_sender.py check" "export_session.py" "credential_intake.py delete" "ansible-playbook -i <inventory> site.yml --tags deploy_user --check --diff" "check_run_done.py" "start-console-session.sh prune" "start-console-session.sh stop")
 for e in "${exp[@]}"; do
   i=$((i + 1))
   echo "$order" | grep -E "^$i: " | grep -qF -- "$e" ||
@@ -208,6 +227,9 @@ if [ -z "${PAGE:-}" ]; then
   neg "no Send: line in step 6" '/^### 6\./,/^### 7\./s/^Send: /Note: /'
   neg "no Send: line in step 11" '/^### 11\./,/^### 12\./s/^Send: /Note: /'
   neg "step 11 quote without the undo page" '/^### 11\./,/^### 12\./s/customer-undo-assisted-session.md/x.md/'
+  neg "step 11 quote without <export-check-link>" '/^### 11\./,/^### 12\./s/<export-check-link>/the page/'
+  neg "step 11 quote without <undo-link>" '/^### 11\./,/^### 12\./s/<undo-link>/the page/'
+  neg "step 11 without the Links: line" '/^### 11\./,/^### 12\./s/^Links: /Note: /'
   neg "no quote block in step 4" '/^### 4\./,/^### 5\./s/^> /  /'
   neg "no Where: line in step 7" '/^### 7\./,/^### 8\./s/^Where: /Note: /'
   neg "step 10 without the fetch line" '/^\.\.\/vps-builder\/fetch-received-log.sh /,/^  <dir>\/received.log/d'
@@ -225,7 +247,10 @@ if [ -z "${PAGE:-}" ]; then
   neg "check_run_done without --received" '/^python3 -I check_run_done/,/^```$/{/--received/d}'
   neg "check_run_done step without Needs line" '/^### 14\./,/^### 15\./s/^Needs a gsu run (the user)/Needs a person/'
   neg "check_run_done step without Undo" '/^### 14\./,/^### 15\./s/^Undo: /Redo: /'
-  neg "step 13 recap not kept in the --recap file" 's#site.yml | tee <dir>/recap.txt#site.yml#'
+  neg "step 13 recap not kept in the --recap file" 's#  . tee <dir>/recap.txt#  >/dev/null#'
+  neg "step 13 without the deploy_user pass" '/^### 13\./,/^### 14\./{/--tags deploy_user/d}'
+  neg "step 13 real run without -e ansible_user" '/^### 13\./,/^### 14\./s/^  site.yml -e ansible_user=deploy .*/  site.yml \\/'
+  neg "step 13 dry run without -e ansible_user" '/^### 13\./,/^### 14\./{/^  site.yml --check --diff/{N;s/\n.*//}}'
   neg "no Needs line on a root step" '0,/^Needs a gsu run (the user): .wiki.queue.3512/s/Needs a gsu run (the user)/Needs a person/'
 fi
 echo "failures: $fails"
