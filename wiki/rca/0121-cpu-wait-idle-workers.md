@@ -36,4 +36,4 @@ Not in this card (#4541 changes no timer, hook or router code). Ranked next step
 
 ## Prevention
 - A test that runs the meter with a fake gh and fails when it is called more than once per refresh.
-- A pain sensor on PSI cpu some avg300 plus the top cgroup from measure-cpu-load (uncovered for now: tests/pain/uncovered.d/0120).
+- A pain sensor on PSI cpu some avg300 plus the top cgroup from measure-cpu-load (uncovered for now: tests/pain/uncovered.d/0121).

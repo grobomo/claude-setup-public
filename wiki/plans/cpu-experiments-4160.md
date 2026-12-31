@@ -48,7 +48,7 @@ CSV rows (cpu-experiments.csv):
 ...comms-app.service,422.0,gh,2421
 ```
 
-(Rows split at commas for 38 columns; the cgroup path is cut to its last part.) Both runs are 11 min apart, not at different hours: one worker run cannot wait hours. Cause chain: wiki/rca/0120-cpu-wait-idle-workers.md.
+(Rows split at commas for 38 columns; the cgroup path is cut to its last part.) Both runs are 11 min apart, not at different hours: one worker run cannot wait hours. Cause chain: wiki/rca/0121-cpu-wait-idle-workers.md.
 
 ### Ranking by the numbers
 
