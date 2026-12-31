@@ -4,12 +4,12 @@
   "fixes_cause": "y"
  },
  "signal": {
-  "source": "rca.0137",
+  "source": "rca.0141",
   "kind": "state_mismatch",
   "severity": 2,
   "subject": "guarded review CI lookup",
   "text": "The auto reviewer's CI lookup ran gh pr view with no -R from the router cwd (not a git repo), so every guarded review died with exit 2 and no reason was kept",
-  "evidence": "wiki/rca 0137: The auto reviewer's CI lookup ran gh pr view with no -R from the router cwd (not a git repo), so every guarded review died with exit 2 and no reason was kept"
+  "evidence": "wiki/rca 0141: The auto reviewer's CI lookup ran gh pr view with no -R from the router cwd (not a git repo), so every guarded review died with exit 2 and no reason was kept"
  },
  "expect": {
   "kind": "state_mismatch",
