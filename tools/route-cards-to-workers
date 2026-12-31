@@ -5464,7 +5464,10 @@ class Router:
         newest Plan comment is unchanged and the back-off is not over.
         #1927: it also ends when the open p0-of-N cards changed (a merge or
         a start can unlock a next step), but not before ROUTE_SPLIT_FLOOR_S
-        (15 min), so a busy main does not split every tick."""
+        (15 min), so a busy main does not split every tick.
+        #4523: a free step key ends the wait on the next tick, no floor: a
+        split with a key to fill is not "found nothing". The floor and
+        ROUTE_SPLIT_BACKOFF_S stay for no free key and a failed Plan read."""
         m = self.split_mem(n)
         self.split_seen_plan = None  # #2497: split_start saves it, no second read
         try:
@@ -5484,13 +5487,9 @@ class Router:
             return now - int(m.get("t", 0)) < floor
         if cur != m.get("plan"):
             return False
+        if self.p0_free_key():  # #4523: a free key means a split can fill it: next tick
+            return False
         if cards is not None and "sig" in m and self.split_sig(n, cards) != m["sig"]:
-            try:
-                floor = int(env("ROUTE_SPLIT_FLOOR_S", "900"))
-            except ValueError:
-                floor = 900
-            return now - int(m.get("t", 0)) < floor
-        if self.p0_free_key():  # #3737: a step waits, retry after the floor
             try:
                 floor = int(env("ROUTE_SPLIT_FLOOR_S", "900"))
             except ValueError:
