@@ -193,6 +193,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `merge_priority.py`: the batch train's priority hold on other merges
 - `move-manager-cards`: one-time move of manager cards to the manager repo
 - `network-flake-patterns.txt`: regexes for errors that mean the network was down, not a real failure
+- `new-rca-page`: make a wiki/rca page with its catalog, signal, OWNERS, uncovered.d and scenario rows; `--check` runs the pain checks (#4484)
 - `next-wiki-number`: the next free number for a numbered wiki folder, checking main and open PRs
 - `no-user-test-path.allow`: code files check-no-user-test-path lets through today, each to be removed
 - `pain-raise`: send one pain signal to the hub

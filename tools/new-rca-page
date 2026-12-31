@@ -11,6 +11,7 @@ OWNERS in tests/pain/test_catalog.py, generated scenario dir):
   modules/pain/catalog.json         rcas row (KIND must be an existing kind)
   tests/pain/rca-signals.json       signal row (owner/runbook read from KIND)
   tests/pain/test_catalog.py        OWNERS entry
+  tests/pain/uncovered.d/NNNN       empty marker: no sensor covers it yet
   tests/harness/scenarios/pain-NNNN-KIND   via tests/pain/gen_scenarios.py
 Then it runs --check. NNNN defaults to tools/next-wiki-number wiki/rca.
 --check runs tests/pain/test_catalog.py, gen_scenarios.py --check and
@@ -54,7 +55,7 @@ def add_row(path, anchor_re, row, what):
     head = head.rstrip("\n")
     if not head.endswith(","):
         head += ","
-    open(path, "w", encoding="utf-8").write(head + "\n" + row + tail)
+    open(path, "w", encoding="utf-8").write(head + "\n" + row + tail)  # plain-write: edits a tracked file in a checkout, git has the old copy
 
 
 def main():
@@ -88,7 +89,7 @@ def main():
     if os.path.exists(page):
         sys.exit("new-rca-page: %s exists" % page)
     title = o.text if len(o.text) <= 70 else o.text[:67] + "..."
-    open(page, "w", encoding="ascii").write(
+    open(page, "w", encoding="ascii").write(  # plain-write: new page in a checkout, not state
         "# RCA: %s\n<!-- Index: RCA: %s || #%s -->\n\n## Symptom\n%s\n\n## Timeline\nTODO\n\n"
         "## Cause chain (5 whys)\nTODO\n\n## Why tests missed it\nTODO\n\n"
         "## Why nobody noticed sooner (missing alarm?)\nTODO\n\n## Fix\nTODO\n\n## Prevention\nTODO\n"
@@ -104,6 +105,8 @@ def main():
             '  "%s": %s' % (n, json.dumps(sig)), "rcas end")
     add_row(P("tests", "pain", "test_catalog.py"), r"\n\}\n\n\ndef rca_numbers",
             '    "%s": "%s",' % (n, row["owner"]), "OWNERS end")
+    # a new page has no sensor yet: tests/pain/test_sensor_coverage.py wants an empty marker (#1995)
+    open(P("tests", "pain", "uncovered.d", n), "a").close()
     subprocess.run([sys.executable, "-I", P("tests", "pain", "gen_scenarios.py")], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
     print("made wiki/rca/%s-%s.md (fill in the TODO sections) and its pain rows" % (n, o.slug))
