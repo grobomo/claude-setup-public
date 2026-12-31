@@ -681,7 +681,7 @@ How to read it:
 
 ### check-p0-log (clock job)
 - Does: while a P0 is on and the manager logged no action row on the P0 log card in 24 h, writes one rule:p0-log line to manager-rules.log (#4498)
-- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this (every 96 ticks, about daily; timeout 60 s)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this (daily at 06:45 host time; timeout 60 s)
 - Restarts: not restarted: the next due tick runs it again
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: manager-rules.log, read by the office watchdog as a manager rule break
