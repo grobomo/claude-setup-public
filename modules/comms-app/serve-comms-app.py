@@ -7346,7 +7346,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     d = issue(int(m.group(1)), 5, MGR_REPO)
                 except RuntimeError as e:
                     return self.out(502, json.dumps({"error": str(e)[:200]}))
-                return self.out(200, json.dumps(dict(d, ref=f"{MGR_REPO}#{m.group(1)}", block=card_block(int(m.group(1))))))
+                return self.out(200, json.dumps(dict(d, ref=f"{MGR_REPO}#{m.group(1)}")))
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
                 try:
