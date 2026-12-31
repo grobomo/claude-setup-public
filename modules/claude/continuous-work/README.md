@@ -127,6 +127,7 @@ Every tracked top-level file or folder, one bullet each (checked by `tests/test_
 Hooks (Claude Code):
 - `block-sudo-probes.py`: PreToolUse; refuses `sudo -n true` window checks.
 - `block-user-systemd-verify.py`: PreToolUse; refuses `systemd-analyze --user verify` without its own XDG_RUNTIME_DIR.
+- `limit-manager-item-reads.py`: PreToolUse (all tools); after 8 tool calls on one given secretary item with no hand-off (delegate, secretary done/defer/say, board add, approve-pr), the manager's next read of tools/ or modules/ code or logs is denied with "hand it off"; gh pr view/diff/checks are never denied, #4574.
 - `deny-own-work-while-workers-idle.py`: PreToolUse (Bash, Edit, Write, NotebookEdit); while a worker-alarm idle line (LOW-SUPPLY, ALL IDLE, NO CARDS, LOW-BUSY) is due, the manager may not run tests or podman or edit the repo until it delegates and sets a follow-up, #3535 (decision 0250).
 - `deny-pipeline-actions.py`: PreToolUse; the manager may not merge or approve by hand.
 - `deny-raw-gh-comment.py`: PreToolUse; the manager comments through `tools/secretary say`.
