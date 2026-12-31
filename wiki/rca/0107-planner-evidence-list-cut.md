@@ -1,5 +1,5 @@
-# 0106: the claim gate cut a planner post's numbered Evidence entries
-<!-- Index: RCA 0106: planner Evidence list cut || the #4356 plan-line cut also matched "1. path:line" entries under Evidence:, so the part looked empty (#4435, part of #1728) -->
+# 0107: the claim gate cut a planner post's numbered Evidence entries
+<!-- Index: RCA 0107: planner Evidence list cut || the #4356 plan-line cut also matched "1. path:line" entries under Evidence:, so the part looked empty (#4435, part of #1728) -->
 
 Symptom: a planner post (planner draft 3 on #4435) with a numbered Evidence list ("Evidence:" then "1. path:line" lines) and a result word in a Problem line was refused with "'Evidence:'/'Sources:' part is empty". The entries were present.
 
