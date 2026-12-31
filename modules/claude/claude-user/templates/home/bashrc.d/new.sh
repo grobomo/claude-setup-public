@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 alias p="vi ~/.bashrc.d/new.sh"
 alias pp=". ~/.bashrc.d/new.sh"
 # ta [N]: attach to the manager tmux, or follow worker N's log
