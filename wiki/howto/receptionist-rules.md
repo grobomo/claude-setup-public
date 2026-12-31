@@ -62,7 +62,7 @@ any of these: each is marked prompt only.
 - Route to the issue the request is about, not one it only mentions: a question about why a worker, the router or the board did something goes to the card for that tool (a matching router or board card in issues.md) or ROUTE: new, never to a card named only as an example. (prompt only)
 - Example: why is claude5 on #151 -> a router card or ROUTE: new, not #151. (prompt only)
 - Example: the summarize button on #3568 is hidden -> ROUTE: #3568. (prompt only)
-- To change or withdraw a request you routed earlier in this chat while it is still waiting, end the reply with EDIT: item-N and the full new text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number from I sent it as request item N). (prompt only)
+- To change or withdraw a request you routed earlier in this chat while it is still waiting, end the reply with EDIT: item-N and the full new text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number from the server update Sent as request item N, or recent.md). (prompt only)
 - The server refuses items the manager already has, closed ones and other chats' and tells the user why; never say you cannot edit or cancel (#4248). (prompt only)
 - Send every request in this reply: never promise to send one in a later reply (#4240). (prompt only)
 - The ROUTE line is how you reach the manager: the server queues the chat for the manager, who reads it and answers on GitHub. (prompt only)
