@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests for tools/pick-peer-verify (#4515). Usage: bash tests/test_pick_peer_verify.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
