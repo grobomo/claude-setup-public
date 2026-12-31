@@ -296,7 +296,14 @@ If you see nothing or a path under `/home/` instead: step 10 did not finish. Do 
 Undo: do step 8 again.
 
 ## Get help
-Write a comment on your setup issue page (the same link we sent you; it is a GitHub page: tap the box at the bottom, type, tap Comment) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
+Write a comment on your setup issue page (the same link we sent you; it is a GitHub page: tap the box at the bottom, type, tap Comment). Write one comment per stuck point: copy this box into it, then replace only N (the step number) and WORDS (the message you saw, in your words). Keep the other lines and the period after N as they are.
+<!-- ci-skip: a comment form, not a command to run -->
+```
+Stuck at step N.
+I saw this message, in my words:
+WORDS
+```
+Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
 
 ## Uninstall
 On the VPS (log in with step 7 first, and check the prompt has an `@` in it, like the VPS one, not the phone one), paste each box, then Enter:
