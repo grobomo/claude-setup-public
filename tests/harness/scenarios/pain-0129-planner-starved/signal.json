@@ -1,0 +1,8 @@
+{
+ "source": "rca.0129",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "planner feed",
+ "text": "delegate keys that fix the planner supply wait behind older plain keys in the P0 step picker",
+ "evidence": "wiki/rca 0129: delegate keys that fix the planner supply wait behind older plain keys in the P0 step picker"
+}

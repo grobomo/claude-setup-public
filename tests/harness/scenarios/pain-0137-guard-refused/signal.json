@@ -1,0 +1,8 @@
+{
+ "source": "rca.0137",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "planner",
+ "text": "The planner drops an item the claim gate refused and the tick row keeps only the key, so the manager cannot read the gate's reason",
+ "evidence": "wiki/rca 0137: The planner drops an item the claim gate refused and the tick row keeps only the key, so the manager cannot read the gate's reason"
+}

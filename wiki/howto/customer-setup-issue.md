@@ -40,13 +40,17 @@ Version: 1
 
 Welcome. Follow the quickstart, one
 step at a time.
+Quickstart: QUICKSTART_LINK
 Before we start, read the terms and
 risks page.
+Terms: TERMS_LINK
 To accept, write one comment:
 I accept terms v1
 (use the number after "Version:")
 ```
 The first line is the one the customer needs in step 10 of the quickstart: they replace the word OWNER there with this name.
+
+Replace QUICKSTART_LINK and TERMS_LINK, as with OWNER, by links to `wiki/howto/customer-quickstart.md` and `wiki/legal/terms-and-risks.md` in the public repo at a fixed commit, never `main` (a link to main can change under the customer). Take the terms page at a commit whose `Version:` line matches the block. Open both links in a signed-out browser first: each must show the page (#4569).
 
 ## Accepting the terms
 The customer copies the line under `To accept, write one comment:` and posts it unchanged as one comment, `I accept terms vN` (N is the number after "Version:"). The quickstart tells them to copy it, never to build it (#4201); `tests/test_customer_terms_line.sh` feeds that line to the recorder. For an assisted run with a consent profile, the acceptance line is `I accept terms PROFILE vVERSION sha256:FIRST12` (inline, because it is longer than a phone box). PROFILE is the profile name, VERSION the version number and FIRST12 the first 12 characters of the file hash, all as the consent page shows them. The private log keeps the profile, the version and the full hash.

@@ -71,4 +71,14 @@ sed -i 's/plan-key-aa job/plain job/' "$T/cards.json"
 printf '{"t": %s, "keys": ["plan-key-aa"]}\n' "$now" > "$PLANNER_STATE_DIR/planner-ticks.jsonl"
 run
 check "8 title without a key: manager" 'case "$line" in *"P0 cards 1 (planner 0, manager 1,"*) true ;; *) false ;; esac'
+# #4588: the newest tick row's refused keys show with the first reason, cut to 120
+python3 - "$PLANNER_STATE_DIR/planner-ticks.jsonl" "$now" <<'PY'
+import json, sys
+n = int(sys.argv[2])
+row = {"t": n, "result": "posted", "keys": ["k1"],
+       "refused": {"plan-key-bb": ["no evidence entry for " + "z" * 200, "second"]}}
+open(sys.argv[1], "w").write(json.dumps(row) + "\n")
+PY
+run
+check "9 refused key and first reason (cut to 120) on the line" 'case "$line" in *"; refused plan-key-bb (no evidence entry for zzz"*"zz)") [ "${#line}" -lt 400 ] && ! printf %s "$line" | grep -q second ;; *) false ;; esac'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

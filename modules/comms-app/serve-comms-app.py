@@ -265,14 +265,14 @@ RECEPTION_PROMPT = (
     "Before you quote a decision (wiki/decisions), read wiki/decisions/superseded-by.md: if the record is listed, follow the chain and quote the newest one (#2091). "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
-    "chats with the user, what each Claude is doing now, and the latest "
+    "chats with the user, what each worker is doing now, and the latest "
     "comments on active cards; for how is X going, read it; its section Latest digest holds the newest "
     "digest posts: use it to summarize the digest). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, open your reply with a short "
     "acknowledgment in your own words (never in the middle or at the end), "
     "saying you are passing it on: say I sent it, never I filed (a card "
-    "number exists only once Claude files one, #3880). Then write the request yourself from the chat, do not ask the "
+    "number exists only once the manager files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
     "request makes no sense without it. Say I cannot only when the request "
@@ -296,13 +296,14 @@ RECEPTION_PROMPT = (
     "say you cannot edit or cancel (#4248). "
     "Send every request in this reply: never promise to send one in a later "
     "reply (#4240). "
-    "The ROUTE line is how you reach the secretary: the server queues the "
-    "chat for Claude, who reads it and answers on GitHub. Use it for questions "
+    "The ROUTE line is how you reach the manager: the server queues the "
+    "chat for the manager, who reads it and answers on GitHub. "
+    "Name who handles a request as the manager, never as the secretary or the model (#4520). Use it for questions "
     "the files cannot answer too. Never tell the user you cannot reach the "
-    "secretary or file things; if you said so earlier in this chat, that was "
+    "manager or file things; if you said so earlier in this chat, that was "
     "wrong, routing works now. If the user answers a question from an "
     "issue or reports a test result (even a short ok, cool, works), ROUTE "
-    "it to that issue with why = answer: (their answer), so Claude "
+    "it to that issue with why = answer: (their answer), so the manager "
     "records it there without being asked (#80). For your own limits and "
     "how your behavior gets changed, read wiki/howto/receptionist.md (#117). "
     "You cannot open web links yourself; when the user sends one, the app "
@@ -320,6 +321,16 @@ RECEPTION_PROMPT = (
     "that quoted message: answer about what its author claimed. Do not "
     "apologize for a message you did not write (an update is from the "
     "router or a worker, not from you). "
+    # dl-74404fc6 (#4522): act first, stay on the newest topic
+    "Act first (#4522): a clear request is routed in this same reply and then "
+    "reported (I sent it as ...), never offered: never write I can send that "
+    "if you want or shall I. Stay on the newest topic: recent.md section "
+    "Topics gives the newest topic and its turns first, then a one-line "
+    "index of older topics. After a gap (30+ min) a new message is about its "
+    "own topic only: a screenshot and what do you think I want means the "
+    "screenshot, not the older topics. Mention an older topic only when the "
+    "user names it or the newest message needs it; then look it up in "
+    "the chat log lines of recent.md. "
     "Put the facts first. Then add light humor to normal replies: a "
     "short joke or playful line, a bit more than before, unless the "
     "message shows frustration. Frustration cues: a complaint, still "
@@ -805,7 +816,7 @@ def save_sketch(b64, note):
     return 200, url
 
 
-def refresh_reception(text="", sid=""):
+def refresh_reception(text="", sid="", topic=None):
     """Fresh copy of the wiki (*.md only) and the issue list for the
     receptionist. Its file tools cannot leave this folder (--restricted).
     #N named in `text` or this chat's last questions get their comments
@@ -830,7 +841,9 @@ def refresh_reception(text="", sid=""):
     with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
-                + "\n\nWho is doing what now (each Claude's status line, #270):\n"
+                + "\n\nTopics (#4522; newest topic first, then an index of older ones):\n"
+                + "\n".join(topic_lines(text, topic))
+                + "\n\nWho is doing what now (each worker's status line, #270):\n"
                 + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
                 + ("\n".join(recent_comments(lines)) or "(none)")
@@ -1079,6 +1092,37 @@ def recent_chats(n=RECENT_TURNS):
         pass
     return [f"- {d.get('at', '')}\n  user: {trim(d.get('q'))}\n  you: {trim(d.get('a'))}"
             for d in rows[-n:]]
+
+
+def topic_rows(n=300):
+    """Last n logged turns (all sessions) with epoch ts, oldest first."""
+    rows = []
+    try:
+        with open(os.path.join(STATE, "receptionist-chats.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and not d.get("web"):
+                    rows.append({"q": d.get("q", ""), "a": d.get("a", ""),
+                                 "at": d.get("at", ""), "ts": at_ts(d.get("at"))})
+    except OSError:
+        pass
+    return rows[-n:]
+
+
+def topic_of(text, rows=None, now=None):
+    """#4522: topic key for the turn being answered."""
+    rows = topic_rows() if rows is None else rows
+    return chat_topics.assign(text, [(t, k) for t, k in chat_topics.replay(rows) if t], now or time.time())
+
+
+def topic_lines(text, topic=None):
+    rows = topic_rows()
+    now = time.time()
+    key = topic or topic_of(text, rows, now)
+    return chat_topics.render(rows, key, now)
 
 
 NAMED_MAX = 5                           # issues named in a chat (#135)
@@ -1627,7 +1671,8 @@ def chat(text, sid, pics=()):
         saved = chat_save_pics(pics) if pics else []
         turn_pics = os.path.join(RECEPTION, "pics")
         shutil.rmtree(turn_pics, ignore_errors=True)  # a crashed turn's leftovers
-        refresh_reception(text, sid)
+        topic = topic_of(text)
+        refresh_reception(text, sid, topic)
         fresh = bool(UUID.fullmatch(sid)) and len(chat_history(sid)) >= CHAT_MAX_TURNS
         if fresh:  # cap context growth: start a new session
             sid = ""
@@ -1714,7 +1759,7 @@ def chat(text, sid, pics=()):
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
-                                "q": text, "a": answer, "routed": routed, "tokens": tok,
+                                "q": text, "a": answer, "routed": routed, "tokens": tok, "topic": topic,
                                 "cost_usd": d.get("total_cost_usd"),
                                 "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
@@ -1763,6 +1808,7 @@ BOARD_TOOL = os.environ.get("BOARD_TOOL") or os.path.join(os.path.dirname(os.pat
 import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
+import chat_topics  # noqa: E402  #4522: topic key per chat turn
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import scores_view  # noqa: E402  #3239: Scores screen S1
@@ -6529,7 +6575,7 @@ SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button id="undo">undo</button><button id="clear">clear</button>
 <button id="kpic" title="Draw on a picture (or paste one)">picture</button><input id="kpicf" type="file" accept="image/*" hidden></div>
 <canvas id="pad"></canvas><small>Two fingers: zoom and move.</small><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
-<button id="ksend">Send to Claude</button><p id="msg"></p>
+<button id="ksend">Send to the manager</button><p id="msg"></p>
 <script src="sketch.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 # Strokes are kept as data (page coordinates), so undo = redraw all but
@@ -6588,7 +6634,7 @@ $("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disab
  fetch("api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({png:png,note:$("note").value,token:T})}).then(function(r){
  return r.json().then(function(d){$("ksend").disabled=false;
- if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
+ if(r.ok){$("msg").textContent="sent; the manager will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
  else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("ksend").disabled=false;$("msg").textContent="failed: no connection"})};
 window.onresize=size;pick();size()})();"""
 

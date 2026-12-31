@@ -234,6 +234,19 @@ def named_paths(rows):
     return out
 
 
+SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
+                       r"route-cards-to-workers|route-start|check-claims")
+
+
+def supply_keys(rows):
+    """#4578: keys whose delegate rows carry the tag p0-support: or
+    name a part of the planner/router supply chain."""
+    return {r["key"] for r in rows
+            if r.get("kind") == "delegate" and r.get("key") and
+            SUPPLY_RE.search(" ".join(str(r.get(f, ""))
+                                      for f in ("title", "fact")))}
+
+
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
          max_claims=2, write=True):
     """write=False (#3737): return the free keys, touch no file."""
@@ -243,10 +256,11 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
         k = r.get("key")
         if r.get("kind") == "delegate" and k and k not in keys:
             keys.append(k)
-    # #3868: priority user keys first, else feed order (stable sort)
+    # #3868, #4578: three stable bands: user keys, supply keys, rest
     pri = {r.get("key") for r in rows if r.get("kind") == "delegate"
            and r.get("priority") == "user"}
-    keys.sort(key=lambda k: k not in pri)
+    sup = supply_keys(rows)
+    keys.sort(key=lambda k: 0 if k in pri else 1 if k in sup else 2)
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
     posted = posted_keys(ticks, now) | held_keys(claims)

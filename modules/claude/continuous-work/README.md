@@ -127,6 +127,7 @@ Every tracked top-level file or folder, one bullet each (checked by `tests/test_
 Hooks (Claude Code):
 - `block-sudo-probes.py`: PreToolUse; refuses `sudo -n true` window checks.
 - `block-user-systemd-verify.py`: PreToolUse; refuses `systemd-analyze --user verify` without its own XDG_RUNTIME_DIR.
+- `limit-manager-item-reads.py`: PreToolUse (all tools); after 8 tool calls on one given secretary item with no hand-off (delegate, secretary done/defer/say, board add, approve-pr), the manager's next read of tools/ or modules/ code or logs is denied with "hand it off"; gh pr view/diff/checks are never denied, #4574.
 - `deny-own-work-while-workers-idle.py`: PreToolUse (Bash, Edit, Write, NotebookEdit); while a worker-alarm idle line (LOW-SUPPLY, ALL IDLE, NO CARDS, LOW-BUSY) is due, the manager may not run tests or podman or edit the repo until it delegates and sets a follow-up, #3535 (decision 0250).
 - `deny-pipeline-actions.py`: PreToolUse; the manager may not merge or approve by hand.
 - `deny-raw-gh-comment.py`: PreToolUse; the manager comments through `tools/secretary say`.
@@ -135,6 +136,7 @@ Hooks (Claude Code):
 - `keep-working-on-stop.py`: Stop hook; tells Claude to go on.
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
 - `post-direct-chat.py`: UserPromptSubmit helper (#4000); posts a direct chat from the user as a card comment via `secretary say`.
+- `open-direct-chat-card.py`: UserPromptSubmit (#4589); a new direct chat opens a manager card and sets the task line; a follow-up within 30 min, the same text twice, opens none; a correction always gets its own card.
 - `recall-notes.py`: auto-recall of lessons and decisions.
 - `record-claude-status.py`: PreToolUse; saves what Claude does now for the status line. A missing `status_log.py` only loses the history, never the status (#4135, RCA 0058). `--pinned N` prints the other worker whose PIN file holds card N (#4163).
 - `status_log.py`: appends each status step and task change to a per-agent log, rotated by size.

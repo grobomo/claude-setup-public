@@ -23,9 +23,25 @@ printf '{"t": %s, "result": "ok"}\n' "$now" > "$PLANNER_STATE_DIR/planner-ticks.
 facts
 check "1 calm: no P0 support line" '[ -z "$out" ]'
 
-# fleet 40% busy, top idle cause p0-standby
-echo '[{"worker":"claude1","busy":40,"causes":{"p0-standby":90,"busy":60}},{"worker":"claude2","busy":40,"causes":{"p0-standby":50}}]' > "$STATE_DIR/fleet-busy.cache"
-touch "$STATE_DIR/fleet-busy.cache"
+# #4571: a sanitized sample of measure-worker-busy --json --causes output:
+# fleet 44% busy, top idle cause p0-standby/none-startable (router sub-cause)
+SAMPLE=$HERE/tests/fleet-busy-cache.sample.json
+cp "$SAMPLE" "$STATE_DIR/fleet-busy.cache"
+out=$(python3 -I "$PS" --stop); rm -f "$STATE_DIR/manager-rules.log" "$STATE_DIR"/p0-support-break.*
+check "2a sample cache (44%, p0-standby/none-startable): --stop says none for fleet-busy" '[[ "$out" == "none for fleet-busy"*"p0-standby/none-startable"* ]]'
+# drift: every p0-standby sub-cause in the sample is still a name the writer makes
+MWB=$HERE/../../../tools/measure-worker-busy
+out=$(python3 -I - "$MWB" "$SAMPLE" <<'PY'
+import importlib.machinery as M, importlib.util as U, json, sys
+m = U.module_from_spec(U.spec_from_loader("mwb", M.SourceFileLoader("mwb", sys.argv[1])))
+m.__spec__.loader.exec_module(m)
+made = {m.tick_label("p0-standby", None, s) for s in ("in-review", "none-startable")}
+names = {k for r in json.load(open(sys.argv[2])) for k in r["causes"] if k.startswith("p0-standby/")}
+print(" ".join(sorted(names - made)) or "ok")
+PY
+)
+check "2b drift: measure-worker-busy still writes the sample p0-standby sub-causes" '[ "$out" = ok ]'
+echo '[{"worker":"claude1","busy":40,"causes":{"p0-standby/in-review":90,"busy":60}},{"worker":"claude2","busy":40,"causes":{"p0-standby":50}}]' > "$STATE_DIR/fleet-busy.cache"
 facts
 check "2 fleet low + p0-standby, no key: none + rule break" '[[ "$out" == *"none for fleet-busy"* ]] && [[ "$out" == *"Rule break"* ]]'
 out=$(python3 -I "$PS" --stop); rc=$?
@@ -38,6 +54,10 @@ check "5 --key says none" '[ "$out" = none ]'
 echo '[{"worker":"claude1","busy":40,"causes":{"quota":90}}]' > "$STATE_DIR/fleet-busy.cache"
 facts
 check "6 low busy but other top cause: calm" '[ -z "$out" ]'
+echo '[{"worker":"claude1","busy":40,"causes":{"merge-backlog/p0-standby":90,"p0-standby/in-review":10}}]' > "$STATE_DIR/fleet-busy.cache"
+facts
+check "6b top cause merge-backlog/p0-standby (state part not idle): calm" '[ -z "$out" ]'
+check "6c --facts logs one line per run with fleet %, top cause, signals" '[ "$(grep -c . "$STATE_DIR/p0-support.log")" -ge 3 ] && tail -1 "$STATE_DIR/p0-support.log" | grep -q "fleet=40% top=merge-backlog/p0-standby signals=none"'
 echo '[{"worker":"claude1","busy":80,"causes":{"p0-standby":90}}]' > "$STATE_DIR/fleet-busy.cache"
 facts
 check "7 busy 80%: calm" '[ -z "$out" ]'

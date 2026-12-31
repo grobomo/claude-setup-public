@@ -187,7 +187,8 @@ Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-4.steps`. Why: root reads th
 Check: exit 0 and the last stdout line is `export ok SHA256` (SHA256 = the sha256 of the archive); the customer checks the file against it. Exit 2 (a broken chain, a symlink, a missing shot or an `--out` that exists) writes no file.
 Undo: remove the `--out` file; the session dir is never changed.
 Send: both export files, then this message.
-> Here are the two export files: <survey-file> (export ok <survey-sha256>) and <change-file> (export ok <change-sha256>). Check each file against its value: see customer-check-session-export.md. To change your provider password after the session, see customer-undo-assisted-session.md.
+> Here are the two export files: <survey-file> (export ok <survey-sha256>) and <change-file> (export ok <change-sha256>). Check each file against its value: see <export-check-link> (customer-check-session-export.md). To change your provider password after the session, see <undo-link> (customer-undo-assisted-session.md).
+Links: fill <export-check-link> and <undo-link> by the link rule of `wiki/howto/customer-setup-issue.md` (public repo, fixed commit, never `main`; open each in a signed-out browser first).
 Where: the customer's private setup issue (<setup-issue-link>), never the public repo.
 
 ### 12. Delete the credential

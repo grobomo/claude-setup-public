@@ -77,8 +77,14 @@ def main(sd, cache):
 
     def tick():
         r = max(rows(os.path.join(planner_dir(), "planner-ticks.jsonl")), key=lambda r: r["t"])
-        return "%s at %s" % (str(r.get("result") or "unknown")[:20],
-                             time.strftime("%H:%M %Z", time.localtime(r["t"])))
+        out = "%s at %s" % (str(r.get("result") or "unknown")[:20],
+                            time.strftime("%H:%M %Z", time.localtime(r["t"])))
+        ref = r.get("refused")  # #4588: dropped key -> gate reason lines
+        if isinstance(ref, dict) and ref:
+            out += "; refused " + ", ".join(
+                "%s (%s)" % (str(k)[:40], str((v or [""])[0] if isinstance(v, list) else v)[:120])
+                for k, v in ref.items())
+        return out
 
     c, a, d, k = part(cards), part(adopted), part(delegate), part(tick)
     c = c or "P0 cards unknown (planner unknown, manager unknown"

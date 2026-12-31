@@ -411,6 +411,14 @@ NO_MARK_WINDOW_S = 3600  # #393: first run replays only the last hour
 FLAG_MAX_WAIT_S = float(os.environ.get("FLAG_MAX_WAIT_S", "900"))
 
 
+def same_card(a, b):
+    """#4584: card numbers compared as ints (a row may hold "7" or 7)."""
+    try:
+        return int(a.get("card")) == int(b.get("card"))
+    except (TypeError, ValueError):
+        return a.get("card") == b.get("card")
+
+
 def new_flags(peek=False):
     """#352: worker flags not yet shown, oldest first, as rows. Each is
     returned once: the mark file worker-flags-seen holds the epoch "t"
@@ -451,9 +459,10 @@ def new_flags(peek=False):
             continue
         last = (t, l)
         if r.get("kind") == "answer":  # #3375: marked seen, not shown
-            # #3464: an answer settles an earlier flag of the same card
-            rows = [x for x in rows if not (x.get("kind") == "flag"
-                                            and x.get("card") == r.get("card"))]
+            # #3464: an answer settles an earlier flag of the same card;
+            # #4584: and an earlier refused done (card as int: "7" == 7)
+            rows = [x for x in rows if not (same_card(x, r) and (
+                x.get("kind") == "flag" or x.get("refused")))]
             continue
         if r.get("kind") == "retested":  # #3886: tools/retest-refused-done handled the card
             rows = [x for x in rows if not (x.get("kind") == "done"
