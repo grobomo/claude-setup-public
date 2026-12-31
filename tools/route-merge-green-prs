@@ -672,6 +672,32 @@ class Sweep:
             json.dump(self.seen, f)
         os.replace(self.seen_path + ".tmp", self.seen_path)
 
+    def journal_wait(self, n, typ):
+        """#4655: one manager_wait row (item "pr-N") when the sweep starts to
+        refuse a worker PR, one manager_done when it merges or closes (the
+        meter of #4067). Open items live in seen["mwait"]; a refused hub
+        row is retried on the next visit. Never blocks a merge."""
+        if self.dry:
+            return
+        item, cur = f"pr-{n}", self.seen.setdefault("mwait", [])
+        if (typ == "manager_wait") == (item in cur):
+            return
+        try:
+            sys.path.insert(0, os.path.join(HERE, "..", "modules", "cutover"))
+            import cutover
+            import client_env
+            ok = cutover._journal(client_env.socket_path(), {
+                "task": "phase5-events", "type": typ, "body": {"item": item}})
+        except Exception as e:  # noqa: BLE001
+            log(f"journal {typ} {item}: {e}")
+            return
+        if not ok:
+            log(f"journal {typ} {item}: hub refused, retry next run")
+        elif typ == "manager_wait":
+            cur.append(item)
+        else:
+            cur.remove(item)
+
     def done_line(self, n):
         """#3425: "Done: merged PR N as SHA" + "Evidence: SHA", or "" when
         GitHub does not answer (the verify then posts only the steps).
@@ -1803,6 +1829,7 @@ class Sweep:
                 log(f"{who}: all gates pass, would merge")
                 return
             log(f"{who}: all gates passed, merged")
+            self.journal_wait(n, "manager_done")
             self.accept(who, n)
             self.master_merged(n, card, head)
             self.manager_step(who, n, pr.get("title") or "", card)
@@ -1819,6 +1846,8 @@ class Sweep:
             self.close_empty(who, pr, n, card)
         elif rc == 1:
             why = reason(out)
+            if why.startswith("protected path"):
+                self.journal_wait(n, "manager_wait")
             if "no card number" in why:
                 self.alert_no_card(who, n, head)
             if "needs-main-review" in why or why.startswith("protected path"):
@@ -1852,6 +1881,7 @@ class Sweep:
                 self.mark_no(pr, n, head)
         else:
             if "auto-review refused" in out:
+                self.journal_wait(n, "manager_wait")
                 self.to_inbox(who, pr, n, head, "auto-review refused: " + reason(out))
                 self.alert_ok_comment(who, n, head)
                 self.alert_refused(who, n, head, reason(out))
@@ -2231,6 +2261,9 @@ class Sweep:
         if done < len(order):
             log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
+        for item in list(self.seen.get("mwait", [])):  # #4655: merged or closed
+            if item[3:] not in open_now:
+                self.journal_wait(item[3:], "manager_done")
         if not self.dry and time.monotonic() - start >= budget:
             log("sweep: no time left, skip alerts and flakes")
         elif not self.dry:
@@ -2242,7 +2275,7 @@ class Sweep:
             self.heal_part_of()
             self.scan_steps()
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert", "mwait")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("nocard:") and k[7:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
