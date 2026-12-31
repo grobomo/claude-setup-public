@@ -1,0 +1,8 @@
+{
+ "source": "rca.0130",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "quoted user chat refused",
+ "text": "claim gate refuses the user's chat quoted with > on the card",
+ "evidence": "wiki/rca 0130: claim gate refuses the user's chat quoted with > on the card"
+}

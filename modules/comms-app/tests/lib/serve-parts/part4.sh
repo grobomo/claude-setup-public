@@ -142,7 +142,7 @@ assert "old" not in sec, sec
 print("ok")
 PY
 out=$(STATE_DIR=$T/r7/st SECRETARY_DB=$T/r7/st/s.db COMMS_REPO=o/r python3 -I "$T/r7/t.py" "$S" "$T/r7/st" 2>&1 | grep -v "^comms-app: board list built")
-check "RC7 recent.md: who is doing what, idle ones by time; prompt says so (#270)" '[ "$out" = ok ] && grep -q "what each Claude is doing now" "$S"'
+check "RC7 recent.md: who is doing what, idle ones by time; prompt says so (#270)" '[ "$out" = ok ] && grep -q "what each worker is doing now" "$S"'
 # RC3: a long chat hand-over keeps the NEWEST turns (#80: relay cut
 # the user's last message; secretary next shows 6000 chars only)
 mkdir -p "$T/rc3"; cat > "$T/rc3/sec" <<'SH'

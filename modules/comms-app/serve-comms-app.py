@@ -265,14 +265,14 @@ RECEPTION_PROMPT = (
     "Before you quote a decision (wiki/decisions), read wiki/decisions/superseded-by.md: if the record is listed, follow the chain and quote the newest one (#2091). "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
-    "chats with the user, what each Claude is doing now, and the latest "
+    "chats with the user, what each worker is doing now, and the latest "
     "comments on active cards; for how is X going, read it; its section Latest digest holds the newest "
     "digest posts: use it to summarize the digest). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, open your reply with a short "
     "acknowledgment in your own words (never in the middle or at the end), "
     "saying you are passing it on: say I sent it, never I filed (a card "
-    "number exists only once Claude files one, #3880). Then write the request yourself from the chat, do not ask the "
+    "number exists only once the manager files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
     "request makes no sense without it. Say I cannot only when the request "
@@ -296,13 +296,14 @@ RECEPTION_PROMPT = (
     "say you cannot edit or cancel (#4248). "
     "Send every request in this reply: never promise to send one in a later "
     "reply (#4240). "
-    "The ROUTE line is how you reach the secretary: the server queues the "
-    "chat for Claude, who reads it and answers on GitHub. Use it for questions "
+    "The ROUTE line is how you reach the manager: the server queues the "
+    "chat for the manager, who reads it and answers on GitHub. "
+    "Name who handles a request as the manager, never as the secretary or the model (#4520). Use it for questions "
     "the files cannot answer too. Never tell the user you cannot reach the "
-    "secretary or file things; if you said so earlier in this chat, that was "
+    "manager or file things; if you said so earlier in this chat, that was "
     "wrong, routing works now. If the user answers a question from an "
     "issue or reports a test result (even a short ok, cool, works), ROUTE "
-    "it to that issue with why = answer: (their answer), so Claude "
+    "it to that issue with why = answer: (their answer), so the manager "
     "records it there without being asked (#80). For your own limits and "
     "how your behavior gets changed, read wiki/howto/receptionist.md (#117). "
     "You cannot open web links yourself; when the user sends one, the app "
@@ -830,7 +831,7 @@ def refresh_reception(text="", sid=""):
     with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
-                + "\n\nWho is doing what now (each Claude's status line, #270):\n"
+                + "\n\nWho is doing what now (each worker's status line, #270):\n"
                 + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
                 + ("\n".join(recent_comments(lines)) or "(none)")
@@ -5672,7 +5673,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
-#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
+#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */body.chat{height:100vh;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}body.chat>*{flex:none}body.chat>#chatlog{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}/* #4525: only the conversation scrolls, send area pinned (same flex pattern as #3993) */"""
 
 # #969: no color within 40 degrees of hue of the Stop all red (it means danger only).
 # #940: every worker gets a color without a code change per worker. The five
@@ -6529,7 +6530,7 @@ SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button id="undo">undo</button><button id="clear">clear</button>
 <button id="kpic" title="Draw on a picture (or paste one)">picture</button><input id="kpicf" type="file" accept="image/*" hidden></div>
 <canvas id="pad"></canvas><small>Two fingers: zoom and move.</small><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
-<button id="ksend">Send to Claude</button><p id="msg"></p>
+<button id="ksend">Send to the manager</button><p id="msg"></p>
 <script src="sketch.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 # Strokes are kept as data (page coordinates), so undo = redraw all but
@@ -6588,7 +6589,7 @@ $("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disab
  fetch("api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({png:png,note:$("note").value,token:T})}).then(function(r){
  return r.json().then(function(d){$("ksend").disabled=false;
- if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
+ if(r.ok){$("msg").textContent="sent; the manager will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
  else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("ksend").disabled=false;$("msg").textContent="failed: no connection"})};
 window.onresize=size;pick();size()})();"""
 
