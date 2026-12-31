@@ -107,9 +107,9 @@ Undo: **[customer box]**, paste it yourself:
     cd ~/vb/*/modules/vps-builder
     A=ansible-playbook
     S='--skip-tags deploy_user'
-    $A site.yml $S --check --diff \
-      --ask-become-pass 2>&1 \
-      | tee ~/vb/dry-run.log
+    K=--ask-become-pass
+    $A site.yml $S --check --diff $K|&
+      tee ~/vb/dry-run.log
 
 Claude reads `~/vb/dry-run.log` and every change it lists.
 The run makes none.
@@ -124,8 +124,9 @@ session open until it ends: the run changes how you log in.
     cd ~/vb/*/modules/vps-builder
     A=ansible-playbook
     S='--skip-tags deploy_user'
-    $A site.yml $S --ask-become-pass \
-      2>&1 | tee ~/vb/real-run.log
+    K=--ask-become-pass
+    $A site.yml $S $K |&
+      tee ~/vb/real-run.log
 
 Claude reads `~/vb/real-run.log` (`PLAY RECAP`) after you
 type `cd`, then restart it with `claude -c`.
