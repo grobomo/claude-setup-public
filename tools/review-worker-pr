@@ -21,8 +21,10 @@
 5. #4369: a guarded PR is reviewed too (PROTECTED_REVIEW=0: the old
    wait). Deterministic first: wiki/queue/*.steps gsu-file hash must
    equal the sha256 of the plain (non-symlink) file at head, no IP or
-   secret shape; then tools/run-local-tests at head in a temp worktree
-   (log kept as pr-N-HEAD12.tests.log). Any finding = verdict changes
+   secret shape; then the GitHub CI result at head (PR code never runs
+   here; result kept as pr-N-HEAD12.tests.log). A PR that changes the
+   reviewer, rubric, approve-pr, .github/ or CODEOWNERS keeps
+   needs-main-review (decision 0302). Any finding = verdict changes
    (no LLM call, .ok files removed; the router posts the send-back).
    No finding: the model reviews; approve goes through tools/approve-pr.
    Not yet (split): flake rerun, the 30 min no-verdict pain signal.
@@ -78,6 +80,8 @@ MERGE_PATH = re.compile(r"^tools/(review-worker-pr|approve-pr|self-merge-pr|hand
                         r"|route-merge-green-prs|build-merge-batch|grade-worker-pr|merge_[^/]*)$"
                         r"|^wiki/howto/review-worker-prs\.md$|^modules/review-agent/")
 CHECKER = os.path.join(HERE, "check-protected-paths")
+SELF_GUARD = re.compile(r"^(tools/(review-worker-pr|approve-pr)$|wiki/howto/review-worker-prs\.md$"
+                        r"|\.github/|(.*/)?CODEOWNERS$)")
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
                     r"|/home/|/root/|/Users/", re.I)
@@ -243,32 +247,31 @@ def root_findings(n, head, files):
     return out[:MAX_FIXES]
 
 
-def local_tests(n, head, out_dir):
-    """#4369: tools/run-local-tests at PR head in a temp worktree.
-    Returns a fix line or None; the log is kept next to the review."""
-    cmd = os.environ.get("LOCAL_TESTS_CMD") or "tools/run-local-tests"
-    wt = tempfile.mkdtemp(prefix="review-wt-")
+def ci_results(n, head, out_dir):
+    """#4369: the GitHub CI result at PR head. The PR's own code never
+    runs here (the "pwn request" pattern): this account holds tokens.
+    Returns a fix line or None; the result is kept next to the review."""
+    raw = gh("pr", "view", n, "--json", "headRefOid,statusCheckRollup")
+    d = json.loads(raw)
+    if d.get("headRefOid") != head:
+        return "the PR head moved while reviewing; review again"
+    bad, wait = [], []
+    for c in d.get("statusCheckRollup") or []:
+        name = c.get("name") or c.get("context") or "check"
+        res = (c.get("conclusion") or c.get("state") or "").upper()
+        if res in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            continue
+        (bad if res in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE") else wait).append(name)
     log = os.path.join(out_dir, f"pr-{n}-{head[:12]}.tests.log")
-    try:
-        if git("worktree", "add", "-q", "--detach", wt + "/t", head)[0]:
-            git("fetch", "-q", "origin", f"pull/{n}/head")
-            if git("worktree", "add", "-q", "--detach", wt + "/t", head)[0]:
-                return "could not check out the PR head for the local tests"
-        try:
-            r = subprocess.run([cmd], cwd=wt + "/t", capture_output=True, text=True,
-                               timeout=int(os.environ.get("LOCAL_TESTS_TIMEOUT", "1500")))
-            rc, txt = r.returncode, r.stdout + r.stderr
-        except subprocess.TimeoutExpired:
-            rc, txt = 124, "timeout"
-        with open(log, "w", encoding="utf-8") as f:  # plain-write: one-shot test log
-            f.write(txt)
-        if rc:
-            tail = " | ".join(txt.strip().splitlines()[-3:])
-            return clean(f"run-local-tests fails at the PR head (rc {rc}): {tail}")[:MAX_FIX]
-        return None
-    finally:
-        git("worktree", "remove", "--force", wt + "/t")
-        shutil.rmtree(wt, ignore_errors=True)
+    with open(log, "w", encoding="utf-8") as f:  # plain-write: one-shot CI result
+        f.write(json.dumps(d.get("statusCheckRollup") or [], indent=1))
+    if not d.get("statusCheckRollup"):
+        return "no GitHub CI result at the PR head yet"
+    if bad:
+        return clean("CI fails at the PR head: " + ", ".join(bad[:5]))[:MAX_FIX]
+    if wait:
+        return clean("CI not finished at the PR head: " + ", ".join(wait[:5]))[:MAX_FIX]
+    return None
 
 
 def drop_ok(n, out_dir):
@@ -286,7 +289,7 @@ def approve(n, head, out_dir, guarded):
     cmd = os.environ.get("APPROVE_CMD") or os.path.join(HERE, "approve-pr")
     log = os.path.join(out_dir, f"pr-{n}-{head[:12]}.tests.log")
     r = subprocess.run([cmd, n, "--head", head[:12],
-                        f"Auto reviewer: no blocking findings; kept run-local-tests log {os.path.basename(log)}"],
+                        f"Auto reviewer: no blocking findings; kept CI result {os.path.basename(log)}"],
                        capture_output=True, text=True)
     if r.returncode:
         die(f"approve-pr refused (rc {r.returncode}): {r.stderr.strip()[:200]}", 3)
@@ -579,11 +582,15 @@ def main(a):
         os.remove(path[:-3] + ".refused")  # a new try starts clean
     # #4369 (decision: auto reviewer replaces the manager's review):
     # a guarded PR is reviewed too. PROTECTED_REVIEW=0 = the old wait.
-    auto_guard = bool(guard) and os.environ.get("PROTECTED_REVIEW", "1") != "0"
-    if guard and not auto_guard:
+    # Decision 0302: the files that define the review itself keep
+    # needs-main-review; the reviewer never approves its own change.
+    self_guard = [f for f in files if SELF_GUARD.search(f)]
+    auto_guard = (bool(guard or self_guard) and not self_guard
+                  and os.environ.get("PROTECTED_REVIEW", "1") != "0")
+    if (guard or self_guard) and not auto_guard:
         verdict = "needs-main-review"
         body = render(n, head, verdict, grade_lines,
-                      ["This PR changes how PRs are judged (" + clean(", ".join(guard[:5]))
+                      ["This PR changes how PRs are judged (" + clean(", ".join((self_guard or guard)[:5]))
                        + "). The main Claude reviews it by hand."])
     else:
         issue = json.loads(gh("issue", "view", card, "-R", RS.config("REPO"),
@@ -624,7 +631,7 @@ def main(a):
         if auto_guard:
             det = root_findings(n, head, files)
             if not det:
-                t = local_tests(n, head, out_dir)
+                t = ci_results(n, head, out_dir)
                 det = [t] if t else []
         out = {"verdict": "changes", "fixes": det, "cut": 0, "resolved": [], "open": []} if det \
             else ask_claude(system, prompt)

@@ -15,7 +15,7 @@ printf "REPO=o/r\nPUBLIC_REPO=o/p\n" >"$T/board.env"
 export BOARD_CONFIG=$T/board.env REVIEW_DIR=$T/out ROUTE_OWNER=owner
 export REFUSALS_LOG=$T/ref.jsonl ROUTE_OUT=$T/routes
 export CLAUDE_BIN=$T/bin/claude GRADE_CMD=$T/bin/grade EVIDENCE_CMD=/bin/true
-export APPROVE_CMD=$T/bin/approve LOCAL_TESTS_CMD=$T/bin/ltests
+export APPROVE_CMD=$T/bin/approve
 export REVIEW_GIT_DIR=$T/g
 unset REPO AUTO_APPROVE PROTECTED_REVIEW
 G() { git -C "$T/g" -c user.name=t -c user.email=t@example.com "$@"; }
@@ -28,7 +28,7 @@ head_of() { G add -A; G commit -qm "$1"; G rev-parse HEAD; }
 cat >"$T/bin/gh" <<EOT
 #!/bin/bash
 case "\$1 \$2" in
-  "pr view") cat "$T/pr.json" ;;
+  "pr view") if echo "\$*" | grep -q statusCheckRollup; then cat "$T/ci.json"; else cat "$T/pr.json"; fi ;;
   "pr diff") printf 'diff --git a/x b/x\n+line\n' ;;
   "issue view") echo '{"title":"Card","body":"Body","comments":[]}' ;;
   "api user") echo owner ;;
@@ -36,7 +36,6 @@ case "\$1 \$2" in
 esac
 EOT
 printf '#!/bin/bash\necho "grade 7/7"\n' >"$T/bin/grade"
-printf '#!/bin/bash\necho ltests-run >>%s/lt.calls\nexit 0\n' "$T" >"$T/bin/ltests"
 printf '#!/bin/bash\necho "$@" >%s/approve.args\n' "$T" >"$T/bin/approve"
 printf '#!/bin/bash\ncat >/dev/null\necho x >>%s/claude.calls\ncat %s/claude.out\n' "$T" "$T" >"$T/bin/claude"
 chmod +x "$T/bin/"*
@@ -44,7 +43,8 @@ export PATH=$T/bin:$PATH
 echo '{"is_error":false,"structured_output":{"verdict":"no-blocking-findings","fixes":[]}}' >"$T/claude.out"
 run() {
   printf '{"number":12,"title":"#133 x","body":"design","headRefName":"claude2/133-x","headRefOid":"%s","state":"OPEN","files":[{"path":"wiki/queue/9.steps"},{"path":"modules/a.sh"}],"comments":[]}\n' "$1" >"$T/pr.json"
-  rm -rf "$T/approve.args" "$T/claude.calls" "$T/lt.calls"
+  printf '{"headRefOid":"%s","statusCheckRollup":[{"name":"ci","conclusion":"%s"}]}\n' "$1" "${CI:-SUCCESS}" >"$T/ci.json"
+  rm -rf "$T/approve.args" "$T/claude.calls"
   "$RV" 12 >"$T/o" 2>"$T/e"; rc=$?
 }
 fx() { grep -h "" "$REVIEW_DIR"/pr-12-*.md 2>/dev/null; }
@@ -52,7 +52,7 @@ fx() { grep -h "" "$REVIEW_DIR"/pr-12-*.md 2>/dev/null; }
 steps "$SHA"; H=$(head_of good)
 run "$H"
 t "approve: ok verdict via approve-pr" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o" && grep -q "^12 --head ${H:0:12}" "$T/approve.args"'
-t "approve: kept tests ran, log kept" '[ -s "$T/lt.calls" ] && [ -e "$REVIEW_DIR/pr-12-${H:0:12}.tests.log" ]'
+t "approve: CI result kept" '[ -e "$REVIEW_DIR/pr-12-${H:0:12}.tests.log" ]'
 
 touch "$REVIEW_DIR/pr-12-${H:0:12}.ok"
 steps "$(printf 0%.0s $(seq 64))"; H=$(head_of bad)
@@ -71,11 +71,27 @@ steps "$(sha256sum "$T/g/modules/a.sh" | cut -d' ' -f1)"; H=$(head_of ip)
 run "$H"
 t "IP in a root script: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "contains an IP"'
 
-printf '#!/bin/bash\necho FAIL boom\nexit 1\n' >"$T/bin/ltests"
 rm "$T/g/modules/a.sh"; echo 'echo hi' >"$T/g/modules/a.sh"
-steps "$SHA"; H=$(head_of redtests)
+steps "$SHA"; H=$(head_of redci)
+CI=FAILURE run "$H"
+t "failing CI at head: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "CI fails at the PR head"'
+
+# PR code must never run in the reviewer's account (pwn request):
+# a PR whose tools/run-local-tests writes a marker leaves none.
+mkdir -p "$T/g/tools"
+printf '#!/bin/bash\ntouch %s/MARKER\n' "$T" >"$T/g/tools/run-local-tests"
+chmod +x "$T/g/tools/run-local-tests"
+steps "$SHA"; H=$(head_of pwn)
 run "$H"
-t "failing local tests: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "run-local-tests fails"'
+t "PR run-local-tests never runs: no marker" '[ ! -e "$T/MARKER" ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
+
+# the reviewer never approves its own change (decision 0302)
+for f in tools/review-worker-pr tools/approve-pr wiki/howto/review-worker-prs.md .github/workflows/x.yml CODEOWNERS; do
+  printf '{"number":12,"title":"#133 x","body":"d","headRefName":"claude2/133-x","headRefOid":"%s","state":"OPEN","files":[{"path":"%s"}],"comments":[]}\n' "$H" "$f" >"$T/pr.json"
+  rm -f "$T/approve.args" "$T/claude.calls"
+  "$RV" 12 >"$T/o" 2>"$T/e"
+  t "self-guard $f: needs-main-review, no approve" 'grep -qx "verdict: needs-main-review" "$T/o" && [ ! -e "$T/approve.args" ] && [ ! -e "$T/claude.calls" ]'
+done
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
