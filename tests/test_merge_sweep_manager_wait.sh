@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 # #4655: the merge sweep journals one manager_wait {"item":"pr-N"} when it
 # refuses a PR as protected path, one manager_done when it merges/closes,
