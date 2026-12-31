@@ -27,7 +27,7 @@ INSTALLER=$T/noop.sh "$S" >/dev/null 2>&1; rc=$?
 chk "installer that does nothing: exit 1" '[ $rc = 1 ]'
 # the hook installed above denies a changes say, allows a plain one
 export CLAUDE_SETTINGS=$T/s2.json; echo '{}' >"$CLAUDE_SETTINGS"; "$S" >/dev/null
-cmd=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["hooks"]["PreToolUse"][-1]["hooks"][0]["command"])' "$CLAUDE_SETTINGS")
+cmd=$(python3 -I -c 'import json,sys;print([h["command"] for e in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"] for h in e["hooks"] if "deny-manager-hand-work" in h["command"]][0])' "$CLAUDE_SETTINGS")
 j() { python3 -I -c 'import json,sys;print(json.dumps({"tool_name":"Bash","cwd":"/tmp","tool_input":{"command":sys.argv[1]}}))' "$1"; }
 j "tools/secretary say '#4160' --body ' manager: changes at e62b4b0 '" | sh -c "$cmd" >/dev/null 2>&1; rc=$?
 chk "installed hook denies a changes say (exit 2)" '[ $rc = 2 ]'
