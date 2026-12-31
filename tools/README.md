@@ -64,6 +64,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-container-exec`: check rootless podman can exec a script from a bind mount
 - `check-file-modes`: check that private files are private
 - `check-flip-live-diff`: a flip-live PR may change only one mode line
+- `check-item-text-no-hand-work`: fail when a tool's secretary item text asks for review, fix or take-over by hand (#4683)
 - `check-main-red`: file one revert card when main's head is red
 - `check-manager-off-acceptance`: acceptance check for the manager-off run
 - `check-manager-repo-project`: check the manager repo's Project has the Status columns
@@ -140,6 +141,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `gh-shim/`: a stand-in `gh` for tests
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
+- `hand-work-item-text.allow`: item texts check-item-text-no-hand-work lets pass (#4683)
 - `grade-worker-review`: record how a worker review was graded and say when a check is due (#4466)
 - `log-card-label-change`: append one JSON line per card label change so a relabel is traceable (#4668)
 

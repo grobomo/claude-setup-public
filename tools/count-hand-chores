@@ -4,6 +4,7 @@ chore, from the Claude Code transcripts.
 
 usage: count-hand-chores [--dir D] [--project P | --all-projects]
                          [--hours N] [--now ISO] [--by-day]
+                         [--nudge-log FILE]
 
 Reads D/P/*.jsonl (D default ~/.claude/projects), read-only. P defaults
 to the project dir of the current directory (Claude Code names it after
@@ -19,6 +20,9 @@ next call (all files merged by time), capped at 10; the last call gets 0.
 Only calls in the last N hours (default 24, counted back from --now, default
 the current time). Prints a plain text table: chore, calls, percent, minutes.
 Never prints transcript text, only chore names and numbers.
+After the table, one line per day and kind of the hand-work nudges (#4683,
+modules/claude/manager-hand-work-guard/nudge-manager-hand-work.py) in
+FILE (default ~/.local/state/manager-nudge/nudges.log), same window.
 Exit: 0 ok, 2 bad args.
 """
 import argparse, collections, datetime, glob, json, os, re, sys
@@ -112,6 +116,8 @@ def main(argv):
     ap.add_argument("--hours", type=float, default=24)
     ap.add_argument("--now", default=None)
     ap.add_argument("--by-day", action="store_true")
+    ap.add_argument("--nudge-log", default=os.path.expanduser(
+        "~/.local/state/manager-nudge/nudges.log"))
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -146,6 +152,18 @@ def main(argv):
               % (key[0] or "all", key[1], calls_n[key], 100.0 * calls_n[key] / total,
                  mins[key]))
     print("%-10s %-14s %6d %6s %8.1f" % ("all", "TOTAL", total, "", sum(mins.values())))
+    nud = collections.Counter()
+    try:
+        with open(a.nudge_log, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                ts, _, kind = line.strip().partition(" ")
+                d = parse_ts(ts)
+                if d and kind and start <= d <= now:
+                    nud[(d.strftime("%Y-%m-%d"), kind)] += 1
+    except OSError:
+        pass
+    for (day, kind), n in sorted(nud.items()):
+        print("%-10s nudge:%-14s %6d" % (day, kind, n))
     return 0
 
 
