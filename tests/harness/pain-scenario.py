@@ -5,7 +5,7 @@ env: HUB_SOCK (set by run-scenario).
 Raises the scenario's signal.json as pain, runs the real pain responder once
 with harmless runbooks (each exits 0), then checks the case against
 expect.json: kind, owner and runbook. expect.json is written by hand in
-tests/pain/rca-signals.json, never read from the catalog, so a wrong catalog
+modules/pain/rcas.d, never read from the catalog, so a wrong catalog
 row turns exactly the scenarios of that kind red.
 """
 import json, os, shutil, subprocess, sys, tempfile

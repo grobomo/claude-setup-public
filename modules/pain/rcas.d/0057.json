@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0057",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "claude6",
+  "text": "claude6 idle 6 h 46 min after a temporary re-pin cleared the user's #1199 pin; two answers called it fine",
+  "evidence": "wiki/rca 0057: claude6 idle 6 h 46 min after a temporary re-pin cleared the user's #1199 pin; two answers called it fine"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0099",
+  "kind": "past_due",
+  "severity": 1,
+  "subject": "merge sweep send-back gate",
+  "text": "a merge gate read only posted comments, not the queued send-back",
+  "evidence": "wiki/rca 0099: a merge gate read only posted comments, not the queued send-back"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

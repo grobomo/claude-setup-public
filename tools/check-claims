@@ -56,7 +56,7 @@ claims, verbatim, outcome (allow|refuse|unchecked), unchecked, raw,
 poster (CHECK_CLAIMS_POSTER, when set; the planner sets it, #4119). `check-claims
 --counts [HOURS]` prints the outcome counts (default last 24 h).
 A refusal also raises one pain signal (#1975): kind bad_post, source
-rca.0016 (a reply that should not be posted; tests/pain/rca-signals.json),
+rca.0016 (a reply that should not be posted; modules/pain/rcas.d),
 through PAIN_CMD (default tools/pain-raise; failure ignored, exit code
 unchanged). Allow and unchecked raise nothing.
 Break-glass uses are logged by the B6 flag, not here.

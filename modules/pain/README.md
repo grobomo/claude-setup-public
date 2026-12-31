@@ -41,7 +41,7 @@ Checked against each RCA page's cause chain. Runbooks that would not fix the cau
 
 ## Adding an RCA
 
-A new wiki/rca page needs a row in `catalog.json` `rcas`, in tests/pain/rca-signals.json, and in the owner list of tests/pain/test_catalog.py, or the test fails.
+A new wiki/rca page needs one file `modules/pain/rcas.d/NNNN.json` with its catalog row (`catalog`), `signal`, `expect` and `owner`, or the test fails. `rcas_loader.py` merges the directory; the three old maps (catalog `rcas`, rca-signals.json, OWNERS) are gone, so RCA PRs no longer conflict (#4480). `tools/split-pain-rcas` made the move.
 
 Tests: `python3 -I tests/pain/test_catalog.py`, `python3 -I tests/pain/test_runbooks.py`.
 

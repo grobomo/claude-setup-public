@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Move the three per-RCA maps into modules/pain/rcas.d/NNNN.json (#4480).
+
+usage: tools/split-pain-rcas [ROOT]
+Reads the "rcas" map of modules/pain/catalog.json, the "rcas" map of
+tests/pain/rca-signals.json and OWNERS of tests/pain/test_catalog.py; writes
+one file per RCA; takes the three maps out of their files. Safe to re-run
+after a rebase: a map that is already gone is skipped, a file is rewritten.
+"""
+import ast, json, os, re, sys
+
+root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else
+                       os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+cat_p = os.path.join(root, "modules/pain/catalog.json")
+sig_p = os.path.join(root, "tests/pain/rca-signals.json")
+tc_p = os.path.join(root, "tests/pain/test_catalog.py")
+out_d = os.path.join(root, "modules/pain/rcas.d")
+
+cat = json.load(open(cat_p))
+sig = json.load(open(sig_p))
+tc = open(tc_p).read()
+m = re.search(r"^OWNERS = \{.*?^\}\n", tc, re.S | re.M)
+cats = cat.pop("rcas", {})
+sigs = sig.pop("rcas", {})
+owners = ast.literal_eval(m.group(0)[len("OWNERS = "):]) if m else {}
+nums = sorted(set(cats) | set(sigs) | set(owners))
+os.makedirs(out_d, exist_ok=True)
+for n in nums:
+    p = os.path.join(out_d, n + ".json")
+    old = json.load(open(p)) if os.path.exists(p) else {}
+    row = {"catalog": cats.get(n, old.get("catalog")),
+           "signal": sigs.get(n, {}).get("signal", old.get("signal")),
+           "expect": sigs.get(n, {}).get("expect", old.get("expect")),
+           "owner": owners.get(n, old.get("owner"))}
+    with open(p, "w") as f:
+        json.dump(row, f, indent=1)
+        f.write("\n")
+if cats:  # drop the map at text level so the other lines keep their format
+    t = open(cat_p).read()
+    t = re.sub(r',\n "rcas": \{.*?\n \}\n\}\n$', "\n}\n", t, flags=re.S)
+    json.loads(t)
+    open(cat_p, "w").write(t)
+if m:
+    open(tc_p, "w").write(tc.replace(m.group(0), ""))
+if sigs:
+    json.dump(sig, open(sig_p, "w"), indent=1)
+    open(sig_p, "a").write("\n")
+print("split %d RCAs into %s" % (len(nums), out_d))

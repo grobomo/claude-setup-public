@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0002",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "job e2e-log",
+  "text": "logging role failed: ca_cert path empty",
+  "evidence": "wiki/rca 0002: logging role failed: ca_cert path empty"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}
