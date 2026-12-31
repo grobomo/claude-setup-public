@@ -36,5 +36,6 @@ check("tree sits inside the #scr scroller",
       'C.parentNode.insertBefore(SB,C)' in src and '<div id="scr"><div id="comments">' in src)
 check("border only on .subs (no strip on a plain card)", "#subs.subs{padding:.4em .6em;border-bottom" in src and "#subs{padding" not in src)
 check("class set only when sub-cards", 'if(d.subs&&d.subs.length){SB.className="subs"' in src)
+check("class reset per card (no stale strip)", 'SB.textContent="";SB.className="";' in src)
 print("failed", len(fails))
 sys.exit(1 if fails else 0)
