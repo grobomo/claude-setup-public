@@ -9,7 +9,7 @@ export STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 printf '#!/bin/bash\ncp "$1" "%s/seen"\nexit 0\n' "$T" >"$T/hook"; chmod +x "$T/hook"
 export CLAIM_GATE_HOOK=$T/hook
 printf '#!/bin/bash\nexit 0\n' >"$T/gh"; chmod +x "$T/gh"; export GH=$T/gh
-SHA=$(git -C "$ROOT" rev-parse HEAD)
+SHA=o/r#5
 run() { rm -f "$T/seen"; printf '%s\n' "$1" | "$ROOT/tools/claim-gate" t >/dev/null 2>&1; }
 
 # (a) board verify shape: Done line, blank, steps (with ask comment), Evidence
