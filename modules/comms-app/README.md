@@ -326,6 +326,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `session_restore.py`: session restore.
 - `wiki_comments.py`: comments on wiki text.
 - `relay_line.py`: one short line per case update (#4216).
+- `quote_target.py`: finds the author of a quoted update or worker message and flags a reply that takes the change on itself, so the server retries once (#4524).
 - `deck.js`: the phone page script.
 - `pin-browser-tar.sh`: pins the browser image tar.
 - `comms-app.service`: the live app unit.
