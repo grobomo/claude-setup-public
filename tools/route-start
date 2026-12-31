@@ -116,6 +116,8 @@ import worker_card  # noqa: E402  shared deny check (#264, 0048)
 import card_images  # noqa: E402  #627: screenshots
 import plan_files  # noqa: E402  #877: paths in a Plan
 import board_repo  # noqa: E402  #1690: the repo resolver (B9b)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "runner"))
+from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the one shared report schema
 from atomic_write import write_atomic  # noqa: E402  #1102
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -372,6 +374,8 @@ def run_script(adj, eff=""):
     as before and write one line to the run's .err file (no failure).
     eff: a level from effort() adds `--effort LEVEL` (#1089)."""
     run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
+    # #4519: the run ends with a report the router reads (structured_output)
+    run += f" --json-schema {shlex.quote(json.dumps(HANDOFF_SCHEMA))}"
     if eff:
         run += f" --effort {eff}"
     # #820: the gh shim logs the worker's gh calls (its own state dir)

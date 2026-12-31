@@ -316,6 +316,8 @@ import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
 import ci_state  # noqa: E402  #3942: shared CI-state reader
 from tail_error import error_tail  # noqa: E402  (#2068)
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "runner"))
+from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the report a run ends with
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
@@ -1649,14 +1651,43 @@ ENDINGS = (("FLAG USER:", "user"), ("DONE ALREADY:", "done"),
            ("FLAG:", "flag"), ("DECISION:", "flag"))
 
 
-def last_message(card):
-    """The worker's last message (CARD.out "result"), or None."""
+def read_out(card):
+    """CARD.out parsed (a dict), or None."""
     p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
     try:
         with open(p) as f:
-            res = json.load(f).get("result")
-    except (OSError, ValueError, AttributeError):
+            j = json.load(f)
+    except (OSError, ValueError):
         return None
+    return j if isinstance(j, dict) else None
+
+
+def worker_report(card):
+    """#4519 (part of #1728): the run's report (structured_output of
+    CARD.out) if it fits HANDOFF_SCHEMA (status in its enum, summary a
+    string, questions a list of strings), else None."""
+    j = read_out(card)
+    rep = j.get("structured_output") if j else None
+    if not isinstance(rep, dict):
+        return None
+    ok = (rep.get("status") in HANDOFF_SCHEMA["properties"]["status"]["enum"]
+          and isinstance(rep.get("summary"), str)
+          and all(isinstance(q, str) for q in rep.get("questions") or [])
+          and isinstance(rep.get("questions") or [], list))
+    return rep if ok else None
+
+
+def last_message(card):
+    """The worker's last message (CARD.out "result"), or None. A run
+    with a report and an empty result uses the report's summary (#4519)."""
+    j = read_out(card)
+    if j is None:
+        return None
+    res = j.get("result")
+    if not (isinstance(res, str) and res.strip()):
+        rep = worker_report(card)
+        if rep:
+            return rep["summary"]
     return res if isinstance(res, str) else None
 
 
@@ -3289,7 +3320,15 @@ class Router:
                     self.act("block", card, f"waits on PR {pn}")
                     self.free(card, worker)
                     continue
+                rep = worker_report(card)
+                if rep is None:  # #4519: no valid report: old inference below
+                    self.report_missing = getattr(self, "report_missing", 0) + 1
+                    print(f"report missing: {card} {worker} rc {self.rcs.get(card, '?')}")
                 q = flag(card)
+                if q is None and rep and rep["status"] == "blocked":
+                    # #4519: the report says blocked: one flag, summary + questions
+                    txt = " ".join([rep["summary"]] + list(rep.get("questions") or []))
+                    q = ("flag", clean(txt), clean(txt, FULL_MAX))
                 if q:  # checked before the PR: a flag wins
                     kind, text, full = q
                     where = {"flag": "Queued", "user": "Waiting on user"}.get(kind)
@@ -3351,6 +3390,8 @@ class Router:
                     if open_prs is None:
                         continue
                     looked = f"; fresh PR lookup {i + 1}x: none"
+                    if rep and rep["status"] == "done":  # #4519: refused, run again
+                        looked += "; its report said done but no open or merged PR at a new head"
                 done = [p for p in open_prs if p.get("state") == "MERGED"]
                 open_prs = [p for p in open_prs if p.get("state") == "OPEN"]
                 if done and not open_prs and not pr:
@@ -6625,6 +6666,7 @@ def main(a):
         if not star:
             step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
+    print(f"worker reports missing: {getattr(r, 'report_missing', 0)}")  # #4519
     print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
     sok = r.routable(cards) if ok else []  # #1426
