@@ -1,6 +1,6 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # #4483: approve-pr posts ~ for the home dir in the public review,
 # while the evidence gate still reads the absolute path; the
 # public_text check refuses a body with the home dir; the fixer
@@ -47,10 +47,12 @@ t "a longer user name is not this home" '[ "$(PT "print(p.tilde(\"$T/h2/x\"))")"
 # the fixer: --home for the user that posted; only matching bodies
 rm -f "$T/gh.log"
 printf '[[{"id":11,"body":"ok at /home/mgr/a.txt"},{"id":12,"body":"clean"}]]' >"$T/rev.json"
+# shellcheck disable=SC2034  # read in the eval strings
 out=$(GH=$T/bin/gh python3 -I "$D/tools/fix-home-paths-in-pr-reviews" --home /home/mgr 6 7 2>&1); rc=$?
 t "fixer: edits review 11 to ~" '[ $rc = 0 ] && grep -qF "api -X PUT -f body=ok at ~/a.txt repos/x/pub/pulls/7/reviews/11" "$T/gh.log"'
 t "fixer: leaves a clean review alone" '! grep -q "reviews/12" "$T/gh.log" && grep -q "^1 reviews fixed" <<<"$out"'
 rm -f "$T/gh.log"
+# shellcheck disable=SC2034  # read in the eval strings
 out=$(GH=$T/bin/gh python3 -I "$D/tools/fix-home-paths-in-pr-reviews" --dry-run --home /home/mgr 7 2>&1)
 t "fixer --dry-run edits nothing" '! grep -q PUT "$T/gh.log" && grep -q "would fix PR 7 review 11" <<<"$out"'
 
