@@ -42,6 +42,8 @@ DATE point N yes|no
 URL clause CLAUSE
 ```
 
+The date, the URL and the points answered yes also go into the private provider profile as `terms_review`; the profile checker refuses a `sign_in` block without it ([guide](console-provider-profile.md), #4645).
+
 Check the record (read-only, writes no file):
 
 ```

@@ -8,13 +8,15 @@ Exit 0: prints one line "profile ok NAME N keys".
 Exit 2: prints one line naming the bad key (or the usage error).
 Guide: wiki/howto/console-provider-profile.md
 """
+import datetime
 import json
 import re
 import sys
 
 KEYS = ("provider", "server_url", "allow_pages", "net_allow",
         "deny_labels", "target_keys", "add_ssh_key")
-OPTIONAL = ("logout_url", "sign_in")
+OPTIONAL = ("logout_url", "sign_in", "terms_review")
+MUST_YES = (1, 2, 3, 6, 7)
 TARGETS = ("server_id", "ip", "hostname")
 VALS = {"base": "https://console.invalid", "server_id": "123"}
 
@@ -93,7 +95,44 @@ def problem(prof):
         if err:
             return err
     if "sign_in" in prof:
-        return sign_in_problem(prof["sign_in"], prof["net_allow"])
+        err = sign_in_problem(prof["sign_in"], prof["net_allow"])
+        if err:
+            return err
+        if "terms_review" not in prof:
+            return ("terms_review missing: a sign_in block needs a "
+                    "passing terms review (#4645)")
+    if "terms_review" in prof:
+        return terms_problem(prof["terms_review"])
+    return None
+
+
+def terms_problem(t):
+    """terms_review: date, https url, yes = points answered yes
+    (wiki/howto/provider-terms-review.md, #4645)."""
+    if not isinstance(t, dict):
+        return "terms_review must be an object"
+    for k in t:
+        if k not in ("date", "url", "yes"):
+            return "terms_review has an unknown key: " + k
+    d = t.get("date")
+    try:
+        if not isinstance(d, str) or \
+                not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+            raise ValueError
+        datetime.date.fromisoformat(d)
+    except ValueError:
+        return "terms_review date must be a real YYYY-MM-DD date"
+    u = t.get("url")
+    if not isinstance(u, str) or not re.fullmatch(r"https://[^\s/]+\S*", u):
+        return "terms_review url must be an https URL"
+    y = t.get("yes")
+    if not isinstance(y, list) or \
+            not all(type(x) is int and 1 <= x <= 7 for x in y):
+        return "terms_review yes must be a list of point numbers 1 to 7"
+    miss = [x for x in MUST_YES if x not in y]
+    if miss:
+        return "terms_review yes lacks point %s (1, 2, 3, 6, 7 must be yes)" \
+            % ", ".join(map(str, miss))
     return None
 
 

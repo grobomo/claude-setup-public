@@ -49,5 +49,13 @@ Optional for now. The login step of the run (plan: wiki/plans/console-session-si
 
 The tool refuses a block that breaks one rule, or holds any other key, with one line that names `sign_in`. A profile without the block stays valid, but a survey or change run with `--credential` refuses it ("no sign_in block in the profile", exit 2, no log; #4143, #4196).
 
+## `terms_review`
+Required when the profile has a `sign_in` block (#4645), optional otherwise (checked when present). The record of the [provider terms review](provider-terms-review.md), so no scripted sign-in runs before the terms were read. An object with:
+- `date`: the day of the review, a real date as YYYY-MM-DD.
+- `url`: the terms page, starting with https://.
+- `yes`: the numbers of the points answered yes. It must hold 1, 2, 3, 6 and 7. Points 4 and 5 stay advisory.
+
+The tool refuses a missing or malformed block, or a `yes` that lacks one of those points, with one line that names `terms_review`.
+
 ## Keep the real profile private
 Write the real profile in the private wiki. Do not commit it here, and do not paste a provider name, host or address into a public page. Check it with the tool above before the first survey, and again after every edit.

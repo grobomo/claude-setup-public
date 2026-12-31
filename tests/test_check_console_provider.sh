@@ -83,6 +83,21 @@ bad_case "sign_in mfa 0" "sign_in" "$SI"'; p["sign_in"]["mfa_wait_s"] = 0'
 bad_case "sign_in mfa 901" "sign_in" "$SI"'; p["sign_in"]["mfa_wait_s"] = 901'
 bad_case "sign_in mfa bool" "sign_in" "$SI"'; p["sign_in"]["mfa_wait_s"] = True'
 
+# terms_review gate (#4645)
+bad_case "sign_in with no terms_review" "terms_review missing" 'del p["terms_review"]'
+bad_case "terms_review point 2 missing" "lacks point 2" 'p["terms_review"]["yes"] = [1, 3, 4, 5, 6, 7]'
+bad_case "terms_review point 7 missing" "lacks point 7" 'p["terms_review"]["yes"] = [1, 2, 3, 6]'
+bad_case "terms_review bad date" "date" 'p["terms_review"]["date"] = "2026-13-40"'
+bad_case "terms_review date format" "date" 'p["terms_review"]["date"] = "31/12/2026"'
+bad_case "terms_review http url" "https URL" 'p["terms_review"]["url"] = "http://console.invalid/terms"'
+bad_case "terms_review yes not a list" "yes" 'p["terms_review"]["yes"] = "all"'
+bad_case "terms_review yes has a bool" "yes" 'p["terms_review"]["yes"] = [1, 2, 3, 6, 7, True, 9]'
+bad_case "terms_review unknown key" "unknown key" 'p["terms_review"]["x"] = 1'
+bad_case "terms_review not an object" "terms_review" 'p["terms_review"] = "yes"'
+ok_case "points 4 and 5 stay advisory" 'p["terms_review"]["yes"] = [1, 2, 3, 6, 7]'
+ok_case "no sign_in, no terms_review" 'del p["sign_in"]; del p["terms_review"]'
+bad_case "no sign_in, bad terms_review" "terms_review" 'del p["sign_in"]; p["terms_review"]["yes"] = []'
+
 o=$(python3 -I "$TOOL" "$T/none.json"); rc=$?
 chk "unreadable file exits 2" test $rc = 2
 after=$(find "$T" "$D/modules/console-runner/providers" | wc -l)
@@ -94,6 +109,7 @@ for k in provider server_url allow_pages net_allow deny_labels target_keys add_s
 done
 chk "part logout_url" grep -q "^## \`logout_url\`" "$PAGE"
 chk "part sign_in" grep -q "^## \`sign_in\`" "$PAGE"
+chk "part terms_review" grep -q "^## \`terms_review\`" "$PAGE"
 chk "private wiki part" bash -c 'grep -A3 "^## Keep the real profile private" "$1" | grep -q "private wiki"' _ "$PAGE"
 chk "code lines <= 38" bash -c '! awk "/^\`\`\`/{f=!f;next} f && length>38{bad=1} END{exit !bad}" "$1"' _ "$PAGE"
 chk "no IP" bash -c '! grep -Eq "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$1"' _ "$PAGE"

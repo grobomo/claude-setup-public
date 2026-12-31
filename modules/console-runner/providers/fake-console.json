@@ -13,5 +13,10 @@
     "label": "Sign in",
     "deny_labels": ["Forgot password", "Sign up", "Sign in with SSO"],
     "mfa_wait_s": 120
+  },
+  "terms_review": {
+    "date": "2026-12-31",
+    "url": "https://console.invalid/terms",
+    "yes": [1, 2, 3, 4, 5, 6, 7]
   }
 }
