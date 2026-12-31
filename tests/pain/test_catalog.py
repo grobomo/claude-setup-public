@@ -89,6 +89,7 @@ OWNERS = {
     "0105": "sync",
     "0106": "ingest",
     "0107": "planner",
+    "0109": "ingest",
 }
 
 
