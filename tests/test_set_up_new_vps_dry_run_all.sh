@@ -36,7 +36,7 @@ case ${s:-} in running|degraded) ;; *) skip "systemd did not come up in the box"
 sx dnf -y -q install sudo libselinux-utils openssh-server >/dev/null 2>&1 \
   || skip "box cannot reach the package mirror"
 sx useradd -m -G wheel cust
-CU=$(sx id -u cust):$(sx id -g cust)  # numeric: exec -u NAME failed on CI (#4491)
+CU=$(sx id -u cust):$(sx id -g cust)  # numeric: -u cust gave "unable to find user cust" in CI 5b output (#4491, #4505)
 sx sh -c 'echo "cust ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/cust'
 sx sh -c 'mkdir -m 700 ~cust/.ssh && echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest key" > ~cust/.ssh/authorized_keys && chown -R cust: ~cust/.ssh'
 # 5a stand-in: the pinned tree is the one under test

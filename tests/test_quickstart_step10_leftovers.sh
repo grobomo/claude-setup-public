@@ -52,7 +52,7 @@ case ${s:-} in running|degraded) ;; *) skip "systemd did not come up in the box"
 sx dnf -y -q install sudo libselinux-utils openssh-server openssh-clients >/dev/null 2>&1 \
   || skip "box cannot reach the package mirror"
 sx useradd -m -G wheel cust
-CU=$(sx id -u cust):$(sx id -g cust)  # numeric: exec -u NAME failed on CI (#4491)
+CU=$(sx id -u cust):$(sx id -g cust)  # numeric: -u cust gave "unable to find user cust" in CI 5b output (#4491, #4505)
 sx sh -c 'echo "cust ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/cust'
 sx su - cust -c 'mkdir -m 700 .ssh && ssh-keygen -q -t ed25519 -N "" -f .ssh/id_ed25519 && cp .ssh/id_ed25519.pub .ssh/authorized_keys && chmod 600 .ssh/authorized_keys' \
   || { echo "FAIL image prep: key pair"; exit 1; }
