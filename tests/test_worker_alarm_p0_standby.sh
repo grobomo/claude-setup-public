@@ -51,4 +51,8 @@ with open(sys.argv[1], "a") as f:
 PY
 run
 chk "P4 a busy tick 2 min ago breaks the run: no line" '! has P0-STANDBY'
+reset; ticks 16 in-review; ALARM_VERIFY_CMD="echo VERIFY-BACKLOG 7" run
+chk "P5 the line shows the Verify backlog from the picker" 'has "P0-STANDBY w6" && has "Verify backlog 7"'
+reset; ticks 16 in-review; ALARM_VERIFY_CMD="false" run
+chk "P6 picker failure: line stays, no backlog text" 'has "P0-STANDBY w6" && ! has "Verify backlog"'
 echo "passed $P failed $F"; [ "$F" = 0 ]

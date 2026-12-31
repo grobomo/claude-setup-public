@@ -16,6 +16,7 @@
 - Test: tests/test_pick_peer_verify.sh (a mutant without the builder check fails).
 
 ## Open
-- Wiring the job into the router start path (a peer-verify run for a p0-standby worker) and making LOW-SUPPLY count Verify: a follow-up card.
+- Done in #4637: --pass/--fail refuse the builder (exit 3); --count; the P0-STANDBY alarm line ends with "Verify backlog N".
+- Still open (follow-up card): a router start path that gives a p0-standby worker a peer-verify run (route-start --peer-verify CARD, a prompt that runs the card's test steps, tools/run-app-flow for a UI card and keeps the run dir), and LOW-SUPPLY counting Verify. Deferred: route-start and the router are large and need their own tests; this PR stays reviewable.
 - Aligns with dl-7aa371f1 point 6 (future cards get a peer run before merge); this only drains the backlog.
-- The tool bullet for tools/README.md waits until #4498 and #4483 merge (they touch it).
+- The tools/README.md bullet stays: tests/test_tools_readme.sh fails without it (every tools/ file is listed once).
