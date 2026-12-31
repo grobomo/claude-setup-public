@@ -321,6 +321,26 @@ def shots(page, mode):
     page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread"); tap44("card")
+    # #4540: the worker holding the card shows its status block in the
+    # details view (same builder as the main page); the live poll
+    # (5 s) draws it, nothing above the thread before.
+    if page.query_selector("#mwork .cb"):
+        fail("#4540 status block shown for a free card")
+    def iw(r):
+        d = r.fetch().json()
+        d["block"] = {"name": "claude2", "task": "#2 fixing",
+                      "step": "Writing tests", "idle": "", "effort": "low"}
+        r.fulfill(json=d)
+    page.route("**/api/issue/2*", iw)
+    try:
+        page.wait_for_selector("#mwork .cb[data-w=claude2]", timeout=12000)
+    except Exception:
+        fail("#4540 details view shows no status block for the held card")
+    if "Writing tests" not in page.inner_text("#mwork"):
+        fail("#4540 status block has no step text")
+    snap("3-thread-worker-block")
+    page.unroute("**/api/issue/2*", iw)
+    page.wait_for_selector("#mwork:empty", state="attached", timeout=12000)
     # #973: status chip and priority select: one row, equal height, one line.
     sp = page.evaluate("(()=>{var a=document.getElementById('ms'),"
                        "b=document.getElementById('mp'),"

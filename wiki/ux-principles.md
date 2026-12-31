@@ -324,3 +324,10 @@ Test: planned in build card 3 of the plan (browser test at 390x844: boxes do not
 In the Now section the manager's cards (worker or Agent is the manager, or the manager label) are listed first, then one thin divider line, then the worker cards. Why: the two groups need different things from the user, and mixed together the manager's cards got lost between worker cards. Each group keeps its order. With no manager cards or no worker cards there is no divider (a divider with nothing on one side is noise). Screenshot at 390x844: [4499-now-band-0.png](shots/4499-now-band-0.png).
 
 Test: [test_now_manager_band.py](../modules/comms-app/tests/test_now_manager_band.py) (both groups: manager first and one divider; only workers; only manager). Mutation: always drawing the divider FAILS it (CAUGHT).
+
+## The details view shows what the worker on the card is doing (#4540)
+<!-- Index: UX principle: card details show the holding worker's live status block -->
+
+The user asked "when I'm viewing issue details I want to know if a worker is actively working on the card and what they're doing ... same format as the main page" (#4159). `/api/issue/N` carries `block`: the busy status block of the worker whose task line starts with `#N` (`card_block`, null when none holds it). The page draws it with the one builder `cblock` that the main page uses, above the conversation, with the worker's color; read-only (no stop or wake buttons). No second renderer.
+
+Test: test_serve_comms_app.sh IB1 (held card -> block equal to the one in /api/status; free card -> none) and IB2 (details view calls `cblock`); browser shot `3-thread-worker-block`. Mutation: dropping `block` from the reply FAILED IB1.

@@ -104,6 +104,16 @@ out=$(curl -s $U/api/issue/8?show=7 | python3 -c "import json,sys; print(json.lo
 check "NO2 issue detail: same rule, second #8 is not Now, board Queued (#395)" '[ "$out" = "Queued" ]'
 out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i.get(\"w\",\"\") for i in json.load(sys.stdin)))")
 check "WC1 Now card carries its worker (task line owner), others none (#265)" '[ "$out" = "4:cx,2:,1:" ]'
+# #4540: issue detail carries the block of the worker holding the card
+# (#1 is Now on the raw board; #4 is not, its worker would be idle)
+printf '{"name":"cw","time":%s,"text":"editing the file"}' "$now" > "$SD/cw.json"
+printf '{"time":%s,"task":"#1 writing"}' "$now" > "$SD/cw.task"
+blk() { curl -s $U/api/issue/$1 | python3 -c "import json,sys; b=json.load(sys.stdin).get(\"block\"); print(b and (b[\"name\"]+\"|\"+b[\"task\"]+\"|\"+b[\"step\"]))"; }
+b2=$(blk 1); b8=$(blk 2); b2s=$(curl -s $U/api/status | python3 -c "import json,sys; print([b[\"name\"]+\"|\"+b[\"task\"]+\"|\"+b[\"step\"] for b in json.load(sys.stdin)[\"blocks\"] if b[\"name\"]==\"cw\"][0])")
+out="$b2 / $b8 / $b2s"
+rm -f "$SD/cw.json" "$SD/cw.task"
+check "IB1 issue detail: held card -> the worker's block, same as /api/status; free card -> none (#4540)" '[ "$b2" = "cw|#1 writing|editing the file" ] && [ "$b2" = "$b2s" ] && [ "$b8" = None ]'
+check "IB2 issue detail draws the block with the main page builder cblock, no second renderer (#4540)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cblock(b,d,T){"* && "$J" == *"S.appendChild(cblock(b,d,T))"* && "$J" == *"MW.appendChild(cblock(d.block,{},0))"* ]]'
 # #463: the manager's task line names the worker's card too; the
 # manager's file is read first, the card must still be the worker's
 printf '{"name":"claude","time":%s,"text":"x"}' "$now" > "$SD/claude.json"
