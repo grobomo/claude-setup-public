@@ -30,8 +30,13 @@ def load():
 
 
 class T(unittest.TestCase):
+    def tmp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        return t.name
+
     def feed(self):
-        d = tempfile.mkdtemp()
+        d = self.tmp()
         with open(os.path.join(d, "delegate.jsonl"), "w") as f:
             for r in ROWS:
                 f.write(json.dumps(r) + "\n")
@@ -48,7 +53,7 @@ class T(unittest.TestCase):
         sys.path.insert(0, RUN)
         import p0_step
         m = load()
-        d = tempfile.mkdtemp()
+        d = self.tmp()
         feed = os.path.join(d, "feed.jsonl")
         rows = [r for r in m.src_delegate(self.feed())
                 if r["key"] != "dl-user00"]
