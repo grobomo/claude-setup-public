@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests for score-user-messages and rollup-user-sentiment (#4446)."""
-import json, os, stat, subprocess, sys, tempfile
+import atexit, json, os, shutil, stat, subprocess, sys, tempfile
 
 D = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 STATE, PROJ, STUB = T + "/state", T + "/proj", T + "/stub.py"
 os.makedirs(PROJ + "/p1")
 open(STUB, "w").write('''import sys

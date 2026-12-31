@@ -252,6 +252,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `route-if-run-ended`: start a router pass as soon as a local worker run ends
 - `route-merge-green-prs`: merge green worker PRs on each timer tick
 - `route-prs`: list a worker's PRs for a card as JSON
+- `rollup-user-sentiment`: day or week rollup of scored user messages (#4446)
 - `route-start`: start a worker on one card
 - `route-stop`: stop a worker started by route-start
 - `run-after-deploy`: run each merged PR's "After deploy:" lines and report on its card
@@ -282,6 +283,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `save-worker-wip-run`: the part of save-worker-wip that runs as the worker
 - `scan-allowlist.txt`: reviewed false positives for the private-data scan
 - `scan-for-private-data.py`: find secrets and personal data before publishing
+- `score-user-messages`: score new user messages pain, neutral or pleasure with claude -p (#4446)
 - `secretary`: feed Claude GitHub updates one at a time and relay replies
 - `select-ci-jobs`: which test-module CI jobs a change needs
 - `self-merge-pr`: a worker merges its own PR when every gate passes
