@@ -421,8 +421,22 @@ def holders_text(rows):
         " (a manager step: stop that process to free the space)")
 
 
+def server_label():
+    """#4675: the server name for card titles (default vps1); from
+    SERVER_LABEL or ~/.config/claude-setup/server-label (untracked)."""
+    v = os.environ.get("SERVER_LABEL", "")
+    if not v:
+        try:
+            with open(os.path.expanduser(
+                    "~/.config/claude-setup/server-label"), encoding="utf-8") as f:
+                v = f.readline().strip()
+        except OSError:
+            pass
+    return v or "vps1"
+
+
 def post_card(level, pct, args, trend):
-    title = f"{NAMES[level]}Disk at {pct}%"
+    title = f"{NAMES[level]}{server_label()} disk at {pct}%"
     held = holders_text(deleted_holders())
     body = (f"`{args.path}` is {pct}% full (card at {args.warn}%, urgent "
             f"at {args.urgent}%, critical at {args.critical}%).\n"
