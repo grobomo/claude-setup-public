@@ -5314,10 +5314,12 @@ class Router:
         p0_step.py hold: the claim is given back and the key waits for
         those cards to close (a line naming no open card still counts).
         Also run with no line, so holds of closed cards are dropped."""
+        # #4506: a Verify card's work is merged; its hold ends (qa-close lags)
         opn = sorted({int(x["number"]) for x in cards or []
-                      if x.get("state") == "OPEN" and str(x.get("number", "")).isdigit()})
-        if not opn:
-            return
+                      if x.get("state") == "OPEN" and x.get("status") != "Verify"
+                      and str(x.get("number", "")).isdigit()})
+        if not any(x.get("state") == "OPEN" for x in cards or []):
+            return  # cards unread: change nothing
         args = []
         for k, refs in re.findall(r"(?m)^\s*Step key skipped: (dl-[0-9a-f]{8}) \(((?:#[0-9]+[ ,]*)+)\)\s*$", res or ""):
             args += ["--hold", k + ":" + ",".join(re.findall(r"[0-9]+", refs))]
