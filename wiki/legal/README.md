@@ -27,5 +27,6 @@ Every page below is reached from here; `tests/test_customer_howtos_linked.sh` fa
 - [Console provider profile](../howto/console-provider-profile.md): write and check a provider's profile.
 - [Undo an assisted session](../howto/customer-undo-assisted-session.md): what the customer removes afterwards.
 - [Backup](../howto/customer-backup.md): snapshot, check and restore your VPS before step 10.
+- [Check the export files](../howto/customer-check-session-export.md): check the two files of an assisted run.
 - [Deletion request](../howto/customer-deletion-request.md): delete one customer's records.
 
