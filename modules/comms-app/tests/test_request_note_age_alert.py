@@ -28,6 +28,8 @@ for i, st, cr in ROWS:
     db.execute("INSERT INTO items VALUES (?, ?, '', ?)", (i, st, cr))
 db.commit()
 db.close()
+# no notes file (receptionist-notes) exists here: the job must still see the request (#4459)
+check("setup: no notes file, one old request item", not os.path.exists(os.path.join(T, "receptionist-notes")) and os.listdir(T) == ["chat-watch.json", "secretary.db"], os.listdir(T))
 LOG = os.path.join(T, "calls")
 FAKE = os.path.join(T, "fake-pain-raise")
 with open(FAKE, "w") as f:
