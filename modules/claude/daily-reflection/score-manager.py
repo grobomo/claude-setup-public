@@ -154,9 +154,11 @@ def iso(ts):
 
 
 def oldest_pr(prs, now):
-    """(hours, number) of the oldest worker PR, or None."""
+    """(hours, number) of the oldest worker PR, or None. A draft is a
+    PR held on purpose (waits for another card): not counted (#2663)."""
     ws = [(now - iso(p["createdAt"]), p["number"]) for p in prs
-          if WORKER_BRANCH.match(p.get("headRefName") or "")]
+          if WORKER_BRANCH.match(p.get("headRefName") or "")
+          and not p.get("isDraft")]
     if not ws:
         return None
     s, n = max(ws)
@@ -324,7 +326,7 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
     lim = env_int("SCORE_PR_HOURS", 4)
     cmd = shlex.split(os.environ.get("SCORE_PRS_CMD") or
                       "gh pr list --state open --limit 100 --json "
-                      "number,createdAt,headRefName -R") + [pr_repo]
+                      "number,createdAt,headRefName,isDraft -R") + [pr_repo]
     try:
         r = runner(cmd, capture_output=True, text=True, timeout=60,
                    stdin=subprocess.DEVNULL)
