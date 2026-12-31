@@ -11,7 +11,10 @@ Order: parts changed since their last review (new part, or VERSION differs)
 first, then the rest, least recently reviewed first; ties by name.
 --limit N stops the list after N parts (a run has a cap).
 """
-import sys, time
+import os, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from atomic_write import write_atomic
 
 
 def read(path):
@@ -56,9 +59,7 @@ def main(a):
     if rest[0] == "record" and len(rest) == 3:
         c = read(cov)
         c[rest[1]] = [opt.get("--now", str(int(time.time()))), rest[2]]
-        with open(cov, "w", encoding="utf-8") as fh:
-            for k in sorted(c):
-                fh.write("\t".join([k] + c[k]) + "\n")
+        write_atomic(cov, "".join("\t".join([k] + c[k]) + "\n" for k in sorted(c)))
         return 0
     print(__doc__); return 2
 
