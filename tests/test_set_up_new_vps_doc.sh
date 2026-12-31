@@ -35,7 +35,9 @@ echo "$part" | grep -qF 'sudo dnf -y install $R' || bad "5b does not install \$R
 echo "$part" | grep -qF 'sudo dnf -y remove $R' || bad "5b Undo does not remove \$R"
 # #1199 practice run: 5b fills in the login by command, not by hand
 echo "$part" | grep -qF 'sed -i "s/\bUSER\b/$(id -un)/" $F' || bad "5b no sed for USER"
-echo "$part" | grep -qF "grep -c 'USER\$' \$F" || bad "5b Check lacks USER count"
+echo "$part" | grep -qF 'grep -cw USER ~/.config/claude-setup/vps-inventory.yml' || bad "5b Check lacks USER word count"
+echo "$part" | grep -qF 'grep user: ~/.config/claude-setup/vps-inventory.yml' || bad "5b Check lacks user: grep"
+echo "$part" | grep -qF 'USER$' && bad "5b Check still anchors USER to line end"
 # #4268: 5d names the trial, the second login and the status box
 echo "$part" | grep -qi 'trial' || bad "5d no trial"
 echo "$part" | grep -qi 'log in again' || bad "5d no second login"

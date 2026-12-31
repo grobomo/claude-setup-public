@@ -28,6 +28,7 @@ SCORE = os.path.join(HERE, "score-manager.py")
 ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
 DISP = os.path.join(ROOT, "tools", "report-l1-dispatch")
 IDLE = os.path.join(ROOT, "tools", "report-no-cards-causes")
+FLOW = os.path.join(ROOT, "tools", "report-card-flow")
 RCA = os.path.join(ROOT, "wiki", "rca")
 LESSONS = os.path.join(ROOT, "wiki", "lessons.md")
 HOOKLOG = os.path.expanduser("~/.cache/claude-setup/work-hooks.log")
@@ -182,6 +183,10 @@ def gather(repo, days, out, now, runner=run):
     r = runner([IDLE, "--hours", str(days * 24)], timeout=60)
     write(out, "idle-causes.txt", r.stdout if r.returncode == 0
           else "report-no-cards-causes failed: " + r.stderr[:200])
+    # #2400: card flow (flaps, rework); a failure is a line.
+    r = runner([FLOW, "--days", str(days), "--repo", repo], timeout=120)
+    write(out, "card-flow.txt", r.stdout if r.returncode == 0
+          else "report-card-flow failed: " + r.stderr[:200])
     # #325: the manager's own outcomes (idle workers, PR and item
     # waits); a failure is a line, never a stop.
     # #730: worker PRs live in PUBLIC_REPO, not the board repo.

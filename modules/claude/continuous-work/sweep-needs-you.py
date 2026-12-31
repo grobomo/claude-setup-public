@@ -12,6 +12,11 @@ shown by the manager's stop hook) when any of:
   - a card has been there more than MAX_WAIT_H (24) hours,
   - two or more cards ask for a gsu run (fold them into one
     approval-queue run, #559).
+A card counts as a gsu ask by its ask only, never its title (#2227).
+The approval-queue card (open ask with the queue-ask marker) is never a
+gsu ask. A Pending approval card the open queue ask lists ("#N gsu:"),
+or that approval-queue holds on a switch (#2216), counts 0 for
+MAX_CARDS; the flag lists them on their own lines.
 The flag lists every such card with its ask, so the manager answers
 what decision 0069 lets it decide, or merges asks.
 Dedupe: a flag is written only if it holds a card not flagged in the
@@ -81,6 +86,10 @@ NO_PENDING_SAY = ("No pending approval found (no steps, no waiting run, "
 BOARD = os.path.join(HERE, "..", "..", "..", "tools", "board")
 RATE_LIMIT = re.compile(r"rate limit", re.I)
 GSU = re.compile(r"\bgsu\b", re.I)
+QUEUE_MARK = "<!-- queue-ask:"  # as tools/approval-queue QMARK
+QUEUE_LINE = re.compile(r"^#(\d+) gsu:", re.M)
+HELD_LINE = re.compile(r"^#(\d+) held:", re.M)
+APPROVAL_QUEUE = os.path.join(HERE, "..", "..", "..", "tools", "approval-queue")
 # #3264: max age of STATE/reception-board.txt before the sweep stops
 # moving cards. None = 2 * app.BOARD_MAX_AGE.
 COLUMNS_MAX_AGE_S = None
@@ -106,6 +115,19 @@ def ask_text(app, bodies):
     line = next((l.strip() for l in rest.splitlines() if l.strip()), "")
     opts = " ".join(m.group(1).split())
     return (line[:ASK_MAX] + f" [{opts[:40]}]").strip()
+
+
+def held_by_switch():
+    """Set of card numbers approval-queue holds on a switch (#2216): its
+    `count` prints "#N held: ..." on stderr. A failed run is the empty
+    set (the sweep then counts them, as before)."""
+    import subprocess
+    try:
+        p = subprocess.run([APPROVAL_QUEUE, "count"], capture_output=True,
+                           text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {int(n) for n in HELD_LINE.findall(p.stderr or "")}
 
 
 def open_issues(app):
@@ -139,10 +161,29 @@ def needs_you(app):
         if not grp:
             continue
         # whole thread, not the 100-comment window: an older ask still shows
-        text = ask_text(app, thread_bodies(app, i))
+        bodies = thread_bodies(app, i)
+        text = ask_text(app, bodies)
+        raw = next((b for b in bodies if app.is_claude(b or "")), "")
         out.append({"n": n, "title": i.get("title", ""), "grp": grp,
-                    "ask": text or f"{i.get('title', '')[:60]} (column {s}, no ask marker)"})
+                    "ask": text or f"{i.get('title', '')[:60]} (column {s}, no ask marker)",
+                    "queue": QUEUE_MARK in raw and bool(app.ASK.search(raw)),
+                    "listed": {int(x) for x in QUEUE_LINE.findall(raw)}
+                    if QUEUE_MARK in raw else set()})
+    mark_folded(out, app.NEEDS_APPROVAL)
     return out
+
+
+def mark_folded(cards, approval):
+    """Set c["via"] on each card (#2227): "queue" when the open queue ask
+    lists it, "held" when approval-queue holds it, else "". The queue
+    ask card itself and cards outside the approval group stay ""."""
+    listed = set().union(*[c["listed"] for c in cards if c["queue"]])
+    pend = [c for c in cards if c["grp"] == approval and not c["queue"]]
+    hold = held_by_switch() if any(c["n"] not in listed for c in pend) else set()
+    for c in cards:
+        mine = c in pend
+        c["via"] = ("queue" if mine and c["n"] in listed
+                    else "held" if mine and c["n"] in hold else "")
 
 
 def open_reminders(app):
@@ -410,13 +451,14 @@ def sweep(cards, state, now, approval="Needs approval"):
         seen[k] = {"first": old.get(k, {}).get("first", now),
                    "flagged": old.get(k, {}).get("flagged")}
     why = []
-    if len(cards) > MAX_CARDS:
-        why.append(f"{len(cards)} cards need the user (max {MAX_CARDS}): fold asks")
+    counted = [c for c in cards if not c.get("via")]
+    if len(counted) > MAX_CARDS:
+        why.append(f"{len(counted)} cards need the user (max {MAX_CARDS}): fold asks")
     late = [c for c in cards if now - seen[str(c["n"])]["first"] > MAX_WAIT_H * 3600]
     if late:
         why.append(f"{len(late)} waiting over {MAX_WAIT_H} h: answer or chase")
-    gsu = [c for c in cards if c["grp"] == approval
-           and (GSU.search(c["ask"]) or GSU.search(c["title"]))]
+    gsu = [c for c in counted if c["grp"] == approval
+           and not c.get("queue") and GSU.search(c["ask"])]
     if len(gsu) >= 2:
         why.append(f"{len(gsu)} cards ask for gsu ("
                    + " ".join(f"#{c['n']}" for c in gsu)
@@ -427,7 +469,11 @@ def sweep(cards, state, now, approval="Needs approval"):
         return None, {"cards": seen}
     cards = sorted(cards, key=lambda c: seen[str(c["n"])]["first"])
     lines = [f"#{c['n']} {c['grp']}, {int((now - seen[str(c['n'])]['first']) // 3600)} h: "
-             f"{c['ask']}" for c in cards]
+             f"{c['ask']}" for c in cards if not c.get("via")]
+    for via, label in (("queue", "in the approval queue"), ("held", "held by a switch")):
+        ns = [c for c in cards if c.get("via") == via]
+        if ns:
+            lines.append(f"{label}: " + " ".join(f"#{c['n']}" for c in ns))
     for c in cards:
         seen[str(c["n"])]["flagged"] = now
     text = "Needs-you sweep: " + "; ".join(why)

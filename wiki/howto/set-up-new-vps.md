@@ -90,7 +90,8 @@ Undo: `rm -rf ~/vb`.
 
 The `sed` puts your own login in place of the word `USER`
 (twice). Run it as yourself, not as root.
-Check: `grep -c 'USER$' $F` prints `0`; `grep user: $F`
+Check: `grep -cw USER ~/.config/claude-setup/vps-inventory.yml`
+prints `0`; `grep user: ~/.config/claude-setup/vps-inventory.yml`
 shows your login, not root; `ansible --version` prints a
 version, and `rpm -q rhel-system-roles` a package name
 (the dry run and the real run need both).
@@ -153,7 +154,7 @@ Then read the status, **[customer box]**:
 Check: it shows `password login: no` and either
 `trial: running, key login seen` or `trial: done, change kept`.
 
-If `~/vb/real-run.log` says `reboot by hand: a reboot is needed`,
+If any line of `~/vb/real-run.log` starts with `reboot by hand:`,
 reboot only once the status says `trial: done, change kept`.
 Paste this **[customer box]**:
 
@@ -161,6 +162,10 @@ Paste this **[customer box]**:
 
 Then log in again (quickstart step 7) type `cd`, then start
 Claude with `claude -c`.
+
+If the notice is the SELinux one and the quickstart step 7 login
+fails, wait a few minutes (the box relabels its files) and repeat
+quickstart step 7.
 
 Then run 5c again; it shows `changed=0`.
 If the new login fails: wait for the trial to end (it undoes

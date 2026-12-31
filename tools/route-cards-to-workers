@@ -2649,7 +2649,7 @@ class Router:
         self.p0_rebase = {}  # worker -> (card, pr, x): conflict held by P0 (#1498)
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
-        self.waiting = []  # #312: worker PRs waiting for my review
+        self.waiting = []  # #312: worker PRs waiting for the auto reviewer
         self.approved_held = []  # #1559: PRs with a manager OK on their head
         self.heldc = {}  # #437: worker -> cards with a held run item
         self.p0 = None  # #555: the active (not pending) P0, set by main()
@@ -3463,7 +3463,7 @@ class Router:
                     # same budget as red checks, never a review
                     self.fix(card, worker, mine, now, x)
                 elif open_prs:
-                    say(card, worker, f"waiting for my review ({pr})")
+                    say(card, worker, f"waiting for the auto reviewer ({pr})")
                     if mine:
                         self.clear_noted(mine)
                         self.wait(card, worker, mine, x, now)

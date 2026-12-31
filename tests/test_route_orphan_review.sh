@@ -80,7 +80,7 @@ printf '[{"number":7,"status":"In review","prio":3,"pin":false,"state":"OPEN","l
 printf '[{"number":70,"state":"OPEN","url":"u/pull/70","head":"h7","fix":"","changes":false,"ask_at":0,"bodytag":"t9"}]' >"$T/prs/7"
 sql "insert or replace into routes(card, worker, started, pid, state, pr, st, miss) values(7,'claude2',0,0,'review','u/pull/70',0,0)"
 r
-chk "O8 card with a review route: not an orphan" '[[ $OUT == *"waiting for my review"* && $OUT != *"orphan PR 70"* ]]'
+chk "O8 card with a review route: not an orphan" '[[ $OUT == *"waiting for the auto reviewer"* && $OUT != *"orphan PR 70"* ]]'
 rm -f "$T/open.json"
 
 # B: body-only edit after a "changes" verdict (route 5 in review)

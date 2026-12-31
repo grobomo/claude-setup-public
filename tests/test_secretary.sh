@@ -521,12 +521,12 @@ check "ML4 #838 deploy word in the body counts" '[[ "$out" == *"#83 new issue (m
 export SECRETARY_DB=$T/chatdone.db
 $S add-local chat "chat about #9" "hello" >/dev/null
 out=$($S "done" 1 "my answer" 2>&1); rc=$?
-check "CD1 #3393 done TEXT on a local chat item: exit 2, hint names #9 and say" '[ $rc = 2 ] && [[ "$out" == *"secretary say #9 TEXT"* ]] && [[ "$($S status)" == *"waiting 1"* ]]'
+check "CD1 #3393 #4416 done TEXT without #N on a local chat item: exit 2, hint names say #9 and done 1 answered on #9" '[ $rc = 2 ] && [[ "$out" == *"secretary say #9 TEXT"* ]] && [[ "$out" == *'"'"'done 1 "answered on #9"'"'"'* ]] && [[ "$($S status)" == *"waiting 1"* ]]'
 $S defer 1 "later" >/dev/null 2>&1; rc=$?
 check "CD2 #3393 defer with text still works on a chat item" '[ $rc = 0 ]'
 $S add-local chat "chat about #9" "hello" >/dev/null
-out=$($S "done" 2 2>&1); rc=$?
-check "CD3 #3393 done with no text still closes a chat item" '[ $rc = 0 ] && [[ "$out" == "item 2 done" ]]'
+out=$($S "done" 2 "answered on #9" 2>&1); rc=$?
+check "CD3 #4416 done naming #9 closes a chat item" '[ $rc = 0 ] && [[ "$out" == "item 2 done" ]]'
 # #3393: the p0 branch (rebinds row to a 3-tuple) keeps its old result
 $S add-local p0 "P0: all hands" "x" >/dev/null
 out=$($S "done" 3 "acked" 2>&1); rc=$?

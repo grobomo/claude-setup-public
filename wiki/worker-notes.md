@@ -55,3 +55,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-29 #4199: new tests need the hermetic header
 - Wrong: PRs 3736, 3759, 3760, 3762 added tests/*.sh without the hermetic header (#4089) and went red in CI (RCA 0071).
 - Rule: the first line after the shebang of every new tests/*.sh is `. "$(dirname "$0")/lib/hermetic-header.sh"` (tests/lib/hermetic-header.sh). Do not copy an allow-listed old test's top. Pre-push now refuses a pushed test without it.
+
+## 2026-12-30 #2663: a PR held for another card becomes a draft
+- Wrong: PR 2278 was held (03:22) until a later card shipped; it stayed a normal open PR for 6.5 h, so the scorecard and the OLD PR alarm counted it as a stalled PR (8.2 h, limit 4).
+- Rule: when a review says "hold until X", run `gh pr ready --undo N` and say so in the comment. The scorecard and OLD PR alarm skip drafts; the merge sweep already does. Un-draft (`gh pr ready N`) when X is done.

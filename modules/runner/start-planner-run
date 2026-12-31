@@ -26,6 +26,11 @@ One tick:
    planner-brief.md, the feed file and the memory folder
    (PLANNER_MEMORY_DIR) and read-only tools (Read, Grep, Glob; no
    shell, no web, no write), --output-format json, tokens logged;
+   dl-aa70087f: a delegate feed row that is already a full spec
+   ("Plan: TITLE ... Step 1: ... Files: ... Done when: ...") becomes
+   an item as is (spec_items); a starved tick with such rows posts up
+   to NEED of them, oldest first, with no draft (no draft_s, so the
+   _fit_cap ask cap does not apply); else the draft runs as before;
  5 a pain item goes to planner-pains.jsonl, never posted. "adopt": N
    is kept only if N is a card row of the feed, else dropped and
    logged. An item needs files and an acceptance line (or a kept
@@ -717,6 +722,7 @@ def write_feed(path, cards, p0, now):
     file the planner reads. Returns the set of card numbers listed."""
     parts = ["# Cards of this tick (card rows)"]
     nums = set()
+    FEED_ROWS[:] = []  # dl-aa70087f: no stale rows from an earlier tick
     for c in cards:
         # Card NR (#3357, #1728): open Queued/Now cards only; adopt is
         # limited to the returned set, so to these rows too.
@@ -744,6 +750,7 @@ def write_feed(path, cards, p0, now):
         with open(fpath, errors="replace") as fh:
             feeds = fh.read()
         print("feeds: ok")
+        FEED_ROWS[:] = feed_rows(feeds)  # dl-aa70087f
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         feeds = ""
         print("feeds: none")
@@ -780,6 +787,81 @@ def write_feed(path, cards, p0, now):
     write_atomic(path, body)
     print(f"feed: {len(body.encode())} bytes")
     return nums
+
+
+FEED_ROWS = []  # dl-aa70087f: the feed rows of this tick (write_feed)
+SPEC_LABELS = re.compile(r"(?:^|\s)(Facts|Step \d+|Files|Done when|Why|Undo"
+                         r"|Proof signal named on the card):\s")
+MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+SPEC_HOLD_S = 3600  # like PLANNER_POSTED_HOLD_S of p0_step (#3751)
+
+
+def feed_rows(text):
+    """dl-aa70087f: the JSON rows of the collector's feed text."""
+    out = []
+    for line in text.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            out.append(r)
+    return out
+
+
+def spec_item(key, fact):
+    """dl-aa70087f: a delegate text that is a full spec ('Plan:'
+    title, Step N, Files and Done when parts) as an item, else None."""
+    body = MD_LINK.sub(r"\1", " ".join(str(fact or "").split()))
+    m = re.match(r"(?:\[L\d\] )?Plan: ", body)
+    if not m:
+        return None
+    marks = list(SPEC_LABELS.finditer(body))
+    if not marks:
+        return None
+    parts, steps = {}, []
+    for i, mk in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(body)
+        txt = body[mk.end():end].strip()
+        if mk.group(1).startswith("Step "):
+            steps.append(f"{mk.group(1)}: {txt}")
+        else:
+            parts.setdefault(mk.group(1), txt)
+    files = [f.replace("(new)", "").strip()
+             for f in parts.get("Files", "").rstrip(".").split(",")]
+    files = [f for f in files if f]
+    head = body[m.end():marks[0].start()].strip()
+    title = re.split(r"(?<=[.?!])\s", head)[0][:160].rstrip(".")
+    if not (title and steps and files and parts.get("Done when")):
+        return None
+    return {"step": key, "title": title, "problem": head,
+            "found": parts.get("Facts") or head,
+            "approach": " ".join(steps), "files": files,
+            "accept": parts["Done when"]}
+
+
+def recent_posted(state_dir, now):
+    """dl-aa70087f: keys of posted tick rows younger than SPEC_HOLD_S."""
+    return {str(k) for r in read_tick_rows(state_dir)
+            if r.get("result") == "posted"
+            and now - (r.get("t") or 0) < SPEC_HOLD_S
+            for k in r.get("keys") or []}
+
+
+def spec_items(rows, n, held=()):
+    """dl-aa70087f: up to n spec items from delegate rows, feed order
+    (oldest first), not a held key."""
+    out = []
+    for r in rows:
+        k = r.get("key")
+        if r.get("kind") != "delegate" or not k or k in held:
+            continue
+        it = spec_item(k, r.get("fact"))
+        if it and all(o["step"] != k for o in out):
+            out.append(it)
+        if len(out) >= n:
+            break
+    return out
 
 
 def cut_block(b):
@@ -1178,26 +1260,34 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     starving = routed is None or len(ok) < floor(standby, workers)
     n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + sum(assigns.values()))
-    if n_ask:
+    spec = spec_items(FEED_ROWS, n_ask, recent_posted(state_dir, now)
+                      | set(last_posted_keys(state_dir))) \
+        if n_ask and not assigns else []  # assigns need assign_of items
+    if n_ask and not spec:
         capped = cap_ask(n_ask, state_dir)  # #4039
         if capped < n_ask:
             print(f"ask cut {n_ask} -> {capped}: slow drafts or a timeout")
         n_ask = capped
     res["ask"] = n_ask
-    print(f"asking for at most {n_ask} item(s)")
-    cap = draft_s or DRAFT_TIMEOUT_S
-    d0 = time.monotonic()
-    try:
-        out = run(env("PLANNER_DRAFT_CMD", default_draft(p0, feed, n_ask, assigns)),
-                  timeout=cap)
-    except subprocess.TimeoutExpired:
-        # #3365: name the cause in the tick row, not the raw command
-        res["draft_s"] = cap  # #3546
-        res["why"] = (f"draft timed out after {cap} s"
-                      f" (feed {os.path.getsize(feed)} bytes)")
-        raise
-    res["draft_s"] = time.monotonic() - d0  # #3546
-    items, res["tokens"] = parse_items(out)
+    if spec:  # dl-aa70087f: full-spec delegates, no draft
+        print(f"{len(spec)} full-spec delegate(s), no draft: "
+              + ", ".join(it["step"] for it in spec))
+        items = spec
+    else:
+        print(f"asking for at most {n_ask} item(s)")
+        cap = draft_s or DRAFT_TIMEOUT_S
+        d0 = time.monotonic()
+        try:
+            out = run(env("PLANNER_DRAFT_CMD", default_draft(p0, feed, n_ask, assigns)),
+                      timeout=cap)
+        except subprocess.TimeoutExpired:
+            # #3365: name the cause in the tick row, not the raw command
+            res["draft_s"] = cap  # #3546
+            res["why"] = (f"draft timed out after {cap} s"
+                          f" (feed {os.path.getsize(feed)} bytes)")
+            raise
+        res["draft_s"] = time.monotonic() - d0  # #3546
+        items, res["tokens"] = parse_items(out)
     if res["tokens"]:
         print(f"tokens: in {res['tokens']['in']} out {res['tokens']['out']}")
     for bad in clean_adopt(items, feed_cards):

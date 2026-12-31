@@ -55,4 +55,42 @@ done
 P="$T/m600"; : >"$P"; chmod 600 "$P"
 F="$P" rec; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$P")" = 1 ] && ok "9 existing 0600 log records" || bad "9 0600"
+# #4426: --from USER reads the customer's own comment through a fake gh
+cat >"$T/gh" <<'SH'
+#!/bin/bash
+echo "$*" >>"$FAKE_ARGS"; cat "$FAKE_JSON"
+SH
+chmod +x "$T/gh"; export GH_CMD="$T/gh" FAKE_ARGS="$T/args"
+fr() { FAKE_JSON="$T/c.json" $R --issue "${I:-o/r#5}" --log "${F:-$T/flog}" --from "${U:-cust}" >"$T/out" 2>&1; }
+python3 -I - "$T/c.json" <<'PY'
+import json, sys
+c = lambda u, b: {"user": {"login": u}, "body": b}
+json.dump([c("mgr", "I accept terms v1"), c("cust", "hello"),
+           c("cust", "I accept terms v1 \r\n")], open(sys.argv[1], "w"))
+PY
+fr; rc=$?
+[ $rc = 0 ] && [ "$(wc -l <"$T/flog")" = 1 ] && grep -q '"issue": "o/r#5"' "$T/flog" \
+  && grep -q 'repos/o/r/issues/5/comments' "$T/args" \
+  && ok "10 --from: CRLF + trailing space comment recorded once" || bad "10 from"
+fr; [ $? = 0 ] && [ "$(wc -l <"$T/flog")" = 1 ] && ok "10 --from repeat: no second line" || bad "10 repeat"
+python3 -I - "$T/c.json" <<'PY'
+import json, sys
+json.dump([{"user": {"login": "mgr"}, "body": "I accept terms v1"}], open(sys.argv[1], "w"))
+PY
+F="$T/f2" fr; rc=$?
+[ $rc = 1 ] && [ ! -s "$T/f2" ] && ok "11 same line by another author: exit 1, nothing" || bad "11 other author"
+python3 -I - "$T/c.json" <<'PY'
+import json, sys
+json.dump([{"user": {"login": "cust"}, "body": "I accept terms v1."}], open(sys.argv[1], "w"))
+PY
+F="$T/f3" fr; rc=$?
+[ $rc = 2 ] && [ ! -s "$T/f3" ] && grep -q "I accept terms v1\." "$T/out" \
+  && grep -q "expected 'I accept terms v1'" "$T/out" \
+  && ok "12 trailing period: exit 2, found and expected shown" || bad "12 near miss"
+python3 -I - "$T/c.json" <<'PY'
+import json, sys
+json.dump([{"user": {"login": "cust"}, "body": "i Accept terms v1"}], open(sys.argv[1], "w"))
+PY
+F="$T/f4" fr; [ $? = 2 ] && ok "12 case near miss exit 2" || bad "12 case"
+$R --issue o/r#5 --log "$T/f5" --from cust --line x >/dev/null 2>&1; [ $? = 2 ] && ok "13 --from with --line refused" || bad "13 both"
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

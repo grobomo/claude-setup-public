@@ -42,6 +42,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
+- `build-decision-backpointers.py`: build or check wiki/decisions/superseded-by.md (which newer record changed an old one)
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
 - `build-wiki-index.py`: build or check wiki/INDEX.md from the pages
 - `build-wiki-topics.py`: build or check the wiki topic pages
@@ -118,6 +119,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `forget-customer-records`: delete one issue's lines from acceptance logs, or a customer's sessions (#3746)
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `follow-up`: check an announced fix after a delay (#3522)
+- `journal-flag-waits`: journal worker FLAGs as manager_wait / manager_done hub rows (#4378)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
@@ -216,6 +218,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `reddit`: old path to the Reddit reader in modules/claude/research
 - `reddit_hold.py`: shared Reddit broker rules (PR body queries, summaries, merge wait; #3032)
 - `refresh_slot.py`: the one branch-refresh slot the merge sweep and hand-merge-pr share
+- `render-agent-org-chart`: write the agent org chart view page from agent-org-chart.md; `--check` fails on drift
 - `render-consent`: fill the consent template from one access profile
 - `repin-queue-steps`: merge main into a PR branch and re-pin gsu-file lines in wiki/queue/*.steps when only pin lines conflict (#4108)
 - `report-admission-shadow`: the RAM admission gate's shadow decisions
@@ -262,6 +265,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-phase5-review-new-tick`: one tick of review under new (does nothing unless cut over)
 - `run-quickstart-blocks`: run every command block of a how-to page in one shell
 - `run-quickstart-ssh-steps`: run the customer quickstart ssh command boxes against a throwaway local sshd container (#3826)
+- `quickstart-ssh-keep.txt`: leftovers the throwaway sshd run allows after Uninstall, used by `run-quickstart-ssh-steps` (#4373)
+- `run-quickstart-ish-steps`: run the quickstart iPhone box of step 2 and the step 3 to 7 boxes in an Alpine container (the iSH stand-in) against a throwaway sshd container (#4424)
 - `run-rca-review`: read each RCA and file cards for missing checks (#4025, decision 0280)
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
@@ -307,3 +312,4 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
 - `write-receptionist-rules`: write wiki/howto/receptionist-rules.md from the comms app (#3434)
+- `check-org-chart-live`: list running units, cron lines and claude processes the org chart does not name; also gives the named parts to the chart test (#4420)

@@ -1,0 +1,150 @@
+#!/usr/bin/env -S python3 -I
+"""check-org-chart-live: running parts that the org chart does not name (#4420, part of #1728).
+
+Looks at this host only: systemctl --user units and timers, the user's
+crontab lines, and claude processes. Each one that wiki/howto/agent-org-chart.md
+does not name is printed as one board item line "BOARD ITEM: TITLE". With
+--raise each is also sent once to tools/pain-raise (key per part, so a
+repeat stores once).
+
+  check-org-chart-live              print unknown parts
+  check-org-chart-live --raise      print and raise them (the clock job)
+  check-org-chart-live --named      print the named parts the chart must
+                                    have an entry for (used by the test)
+Env: ROUTE_ROSTER (worker roster file, "HOST USER MAXCONC" lines, default
+~/.config/claude-setup/workers), ROUTE_WORKERS (space list, else the
+tracked default below), ORG_CHART (page), ORG_LIVE_DIR (test: a dir with
+units.txt, crontab.txt, ps.txt instead of the live system), PAIN_RAISE_CMD.
+Cannot see: other hosts, a part started by hand and gone, a part that
+runs under a name the chart already uses.
+Exit: 0 ok (also with unknown parts), 1 a source could not be read.
+"""
+import os, re, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAGE = os.environ.get("ORG_CHART") or os.path.join(ROOT, "wiki/howto/agent-org-chart.md")
+# The architecture parts. Workers are not listed here: they come from the roster.
+CORE_PARTS = ["hub", "router", "planner", "secretary", "merge sweep",
+              "watchdog", "deadman", "receptionist"]
+DEFAULT_WORKERS = "claude2 claude3 claude4 claude5 claude6"
+# User-manager units that are the system's own, not one of our parts.
+SYSTEM_UNIT = re.compile(r"^(run-|app-|dbus|systemd-|dconf|gvfs|pipewire|pulseaudio|"
+                         r"xdg-|grub-|at-spi|gpg-agent|ssh-agent|session-|.*\.(scope|slice|socket|path)$)")
+
+
+def workers():
+    p = os.environ.get("ROUTE_ROSTER") or os.path.expanduser("~/.config/claude-setup/workers")
+    names = []
+    try:
+        for line in open(p).read().splitlines():
+            t = line.split("#")[0].split()
+            if len(t) == 3 and t[1] not in names:
+                names.append(t[1])
+    except OSError:
+        pass
+    return names or os.environ.get("ROUTE_WORKERS", DEFAULT_WORKERS).split()
+
+
+def named():
+    return CORE_PARTS + workers()
+
+
+def chart():
+    """Set of entry names in the page: '### NAME (kind)'."""
+    out = set()
+    for line in open(PAGE, errors="replace"):
+        m = re.match(r"### (.+) \((unit|clock job|part)\)\s*$", line)
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def source(name, cmd):
+    d = os.environ.get("ORG_LIVE_DIR")
+    if d:
+        try:
+            return open(os.path.join(d, name)).read()
+        except OSError:
+            return ""
+    env = dict(os.environ)
+    env.setdefault("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())  # clock jobs may lack it
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=env)
+    if r.returncode and name != "crontab.txt":  # no crontab is rc 1
+        print("check-org-chart-live: %s failed: %s" % (cmd[0], r.stderr.strip()[:200]), file=sys.stderr)
+        sys.exit(1)
+    return r.stdout
+
+
+def under_unit(pid, rows, units):
+    """True if this process or an ancestor (up to 8) runs in a charted unit's cgroup
+    or, in a test, whose ps line names it. The receptionist is a scope outside its
+    unit's cgroup, but its parent is the comms app."""
+    for _ in range(8):
+        if pid not in rows:
+            return False
+        try:
+            cg = open("/proc/%s/cgroup" % pid).read()
+        except OSError:
+            cg = ""
+        if any(u in cg for u in units) or any(u in rows[pid][4] for u in ("serve-comms-app.py",)):
+            return True
+        pid = rows[pid][1]
+    return False
+
+
+def unknown(entries):
+    known_names = entries | set(workers())
+    units = {n for n in entries if n.endswith((".service", ".timer"))}
+    found = []
+    for line in source("units.txt", ["systemctl", "--user", "list-units", "--all",
+                                      "--type=service,timer", "--plain", "--no-legend"]).splitlines():
+        t = line.split()
+        if not t or SYSTEM_UNIT.match(t[0]) or t[0] in units:
+            continue
+        if t[0].replace("@", "").endswith(".timer") and t[0][:-6] + ".service" in units:
+            continue
+        found.append(("unit", t[0]))
+    for line in source("crontab.txt", ["crontab", "-l"]).splitlines():
+        s = line.strip()
+        if s and not s.startswith("#") and not re.match(r"^[A-Za-z_]+=", s) \
+                and not any(re.search(r"(^|[\s/])%s(\s|$)" % re.escape(n), s) for n in known_names):
+            found.append(("cron line", s[:80]))
+    rows = {}
+    for line in source("ps.txt", ["ps", "-eo", "pid=,ppid=,user=,tty=,args="]).splitlines():
+        t = line.split(None, 4)
+        if len(t) == 5:
+            rows[t[0]] = t
+    for pid, (_, ppid, user, tty, args) in rows.items():
+        if os.path.basename(args.split()[0]) != "claude":
+            continue
+        if user in workers() or tty != "?":  # a worker, or a person at a terminal
+            continue
+        if under_unit(pid, rows, units):
+            continue
+        found.append(("claude process", "%s (user %s): %s" % (pid, user, args[:60])))
+    return found
+
+
+def main():
+    a = sys.argv[1:]
+    if a == ["--named"]:
+        print("\n".join(named()))
+        return 0
+    if a not in ([], ["--raise"]):
+        print(__doc__)
+        return 1
+    PAIN_CMD = os.environ.get("PAIN_RAISE_CMD") or os.path.join(ROOT, "tools", "pain-raise")
+    found = unknown(chart())
+    for kind, what in found:
+        print("BOARD ITEM: org chart has no entry for %s: %s" % (kind, what))
+        if a == ["--raise"]:
+            subprocess.run([PAIN_CMD, "--kind", "org_chart_unknown_part", "--source", "check-org-chart-live",
+                            "--subject", what, "--severity", "2",
+                            "--key", "org-chart-unknown-%s-%s" % (kind.replace(" ", "-"), what),
+                            "--evidence", "running %s not in the org chart: %s" % (kind, what)],
+                           check=False)
+    print("check-org-chart-live: %d unknown part(s)" % len(found))
+    return 0
+
+
+sys.exit(main())

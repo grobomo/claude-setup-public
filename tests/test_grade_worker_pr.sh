@@ -133,8 +133,16 @@ ldiff '# Lesson: it works (#9)'; run
 echo "$out" | grep -q 'lesson ok' && ok "new lesson '# Lesson:' title -> lesson ok" || no "title ok ($out)"
 ldiff '# 930: it works'; run
 echo "$out" | grep -q 'lesson FAIL' && echo "$out" | grep -q '# Lesson:' && ok "new lesson '# 930:' title -> lesson FAIL" || no "title bad ($out)"
-M6="$T/mut6"; sed 's/ and not titles,/,/' "$G" > "$M6"; cmp -s "$G" "$M6" && no "title mutant not applied"
+M6="$T/mut6"; sed 's/ and not titles and/ and/' "$G" > "$M6"; cmp -s "$G" "$M6" && no "title mutant not applied"
 out=$(python3 "$M6" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'lesson FAIL' && no "title mutant survived" || ok "mutant: title check dropped -> caught"
+# #2113: a new lesson needs a body after the title and Topics line
+bdiff() { good; printf 'diff --git a/wiki/lessons/9-x.md b/wiki/lessons/9-x.md\nnew file mode 100644\n--- /dev/null\n+++ b/wiki/lessons/9-x.md\n@@ -0,0 +1,3 @@\n+# Lesson: it works (#9)\n+Topics: testing\n%s' "$1" >> "$T/diff"; printf 'wiki/lessons/9-x.md\ntests/t.sh\n' > "$T/files"; }
+bdiff ''; run
+echo "$out" | grep -q 'lesson FAIL' && echo "$out" | grep -q 'add the story' && ok "lesson title+Topics only -> lesson FAIL" || no "bare lesson ($out)"
+bdiff '+Story.\n'; run
+echo "$out" | grep -q 'lesson ok' && ok "lesson with one body line -> lesson ok" || no "body lesson ($out)"
+M7="$T/mut7"; sed 's/ and not titles and not bare,/ and not titles,/' "$G" > "$M7"; cmp -s "$G" "$M7" && no "bare mutant not applied"
+bdiff ''; out=$(python3 "$M7" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'lesson FAIL' && no "bare mutant survived" || ok "mutant: body check dropped -> caught"
 # preflight (#923): real git repo, draft body refused without lesson/source
 R="$T/repo"; mkdir "$R"; (cd "$R" && git init -q -b main && git config user.email a@b && git config user.name n \
   && echo x > a && git add a && git commit -qm base && git branch origin/main 2>/dev/null; git checkout -qb w \

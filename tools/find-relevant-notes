@@ -167,6 +167,12 @@ def main():
     except Exception as e:   # no git, no wiki: say so, do not crash callers
         print("find-relevant-notes: %s" % e, file=sys.stderr)
         return 1
+    # #2091: "changed by 0147, 0158" for an old decision
+    try:
+        back = dict(re.findall(r"^- (\d{4}) -> changed by (.*)$", git(
+            root, "show", "HEAD:wiki/decisions/superseded-by.md"), re.M))
+    except Exception:
+        back = {}
     lim = {"lesson": a.limit_lessons, "decision": a.limit_decisions}
     shown, res = {"lesson": 0, "decision": 0}, []
     for s, d in hits:
@@ -174,7 +180,10 @@ def main():
             shown[d["kind"]] += 1
             res.append({"kind": d["kind"], "file": d["file"],
                         "title": d["title"], "first": d["first"],
-                        "score": round(s, 2)})
+                        "score": round(s, 2)}
+                       | ({"changed_by": back[m.group(1)]} if (m := re.match(
+                           r"wiki/decisions/(\d{4})-", d["file"]))
+                          and m.group(1) in back else {}))
     if a.json:
         if res:
             print(json.dumps(res, indent=1))
@@ -182,6 +191,8 @@ def main():
         for r in res:
             print("%s %s (%.2f)\n  %s\n  %s" % (
                 r["kind"], r["file"], r["score"], r["title"], r["first"]))
+            if r.get("changed_by"):
+                print("  changed by " + r["changed_by"])
     return 0
 
 
