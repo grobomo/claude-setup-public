@@ -67,7 +67,7 @@ modules/claude/role-agents/close-recovered-ci-cards.py|via-secretary|CI role rec
 modules/runner/start-planner-run|via-secretary|plan post: gated L4 planner voice + own Evidence part (kept starved line + plan lines), so the gate passes it (gated-voice-ok, #2758, #3525)
 tools/follow-up|via-secretary|posts with secretary say --as 'L4 service', gated there; fixed "[follow-up] met/missed" line built by the script; it carries the check exit code and kept output as its evidence (#3522)
 modules/runner/post-plan-to-log-issue|via-secretary|plan text and "Plan log: #M" go through secretary say; gh issue create only makes the empty per-P0 log issue (#3684)
-tools/post-p0-card-events|via-secretary|notes post with secretary say, gated there (#3685)
+tools/post-p0-card-events|via-secretary|notes post with secretary say --as "L4 service", gate-exempt service voice; refusals dead-lettered (#3685, #4456)
 tools/push-and-open-pr|exempt|fixed title and body from the caller; opens the PR as the worker, no result claim (#3752)
 modules/clock/user-jobs.d/update-wiki-daily|exempt|fixed PR title and body built by the script from merged PR titles; the wiki text comes from a claude -p run limited to listed pages, no result claim (#3967)
 modules/claude/continuous-work/post-direct-chat.py|via-secretary|posts only through secretary say, gated there (#4000)
