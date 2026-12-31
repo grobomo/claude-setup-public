@@ -1,0 +1,8 @@
+{
+ "source": "rca.0144",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "assigned worker idles between steps",
+ "text": "an assigned worker waited ASSIGN_STEP_AFTER_MIN again after every assign-step that ended done, because the step broke the assigned streak",
+ "evidence": "wiki/rca 0144: an assigned worker waited ASSIGN_STEP_AFTER_MIN again after every assign-step that ended done, because the step broke the assigned streak"
+}
