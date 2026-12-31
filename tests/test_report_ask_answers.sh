@@ -275,5 +275,30 @@ check "LV3 report fits 38 columns" \
 RA=$($R --file "$T/lv2.json" --days 0)
 check "LV4 +1 test prompt: answered 1, Questions 0" \
   '[[ "$RA" == *"Test prompts: 1, answered 1"* && "$RA" == *"(all time): 0"* ]]'
+# #2399: n on the median, top senders and issues, open by age.
+ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ; }
+r() {  # issue, time, options: a question from [router]
+  printf '{"issue_url":"%s/%s","created_at":"%s",' "$I" "$1" "$2"
+  printf '"body":"[router] Q?\\n<!-- ask: %s -->"}' "$3"
+}
+{
+  echo "["
+  r 20 "$(ago 1)" 'a|b'; echo ","
+  r 20 "$(ago 2)" 'c|d'; echo ","
+  q 20 "$(ago 10)" 'e|f'; echo ","
+  q 21 "$(ago 50)" 'g|h'; echo ","
+  q 22 "$(ago 60)" 'i|j'; echo ","
+  a 22 "$(ago 58)" 'i'
+  echo "]"
+} > "$T/s.json"
+RA=$($R --file "$T/s.json" --days 0)
+check "S1 median shows n" '[[ "$RA" == *"Median answer: 2.0 h (n=1)"* ]]'
+check "S2 top sender first, by count" \
+  '[[ "$RA" == *$'"'"'Top senders:\n- [claude] 3\n- [router] 2'"'"'* ]]'
+check "S3 top issues, busiest first" \
+  '[[ "$RA" == *$'"'"'Top issues:\n- #20 3\n- #21 1\n- #22 1'"'"'* ]]'
+check "S4 open split by age" \
+  '[[ "$RA" == *"Open age: <4h 2, 4-24h 1, >24h 1"* ]]'
+check "S5 fits 38 columns" '! awk "length>38" <<<"$RA" | grep -q .'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
