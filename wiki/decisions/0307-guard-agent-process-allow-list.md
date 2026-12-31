@@ -1,4 +1,5 @@
 # 0307: Guard flags agent processes not on an allow-list
+Topics: security
 <!-- Index: Guard agent process allow-list || the guard flags claude processes under an unlisted account (#4413) -->
 
 Status: accepted (#4413)
