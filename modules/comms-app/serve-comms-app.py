@@ -6009,7 +6009,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  // #1632: a failed read (502 {error}) is no issue: say so, never "undefined"
  if(d.url)$("gh").href=d.url;if(!d.title||!Array.isArray(d.comments)){$("comments").textContent=offMsg(d.error);if($("title").textContent.indexOf("#"+n+" ")!=0)$("title").textContent="#"+n;return}
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
- var SB=$("subs");if(!SB){SB=el("div","");SB.id="subs";C.parentNode.insertBefore(SB,C)}SB.textContent="";
+ var SB=$("subs");if(!SB){SB=el("div","");SB.id="subs";C.parentNode.insertBefore(SB,C)}SB.textContent="";SB.className="";
  if(d.subs&&d.subs.length){SB.className="subs";SB.appendChild(el("b","","Split into"));d.subs.forEach(function(s){var r=el("a","sub","#"+s.n+" "+s.title+" ["+s.status+"]");r.style.marginLeft=(s.depth-1)*12+"px";r.href="#";r.onclick=function(e){e.preventDefault();open_(s.n)};SB.appendChild(r)})}
  PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  if(d.stale)C.appendChild(el("p","stale","GitHub not reachable, showing copy from "+tm(d.stale.at)+". Retrying."));
