@@ -43,4 +43,42 @@ rm -rf "$T/state" "$T/posts"
 mkdir -p "$T/runs/run2"; cp "$T/runs/run1/"* "$T/runs/run2/"
 "$Q" after run2 >/dev/null 2>&1
 ok "new run id, same card: a new pair posts" '[ "$(posts)" = 1 ]'
+# changed steps after a pass: real queue-ask, no note, card stays
+# pending (planned again, not moved)
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+R=$T/repo; mkdir -p "$R/wiki/queue" "$T/st2" "$T/runs2/20261215-050636"
+printf '# TOTP\n/bin/true x\n' > "$R/wiki/queue/10.steps"
+printf '/bin/true\n' > "$R/wiki/queue/allowlist.txt"
+g() { git -C "$R" -c user.name=t -c user.email=t@x "$@"; }
+git init -q --bare "$T/origin.git"
+g init -q -b main && g remote add origin "$T/origin.git"
+g add -A && g commit -qm a && g push -q origin HEAD:main && g fetch -q
+cat > "$T/gh" <<'G'
+#!/bin/sh
+[ "$1 $2" = "pr list" ] && { echo "[]"; exit 0; }
+case "$*" in *comments*) echo "[]";; *) echo "[]";; esac
+G
+cat > "$T/board" <<'B'
+#!/bin/sh
+case "$1" in
+  list) echo "#10 [Pending approval] TOTP install";;
+  add) echo "Queued: #900 x";;
+  move) echo "$2 $3" >> "$T/st2/moves";;
+esac
+B
+chmod +x "$T/gh" "$T/board"
+export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board GH=$T/gh \
+  PLANS_DIR=$T/plans2 STATE_DIR=$T/st2 SUDO_LOG_DIR=$T/runs2
+RD=$T/runs2/20261215-050636
+"$Q" plan 10 > "$RD/plan.md" 2>/dev/null
+{ echo "== step 1 (gsu-check): /bin/true x"; echo "== step 1 exit 0"
+  echo "== step 2 (gsu-if-ok): echo QUEUE-RESULT 10 ok"
+  echo "== step 2 exit 0"; } > "$RD/run.log"
+printf '# TOTP\n/bin/true changed\n' > "$R/wiki/queue/10.steps"
+g add -A && g commit -qm b && g push -q origin HEAD:main && g fetch -q
+rm -f "$T/posts"
+"$Q" queue-ask >/dev/null 2>&1
+ok "changed steps: no note posted" '! grep -q "passed" "$T/posts" 2>/dev/null'
+ok "changed steps: card not moved" '[ ! -s "$T/st2/moves" ]'
+ok "changed steps: pair not recorded" '! grep -q "^10 " "$T/st2/approval-queue-noted" 2>/dev/null'
 [ "$fails" = 0 ] && echo PASS || { echo "FAILED: $fails"; exit 1; }
