@@ -416,42 +416,12 @@ def refusal_lines(probs):
     return [_cut(ln) for p in probs for ln in p.splitlines() if ln.strip()]
 
 
-def _target():
-    # target field of dl-2555282d has not landed: env var until it does
-    return os.environ.get("CLAIM_GATE_TARGET", "")
-
-
-def refusals_since_pass(poster, target):
-    """Count 'refused' log lines for poster+target after its last 'passed'."""
-    n = 0
-    try:
-        with open(os.path.join(state_dir(), "claim-gate.log")) as f:
-            for ln in f:
-                try:
-                    d = json.loads(ln)
-                except ValueError:
-                    continue
-                if d.get("poster") != poster or d.get("target", "") != target:
-                    continue
-                if d.get("event") == "refused":
-                    n += 1
-                elif d.get("event") == "passed":
-                    n = 0
-    except OSError:
-        pass
-    return n
-
-
 def require(text, poster):
     """For posters: raise SystemExit(2) with the reasons if refused."""
     probs = check(text, poster)
-    target = _target()
     if not probs:
-        n = refusals_since_pass(poster, target)
-        if n:  # only a post that was refused first is worth a line
-            log("passed", poster=poster, target=target, after_refusals=n)
         return
-    log("refused", poster=poster, target=target, n=len(probs),
+    log("refused", poster=poster, n=len(probs),
         reasons=[x[:300] for x in probs[:3]])
     import sys
     lines = refusal_lines(probs)

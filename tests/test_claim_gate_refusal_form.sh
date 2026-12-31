@@ -26,5 +26,4 @@ check "long line cut on its own, later reason kept" "echo \"\$out\" | grep -q ta
 printf '#!/bin/bash\nexit 0\n' >"$T/hook"
 out=$(printf '%s\n' "$POST" | "$G" w 2>&1); rc=$?
 check "passes" "[ $rc -eq 0 ]"
-check "log: passed after 2 refusals" "grep passed \"\$STATE_DIR/claim-gate.log\" | grep -q '\"after_refusals\": 2'"
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

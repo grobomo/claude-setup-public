@@ -10,4 +10,4 @@ Causes, each confirmed in tools/claim_gate.py before the fix:
 
 Why nothing caught it: no test read the refusal text.
 
-Fix: the refusal prints a short passing example, every reason on its own line (each cut on a word edge), a hint for "unclear" naming tools/keep-output, and the log writes "passed" with after_refusals per poster and target. The target comes from env CLAIM_GATE_TARGET until the target field of dl-2555282d lands.
+Fix: the refusal prints a short passing example, every reason on its own line (each cut on a word edge), a hint for "unclear" naming tools/keep-output. Counting refusals per pass waits for the target field of dl-2555282d (blocked on it, not done here).
