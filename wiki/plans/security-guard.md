@@ -140,3 +140,6 @@ hints: sudoers drift is the bigger risk.
 ConfigChange hook (blocks reload only; file stays changed; misses
 shell/cron edits). Board card per finding. Haiku log read.
 Third-party tools (sessaudit, patchwork-audit): unvetted.
+
+## Agent process check (#4413)
+Phase 5: `check-agent-processes` lists claude processes on each host and flags any account not on the org-chart allow-list. Flag only. See decision 0307.
