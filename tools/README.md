@@ -271,6 +271,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-quickstart-ssh-steps`: run the customer quickstart ssh command boxes against a throwaway local sshd container (#3826)
 - `quickstart-ssh-keep.txt`: leftovers the throwaway sshd run allows after Uninstall, used by `run-quickstart-ssh-steps` (#4373)
 - `run-quickstart-ish-steps`: run the quickstart iPhone box of step 2 and the step 3 to 7 boxes in an Alpine container (the iSH stand-in) against a throwaway sshd container (#4424)
+- `run-quickstart-termux-steps`: run the quickstart Android box of step 2 and the step 3 to 7 boxes in the Termux project's container image against a throwaway sshd container (#4463, decision 0316)
 - `run-rca-review`: read each RCA and file cards for missing checks (#4025, decision 0280)
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
