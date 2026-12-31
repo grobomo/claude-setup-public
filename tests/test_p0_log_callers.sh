@@ -27,6 +27,12 @@ export GH=$T/gh BOARD_CONFIG=$T/board.env BOARD=$T/ok SECRETARY=$T/ok
 grep -q 'route-act relabel' "$rows" || f "relabel not logged"
 "$R/tools/route-act" adopt 8 3 >/dev/null 2>&1
 grep -q 'route-act adopt into #3' "$rows" || f "adopt not logged"
+# 2b a failed gh edit leaves no row and keeps its exit status
+printf '#!/bin/bash\n[ "$2" = edit ] && exit 1\necho own/board\n' > "$T/gh-bad"; chmod +x "$T/gh-bad"
+b=$(n)
+GH=$T/gh-bad "$R/tools/route-act" relabel 9 >/dev/null 2>&1 && f "relabel hid a failed edit"
+GH=$T/gh-bad "$R/tools/route-act" adopt 9 3 >/dev/null 2>&1 && f "adopt hid a failed edit"
+[ "$(n)" = "$b" ] || f "failed edit still logged"
 # 3 guard: router flag and worker names never log
 b=$(n)
 P0_LOG_OFF=1 "$R/tools/log-p0-action" a b c d; [ "$(n)" = "$b" ] || f "router logged"
