@@ -679,7 +679,7 @@ class Sweep:
         row is retried on the next visit. Never blocks a merge."""
         if self.dry:
             return
-        item, cur = f"pr-{n}", self.seen.setdefault("mwait", [])
+        item, cur = f"pr-{n}", self.seen.get("mwait", [])
         if (typ == "manager_wait") == (item in cur):
             return
         try:
@@ -694,9 +694,13 @@ class Sweep:
         if not ok:
             log(f"journal {typ} {item}: hub refused, retry next run")
         elif typ == "manager_wait":
-            cur.append(item)
+            self.seen["mwait"] = cur + [item]
         else:
-            cur.remove(item)
+            left = [i for i in cur if i != item]
+            if left:
+                self.seen["mwait"] = left
+            else:
+                self.seen.pop("mwait", None)
 
     def done_line(self, n):
         """#3425: "Done: merged PR N as SHA" + "Evidence: SHA", or "" when
