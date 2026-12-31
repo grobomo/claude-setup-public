@@ -3,7 +3,7 @@
 # each P0 action on its own manager-only card (config/p0-log-card).
 #   log-p0-action SAW DID WHY KEY   append one row: time, saw, did, why, key
 #   log-p0-action --post            post rows not yet posted as ONE comment
-#                                   (clock job post-p0-action-log, 15 min)
+#                                   (clock job post-p0-action-log, fast lane, every 15 min)
 # State: $STATE_DIR/p0-actions.tsv (rows), p0-actions.posted (rows posted).
 # POST_CMD (default: tools/secretary say) is run as POST_CMD #CARD -F FILE.
 # A failed post leaves the count alone, so the rows go out next time.

@@ -672,7 +672,7 @@ How to read it:
 
 ### post-p0-action-log (clock job)
 - Does: posts the P0 action rows the manager logged (tools/log-p0-action) as one comment on the manager-only P0 log card (#4498)
-- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every tick (timeout 300 s)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-fast runs this launcher every 15 min; it starts a detached unit (60 s cap)
 - Restarts: not restarted: the next tick posts the rows still unposted
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: the P0 log card (one comment per run with new rows)

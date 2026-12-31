@@ -26,5 +26,5 @@ k=$("$R/tools/delegate" "check the timer, part of #1728") || f delegate
 grep -q "$k" "$STATE_DIR/p0-actions.tsv" || f "delegate P0 not logged"
 "$R/tools/delegate" "check another timer" >/dev/null
 [ "$(wc -l < "$STATE_DIR/p0-actions.tsv")" = 1 ] || f "non-P0 logged"
-CLOCK_JOBS_DIR="$R/modules/clock/user-jobs.d" python3 -I "$R/modules/clock/jobs.py" --list-jobs | grep -q "^post-p0-action-log.every=1.*timeout=300$" || f manifest
+CLOCK_JOBS_DIR="$R/modules/clock/user-jobs-fast.d" python3 -I "$R/modules/clock/jobs.py" --list-jobs | grep -q "^post-p0-action-log.every=15.*timeout=10$" || f manifest
 echo PASS

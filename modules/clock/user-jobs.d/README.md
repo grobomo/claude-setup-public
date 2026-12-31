@@ -27,4 +27,3 @@ Slow-lane jobs with a weekday: `weekly-deep-review` (#3968) runs daily at 03:30 
 - check-hot-append-files: daily hot append file check (#4128, RCA 0056): one pain alarm per file that 8 or more merged PRs changed in 48 h, every change only appending lines (or map rows); split-up files are skipped; each file alarms once.
 - detect-manager-wait: every minute, runs modules/pain/detect-manager-wait with PAIN_RAISE=1; each manager wait over MANAGER_WAIT_LONG_MIN raises one pain signal (#4362, RCA 0037).
 - check-sudo-log-span: daily run of `modules/monitoring/check-sudo-log-span` (#4352): a short `sudo.log` span (under 24 h) writes one level 2 master-log line; the job itself exits 0.
-- post-p0-action-log: every 15 min, posts new P0 action rows on the log card (config/p0-log-card) as one comment (#4498, decision 0319).
