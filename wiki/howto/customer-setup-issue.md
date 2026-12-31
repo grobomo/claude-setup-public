@@ -52,7 +52,7 @@ The first line is the one the customer needs in step 10 of the quickstart: they 
 The customer copies the line under `To accept, write one comment:` and posts it unchanged as one comment, `I accept terms vN` (N is the number after "Version:"). The quickstart tells them to copy it, never to build it (#4201); `tests/test_customer_terms_line.sh` feeds that line to the recorder. For an assisted run with a consent profile, the acceptance line is `I accept terms PROFILE vVERSION sha256:FIRST12` (inline, because it is longer than a phone box). PROFILE is the profile name, VERSION the version number and FIRST12 the first 12 characters of the file hash, all as the consent page shows them. The private log keeps the profile, the version and the full hash.
 
 ### Record the acceptance
-After the customer writes the line, you record it in the private log. LOG is a file outside the repo (never inside it, never a symlink); it is made with mode 0600, and an existing LOG that group or others can access is refused (fix it with `chmod 600`; #3934, #3948). ISSUE is the setup issue, as #N. A repeat adds nothing; a wrong line or a bad LOG exits 2.
+After the customer writes the line, you record it in the private log. LOG is a file outside the repo (never inside it, never a symlink); it is made with mode 0600, and an existing LOG that group or others can access is refused (fix it with `chmod 600`; #3934, #3948). ISSUE is the setup issue in the full form OWNER/setup-CUSTOMER#N (#4542): a bare #N is refused (exit 2), because two customers can both have an issue number 1 and their records must stay apart. A repeat adds nothing; a wrong line or a bad LOG exits 2.
 
 For the terms line `I accept terms vN`:
 ```

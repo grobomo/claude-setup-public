@@ -11,7 +11,7 @@ export TERMS_PAGE="$T/page.md"
 export TERMS_VERSIONS="$T/versions"
 echo "v1 $(sha256sum <"$TERMS_PAGE" | cut -d' ' -f1)" >"$TERMS_VERSIONS"
 L="$T/log"
-rec() { $R --issue "${I:-REF-1}" --log "${F:-$L}" --line "${LN:-I accept terms v1}" >"$T/out" 2>&1; }
+rec() { $R --issue "${I:-o/setup-a#1}" --log "${F:-$L}" --line "${LN:-I accept terms v1}" >"$T/out" 2>&1; }
 
 rec; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$L")" = 1 ] && ok "1 appends one line, exit 0" || bad "1 appends one line"
@@ -19,7 +19,7 @@ rec; rc=$?
 python3 -I - "$L" "$(sha256sum <"$TERMS_PAGE" | cut -d' ' -f1)" <<'PY' && ok "1 fields" || bad "1 fields"
 import json, sys
 e = json.loads(open(sys.argv[1]).readline())
-assert e == {"version": "v1", "sha256": sys.argv[2], "issue": "REF-1"}, e
+assert e == {"version": "v1", "sha256": sys.argv[2], "issue": "o/setup-a#1"}, e
 assert len(e["sha256"]) == 64
 PY
 rec; rc=$?
@@ -33,6 +33,10 @@ for ln in "I accept terms v2" "I accept terms v1 please" \
 done
 I='bad issue!' rec; rc=$?
 [ $rc = 2 ] && [ "$before" = "$(sha256sum <"$L")" ] && ok "4 bad --issue exit 2" || bad "4 bad issue"
+for bare in '#1' 1 REF-1 'o/r' 'o/r#' 'o/r#x' '/r#1'; do
+  I="$bare" rec; rc=$?
+  [ $rc = 2 ] && [ "$before" = "$(sha256sum <"$L")" ] && grep -q 'OWNER/REPO#N' "$T/out" && ok "4b bare/odd --issue refused: $bare" || bad "4b $bare"
+done
 ln -s "$L" "$T/link"
 F="$T/link" rec; rc=$?
 [ $rc = 2 ] && [ "$(wc -l <"$L")" = 1 ] && ok "5 symlink refused" || bad "5 symlink"
