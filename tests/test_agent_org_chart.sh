@@ -18,9 +18,9 @@ want=$(
       b=${f##*/}; echo "${b%.json} (clock job)"
     done
   done
-  for p in hub router planner secretary 'merge sweep' \
-    watchdog deadman claude2 claude3 claude4 claude5 claude6
-  do echo "$p (part)"; done
+  # #4420: named parts come from the sensor (core parts + the worker
+  # roster), not from a list kept here
+  tools/check-org-chart-live --named | sed 's/$/ (part)/'
 )
 n=0
 while IFS= read -r w; do
