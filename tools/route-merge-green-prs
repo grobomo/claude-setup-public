@@ -1264,6 +1264,25 @@ class Sweep:
         except sqlite3.Error:
             return False
 
+    def late_left(self, n):
+        """#4676: True if the router still has rebase-only runs left for
+        this capped PR (late_rebases.n < 3, read-only; no row = 0 used).
+        A missing db or an old db without the table gives False."""
+        path = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
+        if not os.path.exists(path):
+            return False
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            try:
+                row = c.execute("SELECT n FROM late_rebases WHERE pr LIKE ?",
+                                (f"%/pull/{n}",)).fetchone()
+                capped = self.capped(n)
+            finally:
+                c.close()
+        except sqlite3.Error:
+            return False
+        return bool(capped) and int((row or [0])[0] or 0) < 3
+
     def rebases_used(self, pr, n, head):
         """#4117 (RCA 0043 fix A): approved at this head (pr-N-HEAD12.ok)
         and the router's conflict rebases used up (rebases.n >= 3, +3 for
@@ -1793,9 +1812,12 @@ class Sweep:
             log(f"{who}: draft, skipped")
             return
         if pr.get("mergeStateStatus") == "DIRTY" or pr.get("mergeable") == "CONFLICTING":
-            if self.capped(n):
+            if self.late_left(n):
+                log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, a"
+                    " rebase-only run starts when main moves (#4676, RCA 0162)")
+            elif self.capped(n):
                 log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, no more runs unless a new changes review;"
-                    " the manager has a secretary item (#547)")
+                    " a planner card has it (#4676; before: a manager item, #547)")
             elif self.rebases_used(pr, n, head):
                 log(f"{who}: has a conflict, waits on the manager (approved, rebases"
                     " used up; RCA 0043, #4117)")
