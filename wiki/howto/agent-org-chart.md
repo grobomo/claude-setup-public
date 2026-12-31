@@ -679,6 +679,15 @@ How to read it:
 - Channel: board comment via tools/secretary say
 - Level does: none of its own
 
+### check-p0-log (clock job)
+- Does: while a P0 is on and the manager logged no action row on the P0 log card in 24 h, writes one rule:p0-log line to manager-rules.log (#4498)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this (every 96 ticks, about daily; timeout 60 s)
+- Restarts: not restarted: the next due tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: manager-rules.log, read by the office watchdog as a manager rule break
+- Channel: manager-rules.log file, counted by check-office
+- Level does: none of its own
+
 ### pain-rca-check (clock job)
 - Does: hand each pain case fingerprint seen in the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card. Live (a board card) only ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
