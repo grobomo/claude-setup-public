@@ -1069,6 +1069,21 @@ def p0_step_keys_max(mx):
     return max(1, min(int(mx), env))
 
 
+def p0_step_file_cards(env, feed, d, ml):
+    """#4488: file the cards of cardless user keys in a detached child
+    (own session, output in a log), after pick returned: a slow board
+    never delays the keys. Fail open."""
+    try:
+        log = open(os.path.join(d, "p0-step-file-cards.log"), "a")
+        subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
+                          "file-cards", "--feed", feed] + ml,
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                         env=env, start_new_session=True)
+        log.close()
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def p0_step_keys(worker, n=1):
     """#3556 (part of #1728, decision 0249 a): up to n (#3787) free
     delegate step keys for this split run, from
@@ -1084,12 +1099,14 @@ def p0_step_keys(worker, n=1):
     env.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
     env.setdefault("P0_STEP_TICKS", os.path.join(d, "planner-ticks.jsonl"))
     env.setdefault("P0_STEP_BOARD", os.environ.get("ROUTE_BOARD") or os.path.join(HERE, "board"))  # #4447
+    ml = main_log_args()
     try:
         r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
-                            "pick", "--workers", ",".join([worker] * n), "--feed", feed] + main_log_args(),
+                            "pick", "--workers", ",".join([worker] * n), "--feed", feed] + ml,
                            capture_output=True, text=True, timeout=20, env=env)
     except (OSError, subprocess.SubprocessError):
         return []
+    p0_step_file_cards(env, feed, d, ml)
     keys = []
     for ln in r.stdout.splitlines():
         w, _, k = ln.partition(" ")
