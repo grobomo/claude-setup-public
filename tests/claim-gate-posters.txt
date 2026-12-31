@@ -72,3 +72,4 @@ tools/push-and-open-pr|exempt|fixed title and body from the caller; opens the PR
 modules/clock/user-jobs.d/update-wiki-daily|exempt|fixed PR title and body built by the script from merged PR titles; the wiki text comes from a claude -p run limited to listed pages, no result claim (#3967)
 modules/claude/continuous-work/post-direct-chat.py|via-secretary|posts only through secretary say, gated there (#4000)
 tools/post-assign-progress|via-secretary|daily VPS progress, gate called here and in secretary, L4 service voice (#4270)
+modules/claude/manager-hand-work-guard/nudge-manager-hand-work.py|mention|only names gh pr review/comment as a pattern it nudges on, posts nothing (#4683)
