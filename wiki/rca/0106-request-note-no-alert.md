@@ -18,7 +18,7 @@ A receptionist request to the secretary stayed unanswered over 1 h and no pain r
 5. Why: no test asked "does each kind of tracked item alarm".
 
 ## Fix
-The job now calls notes_chain.items() and note_case_watch.raise_overdue(): one age limit, one subject rule (request-N, note-N), the age in the evidence. A missing notes file no longer ends the job early (requests can exist without notes). Test: tests/test_request_note_age_alert.py (61 min raises, 59 min and answered do not).
+The job now calls notes_chain.items() and note_case_watch.raise_overdue(): one age limit, one subject rule (request-N, note-N), the age in the evidence. A missing notes file no longer ends the job early (requests can exist without notes). Test: modules/comms-app/tests/test_request_note_age_alert.py (61 min raises, 59 min and answered do not).
 
 ## Prevention
 The new test is in local-tests (tools/local-tests.d/request-note-age-alert.conf). Proof signal: for 3 days every request older than 1 h has a pain row.
