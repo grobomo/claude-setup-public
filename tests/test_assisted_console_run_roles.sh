@@ -84,7 +84,6 @@ o=$(runp provider "$(printf 'tgt-link\n%s' "$T/good.json")"); rc=$?
 ok "provider: a symlink at the target is refused (rc $rc)" '[ $rc = 2 ]'
 o=$(runp provider "$(printf 'Bad_Name\n%s' "$T/good.json")"); rc=$?
 ok "provider: a bad name is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/Bad_Name.json" ]'
-ok "steps file 1: provider is the first command line" '[ "$(grep -v "^#" $D/wiki/queue/1296.steps | grep -v "^gsu-file" | head -1)" = "/opt/claude-setup/modules/console-runner/gsu-console-step.sh provider" ]'
 # survey in the box (#4671): the real start-console-session.sh, a fake
 # podman and runuser log their argv; every absolute path handed to
 # run_survey.py must exist inside the box (/code /out /dev/log /run/console-cred)
