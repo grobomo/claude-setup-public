@@ -1,7 +1,7 @@
 # Customer quickstart: set up Claude on your own server (#1203)
 <!-- Index: Customer quickstart (#1203) || set up Claude on your own server, step by step -->
 
-Read [the terms and risks](../legal/terms-and-risks.md) first. First accept the GitHub invite we sent you (e-mail or the GitHub page), or the link will show "not found". Setup starts only after you accept the terms: write a comment on your setup issue page (the link we sent you). The first post of that issue has the lines `To accept, write one comment:` and, under them, the line to post, for example `I accept terms v1`. Copy that line and post it unchanged as one comment. This is typed on the GitHub page, not in the terminal app.
+Read [the terms and risks](../legal/terms-and-risks.md) first. First accept the GitHub invite we sent you (e-mail or the GitHub page), or the link will show "not found". Setup starts only after you accept the terms: write a comment on your setup issue page (the link we sent you). The first post of that issue has the lines `To accept, write one comment:` and, under them, the line to post, for example `I accept terms v2`. Copy that line and post it unchanged as one comment. This is typed on the GitHub page, not in the terminal app.
 
 The Claude in this guide is your own: it runs on your server under your account. Your server never joins our fleet: no inventory entry, no admin key, no log forwarding to us. Only if you ask in writing.
 
