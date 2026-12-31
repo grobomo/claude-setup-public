@@ -4,6 +4,7 @@
 S=$(cd "$(dirname "$0")/.." && pwd)/show-claude-statusline.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 export CLAUDE_USAGE_CSV=$T/u.csv
+export STATE_DIR=$T/none PLANNER_STATE_DIR=$T/none BOARD_CARDS_CACHE=$T/none/c.json
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 J='{"model":{"display_name":"Opus 5.5"},"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1},"seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}'
