@@ -1,5 +1,5 @@
-# RCA 0153: a P0 delegate key sat in the rest band
-<!-- Index: RCA 0153 P0 key in rest band || dl-a3e5e1d5, #4633 -->
+# RCA 0154: a P0 delegate key sat in the rest band
+<!-- Index: RCA 0154 P0 key in rest band || dl-a3e5e1d5, #4633 -->
 Topics: workers
 
 ## Symptom
