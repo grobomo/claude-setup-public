@@ -41,8 +41,6 @@ printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
 
 cards() { printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"; }
-
-cards() { printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"; }
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 setup() {  # BACKLOG_TEXT
   rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR/P0"; : >"$T/log"
