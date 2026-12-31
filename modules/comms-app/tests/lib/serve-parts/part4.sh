@@ -36,6 +36,7 @@ check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s 
 # shellcheck disable=SC2317,SC2329  # called inside check strings
 # #4622: the alarm refreshes in the background, so a request may
 # still see the previous copy: wait up to 5 s for the expected one
+# shellcheck disable=SC2053  # $1 is a glob on purpose (WA3)
 alw() { local v i; for i in $(seq 50); do v=$(al); [[ $v == $1 ]] && return 0; sleep 0.1; done; echo "got: $v" >&2; return 1; }
 al() { curl -s $U/api/status | python3 -c "import json,sys; a=json.load(sys.stdin)['alarm']; print(a['state'], '|', ' / '.join(a['lines'])[:40])"; }
 WAE=$T/claude-wake.env; HB=$T/st/router-heartbeat.json; rm -f "$T/st/STOP-ALL"
