@@ -88,7 +88,7 @@ chk "B2 unparked #9 is not borrowed either (#4453)" '[[ $LOG != *"start w5 9"* ]
 setup 0 "$(c 101 3 "$ASG")" "$(c 102 3 "$ASG")" "$(wou 103 3 "$ASG")" "$(c 104 3 "$ASG")"
 r
 chk "V1 overflow never starts #102 or #103" '[[ $LOG != *" 102"* && $LOG != *" 103"* ]]'
-chk "V1 overflow takes an unparked assign card" '[[ $OUT == *"w5: overflow #101 "* ]]'
+chk "V1 no overflow of an assign card (#4454)" '[[ $OUT != *"w5: overflow #101 "* && $LOG != *" 101"* ]]'
 chk "V1 skip lines logged" '[[ $OUT == *"#102 skipped: open secretary"* && $OUT == *"#103 skipped: parked"* ]]'
 rm -rf "$STATE_DIR/ASSIGN"
 echo "passed $P failed $F"; [ "$F" = 0 ]

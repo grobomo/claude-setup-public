@@ -1752,6 +1752,7 @@ import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import assign_view  # noqa: E402  #4322: Assign button, one bar per card
 ASSIGN_TOOL = os.environ.get("ASSIGN_TOOL") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "assign-worker")
+BOARD_TOOL = os.environ.get("BOARD_TOOL") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "assignments-board")  # #4454
 import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
@@ -7210,7 +7211,9 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(200, json.dumps({"runs": [], "frequent": 0, "failed": 0, "error": str(x)[:120]}))
             if p == "/api/assign":  # #4322: assignments grouped by card
                 assign_view.expire(ASSIGN_TOOL, STATE)
-                return self.out(200, json.dumps(assign_view.view(STATE, known_workers())))
+                v = assign_view.view(STATE, known_workers())
+                v["board"] = assign_view.board(BOARD_TOOL, STATE, known_workers())  # #4454
+                return self.out(200, json.dumps(v))
             if p == "/api/p0":  # #383: the app reads STATE/P0 on load
                 return self.out(200, json.dumps(p0_view()))
             if p == "/api/feed":  # #233: Updates feed
