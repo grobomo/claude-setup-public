@@ -208,13 +208,20 @@ Run from `modules/vps-builder`.
 ```
 check-customer-inventory <inventory>
 ansible-playbook -i <inventory> \
-  site.yml --check --diff
+  site.yml --tags deploy_user \
+  --check --diff
 ansible-playbook -i <inventory> \
-  site.yml | tee <dir>/recap.txt
+  site.yml --tags deploy_user
+ansible-playbook -i <inventory> \
+  site.yml --check --diff \
+  -e ansible_user=deploy
+ansible-playbook -i <inventory> \
+  site.yml -e ansible_user=deploy \
+  | tee <dir>/recap.txt
 ```
 
-Needs the user (no root, no gsu): their own terminal, with their SSH key. Why: the SSH key that step 8 added, and the private inventory (`<inventory>`, in the private repo; never on this page). Run `check-customer-inventory` first (`modules/vps-builder/check-customer-inventory`): it refuses a customer inventory with fleet-only settings (`vps_remote_workers`, `vps_worker_ctl_pubkey_file`, `vps_claude_ro_pubkey_file`, `vps_heartbeat_repo`, or a host in `log_senders` or `log_receivers`); exit 2 names each host and setting, so fix the inventory and rerun. Then run the `--check --diff` line and read it.
-Check: `customer inventory ok N hosts`; the dry run changes nothing and lists what would change; the real run ends with `failed=0` in the recap. The `tee` keeps that recap in `<dir>/recap.txt`, the file step 14 reads with `--recap`; keep it until step 14 has run.
+Needs the user (no root, no gsu): their own terminal, with their SSH key. Why: the SSH key that step 8 added, and the private inventory (`<inventory>`, in the private repo; never on this page). Run `check-customer-inventory` first (`modules/vps-builder/check-customer-inventory`): it refuses a customer inventory with fleet-only settings (`vps_remote_workers`, `vps_worker_ctl_pubkey_file`, `vps_claude_ro_pubkey_file`, `vps_heartbeat_repo`, or a host in `log_senders` or `log_receivers`); exit 2 names each host and setting, so fix the inventory and rerun. Then run the two `--tags deploy_user` lines as root (the inventory connects as root; this pass only makes the `deploy` account and its key, the first dry run, then the real run) and read each. Then run the full `--check --diff` line and read it, and the full real run: both set `-e ansible_user=deploy`, because the `vps_ssh_root_off` role refuses to run when connected as root (use your `vps_deploy_user` name if the inventory changes it from `deploy`).
+Check: `customer inventory ok N hosts`; both passes (the `--tags deploy_user` pass as root, then the full run as `deploy`) end with `failed=0`; the dry runs change nothing and list what would change; the full real run ends with `failed=0` in the recap. The `tee` keeps that recap in `<dir>/recap.txt`, the file step 14 reads with `--recap`; keep it until step 14 has run.
 Undo: the customer rebuilds the server at the provider (a fresh image); then redo from step 8.
 
 ### 14. Check that the run is done
