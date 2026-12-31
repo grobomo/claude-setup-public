@@ -126,6 +126,58 @@ def all_done(iss, prs, status, repo, public):
         and all(done("pr", p, repo, public) for p in prs)
 
 
+AFTER_REASON = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Blocked:\s*After:", re.M | re.I)
+FILE_CAP = 100  # gh lists at most 100 files of a PR: that many = list may be cut
+
+
+def is_after_reason(comments):
+    """True if the newest Blocked: comment is an After: hold (board block
+    posts "Blocked: After: REFS", #1336)."""
+    for c in reversed(comments):
+        b = c.get("body") or ""
+        if USED.search(b):
+            return False
+        if HEAD.search(b):
+            return bool(AFTER_REASON.search(b))
+    return False
+
+
+def open_prs(public):
+    """#4582: {PR number: (title, set of files, list may be cut)} of the
+    open PRs, read once per pass."""
+    out = json.loads(sh(GH + ["pr", "list", "-R", public, "--state", "open",
+                              "--json", "number,title,files", "-L", "200"]))
+    return {int(x["number"]): (x.get("title") or "",
+                               {f["path"] for f in x.get("files") or []},
+                               len(x.get("files") or []) >= FILE_CAP) for x in out}
+
+
+def lift_after(n, iss, prs, status, repo, public, cache):
+    """#4582: True if card N's own open PR shares no file (SHARED_INDEX
+    paths ignored) with the still-open After: PRs. Any doubt -> False."""
+    from card_blocked import card_of
+    from plan_files import SHARED_INDEX
+    import fnmatch
+    if any(status.get(i) not in DONE_STATUS and not done("issue", i, repo, public)
+           for i in iss):
+        return False  # an open card blocker has no files to compare
+    if "prs" not in cache:
+        cache["prs"] = open_prs(public)
+    allp = cache["prs"]
+    open_blk = [p for p in prs if not done("pr", p, repo, public)]
+    own = [p for p, v in allp.items() if card_of(v[0]) == str(n) and p not in open_blk]
+    if not own or any(p not in allp for p in open_blk):
+        return False
+    if any(allp[p][2] for p in own + open_blk):
+        return False
+
+    def real(ps):
+        return {f for p in ps for f in allp[p][1]
+                if not any(fnmatch.fnmatchcase(f, g) for g in SHARED_INDEX)}
+    mine = real(own)
+    return bool(mine) and not (mine & real(open_blk))
+
+
 def load_cache():
     """#1336: {card: {"updated": U, "after": TEXT}}; unreadable -> {}."""
     try:
@@ -264,6 +316,7 @@ def unblock(todo, status, repo, public, dry):
     except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
         print(f"unblock-cards: blocked list unreadable: {e}", file=sys.stderr)
         return 1
+    pcache = {}
     for x in todo:
         n = x["number"]
         try:
@@ -274,13 +327,21 @@ def unblock(todo, status, repo, public, dry):
                 continue
             # #915: a card in Verify/Done is done without a gh lookup
             board = [i for i in iss if status.get(i) in DONE_STATUS]
+            lifted = False
             if not all_done(iss, prs, status, repo, public):
-                continue
+                # #4582: an After: hold ends once our own PR shares no file
+                if not (is_after_reason(comments[n])
+                        and lift_after(n, iss, prs, status, repo, public, pcache)):
+                    continue
+                lifted = True
             names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs]
             note = f"Unblocked: {', '.join(names)} closed or merged."
             if board:
                 note = (f"Unblocked: {', '.join(names)} done; blockers in"
                         f" Verify/Done: {' '.join('#%d' % i for i in board)}.")
+            if lifted:
+                note = (f"Unblocked: {', '.join(names)} still open, but this"
+                        " card's own PR shares no file with them.")
             if dry:
                 print(f"#{n}: would unblock ({', '.join(names)} done)")
                 continue

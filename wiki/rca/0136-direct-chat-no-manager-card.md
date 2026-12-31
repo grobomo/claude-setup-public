@@ -6,7 +6,7 @@ A direct user chat had no manager card, so the user had to ask for one
 
 ## Timeline
 - 2026-12-30 12:42-12:43 CST: the user asked for a tracking card for a direct chat; one was made only after the ask.
-- Not measured here: the 7-day count of direct chats with no card and the delay to a card. Workers cannot read the server's chat log (STATE_DIR/direct-chat.log); the new hook's log gives the numbers from now on.
+- Not measured here: the 7-day count of direct chats with no card and the delay to a card. Workers cannot read the server chat log (STATE_DIR/direct-chat.log). Owner: the main Claude (manager) reads that log on the server and adds the two numbers to this page; the hook log gives them from now on.
 
 ## Cause chain (5 whys)
 1. The chat had no card. Why? Nothing made one.

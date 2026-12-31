@@ -38,7 +38,8 @@ chat "a new topic about the router"
 chk "after 30 min: new card" '[ "$(cards)" = 3 ]'
 age
 touch "$T/down"
+cp "$STATE_DIR/direct-chat-cards.json" "$T/before.json"
 chat "something while the board is down"
-chk "board down: says so, no state" '[[ "$out" == *"NO manager card"* ]] && ! grep -q "board is down" "$STATE_DIR/direct-chat-cards.json"'
+chk "board down: says so, no state" '[[ "$out" == *"NO manager card"* ]] && cmp -s "$T/before.json" "$STATE_DIR/direct-chat-cards.json"'
 [ $fail = 0 ] && echo "ALL OK"
 exit $fail
