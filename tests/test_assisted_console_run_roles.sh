@@ -56,6 +56,13 @@ o=$(run survey-summary "$(printf 'S1\n203.0.113.7\nhost\nsession.zzzzzz')"); rc=
 ok "a session dir that does not exist is refused (rc $rc)" '[ $rc = 2 ] && [ -z "$o" ]'
 o=$(run intake ""); rc=$?
 ok "intake passes no credential in argv, owner none in test mode (rc $rc)" '[ $rc = 0 ] && printf "%s" "$o" | grep -q "intake.*--owner\] \[none" && ! printf "%s" "$o" | grep -qi "secret\|password"'
+mkdir -p "$R/usr/local/lib/console-runner/wiki/legal/consent-profiles"; echo '{}' > "$R/usr/local/lib/console-runner/wiki/legal/consent-profiles/no-billing.json"
+o=$(run prune "$(printf 'no-billing\nno')"); rc=$?
+ok "prune: answer no runs the dry run only, no real prune (rc $rc)" '[ $rc = 0 ] && printf "%s\n" "$o" | grep -q "\[--dry-run\]" && [ "$(printf "%s\n" "$o" | grep -c "^sh:")" = 1 ]'
+o=$(run prune "$(printf 'no-billing\nmaybe')"); rc=$?
+ok "prune: any answer but yes is no (rc $rc)" '[ $rc = 0 ] && [ "$(printf "%s\n" "$o" | grep -c "^sh:")" = 1 ]'
+o=$(run prune "$(printf 'no-billing\nyes')"); rc=$?
+ok "prune: answer yes runs the real prune after the dry run (rc $rc)" '[ $rc = 0 ] && [ "$(printf "%s\n" "$o" | grep -c "^sh:")" = 2 ]'
 o=$(run nosuch ""); rc=$?
 ok "an unknown mode is refused (rc $rc)" '[ $rc = 2 ]'
 : "${out:-}" "${o:-}"  # read by the eval strings

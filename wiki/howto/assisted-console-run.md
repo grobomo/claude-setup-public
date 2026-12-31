@@ -243,7 +243,7 @@ start-console-session.sh prune \
   --profile <profile.json>
 ```
 
-Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-5.steps`. Why: root (it removes dirs under `/var/lib/console-runner`). `<profile.json>` is the installed consent profile `/usr/local/lib/console-runner/wiki/legal/consent-profiles/NAME.json`, with the NAME that step 5 passes to `--profile` (`no-billing`). Run the `--dry-run` line first and read the list; the profile's `retention_days` sets the age.
+Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-5.steps`. Why: root (it removes dirs under `/var/lib/console-runner`). `<profile.json>` is the installed consent profile `/usr/local/lib/console-runner/wiki/legal/consent-profiles/NAME.json`, with the NAME that step 5 passes to `--profile` (`no-billing`). The gsu run does the `--dry-run` line first, prints the list, then asks you to type `yes` before the real prune; any other answer (including `no`) ends the run with nothing removed. Read the list before you answer; the profile's `retention_days` sets the age.
 Check: the dry run names the session dirs older than `retention_days`; after the second run they are gone, newer ones stay.
 Undo: none for a removed dir; the dry run is how you check first.
 Daily: the clock job [console-runner-prune](../../modules/clock/jobs.d/console-runner-prune) (`modules/clock/jobs.d/console-runner-prune`) runs this prune once a day for each installed profile, so run the lines above only to check by hand.

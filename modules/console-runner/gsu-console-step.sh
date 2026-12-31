@@ -109,6 +109,8 @@ case "$1" in
     P=$LIB/wiki/legal/consent-profiles/$PN.json
     [ -f "$P" ] || die "no profile $PN"
     sh start-console-session.sh prune --dry-run --profile "$P"
+    ask GO "type yes to prune for real, anything else ends the run" '^[A-Za-z]{0,10}$'
+    if [ "$GO" != yes ]; then echo "$NAME: no prune run (answer was not yes)"; exit 0; fi
     exec sh start-console-session.sh prune --profile "$P" ;;
   stop)
     ask CN "container name (empty: the one running)" '^(console-session-[A-Za-z0-9]{6})?$'
