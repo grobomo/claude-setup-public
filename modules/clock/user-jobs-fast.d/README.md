@@ -45,3 +45,8 @@ Pacing (decision 0247): a job others wait on (planner, routing, review, replies)
 
 ## P0 card notes (#3685)
 - `p0-card-events`: tools/post-p0-card-events --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every 15 min, 10 s launcher. The 15-min lane budget is full.
+
+Hourly job `score-user-messages` (#4528, part of #1728): `every: 60`, 10 s launcher; the scoring runs detached under flock. It sits here because the 15-min lane budget is full (lesson 3955).
+
+## P0 action log (#4498)
+- `post-p0-action-log`: tools/log-p0-action --post as a detached transient unit (60 s cap, skipped while the last one runs), `every: 15`, 10 s launcher. In this lane because the 15-min lane budget is exactly full (a new slow job fails tests/clock/test_user_jobs_budget.py under UTC).

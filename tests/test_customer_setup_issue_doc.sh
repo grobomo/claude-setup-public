@@ -43,6 +43,13 @@ chk "quickstart: I accept terms vN (terms page)" \
 chk "consent line in plan" grep -q 'I accept terms PROFILE vVERSION sha256:FIRST12' "$PLAN"
 chk "consent line on page" \
   grep -q '`I accept terms PROFILE vVERSION sha256:FIRST12`' "$PAGE"
+# #4569: the opening block links the quickstart and the terms
+chk "opening block: Quickstart: QUICKSTART_LINK line" \
+  grep -qx 'Quickstart: QUICKSTART_LINK' <<<"$open"
+chk "opening block: Terms: TERMS_LINK line" \
+  grep -qx 'Terms: TERMS_LINK' <<<"$open"
+chk "fill-in sentence: both words, fixed commit, never main" \
+  grep -q 'Replace QUICKSTART_LINK and TERMS_LINK.*fixed commit, never `main`' "$PAGE"
 stuck=$(block "## When the customer is stuck")
 chk "stuck form has step number" grep -q 'step N' <<<"$stuck"
 chk "stuck form has the message in words" grep -q 'in my words' <<<"$stuck"

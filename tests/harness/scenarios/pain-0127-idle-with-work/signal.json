@@ -1,0 +1,8 @@
+{
+ "source": "rca.0127",
+ "kind": "idle_with_work",
+ "severity": 2,
+ "subject": "supply fixes wait in queue",
+ "text": "fixes to the P0 card supply wait in the delegate queue behind older plain keys",
+ "evidence": "wiki/rca 0127: fixes to the P0 card supply wait in the delegate queue behind older plain keys"
+}

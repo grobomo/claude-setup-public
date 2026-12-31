@@ -1,6 +1,6 @@
 #!/bin/bash
-# #3737 (part of #1728): split back-off ends early (after the floor)
-# when p0_step.py free has a free step key; free writes no claim.
+# #3737 (part of #1728): split back-off ends early when p0_step.py free
+# has a free step key (#4523: on the next tick, no floor); free writes no claim.
 # S= overrides the router.
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
@@ -32,12 +32,12 @@ echo '{"key":"c1","kind":"card","title":"t"}' >"$F"
 out=$(python3 -I "$P" free --feed "$F" --claims "$C")
 [ -z "$out" ] && [ "$(bo 1100)" = True ] && [ "$(bo 2500)" = True ] \
   && ok "1 no free key: back-off holds" || no "1: out=$out"
-# 2: a free key -> holds before the floor, ends after it
+# 2: a free key -> the wait ends at once (#4523), before and after the floor
 echo '{"key":"dl-1","kind":"delegate","title":"x"}' >"$F"
 out=$(python3 -I "$P" free --feed "$F" --claims "$C")
 a=$(bo 1100); b=$(bo 2000)
-[ "$out" = dl-1 ] && [ "$a" = True ] && [ "$b" = False ] \
-  && ok "2 free key: True before floor, False after" \
+[ "$out" = dl-1 ] && [ "$a" = False ] && [ "$b" = False ] \
+  && ok "2 free key: False before and after the floor" \
   || no "2: out=$out before=$a after=$b"
 # 3: free with route-start's arguments keeps the claims file
 echo '{"key":"dl-1","worker":"w","t":1}' >"$C"

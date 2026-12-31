@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0146",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "p0 approval-age check",
+  "text": "The P0 approval-age check read an 8 h old board cache and counted age from the last edit, not the move into Pending approval",
+  "evidence": "wiki/rca 0146: The P0 approval-age check read an 8 h old board cache and counted age from the last edit, not the move into Pending approval"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}

@@ -342,52 +342,76 @@ SAYS_LINE = re.compile(
     r'(%s(?:[ .,;]*%s)*)[ .,;]*' % (SAYS_SPAN, SAYS_SPAN))
 
 
-def says_line_ok(line, entries, cache):
+def cached_evidence(i, entries, cache):
+    """Evidence text of entry I (1-based), None if it does not resolve."""
+    if i not in cache:
+        try:
+            cache[i] = load_evidence(entries[i - 1])
+        except Refuse:
+            cache[i] = None
+    return cache[i]
+
+
+def says_line_ok(line, entries, cache, bad=None):
     """#4197: True if LINE is only tagged says spans and every span
-    passes says_ok against the entry its tag names (one rule)."""
+    passes says_ok against the entry its tag names (one rule). A span
+    whose text is nowhere in its resolved entry is added to BAD
+    as (N, span) (#4632)."""
     m = SAYS_LINE.fullmatch(line)
     if not m:
         return False
+    ok = True
     for sp in SAYS_SPAN_RE.finditer(m.group(1)):
         i = int(PRE_TAG.search(sp.group(0)).group(1))
         if not 1 <= i <= len(entries):
             return False
-        if i not in cache:
-            try:
-                cache[i] = load_evidence(entries[i - 1])
-            except Refuse:
-                cache[i] = None
-        if cache[i] is None or not says_ok(sp.group(0), entries[i - 1],
-                                           cache[i]):
+        ev = cached_evidence(i, entries, cache)
+        if ev is None:
             return False
-    return True
+        if not says_ok(sp.group(0), entries[i - 1], ev):
+            ok = False
+            sm = SAYS.fullmatch(sp.group(0))
+            # text on a neighbour row or too short stays for the model
+            # (#4133); text nowhere in the entry is refused here (#4632)
+            if bad is not None and sm and norm(sm.group(2)) not in norm(ev):
+                bad.append((i, sm.group(2).strip()))
+            else:
+                return False
+    return ok
 
 
 def prepass(text):
-    """-> (TEXT without the pure-quote lines proven in code, count).
-    A line that is only a "..." quote and "(evidence N)", whose
+    """-> (TEXT without the pure-quote lines proven in code, count,
+    reasons). A line that is only a "..." quote and "(evidence N)", whose
     quote is 20+ chars word for word in entry N, or 10+ chars and a whole
     line of it (#2468), of the Evidence:/Sources: lines,
     needs no model: the extractor must not reword it into a claim
-    (#2252). Anything else, or unresolvable evidence, stays in TEXT."""
-    entries, keep, n, cache = evidence_entries(text), [], 0, {}
+    (#2252). Such a line (or a says span, #4632) with a valid tag whose
+    quote is NOT in entry N is refused here: "quote not in evidence N:
+    TEXT", no model call. Anything else, or unresolvable evidence, stays
+    in TEXT."""
+    entries, keep, n, cache, reasons = evidence_entries(text), [], 0, {}, []
     for line in text.splitlines():
-        if says_line_ok(line, entries, cache):
+        bad = []
+        if says_line_ok(line, entries, cache, bad):
             n += len(SAYS_SPAN_RE.findall(line))
+            continue
+        if bad:
+            reasons += ["quote not in evidence %d: %s" % b for b in bad]
             continue
         m, t = PURE_QUOTE.fullmatch(line), PRE_TAG.search(line)
         i = int(t.group(1)) if t else 0
         if m and t and 1 <= i <= len(entries):
-            if i not in cache:
-                try:
-                    cache[i] = load_evidence(entries[i - 1])
-                except Refuse:
-                    cache[i] = None
-            if cache[i] is not None and quote_ok(m.group(1), cache[i]):
-                n += 1
+            ev = cached_evidence(i, entries, cache)
+            if ev is not None:
+                if quote_ok(m.group(1), ev):
+                    n += 1
+                else:
+                    reasons.append("quote not in evidence %d: %s"
+                                   % (i, m.group(1)))
                 continue
         keep.append(line)
-    return "\n".join(keep), n
+    return "\n".join(keep), n, reasons
 
 
 def tagged_entry(quote, text):
@@ -611,8 +635,24 @@ def claim_line(quote, text):
     nq = norm(quote)
     for line in text.splitlines():
         if nq and nq in norm(line):
-            return line.strip()
+            return tagged_part(line, nq)
     return quote.strip()
+
+
+def tagged_part(line, nq):
+    """#4600: a line with 2+ evidence tags holds one fact per tag. Keep
+    the text after the previous tag up to the tag that follows the
+    quote, so a fact is judged on its own entry, never on a neighbour's
+    file. One tag or none: the whole line."""
+    ts = list(PRE_TAG.finditer(line))
+    if len(ts) < 2:
+        return line.strip()
+    start = 0
+    for t in ts:
+        if nq in norm(line[start:t.start()]):
+            return line[start:t.end()].strip()
+        start = t.end()
+    return line.strip()
 
 
 def evidence_entries(text):
@@ -664,8 +704,10 @@ def check(text):
     if not text.strip():
         return [], 0, False
     global VERBATIM
-    text, pre = prepass(text)
+    text, pre, bad = prepass(text)
     VERBATIM += pre
+    if bad:  # #4632: a tagged quote not in its entry: no model call
+        return bad, len(bad), False
     try:
         pairs = parse_claims(call_model(
             LIST_PROMPT, "%s\n%s\n%s\n" % (BEGIN, text, END)), text)

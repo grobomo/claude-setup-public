@@ -52,7 +52,10 @@ what already exists and prints one actionable line per problem:
                PLANNER_STATE_DIR (dl-f956ce9d, part of #1728)
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
-               (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
+               (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489) and
+               shows "free step keys N, split cards last hour M" (#4523;
+               N from p0_step.py free, ALARM_FREE_KEYS_CMD in tests; M
+               from the splits table; either "?" when unreadable)
   DRIFT        a worker runs a card that is neither its assignment nor,
                under P0, a P0 card (tools/assignments-board, #4454,
                decision 0315)
@@ -142,6 +145,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -693,6 +697,57 @@ def lock_held(r):
     return str(r.get("why")) == "lock-held"
 
 
+def free_step_keys():
+    """#4523: how many delegate step keys are free now (p0_step.py free,
+    read-only; ALARM_FREE_KEYS_CMD prints one key per line in tests).
+    "?" when the feed is missing or the call fails."""
+    cmd = env("ALARM_FREE_KEYS_CMD", "")
+    try:
+        if cmd:
+            r = trun(shlex.split(cmd), capture_output=True, text=True, timeout=20,
+                     stdin=subprocess.DEVNULL)
+        else:
+            d = env("PLANNER_STATE_DIR", os.path.expanduser("~/.local/state/planner-run"))
+            feed = os.environ.get("P0_STEP_FEED") or os.path.join(d, "planner-feed.jsonl")
+            if not os.path.exists(feed):
+                return "?"
+            e = dict(os.environ)
+            e.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
+            e.setdefault("P0_STEP_TICKS", os.path.join(d, "planner-ticks.jsonl"))
+            args = [sys.executable, "-I", os.path.join(REPO_ROOT, "modules", "runner",
+                    "p0_step.py"), "free", "--feed", feed]
+            g = trun(["git", "-C", REPO_ROOT, "log", "-300", "--format=%s", "origin/main"],
+                     capture_output=True, text=True, timeout=15)
+            if g.returncode == 0 and g.stdout.strip():
+                fd, log = tempfile.mkstemp(prefix="alarm-main-log-")
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(g.stdout)
+                args += ["--main-log", log]
+            try:
+                r = trun(args, capture_output=True, text=True, timeout=20,
+                         stdin=subprocess.DEVNULL, env=e)
+            finally:
+                if len(args) > 6:
+                    os.unlink(args[-1])
+        if r.returncode != 0:
+            return "?"
+        return str(len(r.stdout.split()))
+    except (OSError, subprocess.SubprocessError):
+        return "?"
+
+
+def split_cards_last_hour(now):
+    """#4523: cards the split runs made in the last hour (splits.made,
+    from ROUTE_DB). "?" when the db or column is missing."""
+    p = env("ROUTE_DB", os.path.join(STATE, "routes.db"))
+    try:
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        return str(c.execute("SELECT coalesce(sum(made), 0) FROM splits WHERE started>?",
+                             (now - 3600,)).fetchone()[0])
+    except sqlite3.Error:
+        return "?"
+
+
 def low_supply(now, workers, rows):
     """#1489 LOW-SUPPLY: startable cards (supply(): #3509) < free
     workers + 2 at every tick of the last ALARM_SUPPLY_MIN (10) min,
@@ -719,7 +774,8 @@ def low_supply(now, workers, rows):
     nfree = sum(1 for r in last if supply_free(r))
     return {"flow:lowsupply": (0, f"LOW-SUPPLY: {supply(last[0])} startable cards for "
                                   f"{nfree} free workers (need free + 2) for {win // 60} min; "
-                                  f"causes: {top}")}
+                                  f"causes: {top}; free step keys {free_step_keys()}, "
+                                  f"split cards last hour {split_cards_last_hour(now)}")}
 
 
 _NO_REPO_SAID = []
@@ -982,6 +1038,18 @@ P0_STANDBY_CAUSE = {
                       "or no P0 sub-cards"}
 
 
+def verify_backlog():
+    """#4637: the open p0-of Verify card count from tools/pick-peer-verify
+    --count (ALARM_VERIFY_CMD in tests), else None (never fails the alarm)."""
+    cmd = shlex.split(env("ALARM_VERIFY_CMD", os.path.join(os.path.dirname(os.path.realpath(__file__)), "pick-peer-verify") + " --count"))
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"VERIFY-BACKLOG (\d+)", r.stdout or "")
+    return int(m.group(1)) if m else None
+
+
 def p0_standby(now, workers, rows):
     """#4453 (decision 0314): P0-STANDBY lines. A worker whose router tick
     rows say p0-standby in a row for over ALARM_P0_STANDBY_MIN (15) min,
@@ -989,6 +1057,8 @@ def p0_standby(now, workers, rows):
     problem to fix; the router no longer lends it a normal card. Names
     the cause from the tick's sub. Related: dl-aa70087f (#4434, 0310)."""
     out, lim = {}, mins("ALARM_P0_STANDBY_MIN", 15)
+    vb = None  # one picker call per alarm run, asked on the first standby worker
+    asked = False
     for w in workers:
         mine = [r for r in rows if r["w"] == w and str(r.get("why")) != "lock-held"]
         first = last = None
@@ -1000,7 +1070,10 @@ def p0_standby(now, workers, rows):
         if not last or now - int(first["t"]) > 600 or now - int(last["t"]) <= lim:
             continue
         cause = P0_STANDBY_CAUSE.get(str(first.get("sub")), "no P0 card for it: check sub-cards, gsu queue, Verify, planner split")
-        out[f"{w}:p0standby"] = (0, f"P0-STANDBY {w} {(now - int(last['t'])) // 60}m: {cause}")
+        if not asked:
+            vb, asked = verify_backlog(), True
+        tail = "" if vb is None else f"; Verify backlog {vb}"
+        out[f"{w}:p0standby"] = (0, f"P0-STANDBY {w} {(now - int(last['t'])) // 60}m: {cause}{tail}")
     return out
 
 
@@ -1347,6 +1420,8 @@ def active(now, seen=None, mode="check"):
     low_busy(now, qok, workers, a, mode)
     a.update(old_prs(now))
     flow_alarms(now, workers, a)
+    p0 = read_p0_card()
+    held = []
     for r in rs:
         if r[0] == "db":
             a["router:db"] = (0, f"router ROUTER DEAD: routes.db unreadable ({r[1][:80]})")
@@ -1358,6 +1433,11 @@ def active(now, seen=None, mode="check"):
         # is hit and cleared when the PR no longer needs a fix
         n_fix, noted = fx.get(pr) or (0, 0)
         if state == "review" and pr and n_fix >= MAX_FIXES and noted:
+            # dl-f45b72ce: under a P0 the router holds a non-P0 card's fix
+            # (#555): one held line, no alert; STUCK PR returns after the P0
+            if p0 is not None and not card_in_p0(int(card), p0):
+                held.append(f"#{card} PR {pr}")
+                continue
             a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still needs a fix "
                                              f"after {n_fix} fix runs")
         if state != "running":
@@ -1372,6 +1452,8 @@ def active(now, seen=None, mode="check"):
         quiet = now - max(step_time(w), int(started or 0))
         if quiet >= mins("ALARM_HUNG_MIN", 15):
             a[f"{w}:hung:{card}"] = (0, f"{w} HUNG: #{card} no new step for {quiet // 60} min")
+    if held:
+        a["p0:heldstuck"] = (0, "held by P0: " + ", ".join(sorted(held)) + " (fix waits for the P0 to end)")
     return a
 
 
@@ -1494,6 +1576,12 @@ def run(a, sp):
     for k, e, line in due(now, cur, st, repeat):
         if k == "router:off" and a == []:
             continue  # off on purpose: only `show` says so
+        if k == "p0:heldstuck":
+            # dl-f45b72ce: held line, not an alarm: shown, never fires,
+            # no master-log or pain item
+            if a == ["show"]:
+                print(line)
+            continue
         firing = True
         was = e.get("raised")
         if a == ["show"]:

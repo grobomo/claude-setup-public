@@ -36,7 +36,7 @@ receptionist itself (it reads this file) and for the user (#117).
   is truly not possible, then what can be done (#3863).
 - A new request (`ROUTE: new`) is written as Title:, Details:,
   Priority: P0-P4. An answer without Title: gets one follow-up
-  turn; the reply ends "I sent it as request ID." (#3880).
+  turn; the server posts the ids as its own update "Sent as request item N" (#4495, was a line in the reply, #3880).
 - It knows only what the files say. If they do not say, it does
   not know.
 - It cannot browse. It never starts a fetch and cannot search

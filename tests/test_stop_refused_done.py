@@ -57,6 +57,15 @@ class T(unittest.TestCase):
                  self.row(9, kind="flag"))
         self.assertEqual([r["card"] for r in self.m.new_flags()], [8, 9])
 
+    def test_answer_settles_refused_done_same_card(self):
+        # #4584: refused done 7 (int) then answer "7" (str) -> hidden;
+        # answer 8 then refused done 8 -> the later row is new, shown
+        self.put(self.row(7, refused="no evidence"),
+                 self.row("7", kind="answer"),
+                 self.row(8, kind="answer"),
+                 self.row(8, refused="bad"))
+        self.assertEqual([r["card"] for r in self.m.new_flags()], [8])
+
 
 if __name__ == "__main__":
     unittest.main()

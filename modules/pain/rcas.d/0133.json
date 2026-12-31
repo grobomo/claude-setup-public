@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "stuck_pr",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0133",
+  "kind": "stuck_pr",
+  "severity": 2,
+  "subject": "after hold outlives overlap",
+  "text": "A card whose PR shares no file with its After: PRs stayed held until those PRs ended",
+  "evidence": "wiki/rca 0133: A card whose PR shares no file with its After: PRs stayed held until those PRs ended"
+ },
+ "expect": {
+  "kind": "stuck_pr",
+  "owner": "merger",
+  "runbook": "requeue-review"
+ },
+ "owner": "merger"
+}

@@ -7,21 +7,35 @@ the same key (and modules/runner/collect-planner-feeds lists it once).
 TEXT of one word is refused (exit 2, no row, #3377).
 delegate --done KEY: append {key, t, done: true}; the feed then drops
 KEY (#3581). KEY must be "dl-" plus 8 hex digits, else exit 2, no row.
+delegate --done KEY --why TEXT (#4626): also retire the open card whose
+title starts with "KEY:" (planner draft cards, tools/board plan_key_title)
+by running `board drop N "retired: TEXT"`, so no worker starts a job that
+was given up. One line per outcome: dropped, refused (the board tool's own
+reason), or no open card. Without --why no card is touched. Env:
+DELEGATE_BOARD (the board tool), DELEGATE_FIND_CARD (a command that gets
+KEY and prints open card numbers, one per line; default: a gh title search).
 Each evidence PATH must be absolute and exist, else exit 2.
 --priority user (#3868): the row gets "priority": "user", and
 modules/runner/p0_step.py hands it out first. Any other value: exit 2.
 --quote-chat AT (#4142): AT is a chat turn time ("2026-12-29 15:43:25
-CST"); the user's text (field q of that row in receptionist-chats.jsonl)
+CST"); the user's text (field q of that row in receptionist-chats.jsonl or
+direct-chats.jsonl)
 is appended verbatim, curly quotes and dashes made ASCII, as
 The user (chat AT, verbatim): "...". A --priority user row needs
 --quote-chat or a double-quoted span of 20+ chars found in some q, else
 exit 2. A quoted span with "..." in a TEXT that says verbatim: exit 2.
+Fix-cap takeover (#4654): a TEXT that says "past its fix cap" or
+"p0-support:fix-cap-takeover" must name "PR N" and contain every open
+item of PR N's newest auto-review (tools/takeover-job-text N --items),
+else exit 2; build the text with tools/takeover-job-text N. No review
+file for PR N: no check.
 """
 import argparse
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -54,22 +68,27 @@ def ascii_quotes(s):
     return "".join(MAP.get(c, c) for c in s)
 
 
+CHAT_FILES = ("receptionist-chats.jsonl", "direct-chats.jsonl")
+
+
 def chat_rows():
     state = (os.environ.get("STATE_DIR")
              or os.path.expanduser("~/.local/state/claude-setup"))
     rows = []
-    try:
-        with open(os.path.join(state, "receptionist-chats.jsonl"),
-                  encoding="utf-8") as f:
-            for line in f:
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(d, dict) and isinstance(d.get("q"), str):
-                    rows.append(d)
-    except OSError:
-        pass
+    # dl-da3926be, #4142: direct Claude Code chats (post-direct-chat.py)
+    # are in direct-chats.jsonl, not in the receptionist file
+    for name in CHAT_FILES:
+        try:
+            with open(os.path.join(state, name), encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(d, dict) and isinstance(d.get("q"), str):
+                        rows.append(d)
+        except OSError:
+            pass
     return rows
 
 
@@ -86,6 +105,30 @@ def quote_problem(text, priority, has_quote):
     return ""
 
 
+TAKEOVER = re.compile(r"past its fix cap|p0-support:fix-cap-takeover", re.I)
+
+
+def takeover_problem(text):
+    """'' if fine; else a one-line reason (#4654)."""
+    if not TAKEOVER.search(text):
+        return ""
+    m = re.search(r"\bPR #?([0-9]+)", text)
+    if not m:
+        return 'a fix-cap takeover job must name "PR N"'
+    r = subprocess.run([os.path.join(ROOT, "tools", "takeover-job-text"),
+                        m.group(1), "--items"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return ""  # no review to compare, or nothing open
+    norm = lambda s: " ".join(s.replace('"', "'").split())
+    have = norm(text)
+    miss = [x for x in r.stdout.splitlines() if x.strip() and norm(x) not in have]
+    if miss:
+        return ("takeover job leaves out %d open item(s) of PR %s's review,"
+                " e.g. %r: build it with tools/takeover-job-text %s"
+                % (len(miss), m.group(1), miss[0][:80], m.group(1)))
+    return ""
+
+
 def append(d):
     state = (os.environ.get("STATE_DIR")
              or os.path.expanduser("~/.local/state/claude-setup"))
@@ -95,11 +138,69 @@ def append(d):
         f.write(json.dumps(d, sort_keys=True) + "\n")
 
 
+def find_cards(key):
+    """Numbers of open cards whose title starts with 'KEY:' (#4626)."""
+    cmd = os.environ.get("DELEGATE_FIND_CARD")
+    if cmd:
+        r = subprocess.run([cmd, key], capture_output=True, text=True)
+        return [n for n in r.stdout.split() if n.isdigit()]
+    cfg = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    repo = []
+    try:
+        for line in open(cfg, encoding="utf-8"):
+            if line.startswith("REPO="):
+                repo = ["-R", line.split("=", 1)[1].strip()]
+    except OSError:
+        pass
+    try:
+        r = subprocess.run(
+            ["gh", "issue", "list"] + repo + ["--state", "open", "--search",
+             '"%s:" in:title' % key, "--json", "number,title"],
+            capture_output=True, text=True, timeout=30)
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = []
+    return [str(x["number"]) for x in rows
+            if isinstance(x, dict) and str(x.get("title", "")).startswith(key + ":")]
+
+
+def retire_card(key, why):
+    """Drop the open card of KEY through tools/board drop; print one line."""
+    nums = find_cards(key)
+    if not nums:
+        print("no open card for " + key)
+        return
+    board = os.environ.get("DELEGATE_BOARD") or os.path.join(ROOT, "tools", "board")
+    for n in nums:
+        r = subprocess.run([board, "drop", n, "retired: " + why],
+                           capture_output=True, text=True)
+        out = (r.stdout.strip() or r.stderr.strip()).splitlines()
+        if r.returncode == 0:
+            print("dropped #%s" % n)
+        else:
+            print("refused #%s: %s" % (n, out[-1] if out else "exit %d" % r.returncode))
+
+
+def log_p0(text, key):
+    """#4498: a job text that names the P0 card (#1728) is a P0 action:
+    log it on the manager-only log card. Never fails the delegate."""
+    if not re.search(r"#1728\b", text):
+        return
+    try:
+        subprocess.run([os.path.join(ROOT, "tools", "log-p0-action"),
+                        "a job for the planner", "delegate: " + text[:200],
+                        "names the P0 card #1728", key], check=False)
+    except OSError:
+        pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY')
+        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY [--why TEXT]')
     ap.add_argument("text", nargs="?")
     ap.add_argument("--done", metavar="KEY")
+    ap.add_argument("--why", metavar="TEXT")
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
@@ -109,9 +210,17 @@ def main(argv=None):
             print("delegate: --done takes one KEY: dl- and 8 hex digits",
                   file=sys.stderr)
             return 2
+        if a.why is not None and not a.why.strip():
+            print("delegate: --why needs a reason", file=sys.stderr)
+            return 2
         append({"key": a.done, "t": int(time.time()), "done": True})
         print(a.done)
+        if a.why:
+            retire_card(a.done, a.why)
         return 0
+    if a.why is not None:
+        print("delegate: --why goes with --done", file=sys.stderr)
+        return 2
     if a.priority is not None and a.priority != "user":
         print("delegate: --priority takes only: user", file=sys.stderr)
         return 2
@@ -131,13 +240,17 @@ def main(argv=None):
     if a.quote_chat is not None:
         hit = [r for r in chat_rows() if r.get("at") == a.quote_chat]
         if not hit:
-            print("delegate: no chat turn at %r in receptionist-chats.jsonl"
-                  % a.quote_chat, file=sys.stderr)
+            print("delegate: no chat turn at %r in %s"
+                  % (a.quote_chat, " or ".join(CHAT_FILES)), file=sys.stderr)
             return 2
         a.text += ' The user (chat %s, verbatim): "%s"' % (
             a.quote_chat, ascii_quotes(hit[-1]["q"]))
     bad = quote_problem(a.text if a.quote_chat is None else a.text.split(" The user (chat ")[0],
                         a.priority, a.quote_chat is not None)
+    if bad:
+        print("delegate: " + bad, file=sys.stderr)
+        return 2
+    bad = takeover_problem(a.text)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2
@@ -152,6 +265,7 @@ def main(argv=None):
     if a.priority:
         d["priority"] = a.priority
     append(d)
+    log_p0(a.text, key)
     print(key)
     return 0
 

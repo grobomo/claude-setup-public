@@ -132,6 +132,10 @@ python3 -I "$H/test_snap_live_app.py" || rc=1
 # #3415: chat jump button (browser part needs the fake-data app)
 python3 -I "$H/test_chat_jump_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_details_scroll_pinned.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_now_manager_band.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_chat_scroll_pinned.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_overlay_locks_page.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_request_ids_update.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3728: chat Stop x (starts its own app with a fake claude that sleeps)
 python3 -I "$H/test_chat_stop_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #4341: Assign pick flow, P0/Assign exclusive, two bars shot

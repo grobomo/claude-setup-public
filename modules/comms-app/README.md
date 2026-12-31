@@ -210,7 +210,7 @@ Routing (#80 step 3): when a chat is about an issue or asks for
 work, the receptionist ends with `ROUTE: #N why`; the app hides that line and
 queues the whole session as a local secretary item (kind chat).
 Nothing goes to GitHub from the receptionist: Claude checks it first.
-With no open issue that fits it ends `ROUTE: new why` and writes the request itself: Title:, Details:, Priority: P0-P4 (#3880). A `ROUTE: new` answer with no Title: line gets one follow-up turn in the same session asking for the three lines; still none: it is queued anyway and the server logs one stderr line. A queued request adds "I sent it as request ID." to the answer; the receptionist says "I sent it", never "I filed" (a card number exists only once Claude files one).
+With no open issue that fits it ends `ROUTE: new why` and writes the request itself: Title:, Details:, Priority: P0-P4 (#3880). A `ROUTE: new` answer with no Title: line gets one follow-up turn in the same session asking for the three lines; still none: it is queued anyway and the server logs one stderr line. The server then posts one separate update in the chat, "Sent as requests item 7 and item 8" (#4495, every id of the turn in order, edits and cancels too; it is not part of the answer); the receptionist says "I sent it", never "I filed" (a card number exists only once Claude files one).
 recent.md lists each request routed from that chat (chat-watch.json) with its state, read-only from the secretary DB: waiting, being worked on, answered on #N, card #N filed or closed: NOTE (#3888).
 When a chat is routed to #N, the app itself adds an update bubble "Passed to #N (tap to open)", also after a reload (the log keeps `routed` per turn, #152). Limit: `routed` is logged before the hand-over, so if queueing fails the bubble still shows.
 
@@ -299,6 +299,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `status_page.py`: the hub status page (#1842).
 - `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
 - `chat_memory.py`: shared search over live and rotated chat files (#4259). Test: `tests/test_chat_memory.py`.
+- `chat_topics.py`: topic key per chat turn, newest topic first in recent.md (#4522, decision 0323). Test: `tests/test_chat_topics.sh`.
 - `assign_view.py`: Assign button data: check, apply, view of assignments per card (#4322). Test: `tests/test_comms_app_assign.py`.
 - `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
@@ -325,6 +326,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `session_restore.py`: session restore.
 - `wiki_comments.py`: comments on wiki text.
 - `relay_line.py`: one short line per case update (#4216).
+- `quote_target.py`: finds the author of a quoted update or worker message and flags a reply that takes the change on itself, so the server retries once (#4524).
 - `deck.js`: the phone page script.
 - `pin-browser-tar.sh`: pins the browser image tar.
 - `comms-app.service`: the live app unit.

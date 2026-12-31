@@ -1,7 +1,7 @@
 # Customer quickstart: set up Claude on your own server (#1203)
 <!-- Index: Customer quickstart (#1203) || set up Claude on your own server, step by step -->
 
-Read [the terms and risks](../legal/terms-and-risks.md) first. First accept the GitHub invite we sent you (e-mail or the GitHub page), or the link will show "not found". Setup starts only after you accept the terms: write a comment on your setup issue page (the link we sent you). The first post of that issue has the lines `To accept, write one comment:` and, under them, the line to post, for example `I accept terms v1`. Copy that line and post it unchanged as one comment. This is typed on the GitHub page, not in the terminal app.
+Read [the terms and risks](../legal/terms-and-risks.md) first. First accept the GitHub invite we sent you (e-mail or the GitHub page), or the link will show "not found". Setup starts only after you accept the terms: write a comment on your setup issue page (the link we sent you). The first post of that issue has the lines `To accept, write one comment:` and, under them, the line to post, for example `I accept terms v2`. Copy that line and post it unchanged as one comment. This is typed on the GitHub page, not in the terminal app.
 
 The Claude in this guide is your own: it runs on your server under your account. Your server never joins our fleet: no inventory entry, no admin key, no log forwarding to us. Only if you ask in writing.
 
@@ -69,7 +69,17 @@ iPhone (iSH):
 apk add openssh-client
 ```
 
-Android (Termux):
+Android (Termux): paste the first box and wait for the prompt, then the second box.
+<!-- ci-skip: runs only in Termux on Android -->
+```
+pkg upgrade -y
+```
+
+Android first box, Does: brings Termux up to date. On an old Termux, ssh installs but then does not start (a "library not found" error).
+Android first box, You should see: many lines of text (it can take a few minutes), then the prompt again. If it asks about a config file (`Y/I/N/O/D/Z`), type `n` and tap Enter.
+Android first box, If you see "temporary error" or "unable to fetch" instead: your phone is offline. Turn on Wi-Fi or mobile data and paste the command again.
+Android first box, Undo: not needed (updates are safe to keep).
+
 <!-- ci-skip: runs only in Termux on Android -->
 ```
 pkg install openssh

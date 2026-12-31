@@ -23,6 +23,13 @@ CASES = [
     ("#1755 Harness (part of #1728)", False),
     ("#1751 Deny hook (part of #1751)", True),
     ("Docs fix (PR 1 of 2)", True),
+    # #4511: a bare "part N" keeps the lead card open
+    ("#9 X part 1", True),
+    ("#4466 Worker reviews part 1: decision 0316", True),
+    ("#9 X part 2 of 3", True),
+    ("#9 X part 3 of 3", False),
+    ("#9 X (part of #9)", True),
+    ("#9 Departure 1 fix", False),
 ]
 
 fails = 0
@@ -35,5 +42,31 @@ note = rmg.skip_verify("#1754 X (PR 1 of 2)") or ""
 if "#1754 stays open" not in note:
     fails += 1
     print("FAIL note text:", note)
-print(f"{len(CASES) + 1 - fails} passed, {fails} failed")
+
+# #4511 heal: a part-N PR that verified #9 moves #9 back to Queued.
+import json, time
+calls = []
+sw = rmg.Sweep.__new__(rmg.Sweep)
+sw.seen, sw.dry, sw.repo, sw.gh, sw.board = {}, False, "o/r", "gh", "board"
+sw.verify = lambda *a: calls.append(("verify",) + a)
+at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 600))
+def fake(cmd, *a, **k):
+    calls.append((cmd,) + a)
+    if cmd == "gh":
+        return 0, json.dumps([{"number": 5, "title": "#9 X part 1", "mergedAt": at}])
+    if a[:1] == ("cards-json",):
+        return 0, json.dumps([{"number": 9, "status": "Verify"}])
+    return 0, ""
+rmg.call = fake
+rmg.log = lambda m: calls.append(("log", m))
+sw.heal_part_of()
+moved = ("board", "move", "9", "Queued") in calls
+fails += not moved
+print("PASS" if moved else "FAIL", "heal moves Verify #9 back to Queued")
+sw.seen["heal_at"] = 0
+calls.clear(); sw.heal_part_of()
+once = ("board", "move", "9", "Queued") not in calls
+fails += not once
+print("PASS" if once else "FAIL", "heal runs once per PR")
+print(f"{len(CASES) + 3 - fails} passed, {fails} failed")
 sys.exit(1 if fails else 0)

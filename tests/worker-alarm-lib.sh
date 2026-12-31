@@ -24,6 +24,8 @@ export ALARM_ENV_FILE=$T/no-wake.env
 export ALARM_PRS_CMD="cat $T/prs.json"
 # #1404: measure-worker-busy output is a fake file, never the real logs
 export ALARM_BUSY_CMD="cat $T/busy.json"
+# #4523: free step keys come from a fake, never the real feed or git
+export ALARM_FREE_KEYS_CMD=true
 : >"$T/busy.json"
 echo '[]' >"$T/prs.json"
 # #1489: approvals, merged PRs and router ticks are fakes too: never the
