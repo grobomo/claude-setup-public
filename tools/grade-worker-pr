@@ -368,15 +368,17 @@ def protected_warning(files, body):
     # tier P alone does not wait; a checker error counts as a hit
     here = os.path.dirname(os.path.realpath(__file__))
     p = os.path.join(here, "review-worker-pr")
-    if not os.path.exists(p):
-        return ""
-    import importlib.machinery
-    import importlib.util
-    spec = importlib.util.spec_from_loader(
-        "review_tool", importlib.machinery.SourceFileLoader("review_tool", p))
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    hit = m.guard_files(files)[:3]
+    try:
+        import importlib.machinery
+        import importlib.util
+        spec = importlib.util.spec_from_loader(
+            "review_tool",
+            importlib.machinery.SourceFileLoader("review_tool", p))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        hit = m.guard_files(files)[:3]
+    except (Exception, SystemExit) as e:  # fail toward the warning, never crash
+        hit = ["checker error: " + type(e).__name__]
     if not hit:
         return ""
     return ("warning: protected path (" + ", ".join(hit) + "): the manager "

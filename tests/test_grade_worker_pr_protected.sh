@@ -19,4 +19,7 @@ t "plain path: no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g w
 t "tier P only (process doc): no warning" bash -c '! grep -q "protected path" <<<"$1"' _ "$(g wiki/processes/x.md 'Did it.')"
 t "tier P merge tool (grade-worker-pr) warns" grep -q "warning: protected path (tools/grade-worker-pr)" <<<"$(g tools/grade-worker-pr 'Did it.')"
 t "checker error: warns (fails toward the warning)" grep -q "warning: protected path" <<<"$(CODEOWNERS_FILE=$D/none g wiki/howto/x.md 'Did it.')"
+# a review-worker-pr that cannot load: the grader still warns, no traceback
+mkdir "$D/bin"; cp tools/grade-worker-pr "$D/bin/"; echo 'raise SystemExit(5)' > "$D/bin/review-worker-pr"
+t "review tool fails to load: warns, no crash" bash -c 'o=$(X="$1" ; "$1" --diff "$2" --body "$3" --files "$4" 2>&1); grep -q "warning: protected path (checker error" <<<"$o" && ! grep -q Traceback <<<"$o"' _ "$D/bin/grade-worker-pr" "$D/diff" "$D/body" "$D/files"
 exit $fail
