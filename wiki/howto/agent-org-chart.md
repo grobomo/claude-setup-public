@@ -155,6 +155,15 @@ How to read it:
 - Channel: HTTP on the WireGuard address
 - Level does: none of its own
 
+### score-user-messages (clock job)
+- Does: scores new user messages pain, neutral or pleasure with claude -p, then writes the day and week rollups into the private state dir (#4446)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 4 tick(s))
+- Restarts: not restarted: the next due tick runs it again (timeout 300 s)
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days with no master-log line
+- Reports to: private state files user-sentiment-day.txt and user-sentiment-week.txt (mode 600); nothing is pushed
+- Channel: master log spool on failure, then hub import as a pain signal (level 2+)
+- Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
 ### send-push-subs.service (unit)
 - Does: Copy push-subs.json to the VPS (decision 0171)
 - Starts: send-push-subs.path (a change to the file); also the send-push-subs clock job, hourly
