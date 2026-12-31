@@ -292,7 +292,7 @@ RECEPTION_PROMPT = (
     "To change or withdraw a request you routed earlier in this chat while "
     "it is still waiting, end the reply with EDIT: item-N and the full new "
     "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
-    "from I sent it as request item N). The server refuses items the manager "
+    "from the server update Sent as request item N, or recent.md). The server refuses items the manager "
     "already has, closed ones and other chats' and tells the user why; never "
     "say you cannot edit or cancel (#4248). "
     "Send every request in this reply: never promise to send one in a later "
@@ -361,7 +361,7 @@ TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 TITLE_ASK = ("Your last answer routed a new request but has no Title: line. "
              "Write the request now as three lines: Title: (short), Details: "
              "(what and why), Priority: P0-P4. Then the same ROUTE: new line again.")
-ROUTE_QUEUED = {"id": ""}  # #3880: request id of the last route_chat
+ROUTE_QUEUED = {"ids": []}  # #4495: every request id route_chat queued this turn, in order
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -1786,18 +1786,25 @@ def chat(text, sid, pics=()):
                                 "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
+        done_ = []  # #4495: what the server did this turn
         for verb, iid, etext in edit_cancel.parse(d["result"]):  # #4248
             sid_ = d.get("session_id") or ""
             own = watch_load().get(sid_, {}).get("items", [])
-            answer += "\n" + edit_cancel.act(
+            res_ = edit_cancel.act(
                 SEC_DB, own, verb, iid, etext,
                 lambda t: agent_firewall.wrap("Edited request text:\n\n" + t, "receptionist"),
                 time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            answer += "\n" + res_
+            if res_.startswith(("I updated", "I cancelled")):  # #4495: named in the update
+                done_.append(("Updated" if verb == "EDIT" else "Cancelled") + f" item {iid}")
         if routed:
-            ROUTE_QUEUED["id"] = ""
+            ROUTE_QUEUED["ids"] = []
             routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
-            if routed and ROUTE_QUEUED["id"]:  # #3880: one line naming the request
-                answer += "\nI sent it as request " + ROUTE_QUEUED["id"] + "."
+            if ROUTE_QUEUED["ids"]:  # #4495: own server update, not the receptionist's words
+                done_.append(("Sent as request " if len(ROUTE_QUEUED["ids"]) == 1 else "Sent as requests ")
+                             + ", ".join(ROUTE_QUEUED["ids"][:-1]) + (" and " if len(ROUTE_QUEUED["ids"]) > 1 else "")
+                             + ROUTE_QUEUED["ids"][-1])
+        chat_update_add(d.get("session_id") or "", "; ".join(done_))
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
                      "routed": routed,
                      # #117: the turn cap, so the app can say it.
@@ -1939,7 +1946,7 @@ def route_chat(log, sid, target, why):
         tid = ""
         handoff_log(sid, target, "add-local (replies not new)")
     if tid:
-        ROUTE_QUEUED["id"] = "hub " + tid
+        ROUTE_QUEUED["ids"].append("hub " + tid)
         if sid:
             watch_add(sid, 0, 0, hub=tid)  # #3888: listed in recent.md
         return target
@@ -1947,7 +1954,7 @@ def route_chat(log, sid, target, why):
                        capture_output=True, text=True, timeout=30)
     m = re.search(r"queued: item (\d+)", q.stdout)
     if q.returncode == 0 and m:
-        ROUTE_QUEUED["id"] = "item " + m.group(1)
+        ROUTE_QUEUED["ids"].append("item " + m.group(1))
     if q.returncode == 0 and m and sid:
         watch_add(sid, int(m.group(1)), int(target[1:]) if target[1:].isdigit() else 0)
     return target if q.returncode == 0 else ""
@@ -1990,6 +1997,20 @@ def watch_add(sid, item, issue, hub=""):
             e["items"].append(item)
         if issue and issue not in e["issues"]:
             e["issues"].append(issue)
+        watch_save(w)
+
+
+def chat_update_add(sid, text):
+    """#4495: one server update in the chat (the app shows it like the
+    secretary's progress notes), not part of the receptionist's reply."""
+    if not sid or not text:
+        return
+    now = int(time.time())
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.setdefault(sid, {"items": [], "issues": [], "last": {}, "events": [], "told": 0})
+        e["events"].append({"at": when(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))),
+                            "ts": now, "text": text})
         watch_save(w)
 
 
