@@ -10,7 +10,11 @@
 #                                   (clock job post-p0-action-log, fast lane, every 15 min)
 # State: $STATE_DIR/p0-actions.tsv (rows), p0-actions.posted (rows posted).
 # POST_CMD (default: tools/secretary say) is run as POST_CMD #CARD -F FILE.
-# A failed post leaves the count alone, so the rows go out next time.
+# A failed post leaves the count alone, so the rows go out next time. The body
+# ends with "Evidence:" (the card and each #N a row names, as OWNER/REPO#N,
+# repo from P0_LOG_REPO) so the evidence gate (#1607) lets it through (#4664).
+# P0_FAIL_LIMIT (default 3) failed posts in a row raise one pain signal
+# through PAIN_CMD (default tools/pain-raise); the count is p0-actions.failed.
 here=$(cd "$(dirname "$0")" && pwd)
 state=${STATE_DIR:-$HOME/.local/state/claude-setup}
 rows=$state/p0-actions.tsv
@@ -40,10 +44,28 @@ if [ "${1:-}" = "--post" ]; then
     echo "|---|---|---|---|---|"
     tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" |
       awk -F'\t' '{printf "| %s | %s | %s | %s | %s |\n",$1,$2,$3,$4,$5}'
+    echo; echo "Evidence:"
+    # No owner name in code (leak scan): take it from the origin remote.
+    own=$(git -C "$here" remote get-url origin 2>/dev/null |
+      sed -E 's#.*[:/]([^/]+)/[^/]+$#\1#')
+    repo=${P0_LOG_REPO:-${own:-OWNER}/claude-comms}
+    { echo "$card"
+      tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" | cut -f2-5 |
+        grep -o '#[0-9]\+' | tr -d '#'; } | sort -un | sed "s|^|- $repo#|"
   } > "$body"
   # shellcheck disable=SC2086
   ${POST_CMD:-$here/secretary say} "#$card" -F "$body" >/dev/null || {
-    echo "log-p0-action: post failed; rows kept for the next run" >&2; exit 0; }
+    echo "log-p0-action: post failed; rows kept for the next run" >&2
+    n=$(( $(cat "$state/p0-actions.failed" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "$state/p0-actions.failed"  # plain-write: one number
+    if [ "$n" -eq "${P0_FAIL_LIMIT:-3}" ]; then
+      "${PAIN_CMD:-$here/pain-raise}" --kind bad_post --source p0-log \
+        --subject "P0 log post" --severity 2 --retry-s 0 \
+        --evidence "$n posts in a row refused; $((total - done)) rows wait" \
+        >/dev/null 2>&1 || true
+    fi
+    exit 0; }
+  rm -f "$state/p0-actions.failed"
   echo "$total" > "$posted"  # plain-write: one number, rewritten whole
   exit 0
 fi

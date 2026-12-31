@@ -21,6 +21,27 @@ POST_CMD="$T/ok" "$L" --post; [ "$(wc -l < "$T/cards")" = 1 ] || f "reposted"
 "$L" "saw 2" "did 2" "why 2" "#2"
 POST_CMD="$T/ok" "$L" --post
 [ "$(grep -c 'saw 2' "$T/posts")" = 1 ] && [ "$(grep -c 'saw a' "$T/posts")" = 1 ] || f "only new row"
+# #4664: the real --post body goes through the real evidence gate (no stub).
+# GH is a fake that finds every issue; the model hook is off.
+printf '#!/bin/bash\nexit 0\n' > "$T/gh"; chmod +x "$T/gh"
+gate() { GH="$T/gh" CLAIM_GATE_HOOK=/nonexistent python3 -I -c '
+import sys; sys.path.insert(0, sys.argv[1]); import claim_gate
+p = claim_gate.check(open(sys.argv[2]).read(), "secretary say")
+print("\n".join(p)); sys.exit(1 if p else 0)' "$R/tools" "$1"; }
+rm -f "$STATE_DIR/p0-actions.posted"; : > "$T/posts"
+export P0_LOG_REPO=acme/claude-comms
+"$L" "saw 3 failures" "did fix #77" "why d" "dl-x"
+POST_CMD="$T/ok" "$L" --post
+gate "$T/posts" || f "real body refused by the gate"
+grep -q '^- acme/claude-comms#77$' "$T/posts" || f "row ref not in Evidence"
+grep -v '^Evidence:' "$T/posts" | sed '/^- /d' > "$T/old"   # old body: no Evidence part
+gate "$T/old" >/dev/null && f "old body passed the gate"
+# #4664: N refused posts in a row raise one pain signal; a good post resets
+printf '#!/bin/bash\necho "$*" >> "%s/pain.log"\n' "$T" > "$T/pain"; chmod +x "$T/pain"
+"$L" "saw 4" "did 4" "why 4" "#4"
+for _ in 1 2 3 4; do PAIN_CMD="$T/pain" POST_CMD="$T/bad" "$L" --post 2>/dev/null; done
+[ "$(wc -l < "$T/pain.log")" = 1 ] || f "pain not raised exactly once"
+POST_CMD="$T/ok" "$L" --post; [ ! -f "$STATE_DIR/p0-actions.failed" ] || f "count not reset"
 rm -f "$STATE_DIR/p0-actions.tsv"
 k=$("$R/tools/delegate" "check the timer, part of #1728") || f delegate
 grep -q "$k" "$STATE_DIR/p0-actions.tsv" || f "delegate P0 not logged"
