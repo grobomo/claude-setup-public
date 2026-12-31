@@ -82,6 +82,38 @@ def run(d):
     os.unlink(claims + ".carded")
     if go():
         fails.append("FAIL filed with unreadable titles")
+    # main(): pick files a card only when P0_STEP_BOARD is set (#4447)
+    import subprocess
+    script = os.path.join(HERE, "..", "..", "modules", "runner", "p0_step.py")
+    for want, setb in ((1, True), (0, False)):
+        sd = os.path.join(d, "sub%d" % want)
+        os.mkdir(sd)
+        sf, sc = os.path.join(sd, "feed.jsonl"), os.path.join(sd, "claims")
+        slog = os.path.join(sd, "board.log")
+        sb = os.path.join(sd, "board")
+        with open(sb, "w") as f:
+            f.write('#!/bin/sh\necho "$@" >> %s\n' % slog)
+        os.chmod(sb, os.stat(sb).st_mode | stat.S_IEXEC)
+        with open(sf, "w") as f:
+            f.write(json.dumps({"kind": "delegate", "key": "dl-main",
+                                "priority": "user", "title": "t",
+                                "t": time.time() - 13 * 3600}) + "\n")
+        env = dict(os.environ, P0_STEP_TITLES_CMD="true")
+        env.pop("P0_STEP_BOARD", None)
+        if setb:
+            env["P0_STEP_BOARD"] = sb
+        r = subprocess.run([sys.executable, script, "pick", "--workers", "w1",
+                        "--feed", sf, "--claims", sc], env=env,
+                       capture_output=True, check=False, timeout=60)
+        if r.returncode != 0:
+            fails.append("FAIL main pick exit %d" % r.returncode)
+        try:
+            n = len(open(slog).read().splitlines())
+        except OSError:
+            n = 0
+        if n != want:
+            fails.append("FAIL main pick with board=%s filed %d, want %d"
+                         % (setb, n, want))
     for x in fails:
         print(x)
     if not fails:
