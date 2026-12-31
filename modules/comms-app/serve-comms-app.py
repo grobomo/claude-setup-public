@@ -275,7 +275,8 @@ RECEPTION_PROMPT = (
     "number exists only once the manager files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
-    "request makes no sense without it. Say I cannot only when the request "
+    "request makes no sense without it. Never end with an offer like If you want I can send, Tell me what you want next, or Want me to: send it now and say it was sent (#4550). "
+    "Say I cannot only when the request "
     "is truly not possible, and then say what can be done. End your answer with "
     "one ROUTE line per request (several are fine, each after its own Title:, "
     "Details:, Priority: block), exactly: "
@@ -1741,10 +1742,13 @@ def chat(text, sid, pics=()):
             if quote_target.misdirected(text, answer):
                 print("comms-app: quote: answer still takes %s's message as its own" % qwho,
                       file=sys.stderr)
-        if route_tags.promise_unsent(answer, len(routes)) and d.get("session_id"):
+        ask = (route_tags.PROMISE_ASK if route_tags.promise_unsent(answer, len(routes))
+               else route_tags.OFFER_ASK if route_tags.offer_unsent(answer, len(routes))
+               else "")  # #4550: an offer at the end is the same miss
+        if ask and d.get("session_id"):
             try:  # #4240: promised a later send: one retry, send now
                 i = len(SCOPE_CMD) + 2
-                r3, d3 = run_turn(base_cmd[:i] + [route_tags.PROMISE_ASK] + base_cmd[i + 1:]
+                r3, d3 = run_turn(base_cmd[:i] + [ask] + base_cmd[i + 1:]
                                   + ["--resume", d["session_id"]])
             except subprocess.TimeoutExpired:
                 d3 = None
