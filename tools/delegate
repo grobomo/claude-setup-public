@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -95,6 +96,19 @@ def append(d):
         f.write(json.dumps(d, sort_keys=True) + "\n")
 
 
+def log_p0(text, key):
+    """#4498: a job text that names the P0 card (#1728) is a P0 action:
+    log it on the manager-only log card. Never fails the delegate."""
+    if not re.search(r"#1728\b", text):
+        return
+    try:
+        subprocess.run([os.path.join(ROOT, "tools", "log-p0-action"),
+                        "a job for the planner", "delegate: " + text[:200],
+                        "names the P0 card #1728", key], check=False)
+    except OSError:
+        pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY')
@@ -152,6 +166,7 @@ def main(argv=None):
     if a.priority:
         d["priority"] = a.priority
     append(d)
+    log_p0(a.text, key)
     print(key)
     return 0
 
