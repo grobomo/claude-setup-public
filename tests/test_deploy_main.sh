@@ -479,4 +479,16 @@ chk "1207: secretary ours() accepts the note" 'python3 -I -c "
 import sys,importlib.machinery as m,importlib.util as u
 l=m.SourceFileLoader(\"sec\",sys.argv[1]); sp=u.spec_from_loader(\"sec\",l); x=u.module_from_spec(sp); l.exec_module(x)
 sys.exit(0 if x.ours(sys.argv[2]) and not x.ours(\"[L4] Merged\") else 1)" "$D/tools/secretary" "[L4 deploy-main] Merged to main"'
+# #2088: a failed daemon-reload is retried; only 3 failures reject
+rl() { # N: the fake systemctl fails daemon-reload N times
+  mk; echo "$1" >"$W/reload-fail"; export RELOAD_WAIT=0
+  sed -i 's|^case "\$1" in|case "$1" in\n  daemon-reload) n=$(cat "$W/reload-fail"); if [ "$n" -gt 0 ]; then echo $((n-1)) >"$W/reload-fail"; exit 1; fi ;;|' "$W/sysctl"
+  echo 'echo hi' >"$W/dev/a.sh"; echo '[Service]
+x=1' >"$W/dev/u.service"; push "#2088 unit change"; run
+}
+rl 2
+chk "2088 a: two failed reloads, third works: deployed, no alarm" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && ! grep -q ^ALARM $W/log'
+rl 9
+chk "2088 b: reload always fails: rolled back and rejected" '[ $RC = 1 ] && grep -q "ALARM.*unit install failed; rolled back" $W/log && grep -q "daemon-reload failed 3 times" $W/state/deploy-main.log'
+unset RELOAD_WAIT
 echo "passed $P, failed $F"; [ $F = 0 ]
