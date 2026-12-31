@@ -73,9 +73,27 @@ check "9 covered: --stop prints nothing" '[ -z "$out" ]'
 out=$(python3 -I "$PS" --key)
 check "10 --key is the key" '[ "$out" = "$k" ]'
 
+card() { echo "{\"items\": [{\"number\": 5, \"state\": \"$1\", \"title\": \"#5 $k job\", \"status\": \"$2\", \"updated\": \"$(date -u -d "@$((now-$3))" +%Y-%m-%dT%H:%M:%SZ)\"}]}" > "$BOARD_CARDS_CACHE"; }
+card OPEN Queued 3600
+out=$(python3 -I "$PS" --key)
+check "11a fresh open card names the key: still covered (#4631)" '[ "$out" = "$k" ]'
+card OPEN Queued $((30*3600))
+out=$(python3 -I "$PS" --key)
+check "11b card older than the 24 h cap: not covered" '[ "$out" = none ]'
+out=$(P0_CARD_MAX_H=48 python3 -I "$PS" --key)
+check "11c P0_CARD_MAX_H=48 lifts the cap: covered" '[ "$out" = "$k" ]'
+card OPEN Done 3600
+out=$(python3 -I "$PS" --key)
+check "11d Done status: not covered" '[ "$out" = none ]'
+card OPEN Verify 3600
+out=$(python3 -I "$PS" --key)
+check "11e Verify status: not covered" '[ "$out" = none ]'
+card CLOSED Queued 3600
+out=$(python3 -I "$PS" --key)
+check "11f closed card: not covered" '[ "$out" = none ]'
 echo "{\"items\": [{\"number\": 5, \"state\": \"OPEN\", \"title\": \"#5 $k job\", \"status\": \"Queued\"}]}" > "$BOARD_CARDS_CACHE"
 out=$(python3 -I "$PS" --key)
-check "11 a card names the key: it no longer covers" '[ "$out" = none ]'
+check "11g card with no time: not covered" '[ "$out" = none ]'
 echo '{"items": []}' > "$BOARD_CARDS_CACHE"
 python3 "$DEL" --done "$k" >/dev/null
 out=$(python3 -I "$PS" --key)
