@@ -92,6 +92,7 @@ echo "$s10" | grep -qiE 'claude (may )?asks? for the password|runs those with `s
 grep -qF 'the `/exit`, `cd`, `claude -c` and `done`' "$Q" || bad "typed-values rule lacks the customer box words"
 echo "$un" | grep -q '^\$R "sudo sed -i .*/root/\$F"$' || bad "uninstall: no box removing the key line of root"
 echo "$un" | grep '^Stays: ' | grep -q 'step 7b' || bad "uninstall Stays: does not name the login from step 7b"
+echo "$un" | grep '^Stays: ' | grep -qF "root's \`.ssh\` folder" || bad "uninstall Stays: does not name root's .ssh folder"
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
