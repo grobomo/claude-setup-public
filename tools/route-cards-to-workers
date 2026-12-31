@@ -388,6 +388,17 @@ TWIN_ANSWER = ("Check the twin. If it is not a twin, defer this item with a "
                "the twins) and the router files the "
                "cards; with any other note (or after 48 hours) the router "
                "drops them.")
+PLAN_LINE_RX = re.compile(
+    r"(?m)^[ \t]*\d+[.)][ \t]*(?:Card[ \t]+)?(\S+?):[ \t]*(.+?)[ \t]*$")
+
+
+def plan_lines(plan_txt):
+    """#4687: [(KEY, TITLE)] of the numbered Plan lines, "N. KEY: TITLE"
+    (what the planner writes) or "N. Card KEY: TITLE". The one reader for
+    split_left_out and split_map_note, so they never disagree (#3569)."""
+    return PLAN_LINE_RX.findall(plan_txt or "")
+
+
 def twin_key(title):
     """#3792: one key per draft title: case and spaces folded, a leading
     'N: ' counter dropped."""
@@ -5168,8 +5179,7 @@ class Router:
         norm = lambda t: " ".join(str(t).replace(f"(part of #{n})", "").lower().split())
         named = [norm(it.get("title")) for it in items if isinstance(it, dict)]
         gone = []
-        for key, title in re.findall(r"(?m)^[ \t]*\d+[.)][ \t]*Card[ \t]+(\S+?):[ \t]*(.+?)[ \t]*$",
-                                    plan_txt or ""):
+        for key, title in plan_lines(plan_txt):  # #4687: one parser
             if any(norm(title) == t or (key.lower() in t.split()) for t in named):
                 continue
             if key not in gone:
@@ -5241,15 +5251,16 @@ class Router:
         got = {norm(t): v for t, v in filed.items()}
         rows = []
         filed_any = False
-        for _key, title in re.findall(
-                r"(?m)^[ \t]*\d+[.)][ \t]*(?:Card[ \t]+)?(\S+?):[ \t]*(.+?)[ \t]*$",
-                plan_txt or ""):
+        for key, title in plan_lines(plan_txt):
             v = got.get(norm(title))
             if isinstance(v, str):
                 rows.append(f"{v} {title}")
                 filed_any = True
             elif v:
                 rows.append(f"{title}: not filed (twin of #{v[1]})")
+            else:  # #4687: every item ends in an outcome
+                rows.append(f"{title}: not filed (no card made)")
+                print(f"split #{n}: plan item {key} not filed")
         if not filed_any:
             return
         path = os.path.join(env("STATE_DIR", STATE), "split-map-note.json")

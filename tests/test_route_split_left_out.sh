@@ -44,4 +44,11 @@ echo '[{"number":55,"files":[{"path":"tools/busy-tool"}]}]' >"$T/prfiles.json"
 C3=$(printf '{\\"title\\": \\"Fix Baz\\", \\"body\\": \\"Plan: edit tools/busy-tool\\"}')
 split_with "$C3,$(card 'Fix Foo'),$(card 'Fix Bar')"
 chk "L5 overlap-dropped key: no left-out line" '[[ $LOG == *"overlap with an open PR"* && $LOG != *"left out"* ]]'
+export ROUTE_CARD_CAP=99  # the cases above used up the hour
+# #4687: the planner writes "N. KEY: TITLE" (no "Card"); same checks
+plan '1. dl-a: Fix Foo\nl\n2. dl-b: Fix Bar\nl\n3. dl-c: Fix Baz\nl\n'
+split_with "$(card 'Fix Foo'),$(card 'Fix Bar')"
+chk "L6 no-Card form: log names missing key" '[[ $LOG == *"plan item dl-c left out by the split run"* && $LOG != *"item dl-a left"* ]]'
+chk "L7 no-Card form: p0 item names key" '[[ $OUT == *"add-local p0"*"left out plan item dl-c"* ]]'
+chk "L8 not-filed line in the work log" '[[ $LOG == *"plan item dl-c not filed"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
