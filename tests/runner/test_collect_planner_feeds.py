@@ -329,6 +329,23 @@ class T(unittest.TestCase):
                           if r["kind"] == "feed-dropped"],
                          ["feed-dropped-dl-aaaa0010"], "no failed split")
 
+    def test_two_posts_each_failed_split_not_dropped_4687(self):
+        now = time.time()
+        self.dl_rows({"key": "dl-aaaa0011", "text": "x"})
+        ages = (9000, 5000)
+        self.ticks(*({"t": int(now - a), "result": "posted",
+                      "keys": ["dl-aaaa0011"]} for a in ages))
+        lines = "".join(
+            "%s h u[1]: split #5 claude3: no usable JSON block "
+            "(IndexError); no cards\\n" % time.strftime(
+                "%Y-%m-%dT%H:%M:%S%z", time.localtime(now - a + 100))
+            for a in ages)
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "printf '%s'" % lines
+        rows = self.feed()
+        self.assertEqual([r for r in rows if r["kind"] == "feed-dropped"
+                          ], [], "both posts voided: 0x")
+        self.assertIn("dl-aaaa0011", [r["key"] for r in rows])
+
     def test_posts_before_reoffer_cut_do_not_count_4687(self):
         self.two_posts()
         self.env["PLANNER_FEED_COUNT_FROM"] = str(time.time() + 3600)
