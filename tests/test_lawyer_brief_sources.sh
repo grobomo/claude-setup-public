@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4553: every reddit.com line of the Sources part of the lawyer brief is
 # marked opinion and names a question number that is a numbered heading.
 # Usage: bash tests/test_lawyer_brief_sources.sh [PAGE]
