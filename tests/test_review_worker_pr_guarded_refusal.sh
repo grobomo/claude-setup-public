@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # eval strings; rc read in them
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# #4620: a refused guarded approve is a send-back (rc 8, 5, 7).
+# #4620: a refused guarded approve is a send-back (rc 8, 5); rc 7 is a push race.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RV=$D/tools/review-worker-pr
@@ -49,13 +49,17 @@ run() {
 }
 run_noci() { rm -f "$T/ci.json"; (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); rc=$?; }
 fx() { grep -h "" "$REVIEW_DIR"/pr-12-*.md 2>/dev/null; }
-for RC in 8 5 7; do
-  printf '#!/bin/bash\necho "no rca here rc%s" >&2\nexit %s\n' "$RC" "$RC" >"$T/bin/approve"; chmod +x "$T/bin/approve"
+for RC in 8 5; do
+  printf '#!/bin/bash\necho "no rca here rc%s"\nexit %s\n' "$RC" "$RC" >"$T/bin/approve"; chmod +x "$T/bin/approve"
   echo "# $RC" >>"$T/g/modules/a.sh"; SHA=$(sha256sum "$T/g/modules/a.sh" | cut -d" " -f1); steps "$SHA"; H=$(head_of "g$RC")
   run "$H"
   t "rc $RC: exit 0, verdict changes, refusal text is the fix" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "approve-pr refused (rc $RC): no rca here rc$RC"'
   t "rc $RC: no .ok left" '! ls "$REVIEW_DIR"/pr-12-*.ok >/dev/null 2>&1'
 done
+printf '#!/bin/bash\necho "head moved" >&2\nexit 7\n' >"$T/bin/approve"; chmod +x "$T/bin/approve"
+echo "# 7" >>"$T/g/modules/a.sh"; SHA=$(sha256sum "$T/g/modules/a.sh" | cut -d" " -f1); steps "$SHA"; H=$(head_of g7)
+run "$H"
+t "rc 7 (head moved): no changes verdict" '! grep -qx "verdict: changes" "$T/o" && [ $rc = 3 ]'
 printf '#!/bin/bash\necho boom >&2\nexit 2\n' >"$T/bin/approve"; chmod +x "$T/bin/approve"
 echo "# 2" >>"$T/g/modules/a.sh"; SHA=$(sha256sum "$T/g/modules/a.sh" | cut -d" " -f1); steps "$SHA"; H=$(head_of g2)
 run "$H"
