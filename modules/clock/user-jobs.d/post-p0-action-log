@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#4498): post new P0 action rows on the P0 log card (one comment per run).
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+exec "$here/../../../tools/log-p0-action" --post
