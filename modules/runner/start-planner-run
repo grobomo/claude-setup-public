@@ -971,8 +971,20 @@ def has_private_data(text):
     return False
 
 
+REASON_LINES, REASON_CHARS = 3, 300  # #4588: kept per dropped key
+
+
+def note_refused(res, dropped, reasons):
+    """#4588: remember the gate's reason lines (at most REASON_LINES of
+    REASON_CHARS characters) for each dropped key; log_row writes them."""
+    lines = [r[:REASON_CHARS] for r in reasons[:REASON_LINES]]
+    if lines:
+        for k in dropped:
+            res.setdefault("refused", {})[str(k)] = lines
+
+
 def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
-            now=None, draft_s=None, input_key="", ask=None):
+            now=None, draft_s=None, input_key="", ask=None, refused=None):
     """#3348: one planner-ticks.jsonl row per tick; draft_s (#3546) on
     every row that ran a draft."""
     os.makedirs(state_dir, exist_ok=True)
@@ -987,6 +999,8 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
         row["item_s"] = int(draft_s / len(keys))  # #4039: s per posted item
     if input_key:
         row["input"] = input_key
+    if refused:
+        row["refused"] = refused  # #4588: dropped key -> gate reasons
     with open(os.path.join(state_dir, "planner-ticks.jsonl"), "a",
               encoding="utf-8") as f:  # plain-write: append-only log row
         f.write(json.dumps(row) + "\n")
@@ -1263,7 +1277,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
                     res["adopted"], res["tokens"], now, res["draft_s"], res["input"],
-                    res["ask"])
+                    res["ask"], refused=res.get("refused"))
 
 
 KEPT_MARK = "planner-kept-post"
@@ -1463,6 +1477,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                            if i not in bad]
             res["adopted"] = [it["adopt"] for it in items if it.get("adopt")]
             res["why"] += "dropped refused " + ", ".join(map(str, drop)) + "; "
+            note_refused(res, drop, refused)
             print(f"gate refused card(s) {drop}; posting the other"
                   f" {len(items)}")
             body = render(items, p0, how)
@@ -1521,6 +1536,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                 if drop:
                     res["why"] += ("dropped refused "
                                    + ", ".join(map(str, drop)) + "; ")
+                    note_refused(res, drop, ref2)
                 body = render(items, p0, how)
                 text2 = with_evidence(starved_line, body.rstrip() + "\n",
                                       feed)
