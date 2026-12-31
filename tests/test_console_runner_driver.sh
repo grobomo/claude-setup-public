@@ -295,6 +295,11 @@ t("A12 default launch has no channel",
 t("A13 CONSOLE_RUNNER_CHANNEL sets channel",
   launch_options({"CONSOLE_RUNNER_CHANNEL": "chrome"})
   == {"headless": True, "channel": "chrome"})
+t("A13b CONSOLE_RUNNER_BROWSER_PATH sets executable_path (#4663)",
+  launch_options({"CONSOLE_RUNNER_BROWSER_PATH": "/usr/bin/chromium-headless"})
+  == {"headless": True, "executable_path": "/usr/bin/chromium-headless"})
+t("A13c empty BROWSER_PATH adds nothing",
+  launch_options({"CONSOLE_RUNNER_BROWSER_PATH": ""}) == {"headless": True})
 
 # ---- A17-A19: session end and re-check (#3712)
 def sess_drv(c, logout=True):
