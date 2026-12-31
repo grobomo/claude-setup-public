@@ -630,9 +630,15 @@ def evidence_entries(text):
             continue  # blank lines keep a numbered list open
         listing = bool(m)
         if m:
-            for tok in re.split(r"[\s,;]+", m.group(1)):
+            rest = m.group(1)
+            # #4513: "Evidence: 1. a" opens a numbered list: drop the list
+            # number so a is entry 1 (later lines are 2, 3...), no dedupe
+            numbered = bool(re.match(r"\s*\d+[.)]\s", rest))
+            for tok in re.split(r"[\s,;]+", rest):
+                if numbered and re.fullmatch(r"\d+[.)]", tok):
+                    continue
                 tok = tok.strip("`*_()[]<>'\".")
-                if tok and tok not in out:
+                if tok and (numbered or tok not in out):
                     out.append(tok)
     return out
 

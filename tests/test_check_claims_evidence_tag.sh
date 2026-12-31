@@ -107,4 +107,25 @@ check "two tags: x1 -> 1" '[ "$r1" = 1 ]'
 check "two tags: y2 -> 2" '[ "$r2" = 2 ]'
 check "two tags, none after quote: refused" '[ "$r3" = refuse ]'
 check "one tag before quote: kept (1)" '[ "$r4" = 1 ]'
+# #4513: an Evidence: line that opens a numbered list starts at entry 1
+EE() { cat > "$T/ee.in"; python3 -I - "$ROOT/tools/check-claims" "$T/ee.in" <<'PY' 2>&1
+import importlib.machinery as m, importlib.util as u, sys
+ld = m.SourceFileLoader("cc", sys.argv[1])
+mod = u.module_from_spec(u.spec_from_loader("cc", ld)); ld.exec_module(mod)
+print(" ".join(mod.evidence_entries(open(sys.argv[2]).read())))
+PY
+}
+own=$(printf 'Evidence:\n1. %s\n2. %s\n' "$R1" "$R2" | EE)
+inl=$(printf 'Evidence: 1. %s\n2. %s\n' "$R1" "$R2" | EE)
+inp=$(printf 'Evidence: 1) %s\n2) %s\n' "$R1" "$R2" | EE)
+one=$(printf 'Evidence: 1. %s 2. %s\n' "$R1" "$R2" | EE)
+export own inl inp one
+check "own-line numbered list: two paths" '[ "$own" = "$R1 $R2" ]'
+check "inline numbered list: same two paths" '[ "$inl" = "$own" ]'
+check "inline 1) form: same two paths" '[ "$inp" = "$own" ]'
+check "entries 1 and 2 on one Evidence: line: same two paths" '[ "$one" = "$own" ]'
+printf '%s\n' 'The suite is green (evidence 2)' "Evidence: 1. $R1" "2. $R2" > "$T/reply"
+cc; check "inline list, tag 2 judged against the second file: refused" '[ $? -eq 1 ]'
+printf '%s\n' 'The suite is green (evidence 1)' "Evidence: 1. $R1" "2. $R2" > "$T/reply"
+cc; check "inline list, tag 1 judged against the first file: allow" '[ $? -eq 0 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
