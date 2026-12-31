@@ -1,5 +1,5 @@
 # RCA: board drop closing comment starts with bare [L4], so drops return as secretary items
-<!-- Index: RCA: board drop closing comment starts with bare [L4], so drops return as secretary items || #4567 -->
+<!-- Index: RCA: board drop closing comment starts with a bare L4 tag, so drops return as secretary items || #4567 -->
 
 ## Symptom
 board drop closing comment starts with bare [L4], so each drop returns as a secretary item
