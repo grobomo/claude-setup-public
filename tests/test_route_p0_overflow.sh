@@ -74,16 +74,16 @@ setup 16 "$(c 5 3 '"x"')" "$(c 6 3 '"worker-ok","blocked"')" "$(c 7 3 '"worker-o
 echo '{"card":8,"kind":"flag","t":1}' >"$ROUTE_FLAGS"
 r
 chk "O5 blocked, manager, flagged -> no borrow" '[[ $LOG != *"start w5 "[678]* ]]'
-chk "O5 card #5 without worker-ok is borrowed (#4283)" '[[ $LOG == *"start w5 5"* ]]'
+chk "O5 card #5 without worker-ok is not borrowed (#4453)" '[[ $LOG != *"start w5 5"* ]]'
 setup 16 "$(c 8 3 "$F8")"
 echo '{"card":8,"kind":"flag","t":1}' >"$ROUTE_FLAGS"
 r
 chk "O5 flagged card only -> no borrow" '[[ $LOG != *"start w5"* ]]'
-chk "O5 refused borrow has why letter M (#4283)" 'grep "\"w5\"" "$ROUTE_WORKER_TICKS" | tail -1 | grep -q "M:1"'
+chk "O5 no borrow: why letter G, not M (#4453)" 'grep "\"w5\"" "$ROUTE_WORKER_TICKS" | tail -1 | grep -q "G:1"'
 setup 16 "$(c 8 3 "$F8")" "$(c 9 3 '"worker-ok"')"
 echo '{"card":8,"kind":"flag","t":1}' >"$ROUTE_FLAGS"
 r
-chk "O5 the worker-ok card #9 is borrowed" '[[ $LOG == *"start w5 9"* ]]'
+chk "O5 the worker-ok card #9 is not borrowed (#4453)" '[[ $LOG != *"start w5 9"* ]]'
 P20='"worker-ok","p0-of-1728"'
 setup 16 "$(c 9 0 '"worker-ok"')" "$(c 101 3 "$ASG")" "$(c 102 3 "$ASG")" "$(c 20 3 "$P20")"
 r

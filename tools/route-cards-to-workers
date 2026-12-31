@@ -5826,14 +5826,11 @@ class Router:
                 and not self.remote_for_local(w, x) and not self.local_for_remote(w, x))
 
     def borrow_ok(self, w, p0):
-        """#3655 (decision 0254): True when w has been in p0-standby for
-        P0_BORROW_AFTER_MIN (8, #3851) min and no P0 card in the pool can start
-        for it: it may then start a non-P0 card. ROUTE_P0_BORROW=off: never."""
-        if env("ROUTE_P0_BORROW", "on") == "off":
-            return False
-        if standby_for(w, int(time.time())) < 60 * int(env("P0_BORROW_AFTER_MIN", "8")):
-            return False
-        return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
+        """#4453 (decision 0314, supersedes 0254, 0265, 0291): never. A worker
+        in p0-standby waits for a P0 card; it does not drift to normal cards
+        (nor does a non-P0 fix run start under a P0). No P0 card for it is a
+        supply problem to fix (worker-alarm p0-standby), not to cover up."""
+        return False
 
     def overflow_ok(self, w, x, p0):
         """#3747 (decision 0261): unassigned w, under P0 and with no startable
@@ -6099,7 +6096,7 @@ class Router:
         for x in sorted(pool, key=lambda x: x["number"]):
             if p0 and not p0_card(x, p0):
                 # #4283: past the borrow wait, a refused borrow is M, not G
-                add("M" if self.borrow_ok(w, p0) and not self.borrow_card(x) else "G", x["number"])
+                add("G", x["number"])  # #4453: no borrow, so no M
             elif not self.fits(w, x):
                 add("E", x["number"])
             elif self.file_overlap(x):

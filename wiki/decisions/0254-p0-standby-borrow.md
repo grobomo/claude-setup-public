@@ -2,6 +2,8 @@
 <!-- Index: 0254 P0 standby borrow || accepted, part of #1728 -->
 Topics: board-and-github
 
+Superseded by 0314 (#4453): P0 borrowing is off; this record is history.
+
 Status: accepted 2026-12-27.
 
 ## Context
