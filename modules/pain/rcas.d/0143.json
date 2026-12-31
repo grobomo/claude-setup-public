@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0143",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "quoted update taken as own",
+  "text": "The receptionist took a quoted update as its own message and promised to change its own replies, a repeat of #4155",
+  "evidence": "wiki/rca 0143: The receptionist took a quoted update as its own message and promised to change its own replies, a repeat of #4155"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
