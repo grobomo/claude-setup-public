@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2016,SC1091  # rc is read inside eval strings
 # Tests #4271: tools/board add refuses an assign-of-1199 label on a card that
 # shows no VPS-setup word, and labels a VPS card. gh is a stub.
 # Usage: bash tests/test_pin_refuses_off_topic.sh   (BOARD=path for mutations)
