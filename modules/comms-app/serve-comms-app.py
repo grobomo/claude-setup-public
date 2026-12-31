@@ -1728,7 +1728,7 @@ def chat(text, sid, pics=()):
         routes = route_tags.parse_routes(d["result"])  # #4240: all of them
         qwho = quote_target.misdirected(text, answer)
         if qwho and d.get("session_id"):
-            try:  # #4524 (RCA 0143): quoted update/worker: send to its author
+            try:  # #4524 (RCA 0144): quoted update/worker: send to its author
                 i = len(SCOPE_CMD) + 2
                 r4, d4 = run_turn(base_cmd[:i] + [quote_target.QUOTE_ASK.format(who=qwho)]
                                   + base_cmd[i + 1:] + ["--resume", d["session_id"]])

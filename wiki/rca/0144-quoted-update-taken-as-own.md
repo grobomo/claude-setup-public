@@ -1,5 +1,5 @@
-# RCA 0143: the receptionist took a quoted update as its own message
-<!-- Index: RCA 0143: quoted update taken as own || #4524, part of #1728 -->
+# RCA 0144: the receptionist took a quoted update as its own message
+<!-- Index: RCA 0144: quoted update taken as own || #4524, part of #1728 -->
 
 ## Symptom
 At 18:00:51 CST on 2026-12-30 the user quoted an update (`> [update, claude, 17:57 CST] ...`) and asked to stop explaining who the planner is. The receptionist answered "Got it, I'll leave out who the planner is" and drafted a request to change its own standing instructions. A repeat of #4155 (fix c0309f1a3, RCA 0057 option G), one day after that fix.

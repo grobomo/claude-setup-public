@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#4524 (RCA 0143): a change request on a quoted update goes to the
+"""#4524 (RCA 0144): a change request on a quoted update goes to the
 update writer, not the receptionist. Replays the 2026-12-30 18:00:51
 CST chat; the old answer must be flagged, a routed one must not."""
 import os, sys, unittest

@@ -1,4 +1,4 @@
-"""#4524 (RCA 0143, part of #1728): a quoted message belongs to its
+"""#4524 (RCA 0144, part of #1728): a quoted message belongs to its
 author. When the user quotes an update or a worker and asks for a
 change, the receptionist must not take the change on itself. Pure:
 no I/O; serve-comms-app.py runs one retry turn on a hit."""
