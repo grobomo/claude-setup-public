@@ -1,4 +1,4 @@
-"""#4588 (RCA 0133): a tick whose gate refuses one of two items writes the
+"""#4588 (RCA 0135): a tick whose gate refuses one of two items writes the
 dropped key and the gate's reason in the tick row's refused field.
 Run: python3 -I tests/runner/test_planner_refused_reason.py
 Fake draft and fake post command; no model, no board."""
