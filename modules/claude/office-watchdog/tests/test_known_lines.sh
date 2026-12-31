@@ -22,4 +22,24 @@ chk "open card listed, other not" 'grep -q "^Known card: #4401" <<<"$OUT" && ! g
 chk "delegate draft with evidence" 'grep -q "^Ready: tools/delegate .ALARM: .*--evidence $T/state/claude-work.log" <<<"$OUT"'
 OUT=$(kl "worker:w1 ZZZZ" "w1 QQQQ-ZZZZ: nothing matches")
 chk "no match: no Known lines" '[ -z "$OUT" ]'
+# call sites: escalate() (item) and urgent_tier() put Known lines last
+cs() { WATCHDOG_ESCALATE=1 python3 -I - "$S" "$1" <<'P'
+import importlib.util as u, sys
+sp = u.spec_from_file_location("co", sys.argv[1]); m = u.module_from_spec(sp); sp.loader.exec_module(m)
+got = []
+m.send = lambda a: (got.append(a) or (0, ""))
+k, pr = "worker:flow RETIRED-KEY", "flow RETIRED-KEY: 2 delegate keys retired"
+if sys.argv[2] == "item":
+    m.action = lambda *a: "item"
+    m.escalate(1000, {k: pr}, {k: {"n": 1}}, {})
+else:
+    m.urgent_tier(1000, True, {k: pr}, {k: {"n": 999}}, {}, "2026-01-01")
+for a in got:
+    print(a[3])
+P
+}
+for W in item urgent; do
+  OUT=$(cs "$W")
+  chk "$W text ends with Known lines" 'tail -n 3 <<<"$OUT" | grep -q "^Ready: tools/delegate" && grep -q "^Known RCA: " <<<"$OUT"'
+done
 exit $F
