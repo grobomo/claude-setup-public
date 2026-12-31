@@ -1,5 +1,6 @@
 # Plan: how security guard findings get resolved (#4427)
 <!-- Index: Security guard finding response (#4427) || severity, P0, responder when manager is down, drill; part of #1728 -->
+Topics: security
 
 Status: planned 2026-12-30. Part of #1728. Source: card #4427 (planner draft dl-7d74059f). Decision: [0309](../decisions/0309-security-guard-finding-response.md). It extends point 8 ("flag only") of [security-guard.md](security-guard.md) without editing it. Ties to dl-0197f357, dl-e8758bf3 and dl-689ce489 ([cross-host-recovery.md](cross-host-recovery.md)).
 

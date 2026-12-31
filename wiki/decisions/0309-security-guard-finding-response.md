@@ -1,5 +1,6 @@
 # 0309: security guard findings are contained by a narrow responder, not the guard
 <!-- Index: 0309 Security guard finding response -->
+Topics: security
 
 Status: accepted, 2026-12-30 (card #4427, planner draft dl-7d74059f). Part of #1728. Supersedes point 8 ("flag only") of [security-guard.md](../plans/security-guard.md) for S1/S0 findings. Plan: [security-guard-response.md](../plans/security-guard-response.md).
 
