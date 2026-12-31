@@ -349,6 +349,16 @@ fi
 open_card gsu "$root"
 open_card fleet "$fleet"
 
+# #2088: one failed daemon-reload (busy user bus) must not reject a
+# good commit: try 3 times, RELOAD_WAIT s apart (default 2).
+reload_units() {
+  local i
+  for i in 1 2 3; do
+    sc daemon-reload && return 0
+    [ "$i" = 3 ] || sleep "${RELOAD_WAIT:-2}"
+  done
+  log "WARN daemon-reload failed 3 times"; return 1
+}
 # put the units of commit $1 back for the installed ones in $2
 sync_units() {
   local f b
@@ -360,7 +370,7 @@ sync_units() {
       git show "$1:$f" >"$UNIT_DIR/$b.tmp" && mv "$UNIT_DIR/$b.tmp" "$UNIT_DIR/$b"
     fi
   done
-  sc daemon-reload
+  reload_units
 }
 # #1144: units an installer writes from a heredoc have no copy in
 # git, so sync_units never refreshes them (a rename of the installer's

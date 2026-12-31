@@ -42,7 +42,7 @@ check "1d near title #42 left open" '! grep -q "issue close 42" "$GHLOG"'
 # 2. non-review item done: no gh call at all
 fresh b
 $S add-local chat "hello" "body" >/dev/null
-run "done" 1
+run "done" 1 "answered on #1"
 check "2 non-review done: no card lookup" '[[ "$out" == "item 1 done" ]] && [ ! -s "$GHLOG" ]'
 
 # 3. no card: silent, exit 0

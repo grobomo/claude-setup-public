@@ -266,12 +266,17 @@ AGENT_RE = re.compile(r"^worker:\S+ (?:" + "|".join(AGENT_KINDS) + r"):")
 # #1368: nor the card list of "START FAILS: #1 #2 did not start" or the
 # count of "ALL IDLE: 7 worker-ok cards": a new key is a new alarm.
 LISTS = ((re.compile(r"(START FAILS:)(?: #\d+)+"), r"\1"),
-         (re.compile(r"(ALL IDLE:) \d+"), r"\1"),
+         # #2975: the text joined to ALL IDLE (LOW-BUSY, HOST-BUSY) moves
+         (re.compile(r"(ALL IDLE:).*"), r"\1"),
+         # #2975: minutes since the last run, and the failing step names
+         (re.compile(r"(ROUTER DEAD:).*"), r"\1"),
+         (re.compile(r"(ROUTER ERRORS:).*"), r"\1"),
          (re.compile(r"(MERGE BACKLOG:).*"), r"\1"),  # #1396
          # #1537: lines whose numbers move while the alarm lasts (587 alarms
          # a day from a few long ones): keep the kind and the worker only
          (re.compile(r"(LOW-BUSY \S+) \d+%.*"), r"\1"),
-         (re.compile(r"(LOW-BUSY fleet: \S+ \S+) \d+m"), r"\1"),
+         # #2975: the worker names in a fleet line come and go
+         (re.compile(r"(LOW-BUSY fleet:) \S+ (\S+) \d+m"), r"\1 \2"),
          (re.compile(r"(LOW-SUPPLY:).*"), r"\1"),
          (re.compile(r"(SLOW-DISPATCH:).*"), r"\1"),
          (re.compile(r"(HOST-BUSY \S+) \d+m.*"), r"\1"),

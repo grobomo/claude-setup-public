@@ -33,6 +33,7 @@ deactivating)
   exit 0 ;;
 failed) "$sc" --user reset-failed "$u" ;;
 esac
+# #4419: stuck comments of the customer setup issues listed in a private file feed the planner.
 # #3684: Plans go on one plan-log issue per P0 card.
 # SYSTEMD_RUN: tests only
 # #3877: the name can still be loaded for a moment after the last
@@ -45,6 +46,7 @@ start() {
   --setenv=PATH --setenv=PYTHONUNBUFFERED=1 \
   --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" \
   --setenv=PLANNER_POST_CMD="$r/runner/post-plan-to-log-issue" \
+  --setenv=PLANNER_STUCK_CMD="$r/../tools/list-customer-stuck-points --from $HOME/.config/claude-setup/customer-setup-issues.txt" \
   /usr/bin/flock -n "$HOME/.cache/planner-run.lock" \
   /usr/bin/python3 -I "$r/runner/start-planner-run" --p0 1728
 }

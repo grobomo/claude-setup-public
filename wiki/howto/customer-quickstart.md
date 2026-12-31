@@ -189,9 +189,14 @@ K=~/.ssh/authorized_keys
 ```
 install -m 600 -o $N -g $N $K $D/
 ```
+The next box installs `tmux` (a tool that keeps your session alive on the VPS if your phone drops the connection; step 10 uses it). It prints a screenful of install text: that is normal.
+<!-- ci-skip: runs as root on the VPS; tools/run-quickstart-ssh-steps runs it -->
+```
+dnf -y install tmux
+```
 Then type `exit` and tap Enter to go back to the phone. Do step 5 again, but with your new login name instead of the old one (`S=LOGIN@IP`, the same IP address), then paste the step 7 box. From here on, steps 8 to 10 and the Uninstall run as your new login.
-Does: makes your login in the group `wheel` (the group that may use `sudo`) with its own password, and copies the key file of `root` to it, so the same key opens it, also a key you gave in the provider's key field.
-You should see: `passwd` asks `New password` and `Retype new password` (nothing shows while you type) and ends with `all authentication tokens updated successfully`; the other boxes print nothing. After the new login in step 7, the prompt shows your login name before the `@`, not `root`.
+Does: installs `tmux`, makes your login in the group `wheel` (the group that may use `sudo`) with its own password, and copies the key file of `root` to it, so the same key opens it, also a key you gave in the provider's key field.
+You should see: `passwd` asks `New password` and `Retype new password` (nothing shows while you type) and ends with `all authentication tokens updated successfully`; the `tmux` box ends with `Complete!` and the other boxes print nothing. After the new login in step 7, the prompt shows your login name before the `@`, not `root`.
 If you see `useradd: Permission denied` or `Permission denied` instead: you are not logged in as `root`. Stop and ask for help (below).
 If you see `user 'LOGIN' already exists` instead: the name is taken. Do the first box again with another name.
 If you see `Permission denied (publickey)` after the new login instead: a box above did not finish. Log in again as `root` (step 5 with `root`, then step 7) and paste the boxes again.
@@ -226,7 +231,12 @@ If you see "command not found" instead: type `exit` and tap Enter (you are back 
 Undo: nothing to undo.
 
 ### Step 10: harden the server
-Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked) copy from the public web, read it, then Claude follows it. Paste these boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. Most print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. The boxes need no root: only Claude's root changes do, and those stay your steps (the customer box routine, below). Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
+Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked) copy from the public web, read it, then Claude follows it. Paste these boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. Most print nothing: that is normal. The first box starts a `tmux` session named `setup` (a screen that stays on the VPS), and everything after it runs inside it, so a dropped connection loses nothing. If you closed the app or lost the connection, log in again with steps 5 and 7, then paste the reattach box (it is after the customer box routine below): you are back in the same session, with Claude, the values and any box still running. Do not paste the first box again: it would start a second, empty session. The boxes need no root: only Claude's root changes do, and those stay your steps (the customer box routine, below). Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
+<!-- ci-skip: starts tmux and needs a real terminal; tests/test_quickstart_tmux_drop.sh runs it -->
+```
+tmux new -s setup
+```
+The screen clears and a green bar with `[setup]` shows at the bottom: that is the session. Paste the next boxes inside it.
 <!-- ci-skip: saves a value, nothing to run -->
 ```
 A=https://raw.githubusercontent.com
@@ -272,6 +282,12 @@ claude "follow ~/set-up-new-vps.md $P"
 Does: fetches the guide from a pinned version, lets you read it, then your Claude follows it: [set-up-new-vps](set-up-new-vps.md). Claude first shows what it would change; say Yes to go on to the real changes. You paste the dry run box, and after you have read the dry run, the real run box.
 You should see: the first time, Claude asks how to sign in: choose the option that says Claude account (your paid plan). Ignore the API key option. Then it shows a sign-in link. Do these in order: long-press the link and tap Open; sign in to your Claude account in the browser; tap Copy next to the code; switch back to the terminal app (it stays open in the background); long-press the black screen, tap Paste, tap Enter. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. If unsure, choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports how many hardening rules fail before and after, in a line like `before: 7 failing; after: 2 failing`. Fewer failing rules is safer.
 The customer box routine: when Claude shows a box marked [customer box], it stops and waits. Do these in order: (1) type `/exit` to leave Claude; (2) paste the box at the VPS prompt, and when `sudo` asks, type the password you chose in step 7b; (3) type `cd` and tap Enter; (4) start Claude again with `claude -c` (it picks up where you left off) and say `done`. The step 7b password goes only to the VPS prompt, never into Claude.
+The reattach box, after a lost connection and a new login (steps 5 and 7). If it says `no sessions`, the VPS restarted: paste the boxes of step 10 again, starting with the first.
+<!-- ci-skip: needs the session of the first box; tests/test_quickstart_tmux_drop.sh runs it -->
+```
+tmux attach -d -t setup
+```
+When Claude says it is done, type `exit` and tap Enter to end the session.
 If you see the after count higher than the before count, or not lower while the before count is more than 0 instead: stop, change nothing, and ask for help (below). The server keeps working while you wait.
 Undo: ask for help (below); we roll back with you, or restore your backup.
 
@@ -296,7 +312,14 @@ If you see nothing or a path under `/home/` instead: step 10 did not finish. Do 
 Undo: do step 8 again.
 
 ## Get help
-Write a comment on your setup issue page (the same link we sent you; it is a GitHub page: tap the box at the bottom, type, tap Comment) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
+Write a comment on your setup issue page (the same link we sent you; it is a GitHub page: tap the box at the bottom, type, tap Comment). Write one comment per stuck point: copy this box into it, then replace only N (the step number) and WORDS (the message you saw, in your words). Keep the other lines and the period after N as they are.
+<!-- ci-skip: a comment form, not a command to run -->
+```
+Stuck at step N.
+I saw this message, in my words:
+WORDS
+```
+Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
 
 ## Uninstall
 On the VPS (log in with step 7 first, and check the prompt has an `@` in it, like the VPS one, not the phone one), paste each box, then Enter:
@@ -397,7 +420,7 @@ ssh-keygen -R ${S#*@}
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
 Does: removes Claude Code, its settings, the two downloaded files, (step 10 only) the Claude Code package, its repo file, the `ansible-core`, `rhel-system-roles`, `openscap-scanner` and `scap-security-guide` packages that the guide and its scan installed, the `~/.ansible` folder (Ansible's own scratch files; the guide installs no collections there) and the `claude` account with its home, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` of your login and from the one of `root` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
-Stays: your own login from step 7b (and its password; remove it with `userdel -r` as in step 7b), the `dnf-plugins-core` package (step 10 may only have added it; it is a small dnf helper that other tools use and the VPS may have had it before; remove it with `sudo dnf -y remove dnf-plugins-core` if you do not want it), the `/root/.ansible` folder (`sudo rm -rf /root/.ansible` removes it) and the step 10 hardening, which is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
+Stays: your own login from step 7b (and its password; remove it with `userdel -r` as in step 7b), the `tmux` package (step 7b added it; remove it with `sudo dnf -y remove tmux` if you do not want it), the `dnf-plugins-core` package (step 10 may only have added it; it is a small dnf helper that other tools use and the VPS may have had it before; remove it with `sudo dnf -y remove dnf-plugins-core` if you do not want it), the `/root/.ansible` folder (`sudo rm -rf /root/.ansible` removes it), root's `.ssh` folder and its `authorized_keys` file (they keep every key line except ours, since the folder may hold keys from your provider's key field or from you; to get rid of them, edit or remove them by hand) and the step 10 hardening, which is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
 Check: on the VPS, `command -v claude` does not print a path under your home (`/home/...`). In both cases (with or without step 10) it prints nothing (an empty line is the good result) once the boxes above are done; `/usr/bin/claude` would mean the step 10 package is still there. The imported Claude Code signing key stays in the rpm key list (harmless, it only checks packages).
 Undo: none; reinstall from step 8.
 

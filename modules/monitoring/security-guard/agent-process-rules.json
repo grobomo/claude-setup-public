@@ -1,0 +1,6 @@
+{
+ "_doc": "Allow-list rules for check-agent-processes (#4413). Worker accounts come from wiki/howto/agent-org-chart.md (### NAME (part) with 'a worker account'); the rest is recorded here.",
+ "agent_programs": ["claude"],
+ "manager_accounts": ["claude"],
+ "operator": []
+}

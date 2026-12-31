@@ -45,6 +45,8 @@ grep -q -- '--user' "$T/args" && grep -q -- '--no-block' "$T/args" \
   && grep -q -- '--unit=planner-run-run' "$T/args" \
   && grep -q -- 'RuntimeMaxSec=2100' "$T/args" \
   && ok "detached transient unit, 2100 s cap" || no "systemd-run options"
+grep -q -- 'PLANNER_STUCK_CMD=.*list-customer-stuck-points --from .*/.config/claude-setup/customer-setup-issues.txt' "$T/args" \
+  && ok "PLANNER_STUCK_CMD set to the --from list" || no "PLANNER_STUCK_CMD missing"
 [ "$(cat "$T/argv" 2>/dev/null)" = "--p0 1728" ] \
   && ok "starter run with --p0 1728" || no "starter args"
 [ -e "$T/home/.cache/planner-run.lock" ] && ok "lock used" || no "no lock"

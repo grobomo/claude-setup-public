@@ -2,6 +2,7 @@
 """record-terms-acceptance: log a customer's terms acceptance (#3608).
 
   tools/record-terms-acceptance --issue REF --log FILE --line TEXT
+  tools/record-terms-acceptance --issue OWNER/REPO#N --log FILE --from USER
 
 Reads the terms page (env TERMS_PAGE, default wiki/legal/terms-and-risks.md),
 takes its "Version: vN" line, and requires TEXT to be exactly
@@ -9,13 +10,21 @@ takes its "Version: vN" line, and requires TEXT to be exactly
 sha256 of the page, issue REF. The same entry is never written twice.
 FILE is private: created at mode 0600, an existing one with any
 group/other bit is refused, must not be a symlink and must not
-be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused.
+be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused, 1 (--from only) no comment
+by USER is the accept line.
+--from USER (#4426) reads the issue comments (gh api, env GH_CMD, default gh)
+and uses the comment by USER whose trimmed body is exactly the accept line.
+A comment by USER that matches only after folding case, curly quotes or a
+trailing period exits 2 and prints the text found and the line expected.
+Comments by anyone else never count.
 Modeled on tools/record-consent-acceptance (#3603).
 """
 import hashlib
 import json
 import os
 import re
+import shlex
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,10 +37,56 @@ def refuse(msg):
 
 
 def parse(argv):
-    keys = ("--issue", "--log", "--line")
-    if len(argv) != 6 or sorted(argv[0::2]) != sorted(keys):
+    if len(argv) != 6 or len(set(argv[0::2])) != 3:
         return None
-    return dict(zip(argv[0::2], argv[1::2]))
+    a = dict(zip(argv[0::2], argv[1::2]))
+    if set(a) not in ({"--issue", "--log", "--line"},
+                      {"--issue", "--log", "--from"}):
+        return None
+    return a
+
+
+def fold(t):
+    t = t.translate({0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'})
+    return " ".join(t.casefold().split()).rstrip(".")
+
+
+def comments(issue):
+    """All comments of the issue as (login, body), through gh api."""
+    m = re.fullmatch(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)", issue)
+    if not m:
+        raise ValueError("--from needs --issue OWNER/REPO#N")
+    cmd = shlex.split(os.environ.get("GH_CMD") or "gh") + [
+        "api", "--paginate", "repos/%s/issues/%s/comments" % m.groups()]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise ValueError("gh api failed: %s" % r.stderr.strip()[:200])
+    out, i, dec = [], 0, json.JSONDecoder()
+    txt = r.stdout
+    while True:
+        while i < len(txt) and txt[i].isspace():
+            i += 1
+        if i >= len(txt):
+            break
+        page, i = dec.raw_decode(txt, i)  # --paginate prints one array per page
+        for c in page:
+            out.append(((c.get("user") or {}).get("login", ""),
+                        c.get("body") or ""))
+    return out
+
+
+def find_line(issue, user, want):
+    """Return (rc, message): rc 0 found, 1 none, 2 near miss."""
+    try:
+        found = [b for u, b in comments(issue) if u.lower() == user.lower()]
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        return 2, str(e)
+    if any(b.strip() == want for b in found):
+        return 0, ""
+    for b in found:
+        if fold(b) == fold(want):
+            return 2, "comment by %s is %r, expected %r" % (user, b.strip(), want)
+    return 1, "no comment by %s is %r" % (user, want)
 
 
 def inside_repo(path):
@@ -44,7 +99,7 @@ def inside_repo(path):
 def main(argv):
     a = parse(argv)
     if a is None:
-        return refuse("usage: --issue REF --log FILE --line TEXT")
+        return refuse("usage: --issue REF --log FILE (--line TEXT | --from USER)")
     if not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", a["--issue"]):
         return refuse("bad --issue")
     try:
@@ -57,7 +112,15 @@ def main(argv):
     if not m:
         return refuse("terms page has no Version line")
     version = m.group(1)
-    if a["--line"] != "I accept terms " + version:
+    want = "I accept terms " + version
+    if "--from" in a:
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", a["--from"]):
+            return refuse("bad --from")
+        rc, msg = find_line(a["--issue"], a["--from"], want)
+        if rc:
+            print("record-terms-acceptance: %s" % msg, file=sys.stderr)
+            return rc
+    elif a["--line"] != want:
         return refuse("the acceptance line does not match the terms version")
     log = a["--log"]
     if os.path.islink(log):

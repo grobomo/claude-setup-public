@@ -11,10 +11,16 @@
 # The run's own edits (not guide text): sudoers.d/qs and the sudo PAM account line.
 ^etc /etc/sudoers\.d/qs [0-9a-f]+$
 ^etc /etc/pam\.d/sudo [0-9a-f]+$
-# finding (#4373): the Uninstall removes the key lines but not root's .ssh folder,
-# which step 6 (ssh-copy-id) creates. A follow-up card should decide: name it in the
-# Uninstall text or remove it.
+# Kept on purpose (#4414): root's .ssh folder and its authorized_keys stay; step 6
+# (ssh-copy-id) creates them and they may hold other keys. The Stays line of the
+# Uninstall names them.
 ^home \.ssh$
 ^home \.ssh/authorized_keys$
-# finding (#4373): the Uninstall text does not remove the step 7b login (user, group,
-# its home) either; its /home/qsuser files are outside the root home snapshot.
+# Kept on purpose (#4414): the step 7b login and its /home/qsuser files (outside the root
+# home snapshot) stay. The Stays line of the Uninstall names the login.
+# Kept on purpose (#4423): step 7b installs tmux (the step 10 session survives a dropped
+# connection). The Stays line of the Uninstall names the package; its files add a shell
+# entry (/etc/shells) and a disabled tmux@.service unit.
+^pkg tmux$
+^unit tmux@\.service disabled$
+^etc /etc/shells [0-9a-f]+$
