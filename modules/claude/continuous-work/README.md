@@ -136,6 +136,7 @@ Hooks (Claude Code):
 - `keep-working-on-stop.py`: Stop hook; tells Claude to go on.
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
 - `post-direct-chat.py`: UserPromptSubmit helper (#4000); posts a direct chat from the user as a card comment via `secretary say`.
+- `open-direct-chat-card.py`: UserPromptSubmit (#4589); a new direct chat opens a manager card and sets the task line; a follow-up within 30 min, the same text twice, opens none; a correction always gets its own card.
 - `recall-notes.py`: auto-recall of lessons and decisions.
 - `record-claude-status.py`: PreToolUse; saves what Claude does now for the status line. A missing `status_log.py` only loses the history, never the status (#4135, RCA 0058). `--pinned N` prints the other worker whose PIN file holds card N (#4163).
 - `status_log.py`: appends each status step and task change to a per-agent log, rotated by size.
