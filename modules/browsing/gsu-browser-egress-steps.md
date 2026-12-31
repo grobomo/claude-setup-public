@@ -16,7 +16,7 @@ cd modules/browsing/allow-lists
 install -m 0644 worker.txt \
   /etc/squid/allow/worker.txt
 cd -
-cat > /etc/squid/squid-worker.conf <<'C'
+cat > /etc/squid/sq.conf <<'C'
 http_port 127.0.0.1:3128
 acl role_ok dstdomain 127.0.0.1
 acl role_port port 8080
@@ -25,7 +25,7 @@ http_access deny all
 access_log /var/log/squid/w.log
 C
 squid -k parse \
-  -f /etc/squid/squid-worker.conf
+  -f /etc/squid/sq.conf
 ```
 Why: only the origin in worker.txt is allowed (host 127.0.0.1, port 8080); everything else is denied and logged. `squid -k parse` checks the syntax before it runs.
 
@@ -43,7 +43,7 @@ table inet browser_egress {
    tcp dport { 3128, 8080 } \
    accept
   meta skuid WORKER_UID \
-   log prefix "browser-egress-drop " \
+   log prefix "bx-drop " \
    drop
  }
 }
@@ -57,12 +57,13 @@ Why: the worker uid may reach only its proxy (and the app); every other packet i
 
 ## 4. Enable and start
 ```
-systemctl enable --now squid nftables
+systemctl enable --now \
+  squid nftables
 ```
 
 ## Checks
 1. `nft list ruleset | grep browser_egress` shows the table.
-2. Blocked site fails and is logged (as the worker uid): `sudo -u WORKER curl -sS -m 5 -x http://127.0.0.1:3128 https://example.com` fails (403 or refused), and `grep example.com /var/log/squid/w.log` shows DENIED. A direct `curl -m 5 https://example.com` as that uid times out; `journalctl -k | grep browser-egress-drop` shows it.
+2. Blocked site fails and is logged (as the worker uid): `sudo -u WORKER curl -sS -m 5 -x http://127.0.0.1:3128 https://example.com` fails (403 or refused), and `grep example.com /var/log/squid/w.log` shows DENIED. A direct `curl -m 5 https://example.com` as that uid times out; `journalctl -k | grep bx-drop` shows it.
 3. App works: `sudo -u WORKER curl -sS -m 5 -x http://127.0.0.1:3128 http://127.0.0.1:8080/` returns the app page.
 
 ## Undo
