@@ -4,7 +4,7 @@
 # post keeps them, the job is in the manifest, delegate logs a P0 text.
 R="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export STATE_DIR=$T/s
+export STATE_DIR=$T/s CLAUDE_AGENT=manager
 printf '#!/bin/bash\ncat "$3" >> "%s/posts"; echo "$1" >> "%s/cards"\n' "$T" "$T" > "$T/ok"
 printf '#!/bin/bash\nexit 1\n' > "$T/bad"; chmod +x "$T/ok" "$T/bad"
 L="$R/tools/log-p0-action"
