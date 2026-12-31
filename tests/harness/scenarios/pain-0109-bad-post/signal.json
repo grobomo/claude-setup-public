@@ -1,0 +1,8 @@
+{
+ "source": "rca.0109",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "verify path",
+ "text": "Verify moves still post How to test steps for the user 5 h after the workers-verify rule",
+ "evidence": "wiki/rca 0109: Verify moves still post How to test steps for the user 5 h after the workers-verify rule"
+}
