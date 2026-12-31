@@ -3,7 +3,7 @@
 Topics: security board-and-github
 
 ## Symptom
-19 PR reviews on 13 PRs in 3650-3729 (first seen on PR 3718; the card counted 14) held absolute kept-output paths with the manager's home dir, e.g. `Evidence: /home/USER/.local/state/claude-setup/kept-output/...`. The wiki writing rules allow no home paths in public text.
+22 PR reviews on 14 PRs in 3650-3729 (first seen on PR 3718) held absolute kept-output paths with the manager's home dir, e.g. `Evidence: /home/USER/.local/state/claude-setup/kept-output/...`. The wiki writing rules allow no home paths in public text.
 
 ## Cause chain (5 whys)
 1. The review body held the home dir. Why: approve-pr copies REASON into the review word for word, and REASON ends with an "Evidence:" list.
