@@ -48,7 +48,9 @@ t "a longer user name is not this home" '[ "$(PT "print(p.tilde(\"$T/h2/x\"))")"
 rm -f "$T/gh.log"
 printf '[[{"id":11,"body":"ok at /home/mgr/a.txt"},{"id":12,"body":"clean"}]]' >"$T/rev.json"
 # shellcheck disable=SC2034  # read in the eval strings
-out=$(GH=$T/bin/gh python3 -I "$D/tools/fix-home-paths-in-pr-reviews" --home /home/mgr 6 7 2>&1); rc=$?
+out=$(GH=$T/bin/gh python3 -I "$D/tools/fix-home-paths-in-pr-reviews" --home /home/mgr 6 7 2>&1)
+# shellcheck disable=SC2034
+rc=$?
 t "fixer: edits review 11 to ~" '[ $rc = 0 ] && grep -qF "api -X PUT -f body=ok at ~/a.txt repos/x/pub/pulls/7/reviews/11" "$T/gh.log"'
 t "fixer: leaves a clean review alone" '! grep -q "reviews/12" "$T/gh.log" && grep -q "^1 reviews fixed" <<<"$out"'
 rm -f "$T/gh.log"
