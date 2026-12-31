@@ -1,10 +1,10 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC1091  # eval strings; header
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #4675: servers are named (vps1, vps2), never "remote host",
 # "remote server", "this server" or "second server", in the app
 # rows and the disk card title. S=serve-comms-app.py and
 # M=check-disk-usage.py override the files (mutation checks).
-# shellcheck disable=SC2016,SC2034  # eval strings read them
 cd "$(dirname "$0")/.." || exit 1
 S=${S:-modules/comms-app/serve-comms-app.py}
 M=${M:-modules/monitoring/disk-monitor/check-disk-usage.py}
@@ -20,16 +20,20 @@ import importlib.util,sys,json
 s=importlib.util.spec_from_file_location("a",sys.argv[1])
 m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 print(json.dumps(m.stat_rows(now=2)))' "$S"; }
+# shellcheck disable=SC2034  # read by eval
 ui='"[^"]*(remote (host|server)|this server|second server)[^"]*"'
 check "L1 no old label string in the app rows code" \
   '! sed -n "/^def stat_rows/,/^def /p" "$S" | grep -qiE "$ui"'
+# shellcheck disable=SC2034  # read by eval
 R=$(rows)
 check "L2 rows default to vps1 and vps2" \
   '[[ $R == *"\"k\": \"vps1\""*"\"k\": \"vps2\""* ]]'
+# shellcheck disable=SC2034  # read by eval
 R=$(SERVER_LABEL=alpha rows)
 check "L3 label from SERVER_LABEL" '[[ $R == *"\"k\": \"alpha\""* ]]'
 mkdir -p "$T/.config/claude-setup"
 echo beta >"$T/.config/claude-setup/server-label"
+# shellcheck disable=SC2034  # read by eval
 R=$(rows)
 check "L4 label from the untracked config file" \
   '[[ $R == *"\"k\": \"beta\""* ]]'
