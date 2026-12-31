@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4501: the terms page hash equals the pin of its Version line.
 cd "$(dirname "$0")/.." || exit 1
 PAGE=${TERMS_PAGE:-wiki/legal/terms-and-risks.md}
