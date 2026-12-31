@@ -20,7 +20,7 @@ AIMG=$(sed -n 's/^AIMG=\${QS_TERMUX_IMAGE:-\(.*\)}$/\1/p' "$T")
 if ! podman run --rm "$AIMG" sh -c 'true' >/dev/null 2>&1; then
   echo "SKIP: the pinned Termux image cannot be pulled or run here (#4463)"; exit 0; fi
 fail=0
-chk() { if [ "$1" = 0 ]; then echo "ok $2"; else echo "FAIL $2 (rc=$rc)"; fail=1; tail -15 "$O"; fi; }
+chk() { if [ "$1" = 0 ]; then echo "ok $2"; else echo "FAIL $2 (rc=$rc)"; fail=1; tail -15 "$O" | sed "s/^/out: /"; fi; }  # "out:" lines survive the runner's output trim (#4565)
 B=$(podman ps -aq --filter name=qs-termux- | sort)
 
 timeout 560 "$T" >"$O" 2>&1; rc=$?
