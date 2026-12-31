@@ -66,11 +66,11 @@ with sync_playwright() as p:
             check("standalone: Copy link button", btn.inner_text() == "Copy link", btn.inner_text())
             check("standalone: help names GitHub Mobile", "GitHub Mobile" in page.inner_text("#approve"))
             btn.click()
-            check("standalone: Copy shows copied", page.wait_for_function("document.querySelector('#approve button').textContent=='copied'") is not None)
+            check("standalone: Copy shows copied", page.wait_for_function("() => document.querySelector('#approve button').textContent=='copied'") is not None)
             # #4517: a refused clipboard write still ends on a result label
             page.evaluate("navigator.clipboard.writeText=function(){return Promise.reject(new Error('denied'))};document.querySelector('#approve button').textContent='Copy link'")
             btn.click()
-            check("standalone: refused clipboard still answers", page.wait_for_function("['copied','copy failed'].includes(document.querySelector('#approve button').textContent)") is not None)
+            check("standalone: refused clipboard still answers", page.wait_for_function("() => ['copied','copy failed'].includes(document.querySelector('#approve button').textContent)") is not None)
         else:
             check("browser: plain Approve button, no link",
                   page.query_selector("#approve a") is None and page.inner_text("#approve button") == "Approve: deploy 1")
