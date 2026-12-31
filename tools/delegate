@@ -24,6 +24,11 @@ is appended verbatim, curly quotes and dashes made ASCII, as
 The user (chat AT, verbatim): "...". A --priority user row needs
 --quote-chat or a double-quoted span of 20+ chars found in some q, else
 exit 2. A quoted span with "..." in a TEXT that says verbatim: exit 2.
+Fix-cap takeover (#4654): a TEXT that says "past its fix cap" or
+"p0-support:fix-cap-takeover" must name "PR N" and contain every open
+item of PR N's newest auto-review (tools/takeover-job-text N --items),
+else exit 2; build the text with tools/takeover-job-text N. No review
+file for PR N: no check.
 """
 import argparse
 import hashlib
@@ -97,6 +102,30 @@ def quote_problem(text, priority, has_quote):
         if not any(len(x) >= 20 and any(x in q for q in qs) for x in spans):
             return ("--priority user needs the user's exact words: add"
                     " --quote-chat 'YYYY-MM-DD HH:MM:SS TZ' (chat turn time)")
+    return ""
+
+
+TAKEOVER = re.compile(r"past its fix cap|p0-support:fix-cap-takeover", re.I)
+
+
+def takeover_problem(text):
+    """'' if fine; else a one-line reason (#4654)."""
+    if not TAKEOVER.search(text):
+        return ""
+    m = re.search(r"\bPR #?([0-9]+)", text)
+    if not m:
+        return 'a fix-cap takeover job must name "PR N"'
+    r = subprocess.run([os.path.join(ROOT, "tools", "takeover-job-text"),
+                        m.group(1), "--items"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return ""  # no review to compare, or nothing open
+    norm = lambda s: " ".join(s.replace('"', "'").split())
+    have = norm(text)
+    miss = [x for x in r.stdout.splitlines() if x.strip() and norm(x) not in have]
+    if miss:
+        return ("takeover job leaves out %d open item(s) of PR %s's review,"
+                " e.g. %r: build it with tools/takeover-job-text %s"
+                % (len(miss), m.group(1), miss[0][:80], m.group(1)))
     return ""
 
 
@@ -218,6 +247,10 @@ def main(argv=None):
             a.quote_chat, ascii_quotes(hit[-1]["q"]))
     bad = quote_problem(a.text if a.quote_chat is None else a.text.split(" The user (chat ")[0],
                         a.priority, a.quote_chat is not None)
+    if bad:
+        print("delegate: " + bad, file=sys.stderr)
+        return 2
+    bad = takeover_problem(a.text)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2

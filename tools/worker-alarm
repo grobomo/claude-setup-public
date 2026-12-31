@@ -1038,6 +1038,18 @@ P0_STANDBY_CAUSE = {
                       "or no P0 sub-cards"}
 
 
+def verify_backlog():
+    """#4637: the open p0-of Verify card count from tools/pick-peer-verify
+    --count (ALARM_VERIFY_CMD in tests), else None (never fails the alarm)."""
+    cmd = shlex.split(env("ALARM_VERIFY_CMD", os.path.join(os.path.dirname(os.path.realpath(__file__)), "pick-peer-verify") + " --count"))
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"VERIFY-BACKLOG (\d+)", r.stdout or "")
+    return int(m.group(1)) if m else None
+
+
 def p0_standby(now, workers, rows):
     """#4453 (decision 0314): P0-STANDBY lines. A worker whose router tick
     rows say p0-standby in a row for over ALARM_P0_STANDBY_MIN (15) min,
@@ -1045,6 +1057,8 @@ def p0_standby(now, workers, rows):
     problem to fix; the router no longer lends it a normal card. Names
     the cause from the tick's sub. Related: dl-aa70087f (#4434, 0310)."""
     out, lim = {}, mins("ALARM_P0_STANDBY_MIN", 15)
+    vb = None  # one picker call per alarm run, asked on the first standby worker
+    asked = False
     for w in workers:
         mine = [r for r in rows if r["w"] == w and str(r.get("why")) != "lock-held"]
         first = last = None
@@ -1056,7 +1070,10 @@ def p0_standby(now, workers, rows):
         if not last or now - int(first["t"]) > 600 or now - int(last["t"]) <= lim:
             continue
         cause = P0_STANDBY_CAUSE.get(str(first.get("sub")), "no P0 card for it: check sub-cards, gsu queue, Verify, planner split")
-        out[f"{w}:p0standby"] = (0, f"P0-STANDBY {w} {(now - int(last['t'])) // 60}m: {cause}")
+        if not asked:
+            vb, asked = verify_backlog(), True
+        tail = "" if vb is None else f"; Verify backlog {vb}"
+        out[f"{w}:p0standby"] = (0, f"P0-STANDBY {w} {(now - int(last['t'])) // 60}m: {cause}{tail}")
     return out
 
 
