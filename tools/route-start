@@ -1083,6 +1083,7 @@ def p0_step_keys(worker, n=1):
     env = dict(os.environ)
     env.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
     env.setdefault("P0_STEP_TICKS", os.path.join(d, "planner-ticks.jsonl"))
+    env.setdefault("P0_STEP_BOARD", os.environ.get("ROUTE_BOARD") or os.path.join(HERE, "board"))  # #4447
     try:
         r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
                             "pick", "--workers", ",".join([worker] * n), "--feed", feed] + main_log_args(),
