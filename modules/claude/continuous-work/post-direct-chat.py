@@ -58,6 +58,18 @@ def main():
         when = datetime.now(ZoneInfo("America/Chicago")).strftime("%F %H:%M CST")
     except Exception:
         when = time.strftime("%F %H:%M %Z")
+    try:  # dl-da3926be, #4142: tools/delegate --quote-chat reads this file
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        at = datetime.now(ZoneInfo("America/Chicago")).strftime("%F %H:%M:%S CST")
+    except Exception:
+        at = time.strftime("%F %T %Z")
+    try:
+        os.makedirs(ST, exist_ok=True)
+        with open(os.path.join(ST, "direct-chats.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": at, "q": text.strip()}) + "\n")
+    except OSError as e:
+        log("direct-chats row failed: %s" % e)
     status = os.environ.get("STATUS_CMD") or os.path.join(HERE, "record-claude-status.py")
     card = None
     try:
