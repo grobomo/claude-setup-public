@@ -251,7 +251,7 @@ if [ -z "${PAGE:-}" ]; then
   neg "step 13 without the deploy_user pass" '/^### 13\./,/^### 14\./{/--tags deploy_user/d}'
   neg "step 13 real run without -e ansible_user" '/^### 13\./,/^### 14\./s/^  site.yml -e ansible_user=deploy .*/  site.yml \\/'
   neg "step 13 dry run without -e ansible_user" '/^### 13\./,/^### 14\./{/^  site.yml --check --diff/{N;s/\n.*//}}'
-  neg "no Needs line on a root step" '0,/^Needs a gsu run (the user): .wiki.queue.3512/s/Needs a gsu run (the user)/Needs a person/'
+  neg "no Needs line on a root step" '/^### 2\./,/^### 3\./s/^Needs a gsu run (the user)/Needs a person/'
 fi
 echo "failures: $fails"
 [ "$fails" = 0 ]

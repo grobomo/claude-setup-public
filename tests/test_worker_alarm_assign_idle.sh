@@ -14,6 +14,7 @@ export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
 export ROUTE_ENABLED=1 ROUTE_WORKERS="w5 w6"
 export ALARM_ENV_FILE=$T/no-wake.env ALARM_PRS_CMD="echo []"
 export ALARM_BUSY_CMD="echo" REVIEW_DIR=$T/rv ALARM_MERGED_CMD="echo []"
+export ALARM_FREE_KEYS_CMD=true  # #4523: no real feed or git
 export ROUTE_WORKER_TICKS=$T/ticks.jsonl ROUTE_HISTORY=$T/none
 export PAIN_CMD=true MASTER_LOG_CMD=true
 export ALARM_CARD_STATE_CMD="$T/cardstate"

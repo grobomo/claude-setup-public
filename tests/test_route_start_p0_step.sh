@@ -107,13 +107,13 @@ rm -f "$T/nodraft"
 echo '{"key":"dl-z1","kind":"delegate","title":"","fact":""}' > "$T/zfeed"; : > "$T/claims"
 out=$(P0_STEP_FEED=$T/zfeed rs claude2); rc=$?
 check "18 empty title and fact: no key line, split runs" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && ! echo "$out" | grep -q "^Request:" && echo "$out" | grep -q "DATA-"'
-# #3787: up to N = min(MAX, P0_STEP_KEYS_MAX, 3) keys per split run
+# #3787, #4523: up to N = MAX keys per split run (env P0_STEP_KEYS_MAX is a lower cap)
 for i in 1 2 3 4 5; do echo "{\"key\":\"dl-n$i\",\"kind\":\"delegate\",\"title\":\"T$i\",\"fact\":\"F$i\"}"; done > "$T/nfeed"
 keys() { echo "$1" | sed -n 's/^Your step key: \([^ ]*\) .*/\1/p' | sort -u | wc -l; }
 rows() { grep -c '"worker": "claude2"' "$T/claims"; }
 : > "$T/claims"; rm -f "$T/claims.counts"
 out=$(P0_STEP_FEED=$T/nfeed rs claude2 8)
-check "19 5 free keys, MAX 8: 3 keys, each with its Request, 3 claim rows" '[ "$(keys "$out")" = 3 ] && [ "$(rows)" = 3 ] && ok=1 && for k in $(echo "$out" | sed -n "s/^Your step key: \(dl-n[0-9]\) .*/\1/p"); do i=${k#dl-n}; echo "$out" | grep "^Your step key: $k " | grep -qF "Request: T$i F$i -- Build" || ok=0; done && [ $ok = 1 ] && echo "$out" | grep -q "Your step keys (#3787, decision 0249): 3. First file the Planner draft"'
+check "19 5 free keys, MAX 8: 5 keys, each with its Request, 5 claim rows" '[ "$(keys "$out")" = 5 ] && [ "$(rows)" = 5 ] && ok=1 && for k in $(echo "$out" | sed -n "s/^Your step key: \(dl-n[0-9]\) .*/\1/p"); do i=${k#dl-n}; echo "$out" | grep "^Your step key: $k " | grep -qF "Request: T$i F$i -- Build" || ok=0; done && [ $ok = 1 ] && echo "$out" | grep -q "Your step keys (#3787, decision 0249): 5. First file the Planner draft"'
 : > "$T/claims"; rm -f "$T/claims.counts"
 out=$(P0_STEP_FEED=$T/nfeed rs claude2 2)
 check "20 MAX 2: 2 keys, 2 claim rows" '[ "$(keys "$out")" = 2 ] && [ "$(rows)" = 2 ]'

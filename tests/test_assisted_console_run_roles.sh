@@ -63,6 +63,26 @@ o=$(run prune "$(printf 'no-billing\nmaybe')"); rc=$?
 ok "prune: any answer but yes is no (rc $rc)" '[ $rc = 0 ] && [ "$(printf "%s\n" "$o" | grep -c "^sh:")" = 1 ]'
 o=$(run prune "$(printf 'no-billing\nyes')"); rc=$?
 ok "prune: answer yes runs the real prune after the dry run (rc $rc)" '[ $rc = 0 ] && [ "$(printf "%s\n" "$o" | grep -c "^sh:")" = 2 ]'
+# provider mode (#4619): real python3 and the real checker
+mkdir -p "$R/usr/local/lib/console-runner/tools"; cp "$D/tools/check-console-provider" "$R/usr/local/lib/console-runner/tools/"
+PD=$R/usr/local/lib/console-runner/providers
+cp "$D/modules/console-runner/providers/fake-console.json" "$T/good.json"
+echo '{"provider": "x"}' > "$T/bad.json"; ln -s "$T/good.json" "$T/link.json"
+runp() { printf '%s\n' "$2" > "$R/tty"; CR_ROOT=$R sh "$W" $1 2>"$T/err"; }
+o=$(runp provider "$(printf 'real-one\n%s' "$T/good.json")"); rc=$?
+ok "provider: a checked profile is installed as providers/NAME.json, mode 0644 (rc $rc)" '[ $rc = 0 ] && [ -f "$PD/real-one.json" ] && [ "$(stat -c %a "$PD/real-one.json")" = 644 ] && cmp -s "$T/good.json" "$PD/real-one.json" && printf "%s" "$o" | grep -q "real-one"'
+o=$(runp provider "$(printf 'bad-one\n%s' "$T/bad.json")"); rc=$?
+ok "provider: a profile the checker refuses installs nothing (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/bad-one.json" ] && [ -z "$(ls -A "$PD" | grep "^\.new")" ]'
+o=$(runp provider "$(printf 'link-one\n%s' "$T/link.json")"); rc=$?
+ok "provider: a symlink profile is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/link-one.json" ]'
+o=$(runp provider "$(printf 'fake-console\n%s' "$T/good.json")"); rc=$?
+ok "provider: the name fake-console is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/fake-console.json" ]'
+ln -s "$T/good.json" "$PD/tgt-link.json"
+o=$(runp provider "$(printf 'tgt-link\n%s' "$T/good.json")"); rc=$?
+ok "provider: a symlink at the target is refused (rc $rc)" '[ $rc = 2 ]'
+o=$(runp provider "$(printf 'Bad_Name\n%s' "$T/good.json")"); rc=$?
+ok "provider: a bad name is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/Bad_Name.json" ]'
+ok "steps file 1: provider is the first command line" '[ "$(grep -v "^#" $D/wiki/queue/dl-e1d9a3f2-1.steps | grep -v "^gsu-file" | head -1)" = "/opt/claude-setup/modules/console-runner/gsu-console-step.sh provider" ]'
 o=$(run nosuch ""); rc=$?
 ok "an unknown mode is refused (rc $rc)" '[ $rc = 2 ]'
 : "${out:-}" "${o:-}"  # read by the eval strings
