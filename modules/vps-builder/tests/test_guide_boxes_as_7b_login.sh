@@ -77,9 +77,11 @@ echo "== sudo -n must refuse (no NOPASSWD)"
 su -l qs7b -c 'sudo -n true' 2>/dev/null && { echo "FAIL sudo -n worked"; exit 1; }
 for s in b5b b5c; do
   echo "== $s as qs7b"
+  # drop sudo's cached password: each box must ask for it itself
+  su -l qs7b -c 'sudo -K' 2>/dev/null
   $P su --pty -l qs7b -c "$E; bash /w/$s.sh" >/w/$s.out 2>&1; echo "rc=$?"
   tail -5 /w/$s.out
-  grep -q 'PTY-PASSWORDS-TYPED: [1-9]' /w/$s.out || { echo "FAIL $s: no password typed"; exit 1; }
+  grep -q 'PTY-PASSWORDS-TYPED: [1-9]' /w/$s.out || { head -c 3000 /w/$s.out; echo "FAIL $s: no password typed"; exit 1; }
 done
 L=/home/qs7b/vb/dry-run.log
 r=$(grep -A1 'PLAY RECAP' $L | tail -1)
