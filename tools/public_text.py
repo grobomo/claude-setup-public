@@ -4,7 +4,7 @@ The wiki writing rules allow no home paths in public text, but kept
 output paths (claim_gate.kept_dir) are absolute. A poster runs the
 evidence gate on the real text first, then posts tilde(text):
 HOME/x -> ~/x. holds_home(text) is the check that refuses a body
-that still has it (wiki/rca/0110-home-path-in-pr-review.md)."""
+that still has it (wiki/rca/0111-home-path-in-pr-review.md)."""
 import os
 import re
 
