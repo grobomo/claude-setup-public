@@ -2,7 +2,7 @@
 """split_followups (#4630, part of #1728): a merged worker PR's split
 list gets an owner. route-start asks a worker that cannot fit a card in
 one PR to say how to split the rest; before this nothing read it
-(RCA wiki/rca/0152-split-list-has-no-owner.md).
+(RCA wiki/rca/0153-split-list-has-no-owner.md).
 
 lines(body): the numbered lines ("1. TEXT" or "1) TEXT") under the first
 heading that starts with "Split" (2+ hashes), e.g. "## Split" or
