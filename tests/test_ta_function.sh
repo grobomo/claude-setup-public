@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Test the ta function with a fake tmux and tail on PATH (#3333).
 set -u
 cd "$(dirname "$0")/.." || exit 1
