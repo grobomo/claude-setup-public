@@ -90,7 +90,8 @@ Undo: `rm -rf ~/vb`.
 
 The `sed` puts your own login in place of the word `USER`
 (twice). Run it as yourself, not as root.
-Check: `grep -c 'USER$' $F` prints `0`; `grep user: $F`
+Check: `grep -cw USER ~/.config/claude-setup/vps-inventory.yml`
+prints `0`; `grep user: ~/.config/claude-setup/vps-inventory.yml`
 shows your login, not root; `ansible --version` prints a
 version, and `rpm -q rhel-system-roles` a package name
 (the dry run and the real run need both).
