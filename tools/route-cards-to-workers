@@ -1670,10 +1670,11 @@ def worker_report(card):
     rep = j.get("structured_output") if j else None
     if not isinstance(rep, dict):
         return None
+    qs = rep.get("questions", [])
     ok = (rep.get("status") in HANDOFF_SCHEMA["properties"]["status"]["enum"]
           and isinstance(rep.get("summary"), str)
-          and all(isinstance(q, str) for q in rep.get("questions") or [])
-          and isinstance(rep.get("questions") or [], list))
+          and isinstance(qs, list)
+          and all(isinstance(q, str) for q in qs))
     return rep if ok else None
 
 

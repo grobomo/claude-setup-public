@@ -19,3 +19,7 @@ wr_run 5 '{"result":"hi","structured_output":{"status":"bogus"}}'; r
 chk "WR5 bad report -> missing line, old inference" '[[ $OUT == *"report missing: 5 claude2 rc"* && $OUT == *"worker reports missing: 1"* && $LOG == *"ended without a PR"* ]]'
 wr_run 5 ''; r
 chk "WR6 no report -> missing line, old inference" '[[ $OUT == *"report missing: 5 claude2 rc"* && $OUT == *"worker reports missing: 1"* ]]'
+for qv in 5 true '"x"' '{"a":1}'; do
+wr_run 5 '{"result":"","structured_output":{"status":"blocked","summary":"s","questions":'"$qv"'}}'; r
+chk "WR7 questions $qv (not a list) -> missing line, no crash" '[[ $OUT == *"report missing: 5 claude2 rc"* && $OUT != *"Traceback"* && $OUT != *"TypeError"* ]]'
+done
