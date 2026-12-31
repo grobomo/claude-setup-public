@@ -15,6 +15,8 @@ counts until the worker's next run start (crash), or now if none.
 per-worker tick rows (router-worker-ticks.jsonl, item 7).
 A worker that cannot be read prints "NAME: unreadable", never 0%.
 SSH prefix and roster come from tools/route-cards-to-workers.
+p0 % = minutes on P0 cards / worker minutes (#4453; env STATE_DIR,
+MEASURE_LABELS_CMD).
 Env: ROUTE_ROSTER, ROUTE_SSH, ROUTE_CTL_USER, ROUTE_SSH_TIMEOUT,
 ROUTE_WORKER_TICKS (the router's names), MEASURE_NOW (epoch, tests),
 XDG_STATE_HOME.
@@ -86,7 +88,7 @@ def remote_events(rt, host):
     return out, None
 
 
-def intervals(ev, now, hours):
+def intervals(ev, now, hours, keep=None):
     """(merged busy intervals, run count) over [now-hours, now]. A start
     with no end of its own is closed at the next start (the run crashed:
     a worker runs one thing at a time), or at now if none follows. An end
@@ -96,19 +98,20 @@ def intervals(ev, now, hours):
     for e, i, k in sorted(ev, key=lambda x: x[0]):
         if k == "start":
             if cur:
-                iv.append((cur[0], e))
+                iv.append((cur[0], e, cur[1]))
                 closed.add(cur[1])
             cur = (e, i)
         elif cur and cur[1] == i:
-            iv.append((cur[0], e))
+            iv.append((cur[0], e, cur[1]))
             cur = None
         elif i not in closed:
-            iv.append((lo, e))
+            iv.append((lo, e, i))
         else:
             closed.discard(i)  # the end of a run already closed at a later start
     if cur:
-        iv.append((cur[0], now))
-    iv = sorted((max(s, lo), min(e, now)) for s, e in iv if e > lo and s < now)
+        iv.append((cur[0], now, cur[1]))
+    iv = sorted((max(s, lo), min(e, now)) for s, e, i in iv
+                if e > lo and s < now and (keep is None or keep(i)))
     merged = []
     for s, e in iv:
         if merged and s <= merged[-1][1]:
@@ -118,16 +121,52 @@ def intervals(ev, now, hours):
     return merged, len(iv)
 
 
+def p0_cards(ev, now, hours):
+    """#4453: the card numbers of runs "route-N" in ev that are P0 work:
+    N is the active P0 card (STATE_DIR/P0) or has label p0-of-P0, read by
+    MEASURE_LABELS_CMD (CMD N prints labels; tests) or gh on the board.
+    A lookup that fails counts as not P0 (a metric must not flatter)."""
+    try:
+        with open(os.path.join(os.environ.get("STATE_DIR") or os.path.join(
+                os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                "claude-setup"), "P0")) as f:
+            p0 = int(json.load(f)["card"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return set()
+    out = set()
+    cmd = shlex.split(os.environ.get("MEASURE_LABELS_CMD", ""))
+    for n in {int(m.group(1)) for _, i, _ in ev for m in [re.fullmatch(r"route-(\d+)", i)] if m}:
+        if n == p0:
+            out.add(n)
+            continue
+        if not cmd:
+            continue
+        try:
+            r = subprocess.run(cmd + [str(n)], capture_output=True, text=True, timeout=20,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0 and f"p0-of-{p0}" in r.stdout.split():
+            out.add(n)
+    return out
+
+
 def measure(ev, now, hours):
-    """Busy stats: busy %, longest idle gap in minutes, runs."""
+    """Busy stats: busy %, P0-busy % (minutes on P0 cards / worker
+    minutes, #4453), longest idle gap in minutes, runs."""
     lo = now - hours * 3600
     merged, runs = intervals(ev, now, hours)
+    p0 = p0_cards(ev, now, hours)
+    pm, _ = intervals(ev, now, hours, lambda i: re.fullmatch(r"route-(\d+)", i) is not None
+                      and int(i[6:]) in p0)
+    p0busy = sum(e - s for s, e in pm)
     busy = sum(e - s for s, e in merged)
     gap, prev = 0.0, lo
     for s, e in merged:
         gap, prev = max(gap, s - prev), e
     gap = max(gap, now - prev)
     return {"busy": round(100 * busy / (now - lo)), "gap": round(gap / 60), "runs": runs,
+            "p0busy": round(100 * p0busy / (now - lo)),
             "merged": merged}
 
 
@@ -271,7 +310,7 @@ def main(argv):
             bad = h if h != "local" and cache[h][1] else w
             print(f"{bad[:26]}: unreadable")
         else:
-            print(f"{w[:10]:10} {m['busy']:3d}% gap{m['gap']:4d}m n={m['runs']}")
+            print(f"{w[:10]:10} {m['busy']:3d}% p0 {m['p0busy']:3d}% gap{m['gap']:4d}m n={m['runs']}")
             if w in cz:
                 print(f"  idle {round(sum(cz[w].values()) / 60)}m:")
                 tot = sum(v for k, v in cz[w].items() if k.startswith("p0-standby/"))

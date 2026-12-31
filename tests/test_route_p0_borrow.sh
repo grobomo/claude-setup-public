@@ -1,6 +1,6 @@
 #!/bin/bash
-# Offline tests for #3655 (decision 0253): a worker in p0-standby for
-# P0_BORROW_AFTER_MIN min with no startable P0 card may start a normal card. S=path overrides the router (mutations).
+# Offline tests for #4453 (decision 0314, ends #3655/0254): a worker in p0-standby
+# never borrows a normal card, however long it waits. S=path overrides the router (mutations).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
@@ -52,33 +52,20 @@ setup() {
 }
 setup 16
 r
-chk "B1 16 min in standby, no P0 card -> claude2 borrows #5" '[[ $LOG == *"start claude2 5"* && $OUT == *"borrowed #5"* ]]'
-chk "B1 borrow recorded" 'grep -q "\"claude2\": 5" "$STATE_DIR/p0-borrow.json"'
-: >"$T/log"; r
-chk "B2 next tick: p0_pass keeps the borrowed run" '[[ $LOG != *stop* && -d $T/proc/45 && $OUT != *"p0 -> save, stop"* ]]'
-setup 7
+chk "B1 16 min in standby, no P0 card -> no borrow" '[[ $LOG != *start* && $OUT != *"borrowed"* ]]'
+chk "B1 nothing recorded" '[ ! -s "$STATE_DIR/p0-borrow.json" ]'
+setup 120
 r
-chk "B3 7 min (default 8) -> no borrow" '[[ $LOG != *start* ]]'
-setup 8
+chk "B3 2 h in standby -> still no borrow" '[[ $LOG != *start* ]]'
+setup 8; export ROUTE_P0_BORROW=on; export P0_BORROW_AFTER_MIN=1
 r
-chk "B10 8 min (default 8, #3851) -> claude2 borrows #5" '[[ $LOG == *"start claude2 5"* ]]'
+chk "B6 old env ROUTE_P0_BORROW=on, wait 1 min -> still no borrow" '[[ $LOG != *start* ]]'
 setup 16 "$P9"
 r
 chk "B4 startable P0 card -> claude2 gets the P0 card" '[[ $LOG == *"start claude2 9"* && $LOG != *"start claude2 5"* ]]'
-setup 16
-r; rm -f "$STATE_DIR/p0-standby-seen.json"; printf '[%s,%s]' "$N5" "$P9" >"$T/cards.json"; : >"$T/log"
-printf '{"claude3":%s}' "$(date +%s)" >"$STATE_DIR/p0-standby-seen.json"
-r
-chk "B5 borrowed run kept when a P0 card turns startable; a free worker gets it" '[[ -d $T/proc/45 && $LOG == *"start claude3 9"* && $LOG != *"start claude2"* && $OUT != *"p0 -> save, stop"* ]]'
-setup 16; export ROUTE_P0_BORROW=off
-r
-chk "B6 ROUTE_P0_BORROW=off -> no borrow" '[[ $LOG != *start* ]]'
-setup 6; export P0_BORROW_AFTER_MIN=5
-r
-chk "B7 P0_BORROW_AFTER_MIN=5, 6 min -> borrow" '[[ $LOG == *"start claude2 5"* ]]'
 setup 16; mkdir -p "$STATE_DIR/ASSIGN"; echo 7 >"$STATE_DIR/ASSIGN/claude2"
 r
-chk "B8 assigned worker does not borrow another card" '[[ $LOG != *"start claude2 5"* ]]'
+chk "B8 assigned worker does not start another card" '[[ $LOG != *"start claude2 5"* ]]'
 setup 16; mkdir -p "$STATE_DIR/ASSIGN"; echo 5 >"$STATE_DIR/ASSIGN/claude3"
 r
 chk "B9 a card pinned for another worker is not borrowed" '[[ $LOG != *"start claude2 5"* ]]'

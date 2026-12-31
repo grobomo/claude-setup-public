@@ -2,6 +2,8 @@
 <!-- Index: 0291 P0 borrow without worker-ok || accepted, supersedes the worker-ok part of 0261, part of #1728 -->
 Topics: board-and-github
 
+Superseded by 0314 (#4453): P0 borrowing is off; this record is history.
+
 ## Context
 Decision 0261 (#3747) let a p0-standby worker borrow only a card with worker-ok. #830 had already dropped that label for normal starts. Result: workers idled 30+ min (RCA 0089).
 

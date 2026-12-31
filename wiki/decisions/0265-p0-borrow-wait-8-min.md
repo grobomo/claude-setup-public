@@ -2,6 +2,8 @@
 <!-- Index: 0265 P0 borrow wait 8 min || accepted, supersedes the 15-min value of 0254 -->
 Topics: board-and-github
 
+Superseded by 0314 (#4453): P0 borrowing is off; this record is history.
+
 Status: accepted 2026-12-28. Supersedes only the default wait (15 min) in 0254; the rest of 0254 stands.
 
 ## Context
