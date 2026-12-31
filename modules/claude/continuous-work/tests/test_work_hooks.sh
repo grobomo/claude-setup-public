@@ -515,7 +515,7 @@ out=$(stop "$(js 'working')")
 check "21g file stays 200 lines (offset drift): new flag still shown" '[[ "$out" == *"#230"* ]]'
 check "21h full text is stored whole in the row" '[ "$(python3 -c "import json;print(len(json.loads(open(\"$ROUTE_FLAGS\").readlines()[-1])[\"full\"]))")" = 14 ]'
 # #393: no mark file: old history is not replayed
-rm -f "$STATE_DIR/worker-flags-seen"
+rm -f "$STATE_DIR/worker-flags-seen" "$STATE_DIR/fleet-busy.cache"  # #4571: 25q cache would trip the P0 gate first
 fl 300 "old one" -7200 > "$ROUTE_FLAGS"; fl 301 "older" -80000 >> "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "22a no mark, only old flags: no block" '[[ "$out" != *"WORKER FLAG"* ]]'
@@ -661,7 +661,7 @@ check "25t #2815 empty copy -> no manager-steps line" '[[ "$o" != *"Manager step
 
 # #1049: a failed mark write (full disk) keeps the old mark; old flags do not return
 export ROUTE_FLAGS=$T/flags2.jsonl
-rm -f "$STATE_DIR/worker-flags-seen"
+rm -f "$STATE_DIR/worker-flags-seen" "$STATE_DIR/fleet-busy.cache"  # #4571: 25q cache would trip the P0 gate first
 fl 400 "handled" -5 > "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "26a mark written, flag shown once" '[[ "$out" == *"#400"* ]] && [ -s "$STATE_DIR/worker-flags-seen" ]'
