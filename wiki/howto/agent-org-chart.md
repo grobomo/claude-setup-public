@@ -1334,6 +1334,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: board cards in Queued
 - Level does: no level; it only files cards
 
+### file-quickstart-bump-card (clock job)
+- Does: when the customer quickstart pin lags main, files one card "Customer quickstart pin: bump to main" (#4412)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:10 (timeout 120 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/board (one worker-ok card)
+- Channel: board cards in Queued
+- Level does: no level; it only files cards
+
 ## What the test checks and what it cannot see
 
 Two checks guard this page, in plain words.
