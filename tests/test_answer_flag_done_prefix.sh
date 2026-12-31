@@ -29,14 +29,15 @@ export BOARD_VERIFY_CMD=$T/brd CLAIM_GATE_HOOK=$T/hook
 fail=0
 ok() { echo "ok: $1"; }
 no() { echo "FAIL: $1"; fail=1; }
-WHY=$(printf '> fixed in main\nEvidence: tools/answer-flag:1')
+WHY=$(printf '> quoted line\nfixed in main\nEvidence: tools/answer-flag:1')
 rm -f "$L"
 if "$H/tools/answer-flag" 5 --done "$WHY" --test "$T/steps" \
    >/dev/null 2>&1; then ok "quoted lines + evidence pass"
 else no "quoted lines + evidence refused"; fi
-[ "$(cat "$J")" = "$WHY" ] && ok "gate judged only REASON" \
-  || no "judged [$(cat "$J")]"
-grep -q 'Answer to your FLAG: done, no change: > fixed' "$L" \
+# #4581: the gate blanks "> " quoted lines (a space and the line break stay) before the hook judges the text; exact compare
+[ "$(cat "$J" 2>/dev/null)" = "$(printf ' \nfixed in main\nEvidence: tools/answer-flag:1')" ] \
+  && ok "gate judged only REASON" || no "judged [$(cat "$J" 2>/dev/null)]"
+grep -q 'Answer to your FLAG: done, no change: > quoted' "$L" \
   && ok "posted reply keeps the prefix" || no "prefix lost"
 rm -f "$L"
 "$H/tools/answer-flag" 5 --done "fixed it" --test "$T/steps" \
