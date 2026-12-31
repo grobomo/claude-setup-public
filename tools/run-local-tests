@@ -428,6 +428,21 @@ def read_times(path):
     return out
 
 
+class SuiteHome(tempfile.TemporaryDirectory):
+    """Temp HOME for one suite. A rootless podman box can still be writing
+    its storage for a moment after the suite ends, so rmtree fails with
+    ENOTEMPTY when suites run in parallel (#4482); retry the delete."""
+
+    def cleanup(self):
+        for _ in range(8):
+            try:
+                super().cleanup()
+                return
+            except OSError:
+                time.sleep(1)
+        super().cleanup()
+
+
 def run_one(c, tlog):
     """Run one suite; return (failed 0/1, the lines to print)."""
     t0 = time.monotonic()
@@ -437,7 +452,7 @@ def run_one(c, tlog):
         # `cat`) must see EOF, not hang on the caller's stdin (#610).
         # errors=replace: a suite printing non-UTF-8 bytes used to
         # crash the runner with a traceback and rc=1, no FAIL line (#565).
-        with tempfile.TemporaryDirectory(prefix="rlt-home-") as home, \
+        with SuiteHome(prefix="rlt-home-") as home, \
                 tempfile.TemporaryDirectory(prefix="rlt-tmp-") as tmp:
             rc, text, timed_out = run_suite(c, suite_env(home, tmp))
             left = leaked(tmp)

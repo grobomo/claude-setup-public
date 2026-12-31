@@ -751,6 +751,24 @@ def correction_hold():
         return []
 
 
+P0_SUPPORT_REASON = ("P0 SUPPORT MISSING (#4497, decision 0318): a P0 signal is over its "
+                     "threshold and no open delegate key covers it. Delegate the fix now "
+                     "(tools/delegate \"p0-support:SIGNAL what to build\"), do not build it "
+                     "yourself. Needs only the user can give go to one Pending approval card, "
+                     "never a chat ask:\n{}")
+
+
+def p0_support_gap():
+    """#4497: the 'none for SIGNAL' lines of p0-support.py --stop; '' on any error."""
+    try:
+        import subprocess
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "p0-support.py"), "--stop"],
+                           capture_output=True, text=True, timeout=10)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+
 def block(sid, kind, cards, reason):
     """#579: print a block. From the 3rd identical block in 10 min the
     reason gets a prefix that forces a decision. Still a block, never an
@@ -791,6 +809,11 @@ def main():
             lst = "\n".join(f"- {x['when']} ({x['age']} min, {x.get('target')}): "
                             + " ".join(str(x.get('text', '')).split())[:200] for x in cg[:5])
             block(sid, "correction", lst, CORRECTION_REASON.format(lst))
+            return 0
+        ps = p0_support_gap()
+        if ps:  # #4497: a P0 signal is over its threshold, no delegate key covers it
+            log(f"{sid} block: P0 support none ({ps.splitlines()[0][:60]})")
+            block(sid, "p0-support", ps, P0_SUPPORT_REASON.format(ps))
             return 0
         fl = new_flags()
         if fl:  # #352: worker FLAGs for the manager, once each

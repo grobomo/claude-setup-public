@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""P0 support watch (card #4497, dl-73eea85d, decision 0318, part of #1728).
+The manager does not build the P0; it supplies what P0 workers need. This
+reads local files only (no gh) and checks each watch-list signal against
+its threshold:
+  fleet-busy    3 h busy average < 60% AND top idle cause p0-standby or
+                none-startable (STATE_DIR/fleet-busy.cache)
+  planner-gap   newest planner tick older than 30 min
+                ($PLANNER_STATE_DIR/planner-ticks.jsonl)
+  approval-age  a card in Pending approval untouched for 12 h
+                (BOARD_CARDS_CACHE, the board's cards-v2.json)
+A signal is covered when STATE_DIR/delegate.jsonl has a row (tools/delegate)
+whose text contains "p0-support:SIGNAL", that is not done, and whose key no
+card title names yet (the planner has not made it a card). Unreadable
+input means no signal (never a false alarm).
+usage: p0-support.py MODE
+  --facts  SESSION FACTS lines: "- P0 support: KEY for SIGNAL (open Nm)" or
+           "- P0 support: none for SIGNAL" + a Rule line; nothing when calm
+  --stop   exit 0 and print nothing when calm; else print the "none for"
+           lines (the Stop hook blocks on them) and log one rule break
+           "rule:p0-support" per signal per hour to manager-rules.log
+  --key    the covering key(s), space separated, or "none" when a signal
+           is over with no key, or nothing when calm (status line)
+Never fails: any error prints nothing and exits 0."""
+import json, os, sys, time
+from datetime import datetime
+
+LOW, TICK_MAX_MIN, APPROVAL_MAX_H = 60, 30, 12
+IDLE_CAUSES = ("p0-standby", "none-startable")
+NOT_IDLE = ("busy", "no-data")
+
+
+def sd():
+    return os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+
+
+def pdir():
+    return os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
+
+
+def cards_path():
+    return os.environ.get("BOARD_CARDS_CACHE") or os.path.join(
+        os.environ.get("GH_LIMIT_DIR") or os.path.join(sd(), "gh-limit"), "cards-v2.json")
+
+
+def rows(path):
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(r, dict):
+                    out.append(r)
+    except OSError:
+        pass
+    return out
+
+
+def fleet(now):
+    try:
+        with open(os.path.join(sd(), "fleet-busy.cache"), encoding="utf-8") as f:
+            data = json.loads(f.read())
+        vals, cz = [], {}
+        for r in data:
+            if r.get("unreadable") or not isinstance(r.get("busy"), int):
+                continue
+            vals.append(r["busy"])
+            for k, v in (r.get("causes") or {}).items():
+                if k not in NOT_IDLE and isinstance(v, (int, float)):
+                    cz[k] = cz.get(k, 0) + v
+        if vals and cz and sum(vals) / len(vals) < LOW and max(cz, key=cz.get) in IDLE_CAUSES:
+            return "fleet busy under %d%%, top idle cause %s" % (LOW, max(cz, key=cz.get))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def planner(now):
+    ts = [r["t"] for r in rows(os.path.join(pdir(), "planner-ticks.jsonl"))
+          if isinstance(r.get("t"), (int, float)) and not isinstance(r.get("t"), bool)]
+    if ts and now - max(ts) > TICK_MAX_MIN * 60:
+        return "no planner tick for %d min" % ((now - max(ts)) // 60)
+    return None
+
+
+def approval(now):
+    try:
+        with open(cards_path(), encoding="utf-8") as f:
+            items = json.load(f).get("items") or []
+        old = []
+        for c in items:
+            if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
+                t = datetime.fromisoformat(str(c.get("updated")).replace("Z", "+00:00")).timestamp()
+                if now - t > APPROVAL_MAX_H * 3600:
+                    old.append(now - t)
+        if old:
+            return "approval queue: oldest card waits %d h" % (max(old) // 3600)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
+SIGNALS = (("fleet-busy", fleet), ("planner-gap", planner), ("approval-age", approval))
+
+
+def titles():
+    try:
+        with open(cards_path(), encoding="utf-8") as f:
+            return [str(c.get("title") or "") for c in json.load(f).get("items") or []]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+def open_keys(signal, now):
+    """[(key, age_min)] of delegate rows that cover SIGNAL and are open."""
+    allr = rows(os.path.join(sd(), "delegate.jsonl"))
+    done = {r.get("key") for r in allr if r.get("done")}
+    tl = titles()
+    out = []
+    for r in allr:
+        k = str(r.get("key") or "\0")
+        if r.get("done") or k in done or ("p0-support:" + signal) not in str(r.get("text") or ""):
+            continue
+        if any(k in t for t in tl) or not isinstance(r.get("t"), (int, float)):
+            continue
+        out.append((k, int((now - r["t"]) // 60)))
+    return out
+
+
+def state(now=None):
+    """[(signal, why, [(key, age)])] for every signal over its threshold."""
+    now = now or time.time()
+    res = []
+    for name, fn in SIGNALS:
+        try:
+            why = fn(now)
+        except Exception:
+            why = None
+        if why:
+            res.append((name, why, open_keys(name, now)))
+    return res
+
+
+def log_break(signal, why, now):
+    """One rule break per signal per hour (manager-rules.log, read by check-office)."""
+    try:
+        m = os.path.join(sd(), "p0-support-break." + signal)
+        if os.path.exists(m) and now - os.path.getmtime(m) < 3600:
+            return
+        with open(os.path.join(sd(), "manager-rules.log"), "a") as f:
+            f.write(json.dumps({"time": int(now), "rule": "rule:p0-support",
+                                "evidence": "none for %s: %s" % (signal, why)}, sort_keys=True) + "\n")
+        open(m, "w").close()  # plain-write: empty mtime marker, no content
+    except OSError:
+        pass
+
+
+def main(mode):
+    now = time.time()
+    st = state(now)
+    if mode == "--key":
+        ks = [k for _, _, kk in st for k, _ in kk[:1]]
+        if any(not kk for _, _, kk in st):
+            ks.append("none")
+        print(" ".join(dict.fromkeys(ks)))
+        return
+    for name, why, kk in st:
+        if kk:
+            if mode == "--facts":
+                print("- P0 support: %s for %s (%s; open %dm)" % (kk[0][0], name, why, kk[0][1]))
+            continue
+        if mode == "--facts":
+            print("- P0 support: none for %s (%s)" % (name, why))
+            print('  Rule break: delegate it now: tools/delegate "p0-support:%s ..."' % name)
+        else:
+            print("none for %s (%s)" % (name, why))
+            log_break(name, why, now)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1] if len(sys.argv) > 1 else "--facts")
+    except Exception:
+        pass
+    sys.exit(0)

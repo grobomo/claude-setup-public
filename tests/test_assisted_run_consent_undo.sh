@@ -31,12 +31,12 @@ grep -q '<setup-issue-ref>' "$T/block" && grep -q '<private-dir>' "$T/block" &&
 # fill the placeholders and run it on a temp log
 L=$T/priv/consent.log; mkdir "$T/priv"
 line=$("$D/tools/render-consent" no-billing | tail -1)
-for i in '#1' '#2'; do
+for i in 'o/setup-a#1' 'o/setup-a#2'; do
   "$D/tools/record-consent-acceptance" --profile no-billing --issue "$i" --log "$L" --line "$line" >/dev/null ||
     bad "could not record $i"
 done
-grep '"#2"' "$L" >"$T/want2"
-sed -e "s|<setup-issue-ref>|'#1'|" -e "s|<private-dir>|$T/priv|" "$T/block" >"$T/run.sh"
+grep '"o/setup-a#2"' "$L" >"$T/want2"
+sed -e "s|<setup-issue-ref>|'o/setup-a#1'|" -e "s|<private-dir>|$T/priv|" "$T/block" >"$T/run.sh"
 # dry run part alone must change nothing
 cp "$L" "$T/before"
 sed -n '1,/--dry-run/p' "$T/run.sh" >"$T/dry.sh"
@@ -44,7 +44,7 @@ sed -n '1,/--dry-run/p' "$T/run.sh" >"$T/dry.sh"
 cmp -s "$L" "$T/before" && grep -q 'removed 1 lines' "$T/dry.out" && ok "dry run counts 1 line, writes nothing" || bad "dry run: $(cat "$T/dry.out")"
 (cd "$D" && bash "$T/run.sh") >"$T/run.out" 2>&1; rc=$?
 [ $rc = 0 ] && ok "block exits 0" || bad "block exit $rc: $(cat "$T/run.out")"
-! grep -q '"#1"' "$L" && ok "no line for #1 left" || bad "#1 line still there"
+! grep -q '"o/setup-a#1"' "$L" && ok "no line for #1 left" || bad "#1 line still there"
 [ "$(cat "$L")" = "$(cat "$T/want2")" ] && [ -s "$T/want2" ] && ok "#2 line kept byte for byte" || bad "#2 line changed or lost"
 
 # the test must fail on a page whose block names a wrong flag (no recursion

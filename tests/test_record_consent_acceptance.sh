@@ -8,7 +8,7 @@ ok() { echo "PASS  $1"; pass=$((pass+1)); }
 bad() { echo "FAIL  $1"; fail=$((fail+1)); }
 LINE=$(tools/render-consent no-billing | tail -1)
 L="$T/log"
-rec() { $R --profile "${P:-no-billing}" --issue REF-1 --log "${F:-$L}" --line "${LN:-$LINE}" >/dev/null 2>&1; }
+rec() { $R --profile "${P:-no-billing}" --issue o/setup-a#1 --log "${F:-$L}" --line "${LN:-$LINE}" >/dev/null 2>&1; }
 
 rec; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$L")" = 1 ] && ok "1 appends one line, exit 0" || bad "1 appends one line"
@@ -18,7 +18,7 @@ import json, sys
 e = json.loads(open(sys.argv[1]).readline())
 h = sys.argv[2].split(":")[1]
 VER = sys.argv[3]
-assert e == {"profile": "no-billing", "version": VER, "sha256": h, "issue": "REF-1"}, e
+assert e == {"profile": "no-billing", "version": VER, "sha256": h, "issue": "o/setup-a#1"}, e
 assert len(h) == 64
 PY
 rec; rc=$?
@@ -38,8 +38,12 @@ F="$M" rec; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$M")" = 1 ] && ok "6 existing 0600 log gets its line" || bad "6 existing 0600"
 for md in 644 640 602; do
   W="$T/w$md"; : >"$W"; chmod $md "$W"
-  err=$($R --profile no-billing --issue REF-1 --log "$W" --line "$LINE" 2>&1 >/dev/null); rc=$?
+  err=$($R --profile no-billing --issue o/setup-a#1 --log "$W" --line "$LINE" 2>&1 >/dev/null); rc=$?
   [ $rc = 2 ] && [ ! -s "$W" ] && [ "$(stat -c %a "$W")" = $md ] && case $err in *0$md*) true;; *) false;; esac \
     && ok "7 existing mode $md: exit 2, no line, mode on stderr" || bad "7 mode $md"
+done
+for bare in '#1' REF-1 'o/r'; do
+  $R --profile no-billing --issue "$bare" --log "$T/bare.log" --line "$LINE" >"$T/bare.out" 2>&1; rc=$?
+  [ $rc = 2 ] && [ ! -e "$T/bare.log" ] && grep -q 'OWNER/REPO#N' "$T/bare.out" && ok "8 bare --issue refused: $bare" || bad "8 $bare"
 done
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

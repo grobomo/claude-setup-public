@@ -61,4 +61,34 @@ rcnt() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get(sys.
 echo "$rout" | grep -q "step key dl-aaaaaaaa skipped" && ok "router: hold line printed" || no "router out: $rout"
 [ "$(rcnt dl-aaaaaaaa)" = 0 ] && ok "router: open-card skip drops count" || no "router count a $(rcnt dl-aaaaaaaa)"
 [ "$(rcnt dl-bbbbbbbb)" = 1 ] && ok "router: closed-only skip not held" || no "router count b $(rcnt dl-bbbbbbbb)"
+# #4506: a holder in Verify frees the key; Now, Parked and a card with
+# no status keep it held. One fixture card per status.
+V=$T/v; mkdir -p "$V"; VC=$V/claims; VF=$V/feed
+for k in a b c d; do
+  echo "{\"kind\":\"delegate\",\"key\":\"dl-${k}${k}${k}${k}${k}${k}${k}${k}\",\"fact\":\"$k\"}"
+done > "$VF"
+python3 -I "$P" pick --workers w,w,w,w --feed "$VF" --claims "$VC" >/dev/null
+vout=$(XDG_STATE_HOME=$V P0_STEP_CLAIMS=$VC python3 -I - "$D" <<'PY'
+import importlib.machinery as m, importlib.util as u, os, sys
+f = os.path.join(sys.argv[1], "tools", "route-cards-to-workers")
+ld = m.SourceFileLoader("rc", f)
+rc = u.module_from_spec(u.spec_from_loader("rc", ld))
+ld.exec_module(rc)
+r = rc.Router(False)
+cards = [{"number": 20, "state": "OPEN", "status": "Verify"},
+         {"number": 21, "state": "OPEN", "status": "Now"},
+         {"number": 22, "state": "OPEN", "status": "Parked"},
+         {"number": 23, "state": "OPEN"}]
+res = ("Step key skipped: dl-aaaaaaaa (#20)\n"
+       "Step key skipped: dl-bbbbbbbb (#21)\n"
+       "Step key skipped: dl-cccccccc (#22)\n"
+       "Step key skipped: dl-dddddddd (#23)\n")
+r.split_key_skipped(5, "w", res, cards)
+PY
+)
+vfree=$(python3 -I "$P" free --feed "$VF" --claims "$VC")
+echo "$vfree" | grep -qx dl-aaaaaaaa && ok "Verify holder: key offered by free" || no "Verify key held: $vout / $vfree"
+for k in dl-bbbbbbbb dl-cccccccc dl-dddddddd; do
+  echo "$vfree" | grep -qx $k && no "$k offered while holder is Now/Parked/no status" || ok "$k stays held"
+done
 exit $fail

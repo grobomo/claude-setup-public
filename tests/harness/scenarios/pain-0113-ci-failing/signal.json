@@ -1,0 +1,8 @@
+{
+ "source": "rca.0113",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "scaffold wrote retired rows",
+ "text": "tools/new-rca-page kept writing the retired shared pain rows after #4480 moved them to rcas.d, so the scaffold failed on main",
+ "evidence": "wiki/rca 0113: tools/new-rca-page kept writing the retired shared pain rows after #4480 moved them to rcas.d, so the scaffold failed on main"
+}

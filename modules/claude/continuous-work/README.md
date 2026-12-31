@@ -127,6 +127,7 @@ Every tracked top-level file or folder, one bullet each (checked by `tests/test_
 Hooks (Claude Code):
 - `block-sudo-probes.py`: PreToolUse; refuses `sudo -n true` window checks.
 - `block-user-systemd-verify.py`: PreToolUse; refuses `systemd-analyze --user verify` without its own XDG_RUNTIME_DIR.
+- `limit-manager-item-reads.py`: PreToolUse (all tools); after 8 tool calls on one given secretary item with no hand-off (delegate, secretary done/defer/say, board add, approve-pr), the manager's next read of tools/ or modules/ code or logs is denied with "hand it off"; gh pr view/diff/checks are never denied, #4574.
 - `deny-own-work-while-workers-idle.py`: PreToolUse (Bash, Edit, Write, NotebookEdit); while a worker-alarm idle line (LOW-SUPPLY, ALL IDLE, NO CARDS, LOW-BUSY) is due, the manager may not run tests or podman or edit the repo until it delegates and sets a follow-up, #3535 (decision 0250).
 - `deny-pipeline-actions.py`: PreToolUse; the manager may not merge or approve by hand.
 - `deny-raw-gh-comment.py`: PreToolUse; the manager comments through `tools/secretary say`.
@@ -152,6 +153,7 @@ Scripts and data:
 - `retired-units.d/`: one file per retired unit, named OLD, one line `OLD NEW CARD` (#2050, #2568). OLD = a unit base name whose own .timer and .service the installer removes; NEW = the timer that runs that job now. Read by install-continuous-work.sh, install-worker-user-units.sh and tools/write-qa-notes.
 - `retire-units.sh`: `retire-units.sh DIR UNIT_DIR` disables and removes each unit listed in retired-units.d that is still installed, prints `OLD retired (#CARD)`, refuses bad names, and runs `reset-failed` on the old unit names so a failed one does not stay "not-found failed" (the .service is kept when a .path still uses it; #4088, RCA 0047); tools/deploy-main runs it at every deploy (step 7g, #2574, decision 0195).
 - `fleet-busy-fact.py`: formats the fleet busy fact for the session facts.
+- `p0-support.py`: the P0 support watch (#4497, decision 0318): for a P0 signal over its threshold (fleet-busy, planner-gap, approval-age) `--facts` shows the open `p0-support:SIGNAL` delegate key or `none for SIGNAL` plus a rule break; `--stop` feeds the Stop hook; `--key` feeds the status line. Test: `tests/test_p0_support.sh`.
 - `planner-facts.py`: formats the "Planner 24h" line of the session facts (card 3350 of #1728): P0 cards filed in 24 h (`split: #1728 by W: #A` lines in claude-work.log; planner = title names a planner-ticks key, else manager; card 3388), adopted, delegate open (a `tools/delegate` line with no card title naming its key), last tick (`$PLANNER_STATE_DIR`, else `~/.local/state/planner-run`); a missing file shows unknown.
 - `render-workers-slice.sh`: prints `claude-workers.slice`, sized from RAM.
 - `restart-claude-work.sh`: planned restart with a handoff.

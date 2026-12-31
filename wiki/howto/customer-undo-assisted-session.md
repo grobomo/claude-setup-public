@@ -15,7 +15,8 @@ Undo: nothing changed; this step only reads.
 Log in to your server, then list each key with its KEYHASH12 and its two fingerprints (SHA256 and MD5):
 
 ```
-while read -r l; do
+while read -r l ||
+      [ -n "$l" ]; do
   [ -n "$l" ] || continue
   h=$(printf %s "$l" | sha256sum)
   echo "${h:0:12}"
@@ -46,7 +47,8 @@ f=~/.ssh/authorized_keys
 if [ -r "$f" ] && [ -w "${f%/*}" ]
 then
   : > "$f.new"; rm -f "$f.gone"
-  while IFS= read -r l; do
+  while IFS= read -r l ||
+        [ -n "$l" ]; do
     h=$(printf %s "$l" | sha256sum)
     if [ "${h:0:12}" = "$K" ]; then
       echo "$l" >> "$f.gone"

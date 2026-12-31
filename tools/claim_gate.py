@@ -34,6 +34,7 @@ TRIGGERS = re.compile(
 # #1646: a "How to test" block (board post_test_steps, PR bodies) is
 # instructions to the user ("Tap ok if it works"), not a claim. It runs
 # from its heading line to the next "## " heading or the end.
+QUOTE_LINE = re.compile(r"(?m)^>[ \t].*$")  # #4581: lines quoted with "> "
 HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
 # #4084: a "Plan:" spec (a line that starts with "Plan:" or "## Plan", after
 # an optional "[L4]" style tag) says what will be built: an instruction. A
@@ -355,6 +356,7 @@ def check(text, poster):
     body, entries = split(text)
     tail = text[len(body):]  # the Evidence/Sources part and what follows it
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
+    body = QUOTE_LINE.sub(" ", body)  # #4581: quoted user chat is not our claim
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
     body = PLAN.sub(plan_residue, body)  # #4084/#4124: keep Plan results
     if not TRIGGERS.search(body):
@@ -390,7 +392,8 @@ def require(text, poster):
     """For posters: raise SystemExit(2) with the reasons if refused."""
     probs = check(text, poster)
     if probs:
-        log("refused", poster=poster, n=len(probs))
+        log("refused", poster=poster, n=len(probs),
+            reasons=[x[:300] for x in probs[:3]])
         import sys
         print("refused by the evidence gate (#1607):\n  - "
               + "\n  - ".join(probs)

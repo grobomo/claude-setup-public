@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0118",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "inline numbered Evidence list off by one",
+  "text": "An Evidence: line that opened a numbered list kept the list number as entry 1, so every (evidence N) tag pointed one entry too late",
+  "evidence": "wiki/rca 0118: An Evidence: line that opened a numbered list kept the list number as entry 1, so every (evidence N) tag pointed one entry too late"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

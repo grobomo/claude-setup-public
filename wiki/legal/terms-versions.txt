@@ -1,0 +1,3 @@
+# One line per terms version: VERSION SHA256 (sha256 of the whole page). #4501
+# Changing the page wording needs a new Version line and a new line here, in the same PR.
+v1 644f059199151b8677cc7b7905d09ca1e35c28804cdf5dc02be22967010239f8
