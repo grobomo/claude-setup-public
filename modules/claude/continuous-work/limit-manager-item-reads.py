@@ -27,11 +27,14 @@ import sqlite3
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402
+
 LIMIT = 8
 READERS = {"grep", "egrep", "rg", "cat", "sed", "head", "tail", "awk",
            "less", "journalctl"}
 HANDOFF = re.compile(r"(?:^|/)tools/(?:delegate|approve-pr)$")
-HANDOFF_SUB = {"secretary": {"done", "defer", "say"}, "board": {"add"}}
+HANDOFF_SUB = {"secretary": set("done defer say".split()), "board": {"add"}}
 CODE = re.compile(r"(?:^|/)(?:tools|modules)(?:/|$)")
 MSG = ("Manager: this is worker work. Hand it off: tools/delegate with "
        "the symptom and numbers you have.")
@@ -120,8 +123,7 @@ def decide(tool, ti):
     else:
         n += 1
     os.makedirs(state_dir(), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"item": item, "n": n}, f)
+    write_atomic(path, json.dumps({"item": item, "n": n}))
     return 0, ""
 
 
