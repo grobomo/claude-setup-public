@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # test_card_label_changes_logged.sh (#4668): every code line in tools/ and
 # modules/ that edits card labels must be in a file that logs the change
