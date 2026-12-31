@@ -303,3 +303,10 @@ Test: [test_details_scroll_pinned.py](../modules/comms-app/tests/test_details_sc
 The user read "Handed to the planner: dl-728e13b5: covered, the janitor delegate holds the restic check and the jsonl log" and said "I don't understand". Every relayed update and every receptionist answer says first what happens next for the user, names a card as #N (never a bare dl- key), and explains each jargon word (restic, jsonl, RCA, gsu, P0, delegate, planner, worker) once in a few words. A short Haiku rewrite does it (a word list cannot explain a new word); the raw note is the fallback, so a failed rewrite never hides news.
 
 Test: [test_relay_line.py](../modules/comms-app/tests/test_relay_line.py) (rewrite keeps no dl- key, falls back to the raw note on error, empty, non-ASCII or a leftover key). Mutation: dropping the dl- key check FAILS "fallback: key kept".
+
+## An overlay never scrolls the page behind it (#4521)
+<!-- Index: UX principle: an open overlay locks the page behind it -->
+
+The user swiped at the end of the chat and, after closing it, found the case list scrolled halfway down. Every overlay (detail sheet, settings, new issue, chat panel) now locks the page through one shared `lockPage(key)` / `unlockPage(key)` pair. The page is fixed while any overlay holds a key, so closing chat that was opened over the detail sheet keeps the page locked and the scroll position; the last close restores it. The chat panel also has `overscroll-behavior:contain` as a second guard ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/overscroll-behavior)). A new overlay must call the pair, not set the lock class by hand.
+
+Test: [test_overlay_locks_page.py](../modules/comms-app/tests/test_overlay_locks_page.py) (mutation: dropping the chat lock call FAILED).
