@@ -1,0 +1,54 @@
+#4030 review-worker-pr: a re-review of the same head carries earlier open findings
+## Plan
+Card #4030 (part of #1728): a re-review of the same PR head forgot the earlier review's open findings (PR 3616 head 9d0a413: 02:19 "deploy the remotes before merging", 02:33 no-blocking-findings wrote the .ok, the sweep merged). Fix in tools/review-worker-pr only, as the card plan says, with a new test, conf and lesson.
+
+Design:
+- `earlier_reviews()`: the newest 3 files REVIEW_DIR/pr-N-HEAD12-*.md (by mtime). Their non-"Nit:" fixes become findings E1.. (deduped; a carried fix counts as its original text, so a third look does not double it). needs-main-review files carry none.
+- The DATA block ends with "Earlier reviews of this head". SYSTEM asks for one `earlier` item per id: resolved (with evidence) or open.
+- SCHEMA gains `earlier` (list of {finding, status resolved|open, evidence}). `check()` refuses an unknown or missing status, a non-string, and evidence that fails the same ASCII/URL/secret checks as fixes (shared `text_why()`). A model answer with no `earlier` key is read as an empty list, so the old test stays green unedited.
+- `gate_earlier()` in code, not the prompt: a finding not marked resolved with non-empty evidence (skipped, wrong id, blank evidence) is open. Any open one forces verdict changes, puts "Still open from an earlier review (Ei): ..." first in the fixes, so write_ok is never reached.
+- `render()` adds "Earlier findings still open:" / "Earlier findings resolved:" lines.
+- TOO_LONG retry and .refused path unchanged (tests E7-E10).
+
+Deviation from the card: the card says "other than the current path". I count the current path too: a re-run with the same body overwrites that file, and excluding it would forget that review in the same way (test E13).
+
+Why this design: fail closed. The bug was a stateless judge whose last answer won; the gate makes "open until shown resolved" a code rule.
+
+Source: #4030, #1728, #635 (body tag gives a new review file per body edit, which is how the second review happened).
+Reddit: not asked; internal tool behaviour, no outside practice to compare.
+
+## Tests
+`bash tests/test_review_worker_pr_earlier.sh`: passed 22, failed 0. `bash tests/test_review_worker_pr.sh`: passed 102, failed 0 (not edited). `tools/run-local-tests` on every changed file: exit 0, no FAIL.
+
+Cases: E1 the PR 3616 case (same head, model says no findings, empty `earlier`) -> verdict changes, no .ok, findings carried; E2 marked open; E3 resolved with evidence -> .ok; E4 blank evidence; E5 wrong id; E6 a different head ignores the earlier review; E7/E8 unknown or missing status refused (rc 3, .refused); E9 evidence URL; E10 TOO_LONG retry; E11 third look; E12 needs-main-review ignored; E13 same-body re-run; E14 schema.
+
+## Mutation
+`tools/run-mutation tools/review-worker-pr` replacing `if out["open"]:` (the "never write the .ok while an earlier finding is open" gate) with `if False:`:
+```
+CAUGHT
+  FAIL E1 forced to changes
+  FAIL E1 no .ok while an earlier find
+  FAIL E1 both findings carried into t
+  FAIL E11 third look: one earlier findi
+  FAIL E13 re-run of the same body keeps
+  passed 14, failed 8
+```
+
+## Diff
+```
+ tests/test_review_worker_pr_earlier.sh             | 147 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tools/local-tests.d/review-earlier-findings.conf   |   2 ++
+ tools/review-worker-pr                             | 143 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++------------
+ wiki/lessons/4030-re-review-keeps-open-findings.md |  10 ++++++++++
+ 4 files changed, 290 insertions(+), 12 deletions(-)
+```
+
+This tool is on the merge path (MERGE_PATH): the main Claude reviews it by hand.
+
+## How to test
+1. Wait for the next worker PR that gets two automatic reviews of the same commit.
+2. Open its second review file in the app: if the first asked for a fix the second does not show resolved, it starts "[auto-review] changes" with a line "Still open from an earlier review".
+Tap ok if it works, problem if not.
+
+
+Files: [tools/board](https://github.com/OWNER/claude-setup-public/blob/main/tools/board), [wiki](https://github.com/OWNER/claude-setup-public/blob/main/wiki/howto/set-up-new-vps.md)

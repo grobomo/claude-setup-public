@@ -1006,6 +1006,10 @@ class Board:
         print(title)
 
     def add(self, status, title, body="", labels=(), quiet=False, manager=False):
+        bad = off_topic_assign(labels, title, body or "")
+        if bad:  # #4271: refuse before anything is made
+            die(f"{bad} refused: the title and body show none of the "
+                f"topic words for #{bad.rsplit('-', 1)[1]} (ASSIGN_TOPICS)")
         repo = board_card_repo.add_repo(manager, self.c["REPO"])  # #1689
         name, _ = self.option(status)
         # #1951: --manager with no manager repo files in the worker repo;
@@ -2077,6 +2081,49 @@ def p0_label_heal(every, repo, add, done_path):
 
 
 ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
+# #4271: topic words per assigned card; a card labelled assign-of-N for
+# a listed N must show one of them as a whole word in its title or body
+# (links stripped first: repo names hold words like "setup"). Only
+# words of the two #1199 tracks (customer quickstart docs, assisted
+# console session). Not "host", "ssh", "server",
+# "survey": they match router and test-tool cards (#3590 says "survey").
+ASSIGN_TOPICS = {1199: ("vps", "vpses", "provision", "provisioning",
+                        "bootstrap", "bootstrapping", "quickstart",
+                        "customer", "customers", "consent", "intake",
+                        "run_survey", "almalinux")}
+# Weak words: count in the title only (#3590 body says "console runner"
+# in a file path but is a router-test card).
+ASSIGN_TITLE_TOPICS = {1199: ("console", "provider", "terms")}
+# #4527: a card whose "Files:" line names one of these paths is on a
+# track of that card, whatever its title says (console-runner cards
+# name files, not topic words; 10 of 137 real cards, review of #3832).
+ASSIGN_TRACK_PATHS = {1199: ("modules/console-runner/", "modules/vps-builder/",
+                             "wiki/legal/", "wiki/howto/assisted-console",
+                             "wiki/howto/quickstart")}
+URL_RE = re.compile(r"https?://\S+|\]\([^)]*\)")
+
+
+def off_topic_assign(labels, title, body):
+    """#4271: the first assign-of-N label whose card N has a topic list
+    that the title and body never touch, else None."""
+    def split(t):
+        w = set(re.findall(r"[a-z0-9_]+", URL_RE.sub(" ", t).lower()))
+        return w | {x for y in w for x in y.split("_") if x}  # vps_claude_code
+    twords = split(title)
+    words = twords | split(body)
+    for l in labels:
+        if not ASSIGN_OF_RE.fullmatch(l):
+            continue
+        n = int(l.rsplit("-", 1)[1])
+        want = ASSIGN_TOPICS.get(n)
+        weak = ASSIGN_TITLE_TOPICS.get(n, ())
+        paths = ASSIGN_TRACK_PATHS.get(n, ())
+        files = " ".join(URL_RE.sub(" ", x) for x in (body or "").splitlines()
+                         if x.lstrip().lower().startswith("files:"))
+        if want and not words & set(want) and not twords & set(weak) \
+                and not any(pth in files for pth in paths):
+            return l
+    return None
 
 
 # #4271: card #1199 is the VPS-setup card. A card labelled assign-of-1199 must
