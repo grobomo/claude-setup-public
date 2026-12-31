@@ -1740,6 +1740,7 @@ WORKER_TAG = "{worker-ok}"
 BLOCKED_LABEL = "blocked"
 MANAGER_LABEL = "manager"  # #830/#838: held for the manager, never routed
 BLOCKED_TAG = "{blocked}"
+MANAGER_TAG = "{manager}"  # #4649
 PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
 FROM_RE = re.compile(r"\(from #(\d+)\)\s*$")  # #1208
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
@@ -2377,6 +2378,9 @@ def snap_tags(item, p0=None):
     tag = " {%s}" % item["agent"] if item.get("agent") else ""
     tag += " " + WORKER_TAG if WORKER_LABEL in labels else ""
     tag += " " + BLOCKED_TAG if BLOCKED_LABEL in labels else ""
+    # #4649: the manager label shows in the line, so the Stop hook lists
+    # only cards the manager may take (workers get the rest, #1499).
+    tag += " " + MANAGER_TAG if MANAGER_LABEL in labels else ""
     # #385: p0-of-N sub-issues carry {p0-of-N}, so the Stop hook can
     # tell them from other cards while STATE/P0 is set.
     tag += "".join(" {%s}" % l for l in labels if P0_OF_RE.fullmatch(l))
