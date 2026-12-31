@@ -19,4 +19,4 @@ Option 3. It separates detect from act, works with no manager and no user, and l
 ## Consequences
 - S1/S0 findings open a P0; decision 0110 then stops all workers (wanted).
 - New responder user and its sudo lines go to Pending approval as a gsu steps file; shadow mode until then.
-- Five follow-up build cards (plan, "Follow-up cards"); the drill is the done-when.
+- Five follow-up build cards (plan, "Phases"); the drill is the done-when.

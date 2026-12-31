@@ -47,7 +47,7 @@ Each action appends to the hash-chained findings log (security-guard.md point 6)
 ## Drill (done-when for the build)
 With the manager stopped, plant a finding in a throwaway copy (a test sudoers.d file in a container, or a fake findings line marked DRILL). Pass when, within 15 min: the target worker is paused, a P0 card exists, and the "contained F" line is on the peer host's log with a valid chain. Then undo runs and the worker resumes. Runs monthly.
 
-## Follow-up cards (build parts)
+## Phases
 1. Severity field in findings (S0-S3) and tests.
 2. Responder script, shadow mode first; gsu steps file for its user (Pending approval).
 3. Fixed actions with undo, each with a test.
