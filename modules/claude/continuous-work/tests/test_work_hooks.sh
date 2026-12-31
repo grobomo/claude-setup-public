@@ -280,7 +280,7 @@ mkdir -p "$T/.claude"; echo '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Sto
 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; rc=$?
 hk() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]; print(" ".join(e + ":" + str(sum(len(g["hooks"]) for g in d[e])) for e in sorted(d)))' "$T/.claude/settings.json"; }
 out=$(hk)
-check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:3 PreToolUse:10 SessionStart:2 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
+check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:3 PreToolUse:11 SessionStart:2 Stop:3 UserPromptSubmit:2" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
 sm=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; print([g.get("matcher") for g in d if "record-claude-status" in g["hooks"][0]["command"]])' "$T/.claude/settings.json")
 check "5x status hook: own matcher (main tools only)" '[ "$sm" = "['"'"'Bash|Edit|Write|Read|NotebookEdit|Agent|WebSearch|WebFetch'"'"']" ]'
 jg=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["Stop"]; a=[h for g in d for h in g["hooks"] if h.get("type")=="agent"]; print(len(a), a[0].get("model"), "/stop-rules.txt" in a[0]["prompt"], "$ARGUMENTS" in a[0]["prompt"])' "$T/.claude/settings.json")
@@ -291,7 +291,7 @@ check "5v judge + review may Read their 5 files only; user rule kept; bundle bui
 rv=$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]; h=g[0]["hooks"][0]; print(g[0].get("matcher"), h["type"], h["model"], h["if"], "ship-plan.txt" in h["prompt"] and "ship-plan-added.txt" in h["prompt"], "Never repeat the value" in h["prompt"], "at once and read nothing" in h["prompt"])' "$T/.claude/settings.json")
 check "5r privacy review: Bash matcher, agent on haiku, only on ship --plan (+ early exit: if cannot split heredocs), reads the plan, never echoes values" '[ "$rv" = "Bash agent haiku Bash(tools/ship --plan*) True True True" ]'
 JUDGE=0 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; out=$(hk)
-check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PostToolUse:2 PreToolUse:10 SessionStart:2 Stop:2 UserPromptSubmit:1" ]'
+check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PostToolUse:2 PreToolUse:11 SessionStart:2 Stop:2 UserPromptSubmit:2" ]'
 out=$(pa)
 check "5w JUDGE=0: judge Read rules removed, user rule kept" '[ "$out" = "Bash(ls)" ]'
 L=$T/.cache/claude-setup/work-hooks.log
@@ -515,7 +515,7 @@ out=$(stop "$(js 'working')")
 check "21g file stays 200 lines (offset drift): new flag still shown" '[[ "$out" == *"#230"* ]]'
 check "21h full text is stored whole in the row" '[ "$(python3 -c "import json;print(len(json.loads(open(\"$ROUTE_FLAGS\").readlines()[-1])[\"full\"]))")" = 14 ]'
 # #393: no mark file: old history is not replayed
-rm -f "$STATE_DIR/worker-flags-seen"
+rm -f "$STATE_DIR/worker-flags-seen" "$STATE_DIR/fleet-busy.cache"  # #4571: 25q cache would trip the P0 gate first
 fl 300 "old one" -7200 > "$ROUTE_FLAGS"; fl 301 "older" -80000 >> "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "22a no mark, only old flags: no block" '[[ "$out" != *"WORKER FLAG"* ]]'
@@ -661,7 +661,7 @@ check "25t #2815 empty copy -> no manager-steps line" '[[ "$o" != *"Manager step
 
 # #1049: a failed mark write (full disk) keeps the old mark; old flags do not return
 export ROUTE_FLAGS=$T/flags2.jsonl
-rm -f "$STATE_DIR/worker-flags-seen"
+rm -f "$STATE_DIR/worker-flags-seen" "$STATE_DIR/fleet-busy.cache"  # #4571: 25q cache would trip the P0 gate first
 fl 400 "handled" -5 > "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "26a mark written, flag shown once" '[[ "$out" == *"#400"* ]] && [ -s "$STATE_DIR/worker-flags-seen" ]'

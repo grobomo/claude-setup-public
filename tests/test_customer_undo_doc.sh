@@ -47,7 +47,7 @@ blk "$PAGE" > "$T/blk.sh"
 grep -q ssh-keygen "$T/blk.sh" && ok "key-list block has ssh-keygen" || bad "key-list block has no ssh-keygen"
 got=$(HOME=$T bash "$T/blk.sh" 2>&1)
 want=""
-while read -r l; do
+while read -r l || [ -n "$l" ]; do
   want+="$(printf %s "$l" | sha256sum | cut -c1-12)
 $(echo "$l" | ssh-keygen -lf -)
 $(echo "$l" | ssh-keygen -E md5 -lf -)
@@ -66,6 +66,26 @@ grep -qxF "$(head -n1 "$T/.ssh/authorized_keys")" "$A.bak" && ok "backup holds t
 before=$(cksum < "$T/h2/.ssh/authorized_keys")
 HOME=$T/h2 K=000000000000 bash "$T/rm.sh" >/dev/null 2>&1
 [ "$(cksum < "$T/h2/.ssh/authorized_keys")" = "$before" ] && [ "$(stat -c %a "$T/h2/.ssh/authorized_keys")" = 644 ] && ok "no match: file unchanged" || bad "no-match case changed the file"
+# #4533: a last line with no trailing newline is listed and removed too
+mkdir -p "$T/n1/.ssh" "$T/n2/.ssh"
+printf '%s\n%s' "$(sed -n 1p "$T/.ssh/authorized_keys")" "$k2" > "$T/n1/.ssh/authorized_keys"
+cp "$T/n1/.ssh/authorized_keys" "$T/n2/.ssh/authorized_keys"
+H2=$(printf %s "$k2" | sha256sum | cut -c1-12)
+HOME=$T/n1 bash "$T/blk.sh" 2>&1 | grep -qx "$H2" && ok "list shows no-newline last key" || bad "list misses no-newline last key"
+HOME=$T/n1 K=$H2 bash "$T/rm.sh" >/dev/null 2>&1
+[ "$(cat "$T/n1/.ssh/authorized_keys")" = "$(sed -n 1p "$T/.ssh/authorized_keys")" ] && ok "no-newline last key removed" || bad "no-newline last key kept"
+cmp -s "$T/n1/.ssh/authorized_keys.bak" "$T/n2/.ssh/authorized_keys" && ok "backup is the file unchanged" || bad "backup differs"
+HOME=$T/n2 K=$H bash "$T/rm.sh" >/dev/null 2>&1
+[ "$(cat "$T/n2/.ssh/authorized_keys")" = "$k2" ] && ok "no-newline last key of another hash kept" || bad "other last key lost"
+# #4479: a login that cannot read the file gets one cannot-change line
+if [ "$(id -u)" = 0 ]; then echo "SKIP unreadable-file case (root reads everything)"
+else
+  mkdir -p "$T/h3/.ssh"; cp "$T/.ssh/authorized_keys" "$T/h3/.ssh/"; chmod 000 "$T/h3/.ssh/authorized_keys"
+  o=$(HOME=$T/h3 K=$H bash "$T/rm.sh" 2>&1)
+  [ "$o" = "cannot change $T/h3/.ssh/authorized_keys: use sudo -i" ] && ok "unreadable file: cannot-change line only" || { echo "$o"; bad "unreadable-file case"; }
+  chmod 600 "$T/h3/.ssh/authorized_keys"
+  [ "$(cat "$T/h3/.ssh/authorized_keys")" = "$(cat "$T/.ssh/authorized_keys")" ] && [ ! -e "$T/h3/.ssh/authorized_keys.new" ] && ok "unreadable file: nothing changed" || bad "unreadable case changed files"
+fi
 # the provider step comes after the key-list step and names KEYHASH12 fingerprints
 awk '/^### [0-9]+\. /{n++} /List the keys/ && /^###/{a=n} /provider/ && /^### /&&/Remove the key/{b=n} END{exit !(a && b>a)}' "$PAGE" && ok "provider removal after key list" || bad "provider removal not after key list"
 awk '/^### [0-9]+\. Remove the key at/{f=1;next} /^### /{f=0} f' "$PAGE" | grep -q 'fingerprint shown next to KEYHASH12' && ok "provider step matches fingerprint" || bad "provider step lacks fingerprint match"

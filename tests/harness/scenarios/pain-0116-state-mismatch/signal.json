@@ -1,0 +1,8 @@
+{
+ "source": "rca.0116",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "user-key filer title-only dedupe",
+ "text": "the user-key card filer saw only card titles, so a key named in a card body got a second card",
+ "evidence": "wiki/rca 0116: the user-key card filer saw only card titles, so a key named in a card body got a second card"
+}

@@ -68,6 +68,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-manager-off-acceptance`: acceptance check for the manager-off run
 - `check-manager-repo-project`: check the manager repo's Project has the Status columns
 - `check-no-long-claude`: list claude processes older than 35 minutes
+- `check-no-user-test-path`: fail when a new code path asks the user to test a card (#4464)
 - `check-opt-drift`: read-only compare of modules/ in a git ref with the deployed tree
 - `check-plan-phases`: wrapper that runs check-plan-phases.py
 - `check-plan-phases.py`: open plans need a "## Phases" section
@@ -124,6 +125,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
 - `run-pain-detectors`: run every pain sensor once; read-only unless PAIN_DETECT_LIVE=1
+- `fix-home-paths-in-pr-reviews`: rewrite the home dir as ~ in old public PR reviews; `--home DIR` for another user's home (#4483)
 - `find-ci-flake`: is this red CI job a known flake
 - `find-relevant-notes`: find lessons and decisions that fit a text
 - `finish-deploy-requests`: after a good approval run, move cards out of Pending approval
@@ -135,6 +137,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `gh-shim/`: a stand-in `gh` for tests
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
+- `grade-worker-review`: record how a worker review was graded and say when a check is due (#4466)
 
 ## Tools H-Z
 
@@ -158,6 +161,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
+- `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
@@ -190,7 +194,9 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `merge_priority.py`: the batch train's priority hold on other merges
 - `move-manager-cards`: one-time move of manager cards to the manager repo
 - `network-flake-patterns.txt`: regexes for errors that mean the network was down, not a real failure
+- `new-rca-page`: make a wiki/rca page with its catalog, signal, OWNERS, uncovered.d and scenario rows; `--check` runs the pain checks (#4484)
 - `next-wiki-number`: the next free number for a numbered wiki folder, checking main and open PRs
+- `no-user-test-path.allow`: code files check-no-user-test-path lets through today, each to be removed
 - `pain-raise`: send one pain signal to the hub
 - `phase5-export-events`: write the hub events file that phase5-measure reads
 - `phase5-measure`: Phase 5 targets and clean days, read-only
@@ -206,6 +212,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
 - `prune-unpinned-images`: remove podman images no module or tool names; dry run unless --apply (#4151)
+- `public_text.py`: shared helper that writes the home dir as ~ in public posts and finds any left (#4483)
 - `push-and-open-pr`: detached git push, then open the PR unless one exists; `--wait STATUSFILE` reads the result (#3773)
 - `print-hub-tasks`: print the hub GET /tasks body (source for the state-mismatch pain producer, #3139).
 - `promote-release`: move prod to a release tag
@@ -240,6 +247,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `rerun-network-flakes`: rerun CI runs that failed only on network errors
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
+- `review-coverage`: which part to review next, changed parts first (#4466)
 - `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
 - `route-start-park`: park a stale dirty checkout before route-start
@@ -248,6 +256,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `route-if-run-ended`: start a router pass as soon as a local worker run ends
 - `route-merge-green-prs`: merge green worker PRs on each timer tick
 - `route-prs`: list a worker's PRs for a card as JSON
+- `rollup-user-sentiment`: day or week rollup of scored user messages (#4446)
 - `route-start`: start a worker on one card
 - `route-stop`: stop a worker started by route-start
 - `run-after-deploy`: run each merged PR's "After deploy:" lines and report on its card
@@ -267,6 +276,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-quickstart-ssh-steps`: run the customer quickstart ssh command boxes against a throwaway local sshd container (#3826)
 - `quickstart-ssh-keep.txt`: leftovers the throwaway sshd run allows after Uninstall, used by `run-quickstart-ssh-steps` (#4373)
 - `run-quickstart-ish-steps`: run the quickstart iPhone box of step 2 and the step 3 to 7 boxes in an Alpine container (the iSH stand-in) against a throwaway sshd container (#4424)
+- `run-quickstart-termux-steps`: run the quickstart Android box of step 2 and the step 3 to 7 boxes in the Termux project's container image against a throwaway sshd container (#4463, decision 0317)
 - `run-rca-review`: read each RCA and file cards for missing checks (#4025, decision 0280)
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
@@ -278,6 +288,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `save-worker-wip-run`: the part of save-worker-wip that runs as the worker
 - `scan-allowlist.txt`: reviewed false positives for the private-data scan
 - `scan-for-private-data.py`: find secrets and personal data before publishing
+- `score-user-messages`: score new user messages pain, neutral or pleasure with claude -p (#4446)
 - `secretary`: feed Claude GitHub updates one at a time and relay replies
 - `select-ci-jobs`: which test-module CI jobs a change needs
 - `self-merge-pr`: a worker merges its own PR when every gate passes
@@ -294,6 +305,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `spike-claude-p-hooks`: spike: which hooks fire under `claude -p`
 - `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
 - `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
+- `split-pain-rcas`: one-shot: split the old pain RCA maps into one file each in modules/pain/rcas.d (#4480)
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server
 - `summarize-cpu-load`: load against Claude sessions and test runs

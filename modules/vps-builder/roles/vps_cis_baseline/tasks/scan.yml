@@ -42,17 +42,63 @@
   check_mode: false
   when: cis_scan_ran
 
-- name: Fix failing rules with SSG's own remediation (skipped when none fail)
+- name: Titles of the rules failing now (before)
+  ansible.builtin.shell: |
+    {{ cis_scan_cmd }}
+    printf '%s\n' "$out" | grep '^Title\|^Result' | paste - - | grep 'fail$' | cut -f2 || true
+  register: cis_before_titles
+  changed_when: false
+  check_mode: false
+  when: cis_scan_ran and (cis_before.stdout | int) > 0
+
+# Kept list (#4503): after a real fix the rules still failing are written to
+# vps_cis_log_dir with the sha256 of the data stream. A later run whose failing
+# rules are all on that list (same data stream) has nothing the fix can repair:
+# it skips the fix and ends changed=0 (also in --check).
+- name: Are all failing rules on the kept list of the last fix (same data stream)
+  ansible.builtin.shell: |
+    k={{ vps_cis_log_dir }}/cis-kept-list.txt
+    h=$(sha256sum {{ vps_cis_ds }} 2>/dev/null | cut -d' ' -f1)
+    if [ ! -f "$k" ] || [ "$(head -n 1 "$k")" != "$h" ]; then echo no; exit 0; fi
+    while IFS= read -r t; do
+      [ -n "$t" ] || continue
+      tail -n +2 "$k" | grep -qxF -- "$t" || { echo no; exit 0; }
+    done
+    echo yes
+  args:
+    stdin: "{{ cis_before_titles.stdout | default('') }}"
+  register: cis_kept_cmp
+  changed_when: false
+  check_mode: false
+  when: cis_scan_ran and (cis_before.stdout | int) > 0
+
+- name: A fix can still help
+  ansible.builtin.set_fact:
+    cis_fix_needed: "{{ cis_scan_ran and (cis_before.stdout | int) > 0 and (cis_kept_cmp.stdout | default('no')) != 'yes' }}"
+
+- name: Fix failing rules with SSG's own remediation (skipped when none fail or all were kept by the last fix)
   ansible.builtin.shell: >
     {{ vps_cis_oscap }} xccdf eval --remediate --profile {{ vps_cis_profile }} {{ cis_rule_args }}
     --results {{ vps_cis_log_dir }}/cis-remediate-last.xml {{ vps_cis_ds }} > {{ vps_cis_log_dir }}/cis-remediate-last.txt; test $? -ne 1
-  when: cis_scan_ran and not ansible_check_mode and (cis_before.stdout | int) > 0
+  when: cis_fix_needed and not ansible_check_mode
 
 - name: Scan again (after)
   ansible.builtin.shell: |
     {{ cis_scan_cmd }}
     printf '%s\n' "$out" | grep '^Title\|^Result' | paste - - | grep 'fail$' || true
   register: cis_after
-  changed_when: (cis_before.stdout | int) > 0
+  changed_when: cis_fix_needed
   check_mode: false
   when: cis_scan_ran
+
+- name: Keep the rules the fix left failing, with the data stream hash (root only)
+  ansible.builtin.shell: |
+    {
+      sha256sum {{ vps_cis_ds }} 2>/dev/null | cut -d' ' -f1
+      printf '%s\n' "$AFTER" | cut -f2
+    } > {{ vps_cis_log_dir }}/cis-kept-list.txt.new
+    chmod 0600 {{ vps_cis_log_dir }}/cis-kept-list.txt.new
+    mv {{ vps_cis_log_dir }}/cis-kept-list.txt.new {{ vps_cis_log_dir }}/cis-kept-list.txt
+  environment:
+    AFTER: "{{ cis_after.stdout_lines | join('\n') }}"
+  when: cis_fix_needed and not ansible_check_mode

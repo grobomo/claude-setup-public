@@ -552,6 +552,34 @@ def note_built(found):
         print("built-keys: not saved (%s)" % e, file=sys.stderr)
 
 
+PAIN_ON_MAIN = re.compile(r"(?<!\w)on main(?!\w)", re.I)
+PAIN_FILE_LINE = re.compile(r"[\w./-]+\.\w+:\d+")
+DL_KEY = re.compile(r"\bdl-[0-9a-f]{8}\b")
+
+
+def pains_built():
+    """Keys a planner-pains row says are already on main with file:line
+    (#4379): recorded built through note_built, the one writer."""
+    out = set()
+    try:
+        with open(os.path.join(planner_dir(), "planner-pains.jsonl"),
+                  encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict):
+                    continue
+                text = str(r.get("pain") or "")
+                if PAIN_ON_MAIN.search(text) and PAIN_FILE_LINE.search(text):
+                    out.update(DL_KEY.findall(
+                        text + " " + str(r.get("key") or "")))
+    except OSError:
+        pass
+    return out
+
+
 def posted_keys():
     """{key: [count, newest t]} of the posted rows of planner-ticks.jsonl,
     read from PLANNER_STATE_DIR (default ~/.local/state/planner-run)."""
@@ -615,6 +643,23 @@ def pr_open(num, cache):
 
 
 DELEGATE_KINDS = ("delegate", "feed-dropped")
+# #4570: a delegate whose text holds one of these fixes the P0 card supply;
+# it goes right after the user-priority keys (decision 0310 option c).
+SUPPLY_WORDS = ("p0-support:", "follow-up of #4434", "start-planner-run",
+                "p0_step.py", "route-cards-to-workers", "route-start",
+                "check-claims", "claim_gate.py", "claim gate")
+
+
+def supply_key(r):
+    t = str(r.get("fact", "")).lower()
+    return any(w in t for w in SUPPLY_WORDS)
+
+
+def feed_rank(r):
+    """0 user-priority, 1 supply fix, 2 the rest (sort is stable)."""
+    if r.get("priority") == "user":
+        return 0
+    return 1 if r["kind"] == "delegate" and supply_key(r) else 2
 
 
 def src_delegate(state):
@@ -668,6 +713,7 @@ def src_delegate(state):
                            "planner-ticks.jsonl"))
         elif n == 0 or now - t >= hold:
             res.append(r)
+    res.sort(key=feed_rank)  # #4570: user, supply, rest; each in file order
     return res
 
 
@@ -791,9 +837,13 @@ def collect(state, now):
         w = built_by(r)
         if w:
             found.setdefault(dkey(r), w)
+    pb = pains_built()
+    for k in sorted(pb):
+        found.setdefault(k, "pains")
     note_built(found)
     return [r for r in rows if r["kind"] == "feed-error"
-            or not named(r["key"], titles) and not built_by(r)]
+            or not named(r["key"], titles) and not built_by(r)
+            and dkey(r).lower() not in pb]
 
 
 def lookup_why(state, wanted):

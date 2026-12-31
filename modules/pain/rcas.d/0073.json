@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0073",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "pin-step PRs",
+  "text": "a pinned worker's pin-step PRs stayed red in CI with no fix run; pin-step PRs had no route row",
+  "evidence": "wiki/rca 0073: a pinned worker's pin-step PRs stayed red in CI with no fix run; pin-step PRs had no route row"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

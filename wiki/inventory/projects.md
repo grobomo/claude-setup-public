@@ -62,3 +62,4 @@ unless the user names one.
 - **watchdog** (`modules/watchdog`, public): checks and repair run (#1788, #1793, Phase 2). Drafts, not installed (Phase 5).
 - **wiki-viewer** (`modules/wiki-viewer`, public): turns the wiki into a static website.
 - **searxng** (`modules/searxng`, public): settings and rootless run script for a pinned SearXNG container, localhost only (#151, decision 0263). Result quality is not good enough for research yet.
+- **review-coverage**, **grade-worker-review** (`tools/`, public): order of parts for a worker review and the manager spot-check trust ramp (#4466, decision 0316). Not wired to a job yet.

@@ -34,6 +34,7 @@ TRIGGERS = re.compile(
 # #1646: a "How to test" block (board post_test_steps, PR bodies) is
 # instructions to the user ("Tap ok if it works"), not a claim. It runs
 # from its heading line to the next "## " heading or the end.
+QUOTE_LINE = re.compile(r"(?m)^>[ \t].*$")  # #4581: lines quoted with "> "
 HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
 # #4084: a "Plan:" spec (a line that starts with "Plan:" or "## Plan", after
 # an optional "[L4]" style tag) says what will be built: an instruction. A
@@ -97,9 +98,13 @@ PLANNER_PLAN_LINE = re.compile(
 
 
 def drop_planner_plan_lines(text):
-    """#4356: TEXT with each planner plan line cut to its residue."""
+    """#4356: TEXT with each planner plan line cut to its residue.
+    #4435: only above the first Evidence/Sources header, so numbered
+    entries ("1. path:line") under it are not cut as item titles."""
+    m = SECTION.search(text)
+    cut = m.start() if m else len(text)
     return PLANNER_PLAN_LINE.sub(
-        lambda m: plan_residue(m).strip(), text)
+        lambda m: plan_residue(m).strip(), text[:cut]) + text[cut:]
 
 
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
@@ -349,7 +354,9 @@ def check(text, poster):
     if poster in PLANNER_POSTERS:  # #4356: before split and the hook
         text = drop_planner_plan_lines(text)
     body, entries = split(text)
+    tail = text[len(body):]  # the Evidence/Sources part and what follows it
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
+    body = QUOTE_LINE.sub(" ", body)  # #4581: quoted user chat is not our claim
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
     body = PLAN.sub(plan_residue, body)  # #4084/#4124: keep Plan results
     if not TRIGGERS.search(body):
@@ -370,7 +377,10 @@ def check(text, poster):
     hook = os.environ.get("CLAIM_GATE_HOOK") or os.path.join(HERE, "check-claims")  # B10b hook point
     if os.access(hook, os.X_OK):
         with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
-            f.write(text)
+            # #4462: the hook judges the same stripped body as the rules above
+            # (not the raw post), then the Evidence part. The strips never run
+            # on the raw post: HOWTO would cut an Evidence part after the steps.
+            f.write(body + tail)
             f.flush()
             r = subprocess.run([hook, f.name], capture_output=True, text=True)
         if r.returncode:
@@ -382,7 +392,8 @@ def require(text, poster):
     """For posters: raise SystemExit(2) with the reasons if refused."""
     probs = check(text, poster)
     if probs:
-        log("refused", poster=poster, n=len(probs))
+        log("refused", poster=poster, n=len(probs),
+            reasons=[x[:300] for x in probs[:3]])
         import sys
         print("refused by the evidence gate (#1607):\n  - "
               + "\n  - ".join(probs)

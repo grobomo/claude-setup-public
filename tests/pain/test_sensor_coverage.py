@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sensor coverage (#1976). usage: python3 -I tests/pain/test_sensor_coverage.py
 
-For each RCA in tests/pain/rca-signals.json, which file under tools/ or
+For each RCA in modules/pain/rcas.d, which file under tools/ or
 modules/ calls pain-raise with that signal's source and kind? An RCA with no
 such file is "uncovered": no sensor emits it yet. Prints the report. Each
 uncovered RCA has an empty file tests/pain/uncovered.d/NNNN (#1995; one file
@@ -14,7 +14,6 @@ or PAIN_CMD and has --kind K and --source S. Test files and tests/ are skipped.
 import json, os, re, sys, tempfile, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-SIG_PATH = os.path.join(ROOT, "tests", "pain", "rca-signals.json")
 UNC_DIR = os.path.join("tests", "pain", "uncovered.d")
 CALL = re.compile(r"pain-raise|PAIN_CMD")
 KIND = re.compile(r"--kind[\"',\s=]+([\w.-]+)")
@@ -90,7 +89,9 @@ def problems(root, cov):
     return out
 
 
-SIG = json.load(open(SIG_PATH))["rcas"]
+sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
+import rcas_loader
+SIG = rcas_loader.signals()
 
 
 class Coverage(unittest.TestCase):

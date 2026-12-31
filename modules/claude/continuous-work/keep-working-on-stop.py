@@ -411,6 +411,14 @@ NO_MARK_WINDOW_S = 3600  # #393: first run replays only the last hour
 FLAG_MAX_WAIT_S = float(os.environ.get("FLAG_MAX_WAIT_S", "900"))
 
 
+def same_card(a, b):
+    """#4584: card numbers compared as ints (a row may hold "7" or 7)."""
+    try:
+        return int(a.get("card")) == int(b.get("card"))
+    except (TypeError, ValueError):
+        return a.get("card") == b.get("card")
+
+
 def new_flags(peek=False):
     """#352: worker flags not yet shown, oldest first, as rows. Each is
     returned once: the mark file worker-flags-seen holds the epoch "t"
@@ -451,9 +459,10 @@ def new_flags(peek=False):
             continue
         last = (t, l)
         if r.get("kind") == "answer":  # #3375: marked seen, not shown
-            # #3464: an answer settles an earlier flag of the same card
-            rows = [x for x in rows if not (x.get("kind") == "flag"
-                                            and x.get("card") == r.get("card"))]
+            # #3464: an answer settles an earlier flag of the same card;
+            # #4584: and an earlier refused done (card as int: "7" == 7)
+            rows = [x for x in rows if not (same_card(x, r) and (
+                x.get("kind") == "flag" or x.get("refused")))]
             continue
         if r.get("kind") == "retested":  # #3886: tools/retest-refused-done handled the card
             rows = [x for x in rows if not (x.get("kind") == "done"
@@ -751,6 +760,24 @@ def correction_hold():
         return []
 
 
+P0_SUPPORT_REASON = ("P0 SUPPORT MISSING (#4497, decision 0318): a P0 signal is over its "
+                     "threshold and no open delegate key covers it. Delegate the fix now "
+                     "(tools/delegate \"p0-support:SIGNAL what to build\"), do not build it "
+                     "yourself. Needs only the user can give go to one Pending approval card, "
+                     "never a chat ask:\n{}")
+
+
+def p0_support_gap():
+    """#4497: the 'none for SIGNAL' lines of p0-support.py --stop; '' on any error."""
+    try:
+        import subprocess
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "p0-support.py"), "--stop"],
+                           capture_output=True, text=True, timeout=10)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+
 def block(sid, kind, cards, reason):
     """#579: print a block. From the 3rd identical block in 10 min the
     reason gets a prefix that forces a decision. Still a block, never an
@@ -791,6 +818,11 @@ def main():
             lst = "\n".join(f"- {x['when']} ({x['age']} min, {x.get('target')}): "
                             + " ".join(str(x.get('text', '')).split())[:200] for x in cg[:5])
             block(sid, "correction", lst, CORRECTION_REASON.format(lst))
+            return 0
+        ps = p0_support_gap()
+        if ps:  # #4497: a P0 signal is over its threshold, no delegate key covers it
+            log(f"{sid} block: P0 support none ({ps.splitlines()[0][:60]})")
+            block(sid, "p0-support", ps, P0_SUPPORT_REASON.format(ps))
             return 0
         fl = new_flags()
         if fl:  # #352: worker FLAGs for the manager, once each

@@ -33,10 +33,31 @@ EOF
 chmod +x "$T/fakessh"
 out=$(python3 -I "$M" --hours 10 2>&1); rc=$?
 echo "$out"
-[ $rc = 0 ] && echo "$out" | grep -q '^lc  *25% gap 450m n=3' \
+[ $rc = 0 ] && echo "$out" | grep -q '^lc  *25% p0  *0% gap 450m n=3' \
   && ok "local: overlap merged, open run counted" || no "local"
-echo "$out" | grep -q '^r1  *10% gap 480m n=1' \
+echo "$out" | grep -q '^r1  *10% p0  *0% gap 480m n=1' \
   && ok "remote worker" || no "remote"
+# P0-busy (#4453): P0 card 1, card 2 labelled p0-of-1, card 3 not: 1.5 of 10 h
+printf '{"card":1,"when":1}' >"$T/P0"
+printf '#!/bin/bash\n[ "$1" = 2 ] && echo p0-of-1 || echo worker-ok\n' >"$T/labels"; chmod +x "$T/labels"
+pout=$(STATE_DIR=$T MEASURE_LABELS_CMD="$T/labels" python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *25% p0  *15% ' && ok "P0-busy counts only P0 cards" || no "p0busy: $pout"
+# #4508: MEASURE_LABELS_CMD unset: labels come from the board's cards copy
+printf '{"v":2,"status":[],"items":[{"number":2,"labels":["p0-of-1"]},{"number":3,"labels":["worker-ok"]}]}' >"$T/cards.json"
+pout=$(STATE_DIR=$T BOARD_CARDS_CACHE=$T/cards.json BOARD_CONFIG=/nonexistent python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *25% p0  *15% ' && ok "default lookup: copy gives p0 > 0" || no "copy p0: $pout"
+pout=$(STATE_DIR=$T BOARD_CARDS_CACHE=$T/none.json BOARD_CONFIG=/nonexistent python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *25% p0 *? gap' && ok "no copy: p0 ?" || no "no copy: $pout"
+[ -z "$(echo "$pout" | awk 'length>38')" ] && ok "p0 ? within 38 columns" || no "p0 ? width"
+STATE_DIR=$T BOARD_CARDS_CACHE=$T/none.json BOARD_CONFIG=/nonexistent python3 -I "$M" --hours 10 --json \
+  | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert d[0]["p0busy"] is None and d[0]["busy"]==25' \
+  && ok "--json p0busy null" || no "json null"
+# the readers of --json take null: no P0 line, no crash
+echo '[{"worker":"lc","busy":25,"p0busy":null}]' >"$T/null.json"
+fo=$(python3 -I "$D/modules/claude/continuous-work/fleet-busy-fact.py" "$T/null.json" 2>&1)
+echo "$fo" | grep -q 'Fleet busy 3h' && ! echo "$fo" | grep -q 'P0 busy' \
+  && ok "fleet-busy-fact reads p0 null" || no "fleet-busy-fact null: $fo"
+rm -f "$T/P0"
 echo "$out" | grep -q '^h2.example: unreadable$' && ! echo "$out" | grep -q 'r2 .*%' \
   && ok "unreadable host, not 0%" || no "unreadable"
 [ -z "$(echo "$out" | awk 'length>38')" ] && ok "38 columns" || no "width"
@@ -122,4 +143,22 @@ o=$(ROUTE_WORKER_TICKS=$T/ticks4 python3 -I "$M" --hours 10 --causes)
 echo "$o"
 echo "$o" | grep -q 'lock-held' && no "only lock-held: row kept" || ok "only lock-held: not a cause"
 echo "$o" | grep -q '^  no-data ' && ok "only lock-held: no-data" || no "no-data"
+# #4536: 5000 events over 300 cards, gh sleeps 1 s per call: the meter
+# makes one batched call, so it ends well inside 20 s
+P=$T/perf; mkdir -p "$P"
+printf '{"card":1,"when":1}' >"$P/P0"
+printf 'REPO=o/r\n' >"$P/board.env"
+printf '#!/bin/sh\nsleep 1\necho 2\necho 3\n' >"$P/gh"; chmod +x "$P/gh"
+python3 -I -c '
+import sys, time
+n=int(sys.argv[2]); b=int(sys.argv[3]); out=[]
+f=lambda t: time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime(t))
+for k in range(n//2):
+    c=k%300+10; t=b+k*6
+    out.append("%s\troute-%d\tstart\tx" % (f(t), c))
+    out.append("%s\troute-%d\tend\trc=0" % (f(t+3), c))
+open(sys.argv[1],"w").write("\n".join(out)+"\n")' "$L" 5000 $((B+100))
+printf 'local lc 1\n' >"$T/roster"
+pout=$(STATE_DIR=$P GH=$P/gh BOARD_CONFIG=$P/board.env BOARD_CARDS_CACHE=$P/none.json timeout 20 python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *.*p0  *[0-9]*% ' && ok "5000 events, slow gh: under 20 s" || no "perf: $pout"
 exit $fail

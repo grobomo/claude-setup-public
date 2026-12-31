@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""new-rca-page (#4484, RCA scaffold-missed): make a wiki/rca page that passes the pain checks.
+
+  tools/new-rca-page SLUG KIND --text "one-line symptom" [--number NNNN]
+                     [--fixes-cause y|n] [--subject S] [--issue N]
+  tools/new-rca-page --check
+
+Writes, for the layout on main (one file per RCA, #4480, #4507):
+  wiki/rca/NNNN-SLUG.md   page from the template, fill in the sections
+  modules/pain/rcas.d/NNNN.json   catalog row, signal, expect, owner (KIND
+                          must be an existing kind; owner/runbook from KIND)
+  tests/pain/uncovered.d/NNNN       empty marker: no sensor covers it yet
+  tests/harness/scenarios/pain-NNNN-KIND   via tests/pain/gen_scenarios.py
+Then it runs --check. NNNN defaults to tools/next-wiki-number wiki/rca.
+--check runs tests/pain/test_catalog.py, gen_scenarios.py --check and
+tests/pain/test_rca_cases.py (about 3 s); .githooks/pre-push runs it when a
+push touches wiki/rca or the pain rows. Hook for new tests: tests/*.sh need
+the hermetic header (tests/lib/hermetic-header.sh), see wiki/rca/README.md.
+"""
+import argparse, json, os, re, subprocess, sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+P = lambda *a: os.path.join(ROOT, *a)
+sys.path.insert(0, P("modules", "pain"))
+import rcas_loader  # noqa: E402
+CHECKS = [["tests/pain/test_catalog.py"], ["tests/pain/gen_scenarios.py", "--check"],
+          ["tests/pain/test_rca_cases.py"]]
+HINT = ("Fix: a wiki/rca page needs a modules/pain/rcas.d/NNNN.json file and a "
+        "scenario dir. Make them with tools/new-rca-page SLUG KIND --text SYMPTOM "
+        "(wiki/rca/README.md).")
+
+
+def check():
+    bad = 0
+    for c in CHECKS:
+        r = subprocess.run([sys.executable, "-I", P(*c[:1]), *c[1:]], cwd=ROOT,
+                           capture_output=True, text=True)
+        if r.returncode:
+            bad = 1
+            print("FAIL %s\n%s" % (" ".join(c), (r.stdout + r.stderr)[-1500:]), file=sys.stderr)
+        else:
+            print("ok " + " ".join(c))
+    if bad:
+        print(HINT, file=sys.stderr)
+    return bad
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("slug", nargs="?")
+    a.add_argument("kind", nargs="?")
+    a.add_argument("--text")
+    a.add_argument("--number")
+    a.add_argument("--fixes-cause", default="y", choices=("y", "n"))
+    a.add_argument("--subject")
+    a.add_argument("--issue", default="N")
+    a.add_argument("--check", action="store_true")
+    o = a.parse_args()
+    if o.check:
+        return check()
+    if not (o.slug and o.kind and o.text):
+        a.error("SLUG, KIND and --text are required")
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", o.slug) or not o.text.isascii() or '"' in o.text or "\\" in o.text or "\n" in o.text:
+        a.error("SLUG is lowercase-with-dashes; --text is one ASCII line without quotes or backslashes")
+    cat = json.load(open(P("modules", "pain", "catalog.json")))
+    if o.kind not in cat["kinds"]:
+        sys.exit("new-rca-page: unknown kind %s; kinds: %s" % (o.kind, " ".join(cat["kinds"])))
+    n = o.number or subprocess.run([P("tools", "next-wiki-number"), "wiki/rca"], cwd=ROOT,
+                                   capture_output=True, text=True).stdout.strip()
+    if not re.fullmatch(r"\d{4}", n or ""):
+        sys.exit("new-rca-page: no NNNN (run git fetch; or pass --number)")
+    if n in rcas_loader.rows():
+        sys.exit("new-rca-page: %s already has a rcas.d file" % n)
+    row = cat["kinds"][o.kind]
+    page = P("wiki", "rca", "%s-%s.md" % (n, o.slug))
+    if os.path.exists(page):
+        sys.exit("new-rca-page: %s exists" % page)
+    title = o.text if len(o.text) <= 70 else o.text[:67] + "..."
+    open(page, "w", encoding="ascii").write(  # plain-write: new page in a checkout, not state
+        "# RCA: %s\n<!-- Index: RCA: %s || #%s -->\n\n## Symptom\n%s\n\n## Timeline\nTODO\n\n"
+        "## Cause chain (5 whys)\nTODO\n\n## Why tests missed it\nTODO\n\n"
+        "## Why nobody noticed sooner (missing alarm?)\nTODO\n\n## Fix\nTODO\n\n## Prevention\nTODO\n"
+        % (title, title, o.issue, o.text))
+    subj = o.subject or o.slug.replace("-", " ")
+    ev = "wiki/rca %s: %s" % (n, o.text)
+    sig = {"signal": {"source": "rca." + n, "kind": o.kind, "severity": 2, "subject": subj,
+                      "text": o.text, "evidence": ev},
+           "expect": {"kind": o.kind, "owner": row["owner"], "runbook": row["runbook"]}}
+    f = rcas_loader.DIR
+    os.makedirs(f, exist_ok=True)
+    doc = {"catalog": {"kind": o.kind, "fixes_cause": o.fixes_cause}, "signal": sig["signal"],
+           "expect": sig["expect"], "owner": row["owner"]}
+    open(os.path.join(f, n + ".json"), "w", encoding="ascii").write(  # plain-write: new file in a checkout
+        json.dumps(doc, indent=1) + "\n")
+    # a new page has no sensor yet: tests/pain/test_sensor_coverage.py wants an empty marker (#1995)
+    open(P("tests", "pain", "uncovered.d", n), "a").close()
+    subprocess.run([sys.executable, "-I", P("tests", "pain", "gen_scenarios.py")], cwd=ROOT, check=True,
+                   stdout=subprocess.DEVNULL)
+    print("made wiki/rca/%s-%s.md (fill in the TODO sections) and modules/pain/rcas.d/%s.json" % (n, o.slug, n))
+    return check()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

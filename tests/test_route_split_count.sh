@@ -94,7 +94,7 @@ chk "E3 empty split, no worker in p0-standby -> no item" '[[ $OUT == *"empty res
 echo '[{"number":55,"files":[{"path":"tools/busy-tool"}]}]' >"$T/prfiles.json"
 r; : >"$T/board.log"
 end_split '{\"cards\": [{\"title\": \"A\", \"body\": \"Plan: edit tools/busy-tool\"}, {\"title\": \"B\", \"body\": \"Plan: edit tools/free-tool\"}]}'
-chk "O1 card overlapping open PR 55 is not written" '! grep -q "^add Queued A " "$T/board.log" && [[ $OUT == *"overlap with an open PR, skipped: A (part of #9): tools/busy-tool (PR 55)"* ]]'
+chk "O1 card overlapping open PR 55 waits on it (#4444)" 'grep -q "^add Queued A " "$T/board.log" && grep -qx "After: PR 55 --label p0-of-9" "$T/board.log" && [[ $OUT == *"filed after PR 55: A (part of #9): tools/busy-tool (PR 55)"* ]]'
 chk "O2 the disjoint card is written (p0-of-9)" 'grep -q "^add Queued B (part of #9) Plan: edit tools/free-tool --label p0-of-9" "$T/board.log"'
 echo "not json" >"$T/prfiles.json"; r; : >"$T/board.log"
 end_split '{\"cards\": [{\"title\": \"C\", \"body\": \"Plan: edit tools/free-tool\"}]}'

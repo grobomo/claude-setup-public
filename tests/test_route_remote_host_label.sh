@@ -185,10 +185,10 @@ chk "R7 no host label, local only: claude2 starts" '[[ $LOG == *"start claude2 5
 p0() { printf '{"card":1728,"when":%s}' "$(date +%s)" >"$T/state/P0"
   printf '{"claude2":%s,"claude5":%s}' "$(($(date +%s) - 1200))" "$(($(date +%s) - 1200))" >"$T/state/p0-standby-seen.json"; }
 pr "$BOTH"; p0; cards "$(rh 5)"; r
-chk "B1 P0 borrow: claude5 borrows the remote-host card" '[[ $SSH == *"vps2 start claude5 5"* ]]'
+chk "B1 no P0 borrow (#4454): claude5 starts nothing" '[[ $SSH != *"start claude5 5"* ]]'
 chk "B2 P0 borrow: claude2 never starts it" '[[ $LOG != *"start claude2"* ]]'
 pr "$BOTH"; p0; cards "$(card 5 Queued)"; r
-chk "B3 P0 borrow control: a plain card is borrowed" '[[ $LOG == *"start claude2 5"* || $SSH == *"start claude5 5"* ]]'
+chk "B3 no P0 borrow (#4454): a plain card waits" '[[ $LOG != *"start claude2 5"* && $SSH != *"start claude5 5"* ]]'
 
 # spare assign-card overflow: claude6 (remote) is assigned to #100 and busy on it
 ov() { pr "$1"; p0; mkdir -p "$T/state/ASSIGN"; echo 100 >"$T/state/ASSIGN/claude6"
@@ -198,9 +198,9 @@ ASGL=',"assign-of-100"'
 ov 'local claude2 1\nvps2 claude6 1\n' "$(rh 101 "$ASGL")" "$(rh 102 "$ASGL")" "$(rh 103 "$ASGL")"
 chk "O1 overflow: claude2 never starts a remote-host assign card" '[[ $LOG != *"start claude2 10"* ]]'
 ov 'local claude2 1\nvps3 claude5 1\nvps2 claude6 1\n' "$(rh 101 "$ASGL")" "$(rh 102 "$ASGL")" "$(rh 103 "$ASGL")"
-chk "O2 overflow: claude5 starts one" '[[ $SSH == *" start claude5 10"* && $LOG != *"start claude2 10"* ]]'
+chk "O2 no overflow (#4454): claude5 starts none" '[[ $SSH != *" start claude5 10"* && $LOG != *"start claude2 10"* ]]'
 ov 'local claude2 1\nvps2 claude6 1\n' "$(card 101 Queued | sed 's/"worker-ok"/"worker-ok","assign-of-100"/')" "$(card 102 Queued | sed 's/"worker-ok"/"worker-ok","assign-of-100"/')" "$(card 103 Queued | sed 's/"worker-ok"/"worker-ok","assign-of-100"/')"
-chk "O3 overflow control: claude2 takes a plain spare assign card" '[[ $LOG == *"start claude2 10"* ]]'
+chk "O3 no overflow (#4454): claude2 takes no spare assign card" '[[ $LOG != *"start claude2 10"* ]]'
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

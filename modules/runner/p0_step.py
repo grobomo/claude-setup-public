@@ -64,6 +64,22 @@ is never passed here, so it still counts.
 #4247 one-shot: sets the count of each retired key (count >= MAX) to
 0 when no open card title (--titles F, one per line), other feed row
 or main commit names it, and prints those keys.
+  python3 -I p0_step.py uncarded [--feed F] [--claims F] [--main-log F]
+
+#4447 (part of #1728): prints how many user keys are older than
+P0_STEP_USER_AGE_H (12) h, or at the claim limit, with no card (the
+scorecard line). With env P0_STEP_BOARD set (route-start sets it to
+tools/board), `file-cards` (#4488: not `pick`; route-start runs it as a
+detached child after pick returned, so a slow board never delays the
+keys) files one Queued card per such key through
+`board add` (after the claims lock is released), titled "KEY: request",
+so the router hands it to a worker and the manager is not the path.
+Never two cards for a key: a card whose title names the key (open or
+closed; P0_STEP_TITLES_CMD, default gh issue list), a main commit, a
+feed row or CLAIMS.carded (JSON {key: t}, written after the card) skips
+it. #4514: so does a card body naming the key (one gh body search per
+key, P0_STEP_BODY_CMD in tests; the key is then written to carded and
+leaves the #4293 hold). Titles or search failed: nothing is filed.
 No free key: prints nothing, exit 0. Bad usage: exit 2. Stdlib only.
 Defaults come from env P0_STEP_FEED, P0_STEP_CLAIMS, P0_STEP_TICKS.
 """
@@ -72,7 +88,10 @@ import fcntl
 import json
 import os
 import re
+import shlex
+import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -215,6 +234,19 @@ def named_paths(rows):
     return out
 
 
+SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
+                       r"route-cards-to-workers|route-start|check-claims")
+
+
+def supply_keys(rows):
+    """#4578: keys whose delegate rows carry the tag p0-support: or
+    name a part of the planner/router supply chain."""
+    return {r["key"] for r in rows
+            if r.get("kind") == "delegate" and r.get("key") and
+            SUPPLY_RE.search(" ".join(str(r.get(f, ""))
+                                      for f in ("title", "fact")))}
+
+
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
          max_claims=2, write=True):
     """write=False (#3737): return the free keys, touch no file."""
@@ -224,10 +256,11 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
         k = r.get("key")
         if r.get("kind") == "delegate" and k and k not in keys:
             keys.append(k)
-    # #3868: priority user keys first, else feed order (stable sort)
+    # #3868, #4578: three stable bands: user keys, supply keys, rest
     pri = {r.get("key") for r in rows if r.get("kind") == "delegate"
            and r.get("priority") == "user"}
-    keys.sort(key=lambda k: k not in pri)
+    sup = supply_keys(rows)
+    keys.sort(key=lambda k: 0 if k in pri else 1 if k in sup else 2)
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
     posted = posted_keys(ticks, now) | held_keys(claims)
@@ -253,8 +286,13 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
                           if isinstance(n, int) and k in keys}
         except (OSError, ValueError):
             pass
+        carded = read_json(claims + ".carded")
         free = []
         for k in keys:
+            # #4514: a carded user key (filed, or named by a card body)
+            # leaves the #4293 hold: no user-flag row
+            if k in pri and k in carded and counts.get(k, 0) >= max_claims:
+                continue
             if (k in taken or k in posted or k in others or k in log):
                 continue
             if counts.get(k, 0) >= max_claims:
@@ -308,9 +346,246 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
     return out
 
 
+def user_age_s():
+    try:
+        return float(os.environ.get("P0_STEP_USER_AGE_H", "12")) * 3600
+    except ValueError:
+        return 12 * 3600.0
+
+
+def title_repos():
+    """#4488: the repos whose card titles count: board repo, plus the
+    manager repo when it differs. [] when no repo is known."""
+    sys.path.insert(0, os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "..", "..", "tools"))
+    import board_repo
+    out = []
+    for r in (board_repo.board_repo(), board_repo.manager_repo()):
+        if r and r not in out:
+            out.append(r)
+    return out
+
+
+def titles_cmds():
+    """#4488: the gh commands that list titles, one per repo (#4447 ran
+    gh with no -R, so it read whatever repo the cwd named). With env
+    P0_STEP_TITLES_CMD: just that. No known repo: [] (unreadable)."""
+    cmd = os.environ.get("P0_STEP_TITLES_CMD")
+    if cmd:
+        return [cmd]
+    gh = os.environ.get("GH") or "gh"
+    return [shlex.quote(gh) + " issue list -R " + r + " --state all "
+            "--limit 1000 --json title --jq .[].title"
+            for r in title_repos()]
+
+
+def titles_text():
+    """#4447: all card titles (open and closed) of every repo; None when
+    any is unreadable or no repo is known."""
+    cmds = titles_cmds()
+    if not cmds:
+        return None
+    text = ""
+    for cmd in cmds:
+        try:
+            r = subprocess.run(shlex.split(cmd), capture_output=True,
+                               text=True, timeout=60,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        text += r.stdout
+    return text
+
+
+def body_hit(key):
+    """#4514: True when a card body (open or closed, any repo of
+    title_repos) names KEY, False when none does, None when a search
+    failed (the caller files nothing: fail closed). Env
+    P0_STEP_BODY_CMD: a command that gets KEY as its last argument and
+    prints one line per hit."""
+    cmd = os.environ.get("P0_STEP_BODY_CMD")
+    if cmd:
+        cmds = [shlex.split(cmd) + [key]]
+    else:
+        gh = os.environ.get("GH") or "gh"
+        cmds = [[gh, "issue", "list", "-R", r, "--state", "all",
+                 "--limit", "1", "--search", '"%s" in:body' % key,
+                 "--json", "number", "--jq", ".[].number"]
+                for r in title_repos()]
+        if not cmds:
+            return None
+    hit = False
+    for c in cmds:
+        try:
+            r = subprocess.run(c, capture_output=True, text=True,
+                               timeout=60, stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        hit = hit or bool(r.stdout.strip())
+    return hit
+
+
+def mark_carded(claims, key, now):
+    with open(claims + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        c = read_json(claims + ".carded")
+        c[key] = int(now)
+        write_json(claims + ".carded", c)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
+    """#4447: [(key, request)] of user keys at the claim limit or older
+    than P0_STEP_USER_AGE_H with no card, commit, other feed row or
+    CLAIMS.carded entry naming them."""
+    rows = read_jsonl(feed)
+    first, req = {}, {}
+    for r in rows:
+        k = r.get("key")
+        if (r.get("kind") == "delegate" and k and
+                r.get("priority") == "user" and k not in first):
+            t = r.get("t")
+            first[k] = t if isinstance(t, (int, float)) else None
+            req[k] = " ".join(str(r.get(x) or "").strip()
+                              for x in ("title", "fact")).strip()
+    # user-flag rows are the #4293 hold of the key itself, not a card
+    others = [(r.get("key"), str(r.get("title", "")) + " " +
+               str(r.get("fact", "")))
+              for r in rows if r.get("kind") not in ("delegate", "user-flag")]
+    try:
+        with open(main_log, encoding="utf-8", errors="replace") as f:
+            log_text = f.read()
+    except OSError:
+        log_text = ""
+    counts = read_json(claims + ".counts")
+    carded = read_json(claims + ".carded")
+    out = []
+    for k, t in first.items():
+        n = counts.get(k)
+        old = t is not None and now - t > user_age_s()
+        if not (old or (isinstance(n, int) and n >= max_claims)):
+            continue
+        if k in carded or k in titles or k in log_text:
+            continue
+        if any(k in txt for rk, txt in others if rk != k):
+            continue
+        out.append((k, req[k]))
+    return out
+
+
+FILED_MARK = "A user request held out of supply with no card (#4447"
+
+
+def p0_label():
+    """#4561: the label a filed card needs to be routed: p0-of-N while
+    the router's P0 file (STATE_DIR/P0, read as read_p0 in
+    tools/route-cards-to-workers) names card N, else worker-ok."""
+    st = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or
+        os.path.expanduser("~/.local/state"), "claude-setup")
+    try:
+        with open(os.path.join(st, "P0")) as f:
+            return "p0-of-%d" % int(json.load(f)["card"])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return "worker-ok"
+
+
+def relabel_filed(label):
+    """#4561: give the filer's own open cards (body has FILED_MARK) that
+    have neither worker-ok nor a p0-of-N label LABEL, one gh edit and
+    one log line each. Returns the numbers labeled; fail open."""
+    sys.path.insert(0, os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "..", "..", "tools"))
+    import board_repo
+    repo = board_repo.board_repo()
+    if not repo:
+        return []
+    gh = os.environ.get("GH") or "gh"
+    try:
+        r = subprocess.run([gh, "issue", "list", "-R", repo, "--state",
+                            "open", "--limit", "200", "--search",
+                            '"held out of supply with no card" in:body',
+                            "--json", "number,body,labels"],
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+        cards = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    done = []
+    for c in cards if isinstance(cards, list) else []:
+        try:
+            n = int(c["number"])
+            names = [x.get("name", "") for x in c.get("labels") or []]
+            body = str(c.get("body") or "")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if FILED_MARK not in body or "worker-ok" in names or any(
+                x.startswith("p0-of-") for x in names):
+            continue
+        try:
+            e = subprocess.run([gh, "issue", "edit", str(n), "-R", repo,
+                                "--add-label", label],
+                               capture_output=True, text=True, timeout=60,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            break
+        if e.returncode == 0:
+            print("p0_step: #%d labeled %s" % (n, label), file=sys.stderr)
+            done.append(n)
+    return done
+
+
+def file_user_cards(feed, claims, main_log, now, max_claims, board):
+    """#4447: one Queued card per cardless user key via `board add`.
+    Returns the keys filed. Fail open (nothing filed on any error)."""
+    titles = titles_text()
+    if titles is None:
+        return []
+    done = []
+    label = p0_label()
+    for k, req in cardless_user_keys(feed, claims, main_log, now, titles,
+                                     max_claims):
+        # #4514: a card body that names the key is its card too
+        hit = body_hit(k)
+        if hit is None:
+            break
+        if hit:
+            mark_carded(claims, k, now)
+            continue
+        title = ("%s: %s" % (k, req))[:100].rstrip()
+        body = ("A user request held out of supply with no card (#4447, "
+                "part of #1728). Build it: %s\n\nWhy: planner draft %s\n"
+                % (req, k))
+        with tempfile.NamedTemporaryFile("w", suffix=".md",
+                                         delete=False) as f:
+            f.write(body)
+        try:
+            r = subprocess.run(shlex.split(board) + ["add", "Queued", title,
+                               "-F", f.name, "--label", label],
+                               capture_output=True,
+                               text=True, timeout=120,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            break
+        finally:
+            os.unlink(f.name)
+        if r.returncode != 0:
+            print("p0_step: card for %s failed" % k, file=sys.stderr)
+            continue
+        mark_carded(claims, k, now)
+        print("p0_step: %s card filed" % k, file=sys.stderr)
+        done.append(k)
+    return done
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="p0_step.py")
-    ap.add_argument("cmd", choices=["pick", "free", "hold", "reset"])
+    ap.add_argument("cmd", choices=["pick", "free", "hold", "reset", "uncarded",
+                                     "file-cards"])
     ap.add_argument("--open", default="")
     ap.add_argument("--hold", action="append", default=[])
     ap.add_argument("--titles", default="")
@@ -348,6 +623,30 @@ def main(argv):
     if a.cmd == "reset":
         for k in reset(a.feed, a.claims, a.main_log, a.titles, mx):
             print("reset", k)
+        return 0
+    if a.cmd == "uncarded":
+        t = titles_text()
+        if t is None:
+            print("no data")
+            return 0
+        print(len(cardless_user_keys(a.feed, a.claims, a.main_log,
+                                     time.time(), t, mx)))
+        return 0
+    if a.cmd == "file-cards":
+        board = os.environ.get("P0_STEP_BOARD")
+        if not board:
+            return 0
+        # #4488: own non-blocking lock: a second run exits at once
+        with open(a.claims + ".filecards.lock", "a") as lk:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                print("p0_step: file-cards already running",
+                      file=sys.stderr)
+                return 0
+            relabel_filed(p0_label())
+            file_user_cards(a.feed, a.claims, a.main_log, time.time(), mx,
+                            board)
         return 0
     if a.cmd == "free":
         for k in pick([], a.feed, a.claims, a.ticks, lease, time.time(),

@@ -155,6 +155,15 @@ How to read it:
 - Channel: HTTP on the WireGuard address
 - Level does: none of its own
 
+### score-user-messages (clock job)
+- Does: scores new user messages pain, neutral or pleasure with claude -p, then writes the day and week rollups into the private state dir (#4446)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 60 tick(s)); a 10 s launcher that starts the work detached (setsid, flock)
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s, launcher only); a run still holding the lock skips the tick
+- Watched by: nothing on failure: the launcher always exits 0, so no job.failed line and no OnFailure= pain call; a scoring failure shows only in score-user-messages.log (#4576)
+- Reports to: private state files user-sentiment-day.txt and user-sentiment-week.txt (mode 600); errors to score-user-messages.log; nothing is pushed
+- Channel: none to the hub; the private log file only
+- Level does: no levels: a failure stays in the log file until someone reads it
+
 ### send-push-subs.service (unit)
 - Does: Copy push-subs.json to the VPS (decision 0171)
 - Starts: send-push-subs.path (a change to the file); also the send-push-subs clock job, hourly

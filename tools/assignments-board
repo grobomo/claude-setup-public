@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""assignments-board: one row per worker, from the facts the router uses (#4454).
+
+Usage: tools/assignments-board [--json]    (lines, 38 columns max)
+Facts: STATE_DIR/ASSIGN/WORKER (assign-worker, the single override list,
+decision 0315), STATE_DIR/P0 (card), routes.db rows in state running
+(worker, card, started), ROUTE_CARDS_CMD (card labels). Nothing is stored:
+the board is a view, so it cannot drift from router state (lesson 463).
+State per worker:
+  on-assignment  assigned, running its card (or assign-of-N card)
+  assigned-idle  assigned, nothing running
+  on-P0          unassigned, running the P0 card or a p0-of-N card
+  p0-standby     unassigned, P0 on, nothing running
+  idle           no P0, no assignment, nothing running
+  drifting       running a card the rule above does not allow
+Rule (same as Router.may in tools/route-cards-to-workers): assigned ->
+only card N or assign-of-N; unassigned under P0 -> only P0 cards;
+unassigned, no P0 -> not another worker's assign card.
+"""
+import json
+import os
+import shlex
+import sqlite3
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.environ.get("STATE_DIR") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
+
+
+def read_int(path):
+    try:
+        with open(path) as f:
+            return int(f.read().strip().lstrip("#"))
+    except (OSError, ValueError):
+        return None
+
+
+def read_assigns(state):
+    d = os.path.join(state, "ASSIGN")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return {}
+    out = {}
+    for w in names:
+        n = read_int(os.path.join(d, w))
+        if n:
+            out[w] = n
+    return out
+
+
+def read_p0(state):
+    try:
+        with open(os.path.join(state, "P0")) as f:
+            return int(json.load(f)["card"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def assign_card(num, labels, n):
+    return num == n or f"assign-of-{n}" in labels
+
+
+def allowed(w, num, labels, assigns, p0):
+    """May worker w run card num? The one rule (router and board)."""
+    if w in assigns:
+        return assign_card(num, labels, assigns[w])
+    if any(assign_card(num, labels, n) for v, n in assigns.items() if v != w):
+        return False
+    return not p0 or num == p0 or f"p0-of-{p0}" in labels
+
+
+def running(db):
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        rows = c.execute("SELECT worker, card, started FROM routes WHERE state='running'").fetchall()
+        c.close()
+    except sqlite3.Error:
+        return {}
+    return {w: (n, s) for w, n, s in rows}
+
+
+def labels_of(cards):
+    return {x["number"]: x.get("labels", []) for x in cards}
+
+
+def load_cards():
+    cmd = os.environ.get("ROUTE_CARDS_CMD") or os.path.join(HERE, "board") + " cards-json"
+    try:
+        r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=60)
+        d = json.loads(r.stdout)
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def build(state, workers, db, cards, assigns=None, p0=None, run=None):
+    assigns = read_assigns(state) if assigns is None else assigns
+    p0 = read_p0(state) if p0 is None else (p0 or None)
+    run = running(db) if run is None else run
+    if callable(cards):  # lazy: the board is only read when something runs
+        cards = cards() if run else []
+    lab = labels_of(cards)
+    rows = []
+    for w in workers:
+        a = assigns.get(w)
+        cur, since = run.get(w, (None, None))
+        if cur is not None and not allowed(w, cur, lab.get(cur, []), assigns, p0):
+            st = "drifting"
+        elif cur is not None:
+            st = "on-assignment" if a else "on-P0" if p0 else "working"
+        elif a:
+            st = "assigned-idle"
+        else:
+            st = "p0-standby" if p0 else "idle"
+        rows.append({"worker": w, "assign": a, "card": cur, "state": st, "since": since})
+    return rows
+
+
+def line(r, now):
+    age = ""
+    if r["since"]:
+        m = max(0, int(now - r["since"]) // 60)
+        age = f" {m // 60}h" if m >= 120 else f" {m}m"
+    a = f"A#{r['assign']}" if r["assign"] else "-"
+    c = f"#{r['card']}" if r["card"] else "-"
+    return f"{r['worker']} {a} {c} {r['state']}{age}"[:38]
+
+
+def main(argv):
+    workers = os.environ.get("ROUTE_WORKERS", "").split()
+    db = os.environ.get("ROUTE_DB") or os.path.join(STATE, "routes.db")
+    rows = build(STATE, workers, db, load_cards)
+    if "--json" in argv:
+        print(json.dumps(rows))
+    else:
+        for r in rows:
+            print(line(r, time.time()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

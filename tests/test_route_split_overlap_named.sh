@@ -1,7 +1,7 @@
 #!/bin/bash
-# Offline test for #2660: an overlap skip is named
-# in the p0 item (title + PR); a long title is
-# cut at a word; no skip = plain head.
+# Offline test for #2660: an overlap item is named
+# with its PR; a long title is cut at a word; no
+# item = plain head. #4444: overlap = filed, waits.
 # shellcheck disable=SC2016,SC2034,SC1090,SC2154  # eval strings, sourced setup
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
@@ -29,17 +29,17 @@ split_with() {
   rm -rf "$T/proc"/*; : >"$T/sec.log"; rm -f "$STATE_DIR/split-empty.json"
   printf '{"result":"```json\\n{\\"cards\\": [%s]}\\n```"}' "$1" >"$T/out/split-9.out"
   python3 -I "$S" >"$T/run.log" 2>&1; python3 -I "$S" >>"$T/run.log" 2>&1
-  OUT=$(cat "$T/sec.log" 2>/dev/null)
+  OUT=$(cat "$T/sec.log" 2>/dev/null); LOG=$(cat "$T/run.log")
 }
 echo '[{"number":55,"files":[{"path":"tools/busy-tool"}]}]' >"$T/prfiles.json"
 split_with '{\"title\": \"Fix Foo\", \"body\": \"Plan: edit tools/busy-tool\"}'
-chk "O1 item names title and PR" '[[ $OUT == *"Fix Foo (part of #9) skipped, overlaps open PR 55"* ]]'
-chk "O2 head says made 0 of 1" '[[ $OUT == *"split made 0 of 1"* ]]'
-chk "O3 body says wait or drop" '[[ $OUT == *"Wait for that PR"* ]]'
+chk "O1 line names PR and title" '[[ $LOG == *"filed after PR 55: Fix Foo (part of #9)"* ]]'
+chk "O2 no made-0 item (#4444)" '[[ $OUT != *"split made 0 of 1"* ]]'
+chk "O3 no skip line (#4444)" '[[ $LOG != *skipped* ]]'
 split_with ''
 chk "O4 nothing skipped: plain head" '[[ $OUT == *"split found nothing"* && $OUT != *overlaps* ]]'
 L=$(printf 'word%.0s ' {1..24})
 split_with "{\\\"title\\\": \\\"$L\\\", \\\"body\\\": \\\"Plan: edit tools/busy-tool\\\"}"
-chk "O5 long title cut at a word" '[[ $OUT == *"word word (part of #9) skipped"* ]]'
-chk "O6 no double space" '[[ $OUT != *"  (part of"* && $OUT != *" wor (part"* ]]'
+chk "O5 long title cut at a word" '[[ $LOG == *"word word (part of #9): tools"* ]]'
+chk "O6 no double space" '[[ $LOG != *"  (part of"* && $LOG != *" wor (part"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

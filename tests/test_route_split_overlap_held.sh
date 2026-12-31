@@ -39,9 +39,9 @@ run_pr '[{"number":55,"card":5,"red":true,"files":[{"path":"tools/board"}]}]'
 chk "H1 red non-P0 PR: item filed" '[[ $OUT == *"add Fix Foo"* ]]'
 chk "H2 says ignored, once" '[[ $(grep -c "overlap ignored: PR 55 held until P0 ends" "$T/run.log") == 1 ]]'
 run_pr '[{"number":55,"card":5,"red":false,"files":[{"path":"tools/board"}]}]'
-chk "H3 green PR: skipped" '[[ $OUT == *"overlap with an open PR, skipped"* && $OUT != *ignored* ]]'
+chk "H3 green PR: filed after it" '[[ $OUT == *"overlap with an open PR, filed after"* && $OUT != *ignored* ]]'
 run_pr '[{"number":55,"card":9,"red":true,"files":[{"path":"tools/board"}]}]'
-chk "H4 red PR of the P0 card: skipped" '[[ $OUT == *"overlap with an open PR, skipped"* ]]'
+chk "H4 red PR of the P0 card: filed after" '[[ $OUT == *"overlap with an open PR, filed after"* ]]'
 # H5: no active P0 (self.p0 None): the held-PR rule must not apply.
 # A run with no P0 stops split runs first, so call split_make directly.
 nop0() { python3 -I - "$S" >"$T/h5.log" 2>&1 <<'PY'
@@ -61,5 +61,5 @@ r.split_make([{"number": 5, "labels": []}], 9, "claude2", 1)
 PY
 }
 nop0
-chk "H5 no P0, red PR: skipped, not ignored" '[[ $(cat "$T/h5.log") == *"overlap with an open PR, skipped"* && $(cat "$T/h5.log") != *ignored* ]]'
+chk "H5 no P0, red PR: filed after, not ignored" '[[ $(cat "$T/h5.log") == *"overlap with an open PR, filed after"* && $(cat "$T/h5.log") != *ignored* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

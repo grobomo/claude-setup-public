@@ -2,92 +2,20 @@
 """Pain catalog checks (#1763). usage: python3 -I tests/pain/test_catalog.py
 
 Every wiki/rca page has a catalog row and a signal row; every runbook exists as
-an executable script; the catalog agrees with the hand-written owners below and
-with tests/pain/rca-signals.json; every signal is a valid contract Pain body.
+an executable script; the catalog agrees with the owner in each modules/pain/rcas.d file and
+with the signals in modules/pain/rcas.d; every signal is a valid contract Pain body.
 """
-import glob, json, os, re, unittest
+import glob, json, os, re, sys, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-CAT = json.load(open(os.path.join(ROOT, "modules", "pain", "catalog.json")))
-SIG = json.load(open(os.path.join(ROOT, "tests", "pain", "rca-signals.json")))["rcas"]
+sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
+import rcas_loader
+CAT = rcas_loader.catalog()
+SIG = rcas_loader.signals()
+OWNERS = rcas_loader.owners()
 PAIN = json.load(open(os.path.join(ROOT, "modules", "hub", "contract", "hub-api.json")))["types"]["Pain"]
 PY = {"string": str, "integer": int}
 
-# Spelled out by hand, not read from the catalog: a catalog edit must turn this red.
-OWNERS = {
-    "0001": "ingest", "0002": "tests", "0003": "relay", "0004": "tests", "0005": "merger",
-    "0006": "sync", "0007": "sync", "0008": "tests", "0009": "runner", "0010": "hub-owner",
-    "0011": "ingest", "0012": "tests", "0013": "ingest", "0014": "sync", "0015": "log-role",
-    "0016": "ingest", "0017": "ingest", "0018": "dispatcher", "0019": "merger", "0020": "dispatcher",
-    "0021": "limiter", "0022": "sync", "0023": "reviewer", "0024": "sync", "0025": "ingest",
-    "0026": "ingest", "0027": "merger", "0028": "runner", "0029": "merger", "0030": "merger",
-    "0031": "limiter", "0032": "merger", "0033": "runner", "0034": "runner", "0035": "runner",
-    "0036": "runner",
-    "0037": "merger", "0038": "dispatcher",
-    "0039": "ingest",
-    "0040": "relay",
-    "0041": "limiter",
-    "0042": "ingest",
-    "0043": "merger",
-    "0045": "runner",
-    "0048": "merger",
-    "0049": "tests",
-    "0047": "dispatcher",
-    "0050": "dispatcher",
-    "0051": "ingest",
-    "0044": "limiter",
-    "0046": "ingest",
-    "0052": "ingest",
-    "0053": "planner",
-    "0054": "planner",
-    "0055": "planner",
-    "0056": "merger",
-    "0057": "ingest",
-    "0058": "dispatcher",
-    "0064": "runner",
-    "0059": "dispatcher",
-    "0060": "ingest",
-    "0061": "tests",
-    "0062": "tests",
-    "0063": "dispatcher",
-    "0065": "ingest",
-    "0066": "ingest",
-    "0067": "ingest",
-    "0068": "planner",
-    "0069": "planner",
-    "0070": "tests",
-    "0071": "tests",
-    "0072": "limiter",
-    "0073": "tests",
-    "0074": "ingest",
-    "0075": "ingest",
-    "0077": "ingest",
-    "0079": "limiter",
-    "0080": "ingest",
-    "0081": "ingest",
-    "0082": "planner",
-    "0083": "ingest",
-    "0084": "sync",
-    "0085": "limiter",
-    "0087": "runner",
-    "0088": "runner",
-    "0089": "limiter",
-    "0090": "ingest",
-    "0091": "limiter",
-    "0092": "merger",
-    "0093": "ingest", "0094": "ingest",
-    "0095": "merger",
-    "0096": "ingest",
-    "0097": "limiter",
-    "0098": "tests",
-    "0099": "merger",
-    "0100": "runner",
-    "0101": "planner",
-    "0102": "limiter",
-    "0103": "merger",
-    "0104": "limiter",
-    "0105": "sync",
-}
 
 
 def rca_numbers():
@@ -96,6 +24,15 @@ def rca_numbers():
 
 
 class Catalog(unittest.TestCase):
+    def test_no_rca_map_in_the_old_files(self):
+        """#4480: an RCA row goes in modules/pain/rcas.d, not back in these."""
+        with open(os.path.join(ROOT, "modules", "pain", "catalog.json")) as f:
+            self.assertNotIn("rcas", json.load(f), "put the row in modules/pain/rcas.d/NNNN.json")
+        old = os.path.join(ROOT, "tests", "pain", "rca-signals.json")
+        self.assertFalse(os.path.exists(old), "rca-signals.json is gone; use rcas.d")
+        with open(os.path.abspath(__file__)) as f:
+            self.assertIsNone(re.search(r"^OWNERS\s*=\s*\{", f.read(), re.M), "owner goes in rcas.d")
+
     def test_every_rca_has_rows(self):
         nums = rca_numbers()
         self.assertGreaterEqual(len(nums), 33)

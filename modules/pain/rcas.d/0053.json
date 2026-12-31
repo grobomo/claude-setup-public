@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "planner_starved",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0053",
+  "kind": "planner_starved",
+  "severity": 2,
+  "subject": "planner",
+  "text": "12 of 74 planner ticks in 24 h ended in post-timeout: the claim gate took over 60 s and the post cap is a fixed 60 s",
+  "evidence": "wiki/rca 0053: 12 of 74 planner ticks in 24 h ended in post-timeout: the claim gate took over 60 s and the post cap is a fixed 60 s"
+ },
+ "expect": {
+  "kind": "planner_starved",
+  "owner": "planner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "planner"
+}

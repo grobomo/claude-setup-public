@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016  # checks are eval strings
 # show-session-facts.sh raises pain (#1991, rca-0009): a fresh start that
 # finds the HANDOFF-EXPECTED stamp but no handoff calls PAIN_CMD once with
-# the kind, source and fingerprint of tests/pain/rca-signals.json 0009.
+# the kind, source and fingerprint of modules/pain/rcas.d 0009.
 # H=path overrides the hook (mutations).
 export SESSION_HEADLESS=0
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,7 +25,7 @@ import json, sys
 d, log = sys.argv[1], sys.argv[2]
 sys.path.insert(0, d + "/modules/pain")
 import fingerprint
-sig = json.load(open(d + "/tests/pain/rca-signals.json"))["rcas"]["0009"]["signal"]
+sig = json.load(open(d + "/modules/pain/rcas.d/0009.json"))["signal"]
 calls = [json.loads(l) for l in open(log) if l.strip()]
 if len(calls) != 1:
     sys.exit("calls: %d" % len(calls))

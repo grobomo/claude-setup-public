@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_failure_repeat",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0122",
+  "kind": "tool_failure_repeat",
+  "severity": 2,
+  "subject": "planner draft dropped unclear",
+  "text": "a planner draft refused twice by the claim gate is dropped whole, so free workers get no startable cards",
+  "evidence": "wiki/rca 0122: a planner draft refused twice by the claim gate is dropped whole, so free workers get no startable cards"
+ },
+ "expect": {
+  "kind": "tool_failure_repeat",
+  "owner": "runner",
+  "runbook": "retry-task"
+ },
+ "owner": "runner"
+}

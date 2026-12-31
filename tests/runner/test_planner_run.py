@@ -1,6 +1,8 @@
 """Tests for modules/runner/start-planner-run (#2266).
 Run: python3 -I tests/runner/test_planner_run.py
 A fake board, planner and secretary are shell commands set by env."""
+import contextlib
+import io
 import json
 from importlib.machinery import SourceFileLoader
 import os
@@ -497,6 +499,29 @@ class T(unittest.TestCase):
         r = self.tick()
         self.assertRegex(r.stdout, r"feed: [0-9]+ bytes")
         self.assertLessEqual(len(self.feed().encode()), 150000)
+
+    def test_feed_cuts_delegate_rows_over_cap(self):
+        """#4476: 300 kB of delegate rows end under the cap; every key
+        stays, a priority user row stays whole, cut rows are on file."""
+        mod = SourceFileLoader("spr4476", START).load_module()
+        rows = [{"key": f"dl-{i:03d}", "kind": "delegate", "source": "d",
+                 "fact": f"t{i:03d} " + "x" * 3000} for i in range(100)]
+        rows[5]["priority"] = "user"
+        self.set_feed(rows)
+        self.env["PLANNER_COMMENTS_CMD"] = "true"
+        path = os.path.join(self.d, "f.md")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), \
+                contextlib.redirect_stdout(out):
+            mod.write_feed(path, STARVED, 1728, 0)
+        f = open(path).read()
+        self.assertLessEqual(len(f.encode()), mod.FEED_MAX_BYTES)
+        for r in rows:
+            self.assertIn(f'"key": "{r["key"]}"', f)
+        self.assertIn(json.dumps(rows[5], sort_keys=True), f)
+        self.assertIn("dl-000", open(path + ".cut.jsonl").read())
+        self.assertRegex(out.getvalue(),
+                         r"cut [0-9]+ delegate rows, [0-9]+ -> [0-9]+")
 
     def test_missing_feeds_cmd_logs_none_and_goes_on(self):
         self.env["PLANNER_FEEDS_CMD"] = "/nonexistent/collect-planner-feeds"

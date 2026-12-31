@@ -1,0 +1,8 @@
+{
+ "source": "rca.0136",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "direct chat no manager card",
+ "text": "A direct user chat had no manager card, so the user had to ask for one",
+ "evidence": "wiki/rca 0136: A direct user chat had no manager card, so the user had to ask for one"
+}

@@ -43,3 +43,12 @@ Limits: the modal rule is a heuristic ("will be fixed" passes, "it is fixed, wil
 
 ## Follow-up: says quotes decided in code (#4133)
 Gap: a true PATH:LINE says: "TEXT" quote still took a verdict call that could refuse it. Fix: says_ok() in tools/check-claims (decision 0286). Test case: the "two says spans" cases in tests/test_check_claims_verbatim.sh; run-mutation removing the check fails them.
+
+## Follow-up: the model hook got the raw post (#4462)
+Gap: check() in tools/claim_gate.py stripped comments, How to test and Plan before the rule checks, but wrote the raw post to the hook file, so the model hook could judge test steps ("it works") as claims.
+1. Why did the hook get other text than the rule checks? The strips were added (#1646, #4084) to a local `body` variable; the hook write kept using `text`.
+2. Why was that not seen? The hook is a separate script; the strips and the hook call sit in one function but nobody compared their inputs.
+3. Why no test? Every hook test checked the verdict, none looked at the file the hook received.
+4. Why not? The tests used a fake hook that only exits 0 or 1.
+5. Why? The hook point (B10b) was tested as "is it called", not "with what".
+Fix: the hook file is the stripped body plus the Evidence/Sources part as split() returns it (the strips never run on the raw post, so an Evidence part after the steps stays). Tests: tests/test_claim_gate_hook_input.sh (fake hook saves its input); a mutation writing the raw text fails it.

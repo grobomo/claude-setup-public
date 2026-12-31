@@ -82,7 +82,7 @@ if [ ! -e "$SD/$sha.rerun" ]; then
     quiet "red after PR $pr: reran $rerun failed run(s) once, no card yet"
   fi
 fi
-# Pain signal per tests/pain/rca-signals.json 0019; key per sha so a
+# Pain signal per modules/pain/rcas.d 0019; key per sha so a
 # repeat tick stores once. Best effort: never blocks the card.
 "$PAIN_CMD" --kind main_red --source rca.0019 --subject "main CI" \
   --severity 3 --key "main-red-$sha" --retry-s 0 \

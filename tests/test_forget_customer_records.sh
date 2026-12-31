@@ -9,30 +9,30 @@ bad() { echo "FAIL  $1"; fail=$((fail+1)); }
 A="$T/a"; B="$T/b"
 mk() {
   rm -f "$A" "$B"
-  for i in '#7' '#8' '#77'; do
+  for i in 'o/setup-a#7' 'o/setup-a#8' 'o/setup-a#77'; do
     tools/record-terms-acceptance --issue "$i" --log "$A" --line "I accept terms $(sed -n 's/^Version: \(v[^ ]*\).*/\1/p' wiki/legal/terms-and-risks.md)" >/dev/null
     tools/record-consent-acceptance --profile no-billing --issue "$i" --log "$B" --line "$(tools/render-consent no-billing | tail -1)" >/dev/null
   done
 }
 mk
-$F --dry-run --issue '#7' --log "$A" --log "$B" >"$T/dry" 2>&1; rc=$?
+$F --dry-run --issue 'o/setup-a#7' --log "$A" --log "$B" >"$T/dry" 2>&1; rc=$?
 [ $rc = 0 ] && [ "$(grep -c '^removed 1 lines from' "$T/dry")" = 2 ] && ok "1 dry-run prints counts" || bad "1 dry-run counts"
 cp "$A" "$T/a0"; cp "$B" "$T/b0"
-$F --dry-run --issue '#7' --log "$A" --log "$B" >/dev/null
+$F --dry-run --issue 'o/setup-a#7' --log "$A" --log "$B" >/dev/null
 cmp -s "$A" "$T/a0" && cmp -s "$B" "$T/b0" && ok "1 dry-run leaves files the same" || bad "1 dry-run changed files"
-$F --issue '#7' --log "$A" --log "$B" >"$T/out" 2>&1; rc=$?
+$F --issue 'o/setup-a#7' --log "$A" --log "$B" >"$T/out" 2>&1; rc=$?
 [ $rc = 0 ] && [ "$(grep -c "^removed 1 lines from $T/[ab]\$" "$T/out")" = 2 ] && ok "2 one removed line per log" || bad "2 output: $(cat "$T/out")"
-! grep -q '"issue": "#7"' "$A" "$B" && grep -q '"issue": "#8"' "$A" && grep -q '"issue": "#8"' "$B" \
-  && grep -q '"issue": "#77"' "$A" && ok "3 only #7 gone, #8 and #77 kept" || bad "3 content"
+! grep -q '"issue": "o/setup-a#7"' "$A" "$B" && grep -q '"issue": "o/setup-a#8"' "$A" && grep -q '"issue": "o/setup-a#8"' "$B" \
+  && grep -q '"issue": "o/setup-a#77"' "$A" && ok "3 only #7 gone, #8 and #77 kept" || bad "3 content"
 [ "$(stat -c %a "$A")" = 600 ] && [ "$(stat -c %a "$B")" = 600 ] && ok "3 mode 0600" || bad "3 mode"
 compgen -G "$T/*forget*" >/dev/null && bad "3 temp left" || ok "3 no temp left"
-$F --issue '#7' --log "$A" >"$T/out" 2>&1; rc=$?
+$F --issue 'o/setup-a#7' --log "$A" >"$T/out" 2>&1; rc=$?
 [ $rc = 0 ] && grep -q 'removed 0 lines' "$T/out" && ok "4 no lines: exit 0, removed 0" || bad "4 no lines"
 mk; cp "$A" "$T/a0"; cp "$B" "$T/b0"; ln -s "$B" "$T/link"
-$F --issue '#7' --log "$A" --log "$T/link" >/dev/null 2>&1; rc=$?
+$F --issue 'o/setup-a#7' --log "$A" --log "$T/link" >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && cmp -s "$A" "$T/a0" && cmp -s "$B" "$T/b0" && ok "5 symlink: exit 2, nothing changed" || bad "5 symlink"
 cp "$A" .fcr-test-log
-$F --issue '#7' --log "$A" --log .fcr-test-log >/dev/null 2>&1; rc=$?
+$F --issue 'o/setup-a#7' --log "$A" --log .fcr-test-log >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && cmp -s "$A" "$T/a0" && cmp -s .fcr-test-log "$T/a0" && ok "5 in repo: exit 2, nothing changed" || bad "5 in repo"
 $F --issue 'bad issue!' --log "$A" >/dev/null 2>&1; [ $? = 2 ] && ok "6 bad issue exit 2" || bad "6 bad issue"
 $F --log "$A" >/dev/null 2>&1; [ $? = 2 ] && ok "6 no issue exit 2" || bad "6 usage"
@@ -94,4 +94,27 @@ grep -q 'tools/forget-customer-records.*tests/test_forget_customer_records.sh' t
 for k in 'Action log' 'Masked screenshots' 'Server IPs'; do
   awk -v it="- **$k**" '$0==it{f=1;next} /^- \*\*|^## /{f=0} f' "$H" | grep -q 'forget-customer-records --find' && ok "10 how-to $k gives --find" || bad "10 how-to $k"
 done
+# #4542: two customers, both with setup issue number 1, in different repos
+mk2() {
+  rm -f "$A" "$B"
+  for i in 'o/setup-x#1' 'o/setup-y#1'; do
+    tools/record-terms-acceptance --issue "$i" --log "$A" --line "I accept terms $(sed -n 's/^Version: \(v[^ ]*\).*/\1/p' wiki/legal/terms-and-risks.md)" >/dev/null
+    tools/record-consent-acceptance --profile no-billing --issue "$i" --log "$B" --line "$(tools/render-consent no-billing | tail -1)" >/dev/null
+  done
+}
+mk2
+[ "$(wc -l <"$A")" = 2 ] && [ "$(wc -l <"$B")" = 2 ] && ok "11 same number, two repos: a line each" || bad "11 lines"
+grep '"o/setup-y#1"' "$A" >"$T/ya"; grep '"o/setup-y#1"' "$B" >"$T/yb"
+$F --issue 'o/setup-x#1' --log "$A" --log "$B" >/dev/null 2>&1
+! grep -q 'setup-x#1' "$A" "$B" && [ "$(cat "$A")" = "$(cat "$T/ya")" ] && [ "$(cat "$B")" = "$(cat "$T/yb")" ] \
+  && ok "11 forget x keeps every line of y" || bad "11 y not kept"
+for bare in '#1' 1 'REF-1' 'o/setup-x' 'o/setup-x#' 'o#1'; do
+  $F --issue "$bare" --log "$A" >"$T/out" 2>&1; rc=$?
+  [ $rc = 2 ] && grep -q 'OWNER/REPO#N' "$T/out" && ok "11 refused: $bare" || bad "11 refused: $bare"
+done
+D=wiki/howto/customer-deletion-request.md
+awk '/^- \*\*Setup issue list\*\*/{f=1;next} /^- \*\*|^## /{f=0} f' "$D" >"$T/item"
+grep -q 'Check:' "$T/item" && grep -q 'Undo:' "$T/item" && ok "12 list item has Check and Undo" || bad "12 item"
+lf=$(grep -o '\$HOME/\.config/claude-setup/[a-z-]*\.txt' modules/clock/user-jobs-fast.d/planner-run | head -1 | sed 's|^\$HOME|~|')
+[ -n "$lf" ] && grep -qF "$lf" "$T/item" && ok "12 item names the planner list file" || bad "12 list path $lf"
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

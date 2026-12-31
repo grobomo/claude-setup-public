@@ -125,5 +125,17 @@ out=$(P0_STEP_KEYS_MAX=1 P0_STEP_FEED=$T/nfeed rs claude2 8)
 check "22 P0_STEP_KEYS_MAX=1: 1 key" '[ "$(keys "$out")" = 1 ] && [ "$(rows)" = 1 ]'
 out=$(P0_STEP_FEED=$T/gone rs claude2 8); rc=$?
 check "23 no feed, MAX 8: old prompt, no key line" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && echo "$out" | grep -q "DATA-"'
+# #4488: pick files no card; a detached file-cards child does, with a log
+cat > "$T/slowboard" <<B
+#!/bin/bash
+echo "\$@" >> "$T/board.log"
+B
+chmod +x "$T/slowboard"
+echo "{\"key\":\"dl-u1\",\"kind\":\"delegate\",\"priority\":\"user\",\"title\":\"U\",\"t\":1}" > "$T/ufeed"
+: > "$T/claims"; rm -f "$T/claims.counts" "$T/claims.carded" "$T/board.log" "$PLANNER_STATE_DIR/p0-step-file-cards.log"
+mkdir -p "$PLANNER_STATE_DIR"; : > "$T/titles"
+out=$(P0_STEP_FEED=$T/ufeed ROUTE_BOARD=$T/slowboard P0_STEP_TITLES_CMD="cat $T/titles" P0_STEP_BODY_CMD=true rs claude2 1)
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q "add Queued dl-u1" "$T/board.log" 2>/dev/null && break; sleep 0.5; done
+check "24 detached file-cards files the old user key and writes its log" 'grep -q "add Queued dl-u1" "$T/board.log" && grep -q "dl-u1 card filed" "$PLANNER_STATE_DIR/p0-step-file-cards.log"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

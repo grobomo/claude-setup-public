@@ -13,7 +13,7 @@
 D=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=${ROOT:-$D}
 WORDS='pin-worker|pin_fix|pin-fix|PIN-SAVED|PIN_LABELS_CMD|PIN_LABEL_CMD|pinned_holder|state/PIN|_DIR/PIN|pin-of-|pin_of|PIN_SPARE|PIN_OVERFLOW|read_pins|pin_card|pinned_cards|missing_pins|pinned to #|STATE/PIN|PIN-UNTIL|PIN-IDLE|PIN_IDLE|pin-step|pin_step|PIN-STEP|PIN_STEP|worker_pins|tag_pins|pin_supply|unpinned worker|pinned worker|Pinned worker'
-ALLOW='^(wiki/(decisions/|lessons/|lessons\.md|lessons-archive\.md|plans/|rca/|reviews/|reports/|research/|queue/|todo\.md|ideas\.md|releases/)|tests/test_no_retired_assign_words\.sh|tests/test_migrate_assign_names\.sh|tools/migrate-assign-names|tests/pain/rca-signals\.json|tests/harness/scenarios/pain-[0-9])'
+ALLOW='^(wiki/(decisions/|lessons/|lessons\.md|lessons-archive\.md|plans/|rca/|reviews/|reports/|research/|queue/|todo\.md|ideas\.md|releases/)|tests/test_no_retired_assign_words\.sh|tests/test_migrate_assign_names\.sh|tools/migrate-assign-names|tests/pain/rca-signals\.json|modules/pain/rcas\.d/|tests/pain/fixtures/old-rca-maps\.json|tests/harness/scenarios/pain-[0-9])'
 cd "$ROOT" || exit 2
 if git rev-parse --git-dir >/dev/null 2>&1 && [ -z "${NOGIT:-}" ]; then files=$(git ls-files --cached --others --exclude-standard); else files=$(find . -type f -not -path './.git/*' | sed 's|^\./||'); fi
 hits=$(printf '%s\n' "$files" | grep -Ev "$ALLOW" | grep -Ev '^\.wt-' | tr '\n' '\0' | xargs -0 grep -nIE "$WORDS" 2>/dev/null | grep -v 'retired-ok')

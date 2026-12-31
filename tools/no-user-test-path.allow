@@ -1,0 +1,18 @@
+# Known code paths that still post or demand How to test
+# steps for the user (#4464). PATH #CARD why; the card
+# removes the path (board build, part of #1728).
+modules/claude/role-agents/ux-walker/flows.py #1728 board build: workers verify
+modules/comms-app/ask_rules.py #1728 board build: workers verify
+modules/comms-app/serve-comms-app.py #1728 board build: workers verify
+tools/board #1728 board build: workers verify
+tools/claim_gate.py #1728 board build: workers verify
+tools/finish-deploy-requests #1728 board build: workers verify
+tools/grade-worker-pr #1728 board build: workers verify
+tools/hand-merge-pr #1728 board build: workers verify
+tools/report-ask-answers #1728 board build: workers verify
+tools/route-act #1728 board build: workers verify
+tools/route-merge-green-prs #1728 board build: workers verify
+tools/route-start #1728 board build: workers verify
+tools/secretary #1728 board build: workers verify
+modules/pain/rcas.d/0060.json #4480 RCA text quotes the old step wording
+modules/pain/rcas.d/0109.json #4480 RCA text quotes the old step wording

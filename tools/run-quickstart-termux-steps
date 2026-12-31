@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# #4463 (of #1199): run the Android (Termux) box of step 2 and the step 3 to 7
+# boxes of wiki/howto/customer-quickstart.md inside the Termux project's own
+# container image (wiki/decisions/NNNN-termux-client-image.md), against a
+# throwaway AlmaLinux 10 sshd container. Built like tools/run-quickstart-ish-steps.
+# Termux joins the sshd container's network (--network container:), so it
+# reaches sshd at 127.0.0.1:22. No pod: the pod infra image is not on every host.
+# Usage: tools/run-quickstart-termux-steps [MD_FILE]
+# S is set to root@127.0.0.1. Prompts are answered by an SSH_ASKPASS helper.
+# The step 2 box gets a stream of "y" lines (Termux asks "Do you want to
+# continue? [Y/n]"); the box after the step 7 ssh is fed to that ssh.
+# Exit 0 only when every box passes and the output has
+# "Number of key(s) added: 1" and a PRETTY_NAME line with QS_SSHD_EXPECT
+# (default "AlmaLinux 10"); else 1 and a "FAIL step N" line.
+# Exit 2: no podman or another setup problem. Both containers are always removed.
+# Steps 7b and Uninstall stay in tools/run-quickstart-ssh-steps.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+MD=${1:-$D/wiki/howto/customer-quickstart.md}
+IMG=${QS_SSHD_IMAGE:-quay.io/almalinuxorg/almalinux:10}
+# Pinned by digest (x86_64 image, pushed 2026-12-13); see the decision record.
+AIMG=${QS_TERMUX_IMAGE:-docker.io/termux/termux-docker@sha256:828fff1205f91d55b54ff9c6dd9e4db144dda318ef27220ced85f7d6d7edb848}
+EXPECT=${QS_SSHD_EXPECT:-AlmaLinux 10}
+[ -f "$MD" ] || { echo "no such file: $MD" >&2; exit 2; }
+podman info >/dev/null 2>&1 || { echo "podman: rootless podman does not work here" >&2; exit 2; }
+W=$(mktemp -d) || exit 2
+P=qs-termux-$$-$RANDOM
+# One by one: the Termux one uses the network of the sshd one, so it goes first.
+cleanup() { podman rm -f -t0 "$P-tx" >/dev/null 2>&1; podman rm -f -t0 "$P-sshd" >/dev/null 2>&1; rm -rf "$W"; }
+trap cleanup EXIT
+PW=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+PP=pass$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
+
+# Boxes: every box of step 2 under the Android heading, then steps 3 to 7.
+awk -v dir="$W" '
+  /^### Step [0-9]+b?:/ { split($0, a, /[ :]+/); step=a[3]; ish=0; next }
+  step=="2" && /^Android \(Termux\)/ { ish=1; next }
+  /^```/ { if (!inb) { inb=1; if ((step=="2" && ish) || step ~ /^[3-7]$/) { n++; f=sprintf("%s/box.%02d.%s", dir, n, step) } else f=""; next } else { inb=0; f=""; next } }
+  inb && f!="" { print > f }
+' "$MD"
+set -- "$W"/box.*.2
+[ -f "$1" ] || { echo "FAIL step 2: no Android (Termux) box in $MD"; exit 1; }
+ls "$W"/box.*.[3-7] >/dev/null 2>&1 || { echo "no boxes for steps 3 to 7 in $MD" >&2; exit 2; }
+sed -i 's/^S=.*/S=root@127.0.0.1/' "$W"/box.*.5 2>/dev/null
+
+cat > "$W/askpass" <<EOA
+#!/data/data/com.termux/files/usr/bin/sh
+case "\$1" in
+  *"continue connecting"*) echo yes ;;
+  *assphrase*) echo '$PP' ;;
+  *assword*) echo '$PW' ;;
+  *) echo yes ;;
+esac
+EOA
+# The driver runs inside Termux (its own sh, as uid 1000, user system): each box in order, like pasting it.
+cat > "$W/drive.sh" <<'EOD'
+#!/bin/sh
+# /qs may be noexec (a /tmp mount): ssh needs an askpass it can exec.
+# PATH, HOME and PREFIX come from the image environment.
+cp /qs/askpass "$PREFIX/tmp/qs-askpass" && chmod 700 "$PREFIX/tmp/qs-askpass" || { echo "setup: cannot install the askpass helper"; exit 2; }
+export SSH_ASKPASS=$PREFIX/tmp/qs-askpass SSH_ASKPASS_REQUIRE=force
+unset DISPLAY
+cd "$HOME" || { echo "setup: no HOME"; exit 2; }
+feed=
+for b in /qs/box.*; do
+  step=${b##*.}
+  if [ -n "$feed" ]; then [ "$feed" = "$b" ] && { feed=; continue; }; fi
+  echo "== step $step: $(head -1 "$b")"
+  in=/dev/null
+  # Termux asks "Do you want to continue? [Y/n]" (more than once): answer y.
+  [ "$step" = 2 ] && in=/qs/yes
+  if head -1 "$b" | grep -q '^ssh '; then
+    nx=$(ls /qs/box.* | grep -A1 -xF "$b" | sed -n 2p)
+    [ -n "$nx" ] && { in=$nx; feed=$nx; }
+  fi
+  sh -c "S=root@127.0.0.1; $(cat "$b")" < "$in" 2>&1 || { echo "FAIL step $step: $(head -1 "$b")"; exit 1; }
+done
+echo DRIVE-DONE
+EOD
+# an endless stream of y lines (a file, so the driver needs no pipe)
+yes y | head -c 4000 > "$W/yes"
+# The Termux user is not root in the container: the copied files must be readable.
+chmod 755 "$W/askpass" "$W/drive.sh"; chmod 755 "$W"; chmod 644 "$W"/box.* "$W/yes"
+
+# Probe: the image must run a program here (see lesson 4424 for the Alpine case).
+podman run --rm "$AIMG" sh -c 'true' >/dev/null 2>&1 || { echo "this host cannot run programs in the Termux image" >&2; exit 2; }
+podman run -d --log-driver k8s-file --name "$P-sshd" "$IMG" bash -c "
+  dnf -y -q install openssh-server passwd >/tmp/qs-dnf.log 2>&1 || { cat /tmp/qs-dnf.log; exit 3; }
+  ssh-keygen -A >/dev/null
+  echo 'root:$PW' | chpasswd || { echo chpasswd failed; exit 3; }
+  printf 'PermitRootLogin yes\nPasswordAuthentication yes\nUsePAM no\n' > /etc/ssh/sshd_config.d/00-qs.conf
+  echo SSHD-READY
+  exec /usr/sbin/sshd -D -e" >/dev/null || { echo "cannot start sshd container" >&2; exit 2; }
+podman run -d --network "container:$P-sshd" --name "$P-tx" "$AIMG" sleep 3600 >/dev/null || { echo "cannot start Termux container" >&2; exit 2; }
+# Copied in, not mounted: under the test runner the temp dir has a private parent,
+# which the Termux user (a sub-uid of the host user) cannot enter.
+if ! { podman exec --user 0 "$P-tx" mkdir -m 755 /qs && podman cp "$W/." "$P-tx:/qs/"; }; then echo "cannot copy the boxes into the Termux container" >&2; exit 2; fi
+n=0
+until podman logs "$P-sshd" 2>&1 | grep -q SSHD-READY; do
+  n=$((n+1)); [ $n -gt 150 ] && { echo "sshd did not start" >&2; podman logs "$P-sshd" 2>&1 | tail -5 >&2; exit 2; }
+  podman inspect -f '{{.State.Running}}' "$P-sshd" 2>/dev/null | grep -q true || { echo "sshd container died" >&2; podman logs "$P-sshd" 2>&1 | tail -5 >&2; exit 2; }
+  sleep 1
+done
+# SSHD-READY is echoed before sshd listens: wait for the banner. Checked from the
+# sshd container (same network); Termux has no ssh before step 2.
+n=0
+# shellcheck disable=SC2016  # the inner bash reads its own line
+until podman exec "$P-sshd" timeout 3 bash -c 'read -r l < /dev/tcp/127.0.0.1/22; case $l in SSH-*) exit 0;; *) exit 1;; esac' 2>/dev/null; do
+  n=$((n+1)); [ $n -gt 60 ] && { echo "sshd does not answer on 127.0.0.1:22" >&2; exit 2; }
+  sleep 1
+done
+
+# Exec by number, not by name (#4565): /etc/passwd in the image is a symlink into
+# /system/etc, a mode-700 directory owned by uid 1000 (a sub-uid of the host
+# user), so podman's own "system" name lookup can fail ("unable to find user
+# system: no matching entries in passwd file", seen in CI). A number needs no
+# lookup. 1000:1000 is user system in the pinned image (its passwd file).
+TU=1000:1000
+n=0
+until podman exec --user "$TU" "$P-tx" true >/dev/null 2>&1; do
+  n=$((n+1)); [ $n -gt 30 ] && { echo "cannot run a program in the Termux container as $TU" >&2; podman exec --user "$TU" "$P-tx" true 2>&1 | tail -2 >&2; exit 2; }
+  sleep 1
+done
+
+OUT=$W/out
+podman exec --user "$TU" "$P-tx" sh /qs/drive.sh > "$OUT" 2>&1
+rc=$?
+sed "s/^ssh-ed25519 .*/ssh-ed25519 (key hidden)/" "$OUT"
+# A driver that stopped before its first step: say what the container did (#4463).
+grep -q '^== step' "$OUT" || { echo "the driver printed no step (rc=$rc); Termux container:"; podman inspect -f '{{.State.Status}} exit={{.State.ExitCode}}' "$P-tx" 2>&1; podman logs "$P-tx" 2>&1 | tail -5; }
+grep -q '^FAIL step' "$OUT" && exit 1
+if [ $rc != 0 ] || ! grep -q '^DRIVE-DONE' "$OUT"; then echo "FAIL step ?: the driver stopped (rc=$rc)"; exit 1; fi
+grep -q 'Number of key(s) added: 1' "$OUT" || { echo "FAIL step 6: no 'Number of key(s) added: 1'"; exit 1; }
+grep -q "PRETTY_NAME=.*$EXPECT" "$OUT" || { echo "FAIL step 7: no PRETTY_NAME line with $EXPECT"; exit 1; }
+echo "ok: the Android box of step 2 and steps 3 to 7 ran in the Termux image against the sshd container"

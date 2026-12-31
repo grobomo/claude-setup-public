@@ -8,7 +8,9 @@ f=0
 bad() { echo "FAIL $1"; f=1; }
 grep -q '^<!-- Index: ' "$P" || bad "no Index line"
 head -8 "$P" | grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' || bad "draft header not near top"
-[ "$(grep -c '^## [0-9]\. ' "$P")" = 6 ] || bad "not six numbered questions"
+[ "$(grep -c '^## [0-9]\. ' "$P")" = 7 ] || bad "not seven numbered questions"
+# #4538: question 7 Now: line names the consent page
+awk '/^## 7\. /{b=1;next} /^## /{b=0} b&&/^Now: /&&/assisted-setup-consent\.md/{ok=1} END{exit !ok}' "$P" || bad "question 7 Now: does not name assisted-setup-consent.md"
 # each question has exactly one Now and one Decide
 awk 'function chk(){if(s&&!(n==1&&d==1))print "FAIL " s ": Now=" n " Decide=" d}
   /^## /{chk(); s=$0; n=d=0; if($0!~/^## [0-9]\. /)s=""}
@@ -31,6 +33,9 @@ if [ -z "${LB_MUTANT:-}" ]; then
   M=$(mktemp -d); trap 'rm -rf "$M"' EXIT; cp "$T" "$M/"
   sed 's/part "What we keep"/part "What we store"/' "$P" > "$M/lawyer-brief.md"
   LB_MUTANT=1 bash "$0" "$M/lawyer-brief.md" >/dev/null 2>&1 && bad "mutant page (bad part name) passed"
+  # #4538: a copy whose question 7 Now: lacks the consent page name must fail
+  sed '/^## 7\. /,/^## Sources/s/assisted-setup-consent\.md says/the consent page says/' "$P" > "$M/lawyer-brief.md"
+  LB_MUTANT=1 bash "$0" "$M/lawyer-brief.md" >/dev/null 2>&1 && bad "mutant page (no consent name in Q7) passed"
 fi
 [ $f = 0 ] && echo "ok lawyer brief"
 exit $f

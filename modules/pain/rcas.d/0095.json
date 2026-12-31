@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0095",
+  "kind": "past_due",
+  "severity": 1,
+  "subject": "update-wiki-daily owner loop",
+  "text": "a behind wiki-daily PR waited for a daily owner loop",
+  "evidence": "wiki/rca 0095: a behind wiki-daily PR waited for a daily owner loop"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

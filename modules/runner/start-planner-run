@@ -26,6 +26,11 @@ One tick:
    planner-brief.md, the feed file and the memory folder
    (PLANNER_MEMORY_DIR) and read-only tools (Read, Grep, Glob; no
    shell, no web, no write), --output-format json, tokens logged;
+   dl-aa70087f: a delegate feed row that is already a full spec
+   ("Plan: TITLE ... Step 1: ... Files: ... Done when: ...") becomes
+   an item as is (spec_items); a starved tick with such rows posts up
+   to NEED of them, oldest first, with no draft (no draft_s, so the
+   _fit_cap ask cap does not apply); else the draft runs as before;
  5 a pain item goes to planner-pains.jsonl, never posted. "adopt": N
    is kept only if N is a card row of the feed, else dropped and
    logged. An item needs files and an acceptance line (or a kept
@@ -556,6 +561,43 @@ def quote_refs(text):
     return out
 
 
+def main_line(path, n):
+    """#4481: line N (1-based) of PATH on origin/main (git show), or
+    None when the file or line is not there."""
+    if path.startswith("/") or ".." in path.split("/"):
+        return None
+    p = subprocess.run(["git", "-C", REPO, "show", f"origin/main:{path}"],
+                       capture_output=True, text=True, errors="replace")
+    ls = p.stdout.splitlines()
+    return ls[int(n) - 1] if p.returncode == 0 and 0 < int(n) <= len(ls) \
+        else None
+
+
+QUOTE_FIELDS = ("problem", "found", "approach", "unknowns")
+
+
+def drop_false_quotes(items):
+    """#4481 (RCA 0055 option B, part of #1728): before the first post,
+    check each 'PATH:LINE says: "TEXT"' of an item against that line
+    of origin/main (spaces collapsed). A quote whose TEXT is not on the
+    line is cut from its field with one log line; a field left empty
+    drops its item later (drop_unreasoned)."""
+    def keep(m):
+        line = main_line(m.group(1), m.group(2))
+        q = " ".join(m.group(3).split())
+        if line is not None and q in " ".join(line.split()):
+            return m.group(0)
+        print(f"quote not on origin/main, dropped: "
+              f"{m.group(1)}:{m.group(2)}")
+        return ""
+    for it in items:
+        for f in QUOTE_FIELDS:
+            if isinstance(it.get(f), str) and QUOTE_REF.search(it[f]):
+                it[f] = re.sub(r"\s+", " ", QUOTE_REF.sub(keep, it[f])
+                               ).strip(" ;,")
+    return items
+
+
 def tag_quotes(text, base, refs):
     """#4122: write (evidence N) after the closing quote of each ref in
     REFS (from quote_refs); N counts from BASE+1. An old tag there is
@@ -717,6 +759,7 @@ def write_feed(path, cards, p0, now):
     file the planner reads. Returns the set of card numbers listed."""
     parts = ["# Cards of this tick (card rows)"]
     nums = set()
+    FEED_ROWS[:] = []  # dl-aa70087f: no stale rows from an earlier tick
     for c in cards:
         # Card NR (#3357, #1728): open Queued/Now cards only; adopt is
         # limited to the returned set, so to these rows too.
@@ -744,6 +787,7 @@ def write_feed(path, cards, p0, now):
         with open(fpath, errors="replace") as fh:
             feeds = fh.read()
         print("feeds: ok")
+        FEED_ROWS[:] = feed_rows(feeds)  # dl-aa70087f
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         feeds = ""
         print("feeds: none")
@@ -777,9 +821,132 @@ def write_feed(path, cards, p0, now):
         else:
             user.pop(0)
         body = text()
+    # Card PF-dlcut (#4476, #1728): still over the cap with no comment
+    # block left, cut the fact of delegate rows (oldest first, priority
+    # user last) to a head; every key, kind and priority stays.
+    if len(body.encode()) > FEED_MAX_BYTES and feeds.strip():
+        before = len(body.encode())
+        body, n = cut_delegate_rows(body, feeds, path)
+        print(f"feed: cut {n} delegate rows, {before} -> "
+              f"{len(body.encode())} bytes")
     write_atomic(path, body)
     print(f"feed: {len(body.encode())} bytes")
     return nums
+
+
+FEED_ROWS = []  # dl-aa70087f: the feed rows of this tick (write_feed)
+DL_HEAD_CHARS = 200  # #4476: head kept of a cut delegate fact
+
+
+def cut_delegate_rows(body, feeds, path):
+    """#4476: cut delegate facts in the '# Feeds' part of body until it
+    fits FEED_MAX_BYTES. The whole rows go once to PATH.cut.jsonl,
+    named in each marker. Returns (body, rows cut)."""
+    lines = feeds.strip().split("\n")
+    rows = {}
+    for i, line in enumerate(lines):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(r, dict) and r.get("kind") == "delegate"
+                and len(str(r.get("fact") or "")) > DL_HEAD_CHARS):
+            rows[i] = r
+    order = ([i for i in rows if rows[i].get("priority") != "user"]
+             + [i for i in rows if rows[i].get("priority") == "user"])
+    cut_path = path + ".cut.jsonl"
+    over = len(body.encode()) - FEED_MAX_BYTES
+    full, n = [], 0
+    for i in order:
+        if over <= 0:
+            break
+        r = dict(rows[i])
+        fact = str(r.get("fact") or "")
+        full.append(json.dumps(rows[i]))
+        r["fact"] = (fact[:DL_HEAD_CHARS] + f" [cut {len(fact) - DL_HEAD_CHARS}"
+                     f" chars; whole row in {cut_path}]")
+        new = json.dumps(r)
+        over -= len(lines[i].encode()) - len(new.encode())
+        lines[i] = new
+        n += 1
+    if not n:
+        return body, 0
+    write_atomic(cut_path, "\n".join(full) + "\n")
+    head = body.split("\n# Feeds\n", 1)[0]
+    rest = body.split("\n# Feeds\n", 1)[1][len(feeds.strip()):]
+    return head + "\n# Feeds\n" + "\n".join(lines) + rest, n
+SPEC_LABELS = re.compile(r"(?:^|\s)(Facts|Step \d+|Files|Done when|Why|Undo"
+                         r"|Proof signal named on the card):\s")
+MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+SPEC_HOLD_S = 3600  # like PLANNER_POSTED_HOLD_S of p0_step (#3751)
+
+
+def feed_rows(text):
+    """dl-aa70087f: the JSON rows of the collector's feed text."""
+    out = []
+    for line in text.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            out.append(r)
+    return out
+
+
+def spec_item(key, fact):
+    """dl-aa70087f: a delegate text that is a full spec ('Plan:'
+    title, Step N, Files and Done when parts) as an item, else None."""
+    body = MD_LINK.sub(r"\1", " ".join(str(fact or "").split()))
+    m = re.match(r"(?:\[L\d\] )?Plan: ", body)
+    if not m:
+        return None
+    marks = list(SPEC_LABELS.finditer(body))
+    if not marks:
+        return None
+    parts, steps = {}, []
+    for i, mk in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(body)
+        txt = body[mk.end():end].strip()
+        if mk.group(1).startswith("Step "):
+            steps.append(f"{mk.group(1)}: {txt}")
+        else:
+            parts.setdefault(mk.group(1), txt)
+    files = [f.replace("(new)", "").strip()
+             for f in parts.get("Files", "").rstrip(".").split(",")]
+    files = [f for f in files if f]
+    head = body[m.end():marks[0].start()].strip()
+    title = re.split(r"(?<=[.?!])\s", head)[0][:160].rstrip(".")
+    if not (title and steps and files and parts.get("Done when")):
+        return None
+    return {"step": key, "title": title, "problem": head,
+            "found": parts.get("Facts") or head,
+            "approach": " ".join(steps), "files": files,
+            "accept": parts["Done when"]}
+
+
+def recent_posted(state_dir, now):
+    """dl-aa70087f: keys of posted tick rows younger than SPEC_HOLD_S."""
+    return {str(k) for r in read_tick_rows(state_dir)
+            if r.get("result") == "posted"
+            and now - (r.get("t") or 0) < SPEC_HOLD_S
+            for k in r.get("keys") or []}
+
+
+def spec_items(rows, n, held=()):
+    """dl-aa70087f: up to n spec items from delegate rows, feed order
+    (oldest first), not a held key."""
+    out = []
+    for r in rows:
+        k = r.get("key")
+        if r.get("kind") != "delegate" or not k or k in held:
+            continue
+        it = spec_item(k, r.get("fact"))
+        if it and all(o["step"] != k for o in out):
+            out.append(it)
+        if len(out) >= n:
+            break
+    return out
 
 
 def cut_block(b):
@@ -804,8 +971,20 @@ def has_private_data(text):
     return False
 
 
+REASON_LINES, REASON_CHARS = 3, 300  # #4588: kept per dropped key
+
+
+def note_refused(res, dropped, reasons):
+    """#4588: remember the gate's reason lines (at most REASON_LINES of
+    REASON_CHARS characters) for each dropped key; log_row writes them."""
+    lines = [r[:REASON_CHARS] for r in reasons[:REASON_LINES]]
+    if lines:
+        for k in dropped:
+            res.setdefault("refused", {})[str(k)] = lines
+
+
 def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
-            now=None, draft_s=None, input_key="", ask=None):
+            now=None, draft_s=None, input_key="", ask=None, refused=None):
     """#3348: one planner-ticks.jsonl row per tick; draft_s (#3546) on
     every row that ran a draft."""
     os.makedirs(state_dir, exist_ok=True)
@@ -820,6 +999,8 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
         row["item_s"] = int(draft_s / len(keys))  # #4039: s per posted item
     if input_key:
         row["input"] = input_key
+    if refused:
+        row["refused"] = refused  # #4588: dropped key -> gate reasons
     with open(os.path.join(state_dir, "planner-ticks.jsonl"), "a",
               encoding="utf-8") as f:  # plain-write: append-only log row
         f.write(json.dumps(row) + "\n")
@@ -1096,7 +1277,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
                     res["adopted"], res["tokens"], now, res["draft_s"], res["input"],
-                    res["ask"])
+                    res["ask"], refused=res.get("refused"))
 
 
 KEPT_MARK = "planner-kept-post"
@@ -1178,26 +1359,34 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     starving = routed is None or len(ok) < floor(standby, workers)
     n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + sum(assigns.values()))
-    if n_ask:
+    spec = spec_items(FEED_ROWS, n_ask, recent_posted(state_dir, now)
+                      | set(last_posted_keys(state_dir))) \
+        if n_ask and not assigns else []  # assigns need assign_of items
+    if n_ask and not spec:
         capped = cap_ask(n_ask, state_dir)  # #4039
         if capped < n_ask:
             print(f"ask cut {n_ask} -> {capped}: slow drafts or a timeout")
         n_ask = capped
     res["ask"] = n_ask
-    print(f"asking for at most {n_ask} item(s)")
-    cap = draft_s or DRAFT_TIMEOUT_S
-    d0 = time.monotonic()
-    try:
-        out = run(env("PLANNER_DRAFT_CMD", default_draft(p0, feed, n_ask, assigns)),
-                  timeout=cap)
-    except subprocess.TimeoutExpired:
-        # #3365: name the cause in the tick row, not the raw command
-        res["draft_s"] = cap  # #3546
-        res["why"] = (f"draft timed out after {cap} s"
-                      f" (feed {os.path.getsize(feed)} bytes)")
-        raise
-    res["draft_s"] = time.monotonic() - d0  # #3546
-    items, res["tokens"] = parse_items(out)
+    if spec:  # dl-aa70087f: full-spec delegates, no draft
+        print(f"{len(spec)} full-spec delegate(s), no draft: "
+              + ", ".join(it["step"] for it in spec))
+        items = spec
+    else:
+        print(f"asking for at most {n_ask} item(s)")
+        cap = draft_s or DRAFT_TIMEOUT_S
+        d0 = time.monotonic()
+        try:
+            out = run(env("PLANNER_DRAFT_CMD", default_draft(p0, feed, n_ask, assigns)),
+                      timeout=cap)
+        except subprocess.TimeoutExpired:
+            # #3365: name the cause in the tick row, not the raw command
+            res["draft_s"] = cap  # #3546
+            res["why"] = (f"draft timed out after {cap} s"
+                          f" (feed {os.path.getsize(feed)} bytes)")
+            raise
+        res["draft_s"] = time.monotonic() - d0  # #3546
+        items, res["tokens"] = parse_items(out)
     if res["tokens"]:
         print(f"tokens: in {res['tokens']['in']} out {res['tokens']['out']}")
     for bad in clean_adopt(items, feed_cards):
@@ -1214,7 +1403,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                         + "\n")
     log = run(env("PLANNER_MAIN_LOG_CMD",
                   f"git -C {REPO} log origin/main --format=%s -n 2000")).splitlines()
-    items = drop_unreasoned(pick(items, cards, log))
+    items = drop_unreasoned(drop_false_quotes(pick(items, cards, log)))
     seen = set(last_posted_keys(state_dir))  # #3507: not twice in a row
     items = [it for it in items
              if str(it.get("step") or it.get("title")) not in seen]
@@ -1288,6 +1477,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                            if i not in bad]
             res["adopted"] = [it["adopt"] for it in items if it.get("adopt")]
             res["why"] += "dropped refused " + ", ".join(map(str, drop)) + "; "
+            note_refused(res, drop, refused)
             print(f"gate refused card(s) {drop}; posting the other"
                   f" {len(items)}")
             body = render(items, p0, how)
@@ -1346,11 +1536,31 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                 if drop:
                     res["why"] += ("dropped refused "
                                    + ", ".join(map(str, drop)) + "; ")
+                    note_refused(res, drop, ref2)
                 body = render(items, p0, how)
                 text2 = with_evidence(starved_line, body.rstrip() + "\n",
                                       feed)
                 draft = os.path.join(state_dir, "planner-last-draft-3.md")
                 write_atomic(draft, text2)
+                code, err = post_file(p0, draft)
+        if code and GATE_REFUSED in err:
+            # #4551: refused twice: cut the quoted lines and check the
+            # draft once more, instead of dropping the whole draft
+            ref3 = refused_lines(err)
+            cut = drop_quoted(text2.split("\nEvidence:\n")[0],
+                              quotes_of(ref3))
+            if cut.strip() and cut.strip() != text2.split(
+                    "\nEvidence:\n")[0].strip():
+                text3 = with_evidence(starved_line, cut.rstrip() + "\n",
+                                      feed)
+                if has_private_data(text3):
+                    res.update(result="pii", why=res["why"]
+                               + "cut draft: scanner hit")
+                    return 0
+                draft = os.path.join(state_dir, "planner-last-draft-4.md")
+                write_atomic(draft, text3)
+                res["why"] += "cut refused lines; "
+                print("refused twice; cut quoted lines, checking again")
                 code, err = post_file(p0, draft)
         if code and GATE_REFUSED in err:
             res.update(result="refused", why=res["why"] + "; ".join(

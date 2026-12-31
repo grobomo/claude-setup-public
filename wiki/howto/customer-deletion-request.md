@@ -1,13 +1,16 @@
 # How to handle a customer deletion request (#3746)
 <!-- Index: Customer deletion request || delete one customer's records, and check each kept item (part of #1199) -->
 
-When a customer asks us to delete their data, work through every item the terms page lists under "What we keep" ([terms and risks](../legal/terms-and-risks.md)). Each item has a Check (how to see it is gone) and an Undo (what to do if it was removed by mistake). Use the customer's setup issue number as REF.
+When a customer asks us to delete their data, work through every item the terms page lists under "What we keep" ([terms and risks](../legal/terms-and-risks.md)). Each item has a Check (how to see it is gone) and an Undo (what to do if it was removed by mistake). Use the customer's setup issue as REF, in the full form OWNER/setup-CUSTOMER#N (#4542): the acceptance tools refuse a bare #N, so another customer's issue 1 is never touched.
 
 ## Items we keep
 
 - **Setup issue**
   - Check: the customer's own private setup repo is deleted (`gh repo delete OWNER/setup-CUSTOMER`) or, if kept, the issue is closed with its body and comments removed and the customer's collaborator invite removed; the repo's Collaborators list no longer shows them.
   - Undo: not possible once deleted; make a new private repo, invite the customer again and open a new setup issue. A removed collaborator can be invited again.
+- **Setup issue list**
+  - Check: the customer's line (`OWNER/setup-CUSTOMER#N CARD`) is gone from the planner's private list file `~/.config/claude-setup/customer-setup-issues.txt` (`grep -F 'OWNER/setup-CUSTOMER#N' ~/.config/claude-setup/customer-setup-issues.txt` prints nothing); edit it by hand, keeping mode 0600.
+  - Undo: add the line again when the customer's setup issue is open again.
 - **Acceptance record**
   - Check: run `tools/forget-customer-records --issue REF --log TERMS_LOG --log CONSENT_LOG --dry-run` first to see the counts, then without `--dry-run`; run it again: it must print `removed 0 lines` for each log.
   - Undo: record the acceptance again with `tools/record-terms-acceptance` and `tools/record-consent-acceptance`, only if the customer accepts again.

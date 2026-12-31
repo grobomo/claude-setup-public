@@ -38,10 +38,10 @@ go() {  # go ITEMS PRS REPO
 A='{\"title\": \"Part A\", \"replaces_pr\": 55, \"body\": \"Plan: edit tools/busy-a\"}'
 mk() { echo '[{"number":55,"title":"'"$1"'","files":[{"path":"tools/busy-a"}]}]'; }
 go "$A" "$(mk '#12 other card')" o/r
-chk "O1 unrelated PR still blocks" '[[ $OUT == *"skipped: Part A"* && $OUT == *"replaces_pr 55 is no open PR of #9"* ]]'
+chk "O1 unrelated PR: A waits on it (#4444)" '[[ $OUT == *"filed after PR 55: Part A"* && $OUT == *"replaces_pr 55 is no open PR of #9"* ]]'
 chk "O2 unrelated PR not closed" '[[ ! -s "$T/closed.log" ]]'
 go "$A" "$(mk '#90 starts with 9')" o/r
-chk "O3 #90 is not #9" '[[ $OUT == *"skipped: Part A"* && ! -s "$T/closed.log" ]]'
+chk "O3 #90 is not #9" '[[ $OUT == *"filed after PR 55: Part A"* && ! -s "$T/closed.log" ]]'
 go "$A" "$(mk '#9 own work')" o/r
 chk "O4 own PR (#9 lead) closed" '[[ $OUT == *"add Part A"* && $(cat "$T/closed.log") == "55 -R o/r "* ]]'
 go "$A" "$(mk 'Fix x (part of #9)')" o/r

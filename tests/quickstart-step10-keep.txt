@@ -1,0 +1,41 @@
+# #4445: lines the step 10 real run (set-up-new-vps 5b + 5d) plus the quickstart Uninstall may
+# leave in the test box (extended regexes, one per line). tests/test_quickstart_step10_leftovers.sh
+# diffs a snapshot taken before 5b and one taken after the Uninstall; a + line that matches none
+# of these prints "FAIL leftover: LINE". Format of the snapshot lines: tools/snapshot-host-state.
+# Every line sits under a comment naming its Stays item of the Uninstall (wiki/howto/customer-quickstart.md)
+# or its cause. A leftover the Stays line does not name gets a fix card, and its line carries
+# the card number until the fix lands.
+
+# --- Stays: the step 10 hardening ("key-only login and the other hardening changes stay") ---
+# ssh role: key-only login and root login off drop-ins, and the rollback trial (job file,
+# script, and the transient timer and service that run it).
+^etc /etc/ssh/sshd_config\.d/01-(claude-root-off|key-only-login)\.conf [0-9a-f]+$
+^etc /etc/ssh/key-only-login-rollback\.(job|sh) [0-9a-f]+$
+^unit ssh-key-only-login-rollback\.(service|timer) transient$
+# journald role: the linux-system-roles drop-in.
+^etc /etc/systemd/journald\.conf\.d/99-linux-system-roles-journald\.conf [0-9a-f]+$
+# firewall role: the firewalld package, its dependencies, config, unit and alias links.
+^pkg (firewalld|firewalld-filesystem|python3-firewall|python3-nftables|nftables|iptables-nft|iptables-libs|ipset|ipset-libs)$
+^pkg (libmnl|libnftnl|libnfnetlink|libnetfilter_conntrack|jansson|dbus-libs|python3-dbus|python3-gobject-base|python3-gobject-base-noarch|gobject-introspection|libcap-ng-python3|python3-dateutil|python3-six|python3-systemd|python-unversioned-command)$
+^etc /etc/(firewalld/.*|nftables/.*|sysconfig/(firewalld|nftables\.conf)|logrotate\.d/firewalld|modprobe\.d/firewalld-sysctls\.conf) [0-9a-f]+$
+^unit (firewalld\.service enabled|nftables\.service disabled|dbus-org\.fedoraproject\.FirewallD1\.service alias)$
+^etc /etc/systemd/system/(multi-user\.target\.wants/firewalld|dbus-org\.fedoraproject\.FirewallD1)\.service [0-9a-f]+$
+# iptables-nft registers its tools through alternatives.
+^etc /etc/alternatives/(arptables|ebtables|ip6?tables)[a-z-]* [0-9a-f]+$
+# updates role: the real run updates systemd, whose new package adds this README.
+^etc /etc/rc\.d/init\.d/README [0-9a-f]+$
+
+# --- Stays: the dnf-plugins-core package (step 10 may only have added it) ---
+^pkg (python3-)?dnf-plugins-core$
+^etc /etc/dnf/plugins/(copr|debuginfo-install)\.conf [0-9a-f]+$
+^unit dnf-system-upgrade(-cleanup)?\.service (static|disabled)$
+
+# --- Cause: userdel -r (the Uninstall) rewrites the account files and their backups ---
+^etc /etc/(passwd|group|shadow|gshadow|subuid|subgid)-? [0-9a-f]+$
+
+# --- Cause: ldconfig rewrites the library cache after any package install or removal ---
+^etc /etc/ld\.so\.cache [0-9a-f]+$
+
+# --- NOT named by the Stays line: fix card pending (filed from #4445) ---
+# rm -rf ~/.config/claude-setup (Uninstall) leaves the empty ~/.config folder behind.
+^home \.config$

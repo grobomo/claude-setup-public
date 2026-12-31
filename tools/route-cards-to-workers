@@ -269,6 +269,7 @@ Env (tests and config):
 import csv
 import datetime
 import fcntl
+import glob
 import hashlib
 import json
 import os
@@ -3608,6 +3609,26 @@ class Router:
         d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
         return os.path.isfile(os.path.join(d, f"pr-{m.group(1)}-{head[:12]}.ok"))
 
+    def review_refuses_ok(self, url, head):
+        """#4490: the newest saved review of this head (any body tag) has a
+        verdict tools/self-merge-pr gate_saved_review refuses even with a
+        Manager OK: only needs-main-review and no-blocking-findings pass
+        there. Keep the two lists the same."""
+        m = re.search(r"/pull/(\d+)$", url or "")
+        if not m or len(head) < 12:
+            return False
+        d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
+        fs = glob.glob(os.path.join(d, f"pr-{m.group(1)}-{head[:12]}-*.md"))
+        if not fs:
+            return False
+        try:
+            with open(max(fs, key=os.path.getmtime), encoding="utf-8") as f:
+                v = re.fullmatch(r"\[auto-review\] ([a-z-]+) \(PR \d+, head [0-9a-f]{7}\)",
+                                 f.readline().strip())
+        except OSError:
+            return False
+        return bool(v) and v.group(1) not in ("needs-main-review", "no-blocking-findings")
+
     def prune_waits(self):
         if not self.dry:
             keep = [w["pr"] for w in self.waiting + self.approved_held]
@@ -3801,13 +3822,16 @@ class Router:
         if n >= MAX_FIXES and not extra and not rebase:
             if ((self.has_ok(url, head) or p.get("ok_head"))
                     and not str(p.get("fix") or "").startswith("ci:")  # #2656
-                    and not p.get("changes")):  # #3980
+                    and not p.get("changes")  # #3980
+                    and not self.review_refuses_ok(url, head)):  # #4490
                 # #1584: a Manager OK on this head (or carried over clean
                 # main merges, #1317): no fix and no cap alert, it merges.
                 # #2656: not with red CI (a 'ci:' fix): merge-sweep refuses
                 # a red PR, so the cap alert must still come, once per head
                 # #3980: not with a send-back newer than the OK ('changes',
                 # route-prs): the OK is stale, so the cap alert must come
+                # #4490: not with a saved 'changes' review of this head:
+                # self-merge-pr refuses it despite the OK (PR 3439 sat 5 h)
                 say(card, worker, f"past the fix cap but approved; no alert (#1584)")
                 self.wait(card, worker, p, x, now)
                 return
@@ -4530,11 +4554,16 @@ class Router:
             return False
         m = assigned_min(w, n, now)
         after = int(env("ASSIGN_STEP_AFTER_MIN", "10"))
-        if m < after:
-            print(f"assign-step #{n} {w}: assigned {m} min, assign-step after {after}")
-            return False
         last = self.c.execute("SELECT state, ended FROM assign_steps WHERE worker=? AND card=?"
                               " ORDER BY id DESC LIMIT 1", (w, n)).fetchone()
+        # #4526: a step that ended 'done' made progress: chain the next one
+        # on the next tick; the idle wait is for a fresh assignment (it
+        # gives the planner a turn, but the planner is slower than the wait).
+        chain = int(env("ASSIGN_STEP_CHAIN_MIN", "60")) * 60
+        chained = bool(last and last[0] == "done" and now - (last[1] or 0) < chain)
+        if m < after and not chained:
+            print(f"assign-step #{n} {w}: assigned {m} min, assign-step after {after}")
+            return False
         wait = int(env("ASSIGN_STEP_RETRY_MIN", "60")) * 60
         if last and last[0] in ("stuck", "waiting") and now - (last[1] or 0) < wait:
             print(f"assign-step #{n} {w}: last one ended {last[0]};"
@@ -4547,7 +4576,8 @@ class Router:
         if h and not self.room(w):
             print(f"assign-step #{n} {w}: {h} down or full; no assign-step")
             return False
-        print(f"assign-step #{n} {w}: assigned {m} min, no startable assign card -> assign-step run")
+        why_ = "chain after done" if chained and m < after else f"assigned {m} min"
+        print(f"assign-step #{n} {w}: {why_}, no startable assign card -> assign-step run")
         if self.dry:
             return False
         why = start_hold(now, self.dry)
@@ -4677,7 +4707,6 @@ class Router:
         plan_txt = None  # #2800: newest Plan text, read once
         made = []
         refused = []  # #2447: (title, twin number) the board refused as a twin
-        overlaps = []  # #2660: (title, PR numbers) skipped for an open-PR overlap
         filed = {}  # #3598: item title (no suffix) -> "#N" or ("twin", "W")
         replaced = set()  # #4228: PRs a filed item replaces (closed when all are filed)
         cut = False  # #4228: the cap stopped the loop before every item
@@ -4732,13 +4761,16 @@ class Router:
             hit = sorted({f"{p} (PR {pr})" for pr, fs in mine.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
             if hit:  # #1593: two PRs in one file = a merge conflict later
+                # #4444: file the item as a card that waits on each PR
+                # (tools/unblock-cards blocks it until they end), not a skip
                 wm = WHY_KEY_RX.search(it["body"])  # #4228: the hold reads this key
                 dk = (wm.group(1) or wm.group(2)).rstrip(".,;:") if wm else ""
-                print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}"
+                prs = sorted({pr for pr, fs in mine.items()
+                              if plan_files.overlap(plan_files.plan_files(body), fs)})
+                body = body.rstrip() + "\n\n" + "\n".join(f"After: PR {pr}" for pr in prs)
+                print(f"split #{n}: overlap with an open PR, filed after PR "
+                      f"{', '.join(map(str, prs))}: {title}: {', '.join(hit)}"
                       + (f" [draft {dk}]" if dk else ""))
-                overlaps.append((title, ", ".join(sorted({str(pr) for pr, fs in mine.items()
-                                 if plan_files.overlap(plan_files.plan_files(body), fs)}))))
-                continue
             if rep:
                 replaced.add(rep)
             print(f"split #{n}: " + ("would add " if self.dry else "add ") + title)
@@ -4775,7 +4807,7 @@ class Router:
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
-        if replaced and not self.dry and not overlaps and not refused \
+        if replaced and not self.dry and not refused \
                 and not cut:  # #4228: every item filed
             repo = public_repo()
             for pr in sorted(replaced):
@@ -4789,7 +4821,7 @@ class Router:
                 except RuntimeError as e:
                     print(f"  WARNING: close PR {pr} failed: {e}")
         if not made:  # #1745: all dropped or over the cap
-            self.split_nothing(n, worker, cards, refused, len(items), overlaps)
+            self.split_nothing(n, worker, cards, refused, len(items))
         if made and refused and not self.dry:
             self.split_refused(n, worker, made, refused)  # #3461
         if made and not self.dry:
@@ -5288,10 +5320,12 @@ class Router:
         p0_step.py hold: the claim is given back and the key waits for
         those cards to close (a line naming no open card still counts).
         Also run with no line, so holds of closed cards are dropped."""
+        # #4506: a Verify card's work is merged; its hold ends (qa-close lags)
         opn = sorted({int(x["number"]) for x in cards or []
-                      if x.get("state") == "OPEN" and str(x.get("number", "")).isdigit()})
-        if not opn:
-            return
+                      if x.get("state") == "OPEN" and x.get("status") != "Verify"
+                      and str(x.get("number", "")).isdigit()})
+        if not any(x.get("state") == "OPEN" for x in cards or []):
+            return  # cards unread: change nothing
         args = []
         for k, refs in re.findall(r"(?m)^\s*Step key skipped: (dl-[0-9a-f]{8}) \(((?:#[0-9]+[ ,]*)+)\)\s*$", res or ""):
             args += ["--hold", k + ":" + ",".join(re.findall(r"[0-9]+", refs))]
@@ -5815,45 +5849,24 @@ class Router:
             if not assign_card(x, assigns[w]):
                 return False
         elif any(assign_card(x, n) for v, n in assigns.items() if v != w):
-            if not self.overflow_ok(w, x, p0):  # #3747 (decision 0261)
-                return False  # another worker's assigned card
-        elif p0 and not p0_card(x, p0) and not (self.borrow_ok(w, p0) and self.borrow_card(x)):
-            return False
+            return False  # another worker's assigned card (#4454: no overflow)
+        elif p0 and not p0_card(x, p0):
+            return False  # #4454: only a named assignment overrides P0, no borrow
         return (not worker_card.not_for(x.get("labels", []), w)
                 and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
                 and not self.remote_for_local(w, x) and not self.local_for_remote(w, x))
 
     def borrow_ok(self, w, p0):
-        """#3655 (decision 0254): True when w has been in p0-standby for
-        P0_BORROW_AFTER_MIN (8, #3851) min and no P0 card in the pool can start
-        for it: it may then start a non-P0 card. ROUTE_P0_BORROW=off: never."""
-        if env("ROUTE_P0_BORROW", "on") == "off":
-            return False
-        if standby_for(w, int(time.time())) < 60 * int(env("P0_BORROW_AFTER_MIN", "8")):
-            return False
-        return not any(p0_card(y, p0) and self.may(w, y, p0) for y in getattr(self, "pool_now", []))
+        """#4453 (decision 0314, supersedes 0254, 0265, 0291): never. A worker
+        in p0-standby waits for a P0 card; it does not drift to normal cards
+        (nor does a non-P0 fix run start under a P0). No P0 card for it is a
+        supply problem to fix (worker-alarm p0-standby), not to cover up."""
+        return False
 
     def overflow_ok(self, w, x, p0):
-        """#3747 (decision 0261): unassigned w, under P0 and with no startable
-        P0 card, may start x, a spare assign-of-N card, when the worker assigned
-        to N is busy and more than ASSIGN_OVERFLOW_KEEP (1) startable assign-of-N
-        cards wait: the rest stay for the assigned worker. Never a blocked,
-        manager, this-host or flagged card, nor card N itself."""
-        if not p0 or w in self.assigns:
-            return False
-        labs = x.get("labels", [])
-        if not for_workers(x) or BLOCKED in labs or THIS_HOST in labs or x["number"] in open_flags():
-            return False
-        n = next((n for v, n in self.assigns.items() if v != w and assign_label(labs, n)), None)
-        owner = next((v for v, m in self.assigns.items() if m == n), None)
-        if n is None or x["number"] == n or owner not in getattr(self, "busy_now", set()):
-            return False
-        pool = getattr(self, "pool_now", [])
-        if any(p0_card(y, p0) and not any(assign_card(y, m) for m in self.assigns.values())
-               and self.may(w, y, p0) for y in pool):
-            return False  # a P0 card comes first
-        spare = sum(1 for y in pool if assign_label(y.get("labels", []), n))
-        return spare > int(env("ASSIGN_OVERFLOW_KEEP", "1"))
+        """#3747, retired by #4454 (decision 0315): no spare assign-of-N card
+        goes to an unassigned worker under P0."""
+        return False
 
     def borrow_card(self, x):
         """#4283 (decision 0291, supersedes the worker-ok part of 0261): a
@@ -6097,7 +6110,7 @@ class Router:
         for x in sorted(pool, key=lambda x: x["number"]):
             if p0 and not p0_card(x, p0):
                 # #4283: past the borrow wait, a refused borrow is M, not G
-                add("M" if self.borrow_ok(w, p0) and not self.borrow_card(x) else "G", x["number"])
+                add("G", x["number"])  # #4453: no borrow, so no M
             elif not self.fits(w, x):
                 add("E", x["number"])
             elif self.file_overlap(x):

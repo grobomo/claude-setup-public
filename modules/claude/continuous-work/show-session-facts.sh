@@ -90,19 +90,27 @@ PCC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limi
 [ -f "$PCC" ] && timeout 5 python3 -I -c '
 import json, sys
 ref = set()  # cards with a refused DONE ALREADY row (#4273)
+fl = set()   # cards whose newest flag/answer row is a flag (#4587)
 try:
     for ln in open(sys.argv[2]):
         try:
             r = json.loads(ln)
-        except ValueError:
+            n = int(r.get("card"))
+        except (ValueError, TypeError, AttributeError):
             continue
-        if r.get("kind") == "done" and r.get("refused"):
-            ref.add(r.get("card"))
+        k = r.get("kind")
+        if k == "done" and r.get("refused"):
+            ref.add(n)
+        elif k == "answer":
+            fl.discard(n)
+        elif k == "flag":
+            fl.add(n)
 except OSError:
     pass
 for c in json.load(open(sys.argv[1])).get("items") or []:
     labs = c.get("labels") or []
     if (c.get("state") == "OPEN" and c.get("number") and "manager" in labs
+            and "blocked" not in labs
             and any(str(l).startswith(("assign-of-", "pin-of-")) for l in labs)):  # retired-ok
         # #4273: only Queued or Now cards; Verify, Pending approval and
         # Waiting on user are waiting on someone else, not stuck
@@ -110,6 +118,8 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
             continue
         if c.get("status") == "Queued" and c["number"] in ref:
             print("- assign card #%d: done claim refused: board verify %d" % (c["number"], c["number"]))
+        elif c["number"] in fl:
+            print("- assign card #%d: worker flag unanswered: read it, then tools/answer-flag %d TEXT or tools/board block %d WHY" % ((c["number"],) * 3))
         else:
             print("- assign card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "${ROUTE_FLAGS:-$ST/worker-flags.jsonl}" 2>/dev/null | head -n 10
@@ -127,6 +137,13 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
     if c.get("state") == "OPEN" and c.get("number") in asg and "manager" in (c.get("labels") or []):
         print("- assigned card #%d has the manager label: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "$ST/ASSIGN" 2>/dev/null | head -n 10
+# #4454: assignments board, one line per worker (tools/assignments-board).
+# Env (tests): BOARD_TOOL (empty = off).
+AB=${BOARD_TOOL-$P/tools/assignments-board}
+if [ -n "$AB" ] && [ -x "$AB" ] && bl=$(timeout 10 "$AB" 2>/dev/null) && [ -n "$bl" ]; then
+  echo "- Assignments board (worker, assign, card, state):"
+  printf '%s\n' "$bl" | head -n 12 | sed 's/^/  /'
+fi
 # Fleet busy share (#1484, from #1420): idle workers are the
 # manager's first job. Cached 10 min (remote ssh reads are slow), 20 s
 # limit; a failure is cached too and shown as unreadable, never 0.
@@ -385,6 +402,11 @@ cg=$(timeout 8 python3 -I "$(dirname "$0")/user-corrections.py" --facts 2>/dev/n
 # fails. Env (tests): PLANNER_FACTS (empty = off).
 PF=${PLANNER_FACTS-$(dirname "$0")/planner-facts.py}
 [ -n "$PF" ] && timeout 5 python3 -I "$PF" "$ST" "$CC" 2>/dev/null
+# P0 support (#4497, decision 0318): a P0 signal over its threshold shows the
+# open delegate key that covers it, or "none" + a rule break. Local files.
+# Env (tests): P0_SUPPORT_CMD (empty = off).
+PS=${P0_SUPPORT_CMD-$(dirname "$0")/p0-support.py}
+[ -n "$PS" ] && STATE_DIR="$ST" timeout 5 python3 -I "$PS" --facts 2>/dev/null
 # Decisions backlog (#3401, part of #1728): records in wiki/decisions
 # whose Status line starts with "proposed" (also after a "Date: ..."
 # part, or in bold): count and lowest number.

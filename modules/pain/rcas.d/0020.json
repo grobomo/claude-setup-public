@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_crash",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0020",
+  "kind": "tool_crash",
+  "severity": 2,
+  "subject": "tools/route-cards-to-workers",
+  "text": "router crashed on an empty usage percent",
+  "evidence": "wiki/rca 0020: router crashed on an empty usage percent"
+ },
+ "expect": {
+  "kind": "tool_crash",
+  "owner": "dispatcher",
+  "runbook": "diagnose-only"
+ },
+ "owner": "dispatcher"
+}

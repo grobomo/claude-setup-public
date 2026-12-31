@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_crash",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0047",
+  "kind": "tool_crash",
+  "severity": 2,
+  "subject": "user unit",
+  "text": "a .path unit failed because its .service was gone",
+  "evidence": "wiki/rca 0047: a .path unit failed because its .service was gone"
+ },
+ "expect": {
+  "kind": "tool_crash",
+  "owner": "dispatcher",
+  "runbook": "diagnose-only"
+ },
+ "owner": "dispatcher"
+}

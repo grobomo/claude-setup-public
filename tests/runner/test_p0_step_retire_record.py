@@ -84,6 +84,8 @@ def run(d):
     p0_step.pick(["w1"], feed, claims, "", 100, t3 + 6000)
     wa = load_alarm()
     os.environ["P0_STEP_RETIRED"] = ret
+    os.environ["ALARM_RETIRED_TITLES_CMD"] = "true"  # no network
+    os.environ["ALARM_RETIRED_MAINLOG_CMD"] = "true"
     a = wa.retired_keys(t3 + 6000)
     txt = a.get("flow:retiredkey", (0, ""))[1]
     if "dl-norm" not in txt or "RETIRED-KEY" not in txt:

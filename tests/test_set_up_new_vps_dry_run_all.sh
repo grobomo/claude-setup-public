@@ -24,6 +24,7 @@ B5=$(box 5b); B5C=$(box 5c)
 N=c4415-$$
 cleanup() { podman rm -f "$N" >/dev/null 2>&1; }
 trap cleanup EXIT
+. "$D/tests/lib/systemd-box-lock.sh"
 podman run -d --name "$N" --privileged --cgroupns=host "$IMG" /usr/sbin/init \
   >/dev/null 2>&1 || skip "podman cannot start a systemd box"
 sx() { podman exec "$N" "$@"; }
@@ -36,6 +37,7 @@ case ${s:-} in running|degraded) ;; *) skip "systemd did not come up in the box"
 sx dnf -y -q install sudo libselinux-utils openssh-server >/dev/null 2>&1 \
   || skip "box cannot reach the package mirror"
 sx useradd -m -G wheel cust
+CU=$(sx id -u cust):$(sx id -g cust)  # numeric: -u cust gave "unable to find user cust" in CI 5b output (#4491, #4505)
 sx sh -c 'echo "cust ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/cust'
 sx sh -c 'mkdir -m 700 ~cust/.ssh && echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest key" > ~cust/.ssh/authorized_keys && chown -R cust: ~cust/.ssh'
 # 5a stand-in: the pinned tree is the one under test
@@ -45,11 +47,17 @@ for m in vps-builder hardening; do
   podman cp "$D/modules/$m" "$N:/home/cust/vb/x/modules/$m" >/dev/null
 done
 sx chown -R cust: /home/cust/vb
-run() { podman exec -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$1"; }
-run "$B5" >/dev/null 2>&1 || { echo "FAIL 5b box"; exit 1; }
+run() { podman exec -u "$CU" -e HOME=/home/cust -w /home/cust "$N" bash -c "$1"; }
+b5o=$(run "$B5" 2>&1) || { echo "FAIL 5b box"; printf "%s\n" "$b5o" | tail -40 | sed "s/^/out: /"; exit 1; }
 # --ask-become-pass reads the password from stdin when there is no tty
-out=$(printf '\n' | podman exec -i -u cust -e HOME=/home/cust -w /home/cust "$N" \
-  bash -c "$B5C" 2>&1); rc=$?
+dry() { printf '\n' | podman exec -i -u "$CU" -e HOME=/home/cust -w /home/cust "$N" \
+  bash -c "$B5C" 2>&1; }
+out=$(dry); rc=$?
+# rc 255 with no PLAY RECAP is podman exec itself failing (CI, #4473), not
+# ansible (which exits 0-4): look at the box and try once more
+case $out in *"PLAY RECAP"*) ;; *) if [ $rc = 255 ]; then
+  echo "5c: podman exec rc=255 and no recap; box state: $(podman inspect -f '{{.State.Status}}' "$N" 2>&1)"
+  echo "$out" | head -5; sleep 5; out=$(dry); rc=$?; fi;; esac
 echo "$out" | tail -6
 recap=$(echo "$out" | grep -A1 'PLAY RECAP' | tail -1)
 case $recap in *"failed=0 "*) [ $rc = 0 ] && { echo ok; exit 0; };; esac

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "planner_starved",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0107",
+  "kind": "planner_starved",
+  "severity": 2,
+  "subject": "planner",
+  "text": "claim gate cut numbered Evidence entries of a planner post as plan lines, so the Evidence part looked empty",
+  "evidence": "wiki/rca 0107: claim gate cut numbered Evidence entries of a planner post as plan lines, so the Evidence part looked empty"
+ },
+ "expect": {
+  "kind": "planner_starved",
+  "owner": "planner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "planner"
+}

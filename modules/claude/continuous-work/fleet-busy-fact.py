@@ -48,6 +48,11 @@ def fact(text):
         return ["- Fleet busy: unreadable (no worker readable)"]
     avg = round(sum(vals) / len(vals))
     out = ["- Fleet busy 3h: %s (avg %d%%)" % (" ".join(parts), avg)]
+    p0 = [r["p0busy"] for r in rows if isinstance(r.get("p0busy"), int) and isinstance(r.get("busy"), int)]
+    if p0:  # #4453: time on P0 cards, next to busy
+        out.append("- P0 busy 3h: %s (avg %d%%)" % (" ".join(
+            "%s %d" % (short(str(r["worker"])), r["p0busy"]) for r in rows
+            if isinstance(r.get("p0busy"), int)), round(sum(p0) / len(p0))))
     if avg < LOW:
         top = ""
         if cz:

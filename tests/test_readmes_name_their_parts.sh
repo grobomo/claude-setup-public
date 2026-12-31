@@ -6,6 +6,8 @@
 #   top  entries of DIR on disk (dirs get a trailing /)
 #   gtop git ls-files DIR, first path part (dirs get a trailing /)
 #   gall git ls-files DIR, full path below DIR
+#   gallc like gall, but rcas.d/NNNN.json is one name, rcas.d/
+#         (#4480: one file per RCA, one bullet for them all)
 #   gbase git ls-files DIR, file name only (any depth)
 #   jobs  (#2567) no bullets: for each NAME.json in git ls-files
 #         DIR, the job NAME must exist and its line 2 must start
@@ -57,7 +59,8 @@ config/README.md	gall	config
 .githooks/README.md	gall	.githooks
 modules/failover/README.md	top	modules/failover
 modules/review-agent/README.md	top	modules/review-agent
-modules/pain/README.md	gall	modules/pain
+modules/pain/README.md	gallc	modules/pain
+modules/browsing/allow-lists/README.md	gbase	modules/browsing/allow-lists
 modules/agent-firewall/README.md	top	modules/agent-firewall
 modules/hooks/lib/README.md	top	modules/hooks/lib
 modules/agent-firewall/hooks/README.md	top	modules/agent-firewall/hooks
@@ -137,6 +140,7 @@ names() { # MODE DIR
            awk -F/ '{print (NF>1)?$1"/":$1}' | sort -u ;;
     gbase) git -C "$D" ls-files "$2" | sed 's|.*/||' ;;
     gall) git -C "$D" ls-files "$2" | sed "s|^$2/||" ;;
+    gallc) git -C "$D" ls-files "$2" | sed -e "s|^$2/||" -e 's|^rcas\.d/.*|rcas.d/|' | sort -u ;;
   esac | grep -vxF README.md | grep -v '__pycache__'
 }
 fail=0 total=0

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_crash",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0038",
+  "kind": "tool_crash",
+  "severity": 2,
+  "subject": "remote worker-ctl",
+  "text": "remote start rc=2 worker-ctl: bad command, 7 times",
+  "evidence": "wiki/rca 0038: remote start rc=2 worker-ctl: bad command, 7 times"
+ },
+ "expect": {
+  "kind": "tool_crash",
+  "owner": "dispatcher",
+  "runbook": "diagnose-only"
+ },
+ "owner": "dispatcher"
+}
