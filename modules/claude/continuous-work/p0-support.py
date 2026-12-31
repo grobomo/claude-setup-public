@@ -4,7 +4,10 @@ The manager does not build the P0; it supplies what P0 workers need. This
 reads local files only (no gh) and checks each watch-list signal against
 its threshold:
   fleet-busy    3 h busy average < 60% AND top idle cause p0-standby or
-                none-startable (STATE_DIR/fleet-busy.cache)
+                none-startable, matched on its state part (text before the
+                first "/"), so tools/measure-worker-busy sub-causes such as
+                p0-standby/none-startable count (#4571)
+                (STATE_DIR/fleet-busy.cache)
   planner-gap   newest planner tick older than 30 min
                 ($PLANNER_STATE_DIR/planner-ticks.jsonl)
   approval-age  a card in Pending approval untouched for 12 h
@@ -15,7 +18,8 @@ card title names yet (the planner has not made it a card). Unreadable
 input means no signal (never a false alarm).
 usage: p0-support.py MODE
   --facts  SESSION FACTS lines: "- P0 support: KEY for SIGNAL (open Nm)" or
-           "- P0 support: none for SIGNAL" + a Rule line; nothing when calm
+           "- P0 support: none for SIGNAL" + a Rule line; nothing when calm;
+           appends one line per run to STATE_DIR/p0-support.log (#4571)
   --stop   exit 0 and print nothing when calm; else print the "none for"
            lines (the Stop hook blocks on them) and log one rule break
            "rule:p0-support" per signal per hour to manager-rules.log
@@ -59,6 +63,14 @@ def rows(path):
     return out
 
 
+def is_idle_cause(k):
+    """#4571: the state part counts, so new router sub-causes need no edit."""
+    return str(k).split("/", 1)[0] in IDLE_CAUSES
+
+
+FLEET = {}  # last fleet() reading, for the --facts log line
+
+
 def fleet(now):
     try:
         with open(os.path.join(sd(), "fleet-busy.cache"), encoding="utf-8") as f:
@@ -71,7 +83,9 @@ def fleet(now):
             for k, v in (r.get("causes") or {}).items():
                 if k not in NOT_IDLE and isinstance(v, (int, float)):
                     cz[k] = cz.get(k, 0) + v
-        if vals and cz and sum(vals) / len(vals) < LOW and max(cz, key=cz.get) in IDLE_CAUSES:
+        if vals:
+            FLEET.update(pct=round(sum(vals) / len(vals)), top=max(cz, key=cz.get) if cz else "-")
+        if vals and cz and sum(vals) / len(vals) < LOW and is_idle_cause(max(cz, key=cz.get)):
             return "fleet busy under %d%%, top idle cause %s" % (LOW, max(cz, key=cz.get))
     except (OSError, ValueError, TypeError, AttributeError):
         pass
@@ -158,9 +172,23 @@ def log_break(signal, why, now):
         pass
 
 
+def log_run(st, now):
+    """#4571: one line per --facts run: time, fleet %, top cause, signals."""
+    try:
+        with open(os.path.join(sd(), "p0-support.log"), "a") as f:
+            f.write("%s fleet=%s%% top=%s signals=%s\n" % (
+                time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)),
+                FLEET.get("pct", "?"), FLEET.get("top", "?"),
+                ",".join(n for n, _, _ in st) or "none"))
+    except OSError:
+        pass
+
+
 def main(mode):
     now = time.time()
     st = state(now)
+    if mode == "--facts":
+        log_run(st, now)
     if mode == "--key":
         ks = [k for _, _, kk in st for k, _ in kk[:1]]
         if any(not kk for _, _, kk in st):
