@@ -1100,19 +1100,45 @@ def p0_step_keys_max(mx):
     return max(1, min(n, env)) if env > 0 else n
 
 
-def p0_step_file_cards(env, feed, d, ml):
-    """#4488: file the cards of cardless user keys in a detached child
-    (own session, output in a log), after pick returned: a slow board
-    never delays the keys. Fail open."""
+def p0_step_file_cards_pass():
+    """#4624: the clock job p0-file-cards runs this (as its own transient
+    unit, not a child of a router pass: #4488's detached child died with
+    the pass unit's cgroup). Runs p0_step.py file-cards in the foreground,
+    its output appended to planner-run/p0-step-file-cards.log, one dated
+    line at least. Returns the exit code."""
+    d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
+    os.makedirs(d, exist_ok=True)
+    feed = os.environ.get("P0_STEP_FEED") or feed_from_path_file() or os.path.join(d, "planner-feed.jsonl")
+    env = dict(os.environ)
+    env.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
+    env.setdefault("P0_STEP_BOARD", os.environ.get("ROUTE_BOARD") or os.path.join(HERE, "board"))
+    cmd = [sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
+           "file-cards", "--feed", feed]
+    with open(os.path.join(d, "p0-step-file-cards.log"), "a") as log:
+        try:
+            return _file_cards_run(log, cmd, feed, env)
+        finally:
+            for f in MAIN_LOGS:
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
+
+
+def _utc_stamp():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _file_cards_run(log, cmd, feed, env):
+    if not os.path.exists(feed):
+        log.write("%s p0_step: file-cards: no feed %s, filed nothing\n" % (_utc_stamp(), feed))
+        return 0
     try:
-        log = open(os.path.join(d, "p0-step-file-cards.log"), "a")
-        subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
-                          "file-cards", "--feed", feed] + ml,
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         env=env, start_new_session=True)
-        log.close()
-    except (OSError, subprocess.SubprocessError):
-        pass
+        return subprocess.run(cmd + main_log_args(), stdin=subprocess.DEVNULL, stdout=log,
+                              stderr=log, env=env, timeout=240).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        log.write("%s p0_step: file-cards: run failed: %s\n" % (_utc_stamp(), type(e).__name__))
+        return 1
 
 
 def p0_step_keys(worker, n=1):
@@ -1137,7 +1163,6 @@ def p0_step_keys(worker, n=1):
                            capture_output=True, text=True, timeout=20, env=env)
     except (OSError, subprocess.SubprocessError):
         return []
-    p0_step_file_cards(env, feed, d, ml)
     keys = []
     for ln in r.stdout.splitlines():
         w, _, k = ln.partition(" ")
@@ -1332,6 +1357,8 @@ def launch(worker, key, text, held_ids=""):
 
 def main(a):
     fix = None
+    if a == ["--file-cards"]:
+        return p0_step_file_cards_pass()
     if len(a) == 2 and a[0] == "--hint" and re.fullmatch(r"[0-9]+", a[1]):
         return hint_only(a[1])
     if len(a) == 2 and a[0] == "--files" and re.fullmatch(r"[0-9]+", a[1]):

@@ -125,17 +125,28 @@ out=$(P0_STEP_KEYS_MAX=1 P0_STEP_FEED=$T/nfeed rs claude2 8)
 check "22 P0_STEP_KEYS_MAX=1: 1 key" '[ "$(keys "$out")" = 1 ] && [ "$(rows)" = 1 ]'
 out=$(P0_STEP_FEED=$T/gone rs claude2 8); rc=$?
 check "23 no feed, MAX 8: old prompt, no key line" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && echo "$out" | grep -q "DATA-"'
-# #4488: pick files no card; a detached file-cards child does, with a log
+# #4624: pick files no card and spawns nothing; route-start --file-cards
+# (the clock job p0-file-cards) files it, in the foreground, with a log
 cat > "$T/slowboard" <<B
 #!/bin/bash
 echo "\$@" >> "$T/board.log"
 B
 chmod +x "$T/slowboard"
 echo "{\"key\":\"dl-u1\",\"kind\":\"delegate\",\"priority\":\"user\",\"title\":\"U\",\"t\":1}" > "$T/ufeed"
-: > "$T/claims"; rm -f "$T/claims.counts" "$T/claims.carded" "$T/board.log" "$PLANNER_STATE_DIR/p0-step-file-cards.log"
+LOG=$PLANNER_STATE_DIR/p0-step-file-cards.log
+: > "$T/claims"; rm -f "$T/claims.counts" "$T/claims.carded" "$T/board.log" "$LOG"
 mkdir -p "$PLANNER_STATE_DIR"; : > "$T/titles"
 out=$(P0_STEP_FEED=$T/ufeed ROUTE_BOARD=$T/slowboard P0_STEP_TITLES_CMD="cat $T/titles" P0_STEP_BODY_CMD=true rs claude2 1)
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q "add Queued dl-u1" "$T/board.log" 2>/dev/null && break; sleep 0.5; done
-check "24 detached file-cards files the old user key and writes its log" 'grep -q "add Queued dl-u1" "$T/board.log" && grep -q "dl-u1 card filed" "$PLANNER_STATE_DIR/p0-step-file-cards.log"'
+sleep 1
+check "24 pick files no card and writes no log" '[ ! -e "$T/board.log" ] && [ ! -s "$LOG" ]'
+P0_STEP_FEED=$T/ufeed ROUTE_BOARD=$T/slowboard P0_STEP_TITLES_CMD="cat $T/titles" P0_STEP_BODY_CMD=true python3 -I "$ROOT/tools/route-start" --file-cards
+check "25 --file-cards files the key and logs dated lines" 'grep -q "add Queued dl-u1" "$T/board.log" && grep -Eq "^20[0-9-]+T[0-9:]+Z p0_step: dl-u1 card filed" "$LOG"'
+# no titles (gh unreadable): fail open, but one dated log line
+rm -f "$T/board.log" "$LOG"; : > "$T/claims"; rm -f "$T/claims.carded"
+P0_STEP_FEED=$T/ufeed ROUTE_BOARD=$T/slowboard P0_STEP_TITLES_CMD=false python3 -I "$ROOT/tools/route-start" --file-cards
+check "26 no titles: nothing filed, one dated log line" '[ ! -e "$T/board.log" ] && grep -Eq "^20[0-9-]+T[0-9:]+Z p0_step: file-cards: card titles unreadable" "$LOG"'
+rm -f "$LOG"
+P0_STEP_FEED=$T/gone ROUTE_BOARD=$T/slowboard python3 -I "$ROOT/tools/route-start" --file-cards
+check "27 no feed: one dated log line" 'grep -Eq "^20[0-9-]+T[0-9:]+Z p0_step: file-cards: no feed" "$LOG"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
