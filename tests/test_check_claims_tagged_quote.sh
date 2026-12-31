@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
+# shellcheck disable=SC2034  # rc is read by eval in check
 # Tests #4632: a pure-quote line (or says span) with a valid (evidence N)
 # tag whose quote is not in entry N is refused in code, no model call.
 # Usage: bash tests/test_check_claims_tagged_quote.sh
