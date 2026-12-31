@@ -90,19 +90,27 @@ PCC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limi
 [ -f "$PCC" ] && timeout 5 python3 -I -c '
 import json, sys
 ref = set()  # cards with a refused DONE ALREADY row (#4273)
+fl = set()   # cards whose newest flag/answer row is a flag (#4587)
 try:
     for ln in open(sys.argv[2]):
         try:
             r = json.loads(ln)
-        except ValueError:
+            n = int(r.get("card"))
+        except (ValueError, TypeError, AttributeError):
             continue
-        if r.get("kind") == "done" and r.get("refused"):
-            ref.add(r.get("card"))
+        k = r.get("kind")
+        if k == "done" and r.get("refused"):
+            ref.add(n)
+        elif k == "answer":
+            fl.discard(n)
+        elif k == "flag":
+            fl.add(n)
 except OSError:
     pass
 for c in json.load(open(sys.argv[1])).get("items") or []:
     labs = c.get("labels") or []
     if (c.get("state") == "OPEN" and c.get("number") and "manager" in labs
+            and "blocked" not in labs
             and any(str(l).startswith(("assign-of-", "pin-of-")) for l in labs)):  # retired-ok
         # #4273: only Queued or Now cards; Verify, Pending approval and
         # Waiting on user are waiting on someone else, not stuck
@@ -110,6 +118,8 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
             continue
         if c.get("status") == "Queued" and c["number"] in ref:
             print("- assign card #%d: done claim refused: board verify %d" % (c["number"], c["number"]))
+        elif c["number"] in fl:
+            print("- assign card #%d: worker flag unanswered: read it, then tools/answer-flag %d TEXT or tools/board block %d WHY" % ((c["number"],) * 3))
         else:
             print("- assign card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "${ROUTE_FLAGS:-$ST/worker-flags.jsonl}" 2>/dev/null | head -n 10
