@@ -528,7 +528,7 @@ audit() {
     # else stays CHANGED and raises the alert.
     step_words "$D" > "$D/cmdwords.txt"
     for f in /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers \
-             /root/.ssh/authorized_keys \
+             "$(getent passwd root | cut -d: -f6)/.ssh/authorized_keys" \
              "$(getent passwd "$U" | cut -d: -f6)/.ssh/authorized_keys"; do
       [ -n "$(find "$f" -newer "$D/start.stamp" 2>/dev/null)" ] || continue
       if by=$(explained_by "$f" "$D/cmdwords.txt"); then
