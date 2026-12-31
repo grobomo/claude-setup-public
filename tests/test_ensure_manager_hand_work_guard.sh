@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #4682: the drift check re-adds the hand-work guard to settings.json,
 # and a "manager: changes" secretary say is then denied for a normal PR.
