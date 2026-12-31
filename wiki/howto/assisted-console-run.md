@@ -1,7 +1,7 @@
 # How to run an assisted console session (#3518)
 <!-- Index: Assisted console run: VPS B steps in run order, each with Check and Undo (#3518, pin of #1199) -->
 
-The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Steps 4, 6, 7 and 11 also have a `Send:` line (the message for the customer, as a quote block) and a `Where:` line (where it goes). Each step has a command block (steps 4 and 10 have two; at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs a gsu run (the user)" and names its gsu steps file: the user runs that file in a gsu window, a worker never runs a root step or holds the credential, and the manager only reviews the PRs (decision 0294). The install is `wiki/queue/3512.steps`. The six steps files of the live run are `wiki/queue/dl-e1d9a3f2-1.steps` to `-6.steps` (one gsu run each; the board card number replaces `dl-e1d9a3f2` when the card is queued). Placeholders in angle brackets: never write a real address, key or credential on this page.
+The steps of one customer session on VPS B, in the order you run them. Code: [modules/console-runner](../../modules/console-runner/README.md). Steps 4, 6, 7 and 11 also have a `Send:` line (the message for the customer, as a quote block) and a `Where:` line (where it goes). Each step has a command block (steps 4 and 10 have two; at most 38 columns, so it fits a phone), a `Check:` line (what you see when it worked) and an `Undo:` line. A step that needs root or a real credential says "Needs a gsu run (the user)" and names its gsu steps file: the user runs that file in a gsu window, a worker never runs a root step or holds the credential, and the manager only reviews the PRs (decision 0294). The install is `wiki/queue/3512.steps`. The six steps files of the live run are `wiki/queue/1296.steps` to `-6.steps` (one gsu run each; file 1 is card 1296, so it is `wiki/queue/1296.steps`; files 2 to 6 get their own card number the same way (`tools/number-console-steps`), each card blocked on the one before). Placeholders in angle brackets: never write a real address, key or credential on this page.
 
 Run the scripts from `modules/console-runner` (installed copy: `/usr/local/lib/console-runner`).
 
@@ -47,7 +47,7 @@ python3 -I credential_intake.py \
 
 `<tmpfs-dir>` is your own 0700 directory on tmpfs, made first with `mkdir -m 700 /dev/shm/cred-$USER`. Never `/dev/shm` itself: it is 1777, and the intake refuses a directory group or others can write.
 
-Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-1.steps`. Why: the user types the real credential, hidden, at the terminal; it is never in argv or env.
+Needs a gsu run (the user): `wiki/queue/1296.steps`. Why: the user types the real credential, hidden, at the terminal; it is never in argv or env.
 Check: the file exists, mode 0600; the log says it deletes in 7200 s.
 Undo: step 12 (`credential_intake.py delete`) removes it.
 
@@ -98,7 +98,7 @@ start-console-session.sh survey \
   --sign-in-user <login>
 ```
 
-Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-1.steps`. Why: root (one runuser call, one podman run). The survey only reads: the one typing it does is the sign-in with the step 3 file (#4143), then it waits for the customer's MFA approval; no MFA approval in time: exit 1.
+Needs a gsu run (the user): `wiki/queue/1296.steps`. Why: root (one runuser call, one podman run). The survey only reads: the one typing it does is the sign-in with the step 3 file (#4143), then it waits for the customer's MFA approval; no MFA approval in time: exit 1.
 Check: exit 0; the last line of `actions.jsonl` in the printed session dir is `session closed` (the line before it is `survey done`). Exit 2 with `session still open` on stderr means the console kept the old session: do not go on. Exit 2 means a wrong consent line: nothing was written.
 Undo: remove the session dir (`rm -r` as root); a survey changed nothing at the provider.
 

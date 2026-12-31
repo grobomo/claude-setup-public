@@ -1,0 +1,21 @@
+#!/bin/bash
+# Give the live-run steps files 2 to 6 their board card numbers (#1296).
+# Usage: number-console-steps N2 N3 N4 N5 N6   (file 1 is card 1296)
+# Renames wiki/queue/dl-e1d9a3f2-K.steps to N.steps and updates the
+# how-to and the local-tests entry. Run, test, commit.
+set -eu
+cd "$(dirname "$0")/.."
+[ $# = 5 ] || { echo "usage: $0 N2 N3 N4 N5 N6" >&2; exit 2; }
+for n in "$@"; do
+  case $n in ''|*[!0-9]*) echo "not a card number: $n" >&2; exit 2 ;; esac
+  [ -e "wiki/queue/$n.steps" ] && { echo "wiki/queue/$n.steps exists" >&2; exit 1; }
+done
+k=2
+for n in "$@"; do
+  old=dl-e1d9a3f2-$k
+  git mv "wiki/queue/$old.steps" "wiki/queue/$n.steps"
+  sed -i "s|$old\.steps|$n.steps|g" wiki/howto/assisted-console-run.md \
+    tools/local-tests.d/assisted-console-run-roles-4315.conf
+  k=$((k+1))
+done
+echo "renamed 5 files; run: bash tests/test_assisted_console_run_roles.sh"

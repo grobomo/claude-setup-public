@@ -18,14 +18,15 @@ ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)
 ok "no 'Needs the user and manager' left" '! grep -q "Needs the user and manager" "$H"'
 ok "no step line names the manager" '! grep -E "^Needs " "$H" | grep -qi manager'
 ok "14 or more Needs lines name a gsu file or the user" '[ "$(grep -cE "^Needs a gsu run \(the user\): .wiki/queue/[a-z0-9-]+\.steps" "$H")" -ge 12 ]'
+RUNFILES=$(printf "%s\n" $(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u) | grep -v 3512 | sed "s|^|$D/|")
 files=$(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u)
 ok "the how-to names steps files" '[ -n "$files" ]'
 for f in $files; do ok "$f exists" '[ -f "$D/$f" ]'; done
 # each named dl-* file builds a plan with the real approval-queue, under
 # a throwaway card number (the tool plans numbered cards only)
 for f in $files; do
-  case $f in */dl-*) ;; *) continue ;; esac
-  n=$((9000 + $(echo "$f" | tr -dc 0-9 | tail -c 1)))
+  b=$(basename "$f" .steps)
+  case $b in 3512) continue ;; [0-9]*) n=$b ;; dl-*) n=$((9000 + $(echo "$f" | tr -dc 0-9 | tail -c 1))) ;; *) continue ;; esac
   R=$T/r$n; mkdir -p "$R/wiki/queue/allowlist.d" "$R/modules/console-runner"
   cp "$D/$f" "$R/wiki/queue/$n.steps"
   cp "$D"/wiki/queue/allowlist.txt "$R/wiki/queue/"; cp "$D"/wiki/queue/allowlist.d/*.txt "$R/wiki/queue/allowlist.d/"
@@ -38,8 +39,8 @@ for f in $files; do
     BOARD_CMD=$T/board SECRETARY_CMD=$T/sec GH=$T/gh REPO=OWNER/NAME "$D/tools/approval-queue" plan $n 2>&1); rc=$?
   ok "$f builds a plan (rc $rc)" '[ $rc = 0 ] && printf "%s\n" "$out" | grep -q "gsu-ask-check .*gsu-console-step.sh"'
 done
-ok "steps files hold no address or credential word" '! grep -liE "password|https?://|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" $D/wiki/queue/dl-e1d9a3f2-*.steps | grep -q .'
-ok "every file pins the wrapper at its own hash" 'h=$(sha256sum "$W" | cut -d" " -f1); [ "$(grep -l " $h\$" $D/wiki/queue/dl-e1d9a3f2-*.steps | wc -l)" = "$(ls $D/wiki/queue/dl-e1d9a3f2-*.steps | wc -l)" ]'
+ok "steps files hold no address or credential word" '! grep -liE "password|https?://|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" $RUNFILES | grep -q .'
+ok "every file pins the wrapper at its own hash" 'h=$(sha256sum "$W" | cut -d" " -f1); [ "$(grep -l " $h\$" $RUNFILES | wc -l)" = "$(echo $RUNFILES | wc -w)" ]'
 
 # wrapper: fake root dir, fake python3 and sh scripts record their argv
 R=$T/root; mkdir -p "$R/usr/local/lib/console-runner/providers" "$R/var/lib/console-runner/session.abc123" "$R/bin"
