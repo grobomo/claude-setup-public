@@ -39,10 +39,10 @@ mk() { printf '[{"number":11,"status":"%s","title":"Do it (part of #9)","labels"
 mk Now OPEN; tick   # the job records the board first; nothing posts
 mk Done CLOSED; tick
 chk "close: exactly one note in all" '[ "$(wc -l <"$T/notes")" = 1 ]'
-chk "close: it is the job note, suffix stripped, with PR" 'grep -qx "job say #9 #11 Do it: closed (PR 55)" "$T/notes"'
+chk "close: it is the job note, suffix stripped, with PR" 'grep -qx "job say --no-ask --as L4 service #9 #11 Do it: closed (PR 55)" "$T/notes"'
 tick
 chk "second tick: still one note" '[ "$(wc -l <"$T/notes")" = 1 ]'
 rm -f "$T/notes"
 mk "Waiting on user" OPEN; tick
-chk "needs-you: exactly one note, from the job" '[ "$(wc -l <"$T/notes")" = 1 ] && grep -qx "job say #9 #11 Do it: needs you: Waiting on user" "$T/notes"'
+chk "needs-you: exactly one note, from the job" '[ "$(wc -l <"$T/notes")" = 1 ] && grep -qx "job say --no-ask --as L4 service #9 #11 Do it: needs you: Waiting on user" "$T/notes"'
 echo "passed $P failed $F"; [ "$F" = 0 ]

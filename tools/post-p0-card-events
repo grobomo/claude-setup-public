@@ -8,10 +8,18 @@ user / Pending approval, post one note on card N:
   "#31 TITLE: closed (PR 901)"  /  "#32 TITLE: needs you: STATUS"
 State: STATE_DIR/p0-card-events.json (temp file + rename). The first
 run only records the board. A card back in Now/Queued is forgotten,
-so its next needs-you move posts again. A failed post is retried.
+so its next needs-you move posts again.
+Posts use the service voice (--as "L4 service", #4456). A post the
+gate refuses (exit 2) is not sent again: one row (card, event, text,
+first stderr line) goes to STATE_DIR/p0-card-events-dead.jsonl, one
+stderr line, and the event counts as seen. Any other failure (e.g. a
+locked secretary DB, exit 1) is retried on later runs, at most 3 tries
+per card and event, then dead-lettered the same way. More than 3
+notes due in one run go out as one note, one line per card.
 Board unreadable: no post, one stderr line, exit 1.
 Env (tests): STATE_DIR, BOARD_CMD, GH_CMD, POST_CMD (default
-tools/secretary, called as: say #N TEXT), PUBLIC_REPO.
+tools/secretary, called as: say --no-ask --as "L4 service" #N TEXT),
+PUBLIC_REPO.
 Decision: wiki/decisions/NNNN-p0-card-event-notes.md
 """
 import json
@@ -22,6 +30,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NEEDS = ("Waiting on user", "Pending approval")
+VOICE = "L4 service"  # #4456: the claim gate exempts service voices
+TRIES = 3  # #4456: non-refusal failures before a dead-letter row
+BATCH = 3  # #4456: more due notes than this go out as one note
 
 
 def env(k, d=""):
@@ -87,6 +98,25 @@ def load(p):
         return None
 
 
+def post_note(cmd, p0, text):
+    """(exit code, first stderr line); 0 = posted."""
+    try:
+        r = subprocess.run([cmd, "say", "--no-ask", "--as", VOICE,
+                            "#%d" % p0, text],
+                           capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+    first = ((r.stderr or r.stdout or "").strip().splitlines() or [""])[0]
+    return r.returncode, first or ("exit %d" % r.returncode)
+
+
+def dead_letter(path, n, k, text, err):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"card": n, "event": k, "text": text,
+                            "error": err}, sort_keys=True) + "\n")
+
+
 def save(p, d):
     os.makedirs(os.path.dirname(p), exist_ok=True)
     tmp = p + ".tmp.%d" % os.getpid()
@@ -127,6 +157,8 @@ def main(argv):
     seen = dict((old or {}).get("cards") or {})
     new = {}
     post = env("POST_CMD", os.path.join(HERE, "secretary"))
+    tries = dict((old or {}).get("tries") or {})
+    due = []
     for n in sorted(cur):
         k = kind(cur[n])
         prev = seen.get(str(n))
@@ -138,16 +170,38 @@ def main(argv):
             print(note(n, cur[n], k))
             new[str(n)] = k
             continue
-        try:
-            run([post, "say", "#%d" % p0, note(n, cur[n], k)])
-            new[str(n)] = k
-        except OSError as e:
-            print("post-p0-card-events: post failed for #%d: %s" % (n, e),
-                  file=sys.stderr)
+        due.append((n, k, note(n, cur[n], k)))
+    if len(due) > BATCH:
+        groups = [(due, "\n".join(t for _, _, t in due))]
+    else:
+        groups = [([d], d[2]) for d in due]
+    dead = os.path.join(os.path.dirname(path), "p0-card-events-dead.jsonl")
+    for items, text in groups:
+        rc, err = post_note(post, p0, text)
+        for n, k, t in items:
+            key = "%d:%s" % (n, k)
+            if rc == 0:
+                new[str(n)] = k
+                tries.pop(key, None)
+                continue
+            tries[key] = tries.get(key, 0) + 1
+            if rc == 2 or tries[key] >= TRIES:
+                dead_letter(dead, n, k, t, err)
+                print("post-p0-card-events: #%d %s dead-lettered (exit %d):"
+                      " %s" % (n, k, rc, err), file=sys.stderr)
+                new[str(n)] = k
+                tries.pop(key, None)
+                continue
+            print("post-p0-card-events: post failed for #%d (try %d of %d):"
+                  " %s" % (n, tries[key], TRIES, err), file=sys.stderr)
+            prev = seen.get(str(n))
             if prev:
                 new[str(n)] = prev
+    # forget tries for cards no longer due (moved on or gone)
+    live = set("%d:%s" % (n, k) for n, k, _ in due)
+    tries = dict((k, v) for k, v in tries.items() if k in live)
     if not dry:
-        save(path, {"cards": new})
+        save(path, {"cards": new, "tries": tries})
     return 0
 
 
