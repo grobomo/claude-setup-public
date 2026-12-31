@@ -1528,6 +1528,25 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
                 write_atomic(draft, text2)
                 code, err = post_file(p0, draft)
         if code and GATE_REFUSED in err:
+            # #4551: refused twice: cut the quoted lines and check the
+            # draft once more, instead of dropping the whole draft
+            ref3 = refused_lines(err)
+            cut = drop_quoted(text2.split("\nEvidence:\n")[0],
+                              quotes_of(ref3))
+            if cut.strip() and cut.strip() != text2.split(
+                    "\nEvidence:\n")[0].strip():
+                text3 = with_evidence(starved_line, cut.rstrip() + "\n",
+                                      feed)
+                if has_private_data(text3):
+                    res.update(result="pii", why=res["why"]
+                               + "cut draft: scanner hit")
+                    return 0
+                draft = os.path.join(state_dir, "planner-last-draft-4.md")
+                write_atomic(draft, text3)
+                res["why"] += "cut refused lines; "
+                print("refused twice; cut quoted lines, checking again")
+                code, err = post_file(p0, draft)
+        if code and GATE_REFUSED in err:
             res.update(result="refused", why=res["why"] + "; ".join(
                 refused_lines(err))[:300])
             print(f"refused twice; drafts kept in {state_dir}")
