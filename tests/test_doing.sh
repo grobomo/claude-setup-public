@@ -154,5 +154,7 @@ check "39 #1631 a hanging admin-log never blocks doing" '[ $rc -eq 0 ] && [ $(( 
 run ""
 waitlog admin-close
 check "40 #1631 day rollover: doing runs admin-close for today's card" 'grep -qx "admin-close 77" "$CALLS"'
+GHOUT=$'label:tracking\nDesk\nbody' run "#4156 work"
+check "41 #4667 tracking card refused with the board add hint" '[ $rc -eq 1 ] && [[ "$out" == *"board add Now"*"--manager"* ]]'
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
