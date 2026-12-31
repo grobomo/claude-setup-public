@@ -54,9 +54,9 @@ setup() {  # MIN_IN_STANDBY: card 5 Now with red PR, card 7 Queued
   cards Now ",$N7"; pr "ci: tests"
 }
 setup 9; r
-chk "F1 9 min standby, red PR -> fix run, no borrow" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $LOG != *"start claude2 7"* && $OUT == *"own red PR first (#3764)"* && $OUT != *"borrowed #7"* ]]'
+chk "F1 9 min standby, red PR -> held, no fix run, no borrow" '[[ $LOG != *--fix* && $LOG != *"start claude2 7"* && $OUT == *"held until P0 #9 ends"* && $OUT != *"borrowed #7"* ]]'
 setup 7; r
 chk "F2 7 min -> held until P0, no fix run" '[[ $LOG != *--fix* && $OUT == *"held until P0 #9 ends"* ]]'
-setup 16; export ROUTE_P0_BORROW=off; r
-chk "F3 ROUTE_P0_BORROW=off -> held" '[[ $LOG != *--fix* && $OUT == *"held until P0 #9 ends"* ]]'
+setup 16; export ROUTE_P0_BORROW=on; r
+chk "F3 16 min, old env ROUTE_P0_BORROW=on -> held" '[[ $LOG != *--fix* && $OUT == *"held until P0 #9 ends"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

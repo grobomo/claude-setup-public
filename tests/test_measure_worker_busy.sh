@@ -33,10 +33,16 @@ EOF
 chmod +x "$T/fakessh"
 out=$(python3 -I "$M" --hours 10 2>&1); rc=$?
 echo "$out"
-[ $rc = 0 ] && echo "$out" | grep -q '^lc  *25% gap 450m n=3' \
+[ $rc = 0 ] && echo "$out" | grep -q '^lc  *25% p0  *0% gap 450m n=3' \
   && ok "local: overlap merged, open run counted" || no "local"
-echo "$out" | grep -q '^r1  *10% gap 480m n=1' \
+echo "$out" | grep -q '^r1  *10% p0  *0% gap 480m n=1' \
   && ok "remote worker" || no "remote"
+# P0-busy (#4453): P0 card 1, card 2 labelled p0-of-1, card 3 not: 1.5 of 10 h
+printf '{"card":1,"when":1}' >"$T/P0"
+printf '#!/bin/bash\n[ "$1" = 2 ] && echo p0-of-1 || echo worker-ok\n' >"$T/labels"; chmod +x "$T/labels"
+pout=$(STATE_DIR=$T MEASURE_LABELS_CMD="$T/labels" python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *25% p0  *15% ' && ok "P0-busy counts only P0 cards" || no "p0busy: $pout"
+rm -f "$T/P0"
 echo "$out" | grep -q '^h2.example: unreadable$' && ! echo "$out" | grep -q 'r2 .*%' \
   && ok "unreadable host, not 0%" || no "unreadable"
 [ -z "$(echo "$out" | awk 'length>38')" ] && ok "38 columns" || no "width"

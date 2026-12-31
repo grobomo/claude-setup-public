@@ -42,6 +42,10 @@ what already exists and prints one actionable line per problem:
                #1573: a worker busy at every router tick of the
                last ALARM_LOWBUSY_RECOVER_MIN (15) min drops out
                of the line (0 = off); still logged and scored
+  P0-STANDBY   worker in router state p0-standby over 15 min
+               (ALARM_P0_STANDBY_MIN); names the cause (no P0
+               sub-cards, gsu queue, Verify, planner split).
+               The router no longer borrows (#4453, 0314)
   RETIRED-KEY  a delegate key was retired (or a user key was claimed
                past the limit) with no card, last ALARM_RETIRED_H (48)
                h; from p0-step-claims.jsonl.retired in
@@ -49,6 +53,9 @@ what already exists and prints one actionable line per problem:
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
+  DRIFT        a worker runs a card that is neither its assignment nor,
+               under P0, a P0 card (tools/assignments-board, #4454,
+               decision 0315)
   ASSIGN-IDLE     worker assigned to an open card (router state assigned,
                "assigned to #N") with nothing to start for
                ALARM_ASSIGN_IDLE_MIN (10) min; names worker, card and
@@ -942,9 +949,54 @@ def retired_keys(now):
                                    f"over-claimed with no card ({users} user priority): {names}")}
 
 
+P0_STANDBY_CAUSE = {
+    "in-review": "P0 cards wait in Verify/review: clear the review and merge queue",
+    "none-startable": "no startable P0 sub-card: planner split, gsu queue "
+                      "or no P0 sub-cards"}
+
+
+def p0_standby(now, workers, rows):
+    """#4453 (decision 0314): P0-STANDBY lines. A worker whose router tick
+    rows say p0-standby in a row for over ALARM_P0_STANDBY_MIN (15) min,
+    the latest row at most 10 min old. No P0 card for it is a supply
+    problem to fix; the router no longer lends it a normal card. Names
+    the cause from the tick's sub. Related: dl-aa70087f (#4434, 0310)."""
+    out, lim = {}, mins("ALARM_P0_STANDBY_MIN", 15)
+    for w in workers:
+        mine = [r for r in rows if r["w"] == w and str(r.get("why")) != "lock-held"]
+        first = last = None
+        for r in reversed(mine):
+            if r.get("state") != "p0-standby":
+                break
+            first = first or r
+            last = r
+        if not last or now - int(first["t"]) > 600 or now - int(last["t"]) <= lim:
+            continue
+        cause = P0_STANDBY_CAUSE.get(str(first.get("sub")), "no P0 card for it: check sub-cards, gsu queue, Verify, planner split")
+        out[f"{w}:p0standby"] = (0, f"P0-STANDBY {w} {(now - int(last['t'])) // 60}m: {cause}")
+    return out
+
+
+def drift_alarm(workers):
+    """#4454 (decision 0315): DRIFT when a worker runs a card that is neither
+    its assignment nor, under P0, a P0 card (tools/assignments-board)."""
+    try:
+        r = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "assignments-board"), "--json"],
+                           capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, ROUTE_WORKERS=" ".join(workers)))
+        rows = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    return {f"flow:drift:{x['worker']}": (0, f"DRIFT: {x['worker']} runs #{x['card']}, "
+            f"not its assignment (A#{x['assign']}) or a P0 card")
+            for x in rows if x.get("state") == "drifting"}
+
+
 def flow_alarms(now, workers, a):
+    a.update(drift_alarm(workers))
     a.update(retired_keys(now))
     rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
+    a.update(p0_standby(now, workers, rows))
     a.update(low_supply(now, workers, rows))
     a.update(assign_idle(now, workers, rows))
     a.update(slow_dispatch(now, workers, rows,
@@ -1323,7 +1375,7 @@ def due(now, a, st, repeat):
 
 def pain(k, line, now, tmo=20):
     """#1988: raise pain for a printed OLD PR, STUCK PR, LOW-BUSY fleet or
-    ALL IDLE line (#3509: and LOW-SUPPLY). Kind, source, subject, severity: tests/pain/rca-signals.json
+    ALL IDLE line (#3509: and LOW-SUPPLY). Kind, source, subject, severity: modules/pain/rcas.d
     0029, 0027, 0021. Key per event so a repeat line stores once. Best
     effort: a failing call never changes the output or exit code."""
     PAIN_CMD = env("PAIN_CMD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pain-raise"))
@@ -1336,6 +1388,8 @@ def pain(k, line, now, tmo=20):
         c = [PAIN_CMD, "--kind", "stuck_pr", "--source", "rca.0027", "--subject", "PR review", "--key", f"stuck-pr-{s.group(1)}"]
     elif k in ("router:allidle", "flow:lowsupply") or k.startswith("lowbusy:fleet:"):
         c = [PAIN_CMD, "--kind", "idle_with_work", "--source", "rca.0021", "--subject", "workers", "--key", f"idle-{k.split(':')[-1]}-{day}"]
+    elif k.endswith(":p0standby"):
+        c = [PAIN_CMD, "--kind", "idle_with_work", "--source", "rca.0108", "--subject", "workers borrowing normal cards under a P0", "--key", f"p0standby-{k.split(':')[0]}-{day}"]
     else:
         return
     try:

@@ -228,4 +228,14 @@ rm -f "$REVIEW_DIR"/*.ok; setup "$W" 2; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"; sq
 pc "$H1" false; r
 chk "A10 .ok + changes false past the cap: waits, no item" '[ -z "$SEC" ] && [[ $LOG != *start* && $OUT == *"approved; no alert"* ]]'
 rm -f "$REVIEW_DIR"/*.ok
+# #4490: OK + saved 'changes' review of this head: self-merge-pr
+# refuses it, so the cap item comes; needs-main-review + OK waits
+rv() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${H1:0:7}" >"$REVIEW_DIR/pr-12-${H1:0:12}-t1.md"; }
+setup "$W" 2; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"; sql "update fixes set head='$H1'"
+rv changes; pc "$H1" false; r
+chk "A11 .ok + saved changes review past the cap: one item (#4490)" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ] && [[ $OUT != *"approved; no alert"* ]]'
+rm -f "$REVIEW_DIR"/*; setup "$W" 2; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"; sql "update fixes set head='$H1'"
+rv needs-main-review; pc "$H1" false; r
+chk "A12 .ok + needs-main-review past the cap: waits, no item" '[ -z "$SEC" ] && [[ $LOG != *start* && $OUT == *"approved; no alert"* ]]'
+rm -f "$REVIEW_DIR"/*
 echo "passed $P failed $F"; [ "$F" = 0 ]

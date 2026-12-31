@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_crash",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0058",
+  "kind": "tool_crash",
+  "severity": 2,
+  "subject": "remote worker status",
+  "text": "remote worker status stopped 2 min after the status log merged; nothing alarmed",
+  "evidence": "wiki/rca 0058: remote worker status stopped 2 min after the status log merged; nothing alarmed"
+ },
+ "expect": {
+  "kind": "tool_crash",
+  "owner": "dispatcher",
+  "runbook": "diagnose-only"
+ },
+ "owner": "dispatcher"
+}

@@ -292,6 +292,30 @@ def starved_line(lines, since, now, lim):
                 f"no-cards; limit {lim} %")
 
 
+def uncarded_line(now):
+    """#4447: user keys older than 12 h (or at the claim limit) with no
+    card, from p0_step.py uncarded; target 0."""
+    d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser(
+        "~/.local/state/planner-run")
+    feed = os.environ.get("P0_STEP_FEED") or os.path.join(
+        d, "planner-feed.jsonl")
+    if not os.path.exists(feed):
+        return "- no data: user keys with no card (no feed)"
+    env = dict(os.environ)
+    env.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
+    step = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                        "..", "runner", "p0_step.py")
+    try:
+        r = subprocess.run([sys.executable, "-I", step, "uncarded",
+                            "--feed", feed], capture_output=True, text=True,
+                           timeout=90, env=env, stdin=subprocess.DEVNULL)
+        n = int(r.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "- no data: user keys with no card"
+    return line(n > 0, f"user keys older than 12 h with no card: {n}; "
+                "target 0")
+
+
 def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
     pr_repo = pr_repo or os.environ.get("PUBLIC_REPO") or repo
     since = now - hours * 3600
@@ -405,6 +429,7 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
         if bad:
             txt += f"; {bad} bad lines skipped"
         out.append(line(False, txt))
+    out.append(uncarded_line(now))
     if wins is None:
         out.append("- no data: usage limits")
     else:

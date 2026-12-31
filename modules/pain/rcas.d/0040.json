@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "duplicate_post",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0040",
+  "kind": "duplicate_post",
+  "severity": 2,
+  "subject": "board cards",
+  "text": "a hand test run filed 14 junk P4 cards in 3 min",
+  "evidence": "wiki/rca 0040: a hand test run filed 14 junk P4 cards in 3 min"
+ },
+ "expect": {
+  "kind": "duplicate_post",
+  "owner": "relay",
+  "runbook": "diagnose-only"
+ },
+ "owner": "relay"
+}

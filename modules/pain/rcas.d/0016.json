@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0016",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "issue comment",
+  "text": "placeholder reply posted as a real comment",
+  "evidence": "wiki/rca 0016: placeholder reply posted as a real comment"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

@@ -160,6 +160,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
+- `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
@@ -192,6 +193,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `merge_priority.py`: the batch train's priority hold on other merges
 - `move-manager-cards`: one-time move of manager cards to the manager repo
 - `network-flake-patterns.txt`: regexes for errors that mean the network was down, not a real failure
+- `new-rca-page`: make a wiki/rca page with its catalog, signal, OWNERS, uncovered.d and scenario rows; `--check` runs the pain checks (#4484)
 - `next-wiki-number`: the next free number for a numbered wiki folder, checking main and open PRs
 - `no-user-test-path.allow`: code files check-no-user-test-path lets through today, each to be removed
 - `pain-raise`: send one pain signal to the hub
@@ -243,8 +245,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `rerun-network-flakes`: rerun CI runs that failed only on network errors
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
-- `review-worker-pr`: an automatic review of a worker's PR
 - `review-coverage`: which part to review next, changed parts first (#4466)
+- `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
 - `route-start-park`: park a stale dirty checkout before route-start
 - `route_admission.py`: RAM admission control for the router
@@ -271,6 +273,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-quickstart-ssh-steps`: run the customer quickstart ssh command boxes against a throwaway local sshd container (#3826)
 - `quickstart-ssh-keep.txt`: leftovers the throwaway sshd run allows after Uninstall, used by `run-quickstart-ssh-steps` (#4373)
 - `run-quickstart-ish-steps`: run the quickstart iPhone box of step 2 and the step 3 to 7 boxes in an Alpine container (the iSH stand-in) against a throwaway sshd container (#4424)
+- `run-quickstart-termux-steps`: run the quickstart Android box of step 2 and the step 3 to 7 boxes in the Termux project's container image against a throwaway sshd container (#4463, decision 0317)
 - `run-rca-review`: read each RCA and file cards for missing checks (#4025, decision 0280)
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
@@ -298,6 +301,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `spike-claude-p-hooks`: spike: which hooks fire under `claude -p`
 - `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
 - `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
+- `split-pain-rcas`: one-shot: split the old pain RCA maps into one file each in modules/pain/rcas.d (#4480)
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server
 - `summarize-cpu-load`: load against Claude sessions and test runs

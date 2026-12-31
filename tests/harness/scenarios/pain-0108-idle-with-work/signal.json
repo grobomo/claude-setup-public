@@ -1,0 +1,8 @@
+{
+ "source": "rca.0108",
+ "kind": "idle_with_work",
+ "severity": 2,
+ "subject": "workers borrowing normal cards under a P0",
+ "text": "p0-standby workers borrowed normal cards while the P0 had no startable cards",
+ "evidence": "wiki/rca 0108: borrowing hid a starved P0"
+}

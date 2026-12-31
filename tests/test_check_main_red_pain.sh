@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/check-main-red raises pain (#1974, rca-0019): a red main
 # calls PAIN_CMD once with the kind, source and fingerprint of
-# tests/pain/rca-signals.json 0019; green raises nothing.
+# modules/pain/rcas.d 0019; green raises nothing.
 # M=path overrides the tool (mutations).
 # shellcheck disable=SC2016  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -35,7 +35,7 @@ import json, sys
 d, log = sys.argv[1], sys.argv[2]
 sys.path.insert(0, d + "/modules/pain")
 import fingerprint
-sig = json.load(open(d + "/tests/pain/rca-signals.json"))["rcas"]["0019"]["signal"]
+sig = json.load(open(d + "/modules/pain/rcas.d/0019.json"))["signal"]
 calls = [json.loads(l) for l in open(log) if l.strip()]
 if len(calls) != 1:
     sys.exit("calls: %d" % len(calls))

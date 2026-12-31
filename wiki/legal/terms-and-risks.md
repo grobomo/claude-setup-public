@@ -37,11 +37,12 @@ The data it reads and sends is under Data flows. To undo a role, see the Undo li
 - No safe undo for the CIS fixes [vps_cis_baseline]: only the scan tools can be removed. Recover: restore the backup.
 
 ## Data flows
-- GitHub (your repos, your account): code and issues you choose to store there.
-- Anthropic API (your prompts and files Claude reads): leaves your server when Claude works. Anthropic's own terms apply.
+- GitHub (your repos, your account): code and issues you choose to store there. During setup your server also downloads the pinned guide files and the builder from our public repo on GitHub (raw.githubusercontent.com, codeload.github.com); GitHub sees your server's IP address and what it asked for.
+- Anthropic API (your prompts and files Claude reads): leaves your server when Claude works. Anthropic's own terms apply. During setup your server also downloads the Claude Code installer, its signing key and its package repo from Anthropic (claude.ai, downloads.claude.ai). Claude Code also sends Anthropic usage metrics (never your code, prompts or file paths) and, for some sign-ins, error reports; the Claude Code data usage page names them and how to turn them off (https://code.claude.com/docs/en/data-usage).
+- Distro package mirrors (your server's IP address and the package names): every `dnf` install and update, in the guides and in the builder's updates, CIS and Claude Code steps, downloads packages from the mirrors your distro picks (AlmaLinux or another RHEL-family vendor and their mirror hosts). Their own terms apply.
 - log forwarding (off by default, only if you ask): never on unless you ask in writing.
 
-Who can see it: you, the service named above, and us only if you ask for help and share it.
+Who can see it: you, the services named above (including the distro package mirrors), and us only if you ask for help and share it.
 
 ## What we keep
 Each line names the data, where it is kept and for how long. All of it is kept in a private place for you, never in the public repo.

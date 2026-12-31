@@ -22,4 +22,12 @@ $G --file "$F" record missed:#9 --now 1008
 $G --file "$F" record wrong:#9 --now 1009 && [ "$(rate)" = 1 ] || { echo FAIL wrong; exit 1; }
 $G --file "$F" record bogus 2>/dev/null && { echo FAIL bad grade accepted; exit 1; }
 $G --file "$F" record missed: 2>/dev/null && { echo FAIL empty link accepted; exit 1; }
+# #4474: grader pain signals: fire on a bad fixture, quiet on a clean one.
+S="$T/sig"; sig() { $G --file "$S" signals | tr '\n' ' '; }
+for i in 1 2 3 4 5; do $G --file "$S" record agree --now $i; done
+[ -z "$(sig)" ] || { echo "FAIL clean not quiet: $(sig)"; exit 1; }
+$G --file "$S" record missed:#1 --now 6
+[ "$(sig)" = "miss-found " ] || { echo "FAIL miss: $(sig)"; exit 1; }
+$G --file "$S" record wrong:#2 --now 7
+[ "$(sig)" = "trend-falling " ] || { echo "FAIL trend: $(sig)"; exit 1; }
 echo PASS

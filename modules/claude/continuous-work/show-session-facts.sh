@@ -127,6 +127,13 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
     if c.get("state") == "OPEN" and c.get("number") in asg and "manager" in (c.get("labels") or []):
         print("- assigned card #%d has the manager label: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "$ST/ASSIGN" 2>/dev/null | head -n 10
+# #4454: assignments board, one line per worker (tools/assignments-board).
+# Env (tests): BOARD_TOOL (empty = off).
+AB=${BOARD_TOOL-$P/tools/assignments-board}
+if [ -n "$AB" ] && [ -x "$AB" ] && bl=$(timeout 10 "$AB" 2>/dev/null) && [ -n "$bl" ]; then
+  echo "- Assignments board (worker, assign, card, state):"
+  printf '%s\n' "$bl" | head -n 12 | sed 's/^/  /'
+fi
 # Fleet busy share (#1484, from #1420): idle workers are the
 # manager's first job. Cached 10 min (remote ssh reads are slow), 20 s
 # limit; a failure is cached too and shown as unreadable, never 0.
@@ -385,6 +392,11 @@ cg=$(timeout 8 python3 -I "$(dirname "$0")/user-corrections.py" --facts 2>/dev/n
 # fails. Env (tests): PLANNER_FACTS (empty = off).
 PF=${PLANNER_FACTS-$(dirname "$0")/planner-facts.py}
 [ -n "$PF" ] && timeout 5 python3 -I "$PF" "$ST" "$CC" 2>/dev/null
+# P0 support (#4497, decision 0318): a P0 signal over its threshold shows the
+# open delegate key that covers it, or "none" + a rule break. Local files.
+# Env (tests): P0_SUPPORT_CMD (empty = off).
+PS=${P0_SUPPORT_CMD-$(dirname "$0")/p0-support.py}
+[ -n "$PS" ] && STATE_DIR="$ST" timeout 5 python3 -I "$PS" --facts 2>/dev/null
 # Decisions backlog (#3401, part of #1728): records in wiki/decisions
 # whose Status line starts with "proposed" (also after a "Date: ..."
 # part, or in bold): count and lowest number.

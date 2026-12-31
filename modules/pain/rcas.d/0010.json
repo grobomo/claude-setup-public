@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "store_locked",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0010",
+  "kind": "store_locked",
+  "severity": 2,
+  "subject": "secretary db",
+  "text": "secretary calls died: database is locked",
+  "evidence": "wiki/rca 0010: secretary calls died: database is locked"
+ },
+ "expect": {
+  "kind": "store_locked",
+  "owner": "hub-owner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "hub-owner"
+}

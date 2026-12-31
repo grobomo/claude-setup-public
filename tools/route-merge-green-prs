@@ -1395,7 +1395,7 @@ class Sweep:
         return False
 
     def raise_stale_pain(self, n, head):
-        """#1990: pain verdict_stale (rca.0030, tests/pain/rca-signals.json):
+        """#1990: pain verdict_stale (rca.0030, modules/pain/rcas.d):
         the OK is for an older head. Key per PR + head, so a repeat tick
         stores once. Best effort: never stops or delays a merge."""
         if self.dry:

@@ -19,6 +19,21 @@ PRs. Never count by hand: three times two PRs took the same number. CI
 (`tools/check-wiki-numbers`) fails when two files share a number. If two
 PRs still clash, the one merged second renames its file and fixes links.
 
+## Make the page with the tool (#4484, RCA 0110)
+
+    tools/new-rca-page SLUG KIND \
+        --text "symptom" [--issue N]
+
+Every page here also needs a row in `modules/pain/catalog.json` (`rcas`),
+one in `tests/pain/rca-signals.json`, an OWNERS entry in
+`tests/pain/test_catalog.py` and a scenario dir under
+`tests/harness/scenarios/pain-NNNN-KIND`. The tool takes the next number,
+writes the page from the template below plus all four, and runs
+`tools/new-rca-page --check` (test_catalog.py, gen_scenarios.py --check,
+test_rca_cases.py, about 3 s). Pre-push runs the same check when a push
+touches wiki/rca or the pain rows. KIND is a key of `kinds` in the catalog.
+A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
+
 ## Template (copy to NNNN-short-name.md)
 
     # NNNN: short name
@@ -63,3 +78,4 @@ PRs still clash, the one merged second renames its file and fixes links.
 - [0026: daily reflection refused (bare code fence)](0026-reflection-refused-bare-fence.md)
 - [0028: stop-all did not save a remote worker's work](0028-remote-work-not-saved-on-stop.md)
 - [0031: stacked gh shims looped, OOM took down the web app](0031-gh-shim-loop-oom.md)
+- [0110: new RCA pages missed the pain rows and scenario](0110-rca-scaffold-missed.md)

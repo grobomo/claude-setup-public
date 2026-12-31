@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0075",
+  "kind": "guard_refused",
+  "severity": 2,
+  "subject": "routed requests",
+  "text": "a routed request was the receptionist's paraphrase, not the user's words; two asks became one",
+  "evidence": "wiki/rca 0075: a routed request was the receptionist's paraphrase, not the user's words; two asks became one"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
