@@ -539,6 +539,7 @@ if want part6; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part6.sh"; f
 if want timeout; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-timeout.sh"; fi; stamp timeout
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 if want endrace; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-ended-pr-race.sh"; fi; stamp endrace
+# shellcheck source=/dev/null  # #1048: keep shellcheck memory down
 if want wreport; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-worker-report.sh"; fi; stamp wreport
 case " $RAN " in *" ${ROUTE_TEST_ONLY:-$RAN} "*) ;; *) echo "FAIL  unknown ROUTE_TEST_ONLY=$ROUTE_TEST_ONLY"; F=$((F+1));; esac
 echo "parts run: ${RAN# }"
