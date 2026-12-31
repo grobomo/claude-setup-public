@@ -1,9 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline tests for #4665: a takeover card ("Takeover: PR N") is judged
 # by PR N: a body edit or comment after the run start is no failure.
 # S=path overrides the router (mutation checks).
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
