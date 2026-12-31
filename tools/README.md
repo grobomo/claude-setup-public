@@ -136,6 +136,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `gh-shim/`: a stand-in `gh` for tests
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
+- `grade-worker-review`: record how a worker review was graded and say when a check is due (#4466)
 
 ## Tools H-Z
 
@@ -243,6 +244,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
 - `review-worker-pr`: an automatic review of a worker's PR
+- `review-coverage`: which part to review next, changed parts first (#4466)
 - `route-act`: board and GitHub side effects for the router
 - `route-start-park`: park a stale dirty checkout before route-start
 - `route_admission.py`: RAM admission control for the router

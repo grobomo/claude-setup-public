@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""review-coverage: which part to review next (#4466, decision 0316).
+
+  review-coverage --file COV --parts PARTS order [--limit N]
+  review-coverage --file COV --parts PARTS next  [--limit N]   (same as order)
+  review-coverage --file COV record PART VERSION [--now EPOCH]
+
+COV: one line per reviewed part: PART<TAB>LAST_REVIEWED_EPOCH<TAB>VERSION_SEEN.
+PARTS: the parts now: PART<TAB>VERSION (VERSION is a hash or sha).
+Order: parts changed since their last review (new part, or VERSION differs)
+first, then the rest, least recently reviewed first; ties by name.
+--limit N stops the list after N parts (a run has a cap).
+"""
+import os, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from atomic_write import write_atomic
+
+
+def read(path):
+    out = {}
+    try:
+        for line in open(path, encoding="utf-8"):
+            f = line.rstrip("\n").split("\t")
+            if len(f) >= 2 and f[0]:
+                out[f[0]] = f[1:]
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def order(cov, parts):
+    c, p = read(cov), read(parts)
+    rows = []
+    for name, f in p.items():
+        seen = c.get(name)
+        changed = seen is None or (seen[1] if len(seen) > 1 else "") != f[0]
+        last = int(seen[0]) if seen and seen[0].isdigit() else 0
+        rows.append((0 if changed else 1, last, name))
+    return [r[2] for r in sorted(rows)]
+
+
+def main(a):
+    opt, rest = {}, []
+    i = 0
+    while i < len(a):
+        if a[i] in ("--file", "--parts", "--limit", "--now") and i + 1 < len(a):
+            opt[a[i]] = a[i + 1]; i += 2
+        else:
+            rest.append(a[i]); i += 1
+    cov = opt.get("--file")
+    if not cov or not rest:
+        print(__doc__); return 2
+    if rest[0] in ("order", "next") and "--parts" in opt:
+        names = order(cov, opt["--parts"])
+        if opt.get("--limit", "").isdigit():
+            names = names[:int(opt["--limit"])]
+        print("\n".join(names)); return 0
+    if rest[0] == "record" and len(rest) == 3:
+        c = read(cov)
+        c[rest[1]] = [opt.get("--now", str(int(time.time()))), rest[2]]
+        write_atomic(cov, "".join("\t".join([k] + c[k]) + "\n" for k in sorted(c)))
+        return 0
+    print(__doc__); return 2
+
+
+sys.exit(main(sys.argv[1:]))
