@@ -121,6 +121,7 @@ Each part sits under the part that starts it (the Starts field); its restarter f
     - sticky-note-pain (clock job) [restart: not restarted]
     - check-org-chart-live (clock job) [restart: not restarted]
     - check-hot-append-files (clock job) [restart: not restarted]
+    - label-board-authors (clock job) [restart: not restarted]
     - detect-manager-wait (clock job) [restart: not restarted]
     - check-sudo-log-span (clock job) [restart: not restarted]
     - weekly-token-budget-review (clock job) [restart: not restarted]
@@ -194,7 +195,7 @@ Parts grouped by their first named watcher (the Watched by field).
 
 - cleanups.service
 
-### cleanups.service (76)
+### cleanups.service (77)
 
 - cleanups.timer **GAP**
 - alarm-agent
@@ -268,6 +269,7 @@ Parts grouped by their first named watcher (the Watched by field).
 - sticky-note-pain
 - check-org-chart-live
 - check-hot-append-files
+- label-board-authors
 - detect-manager-wait
 - check-sudo-log-span
 - weekly-token-budget-review

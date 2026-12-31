@@ -1316,6 +1316,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 
+### label-board-authors (clock job)
+- Does: labels board issues and PRs by author (by-user, by-claude, author-unsure) and posts the all-time counts once (#3084)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 04:10 (timeout 120 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/secretary say (the counts, once)
+- Channel: a comment on the card
+- Level does: level 2 adds a pain signal; none at level 0
+
 ### detect-manager-wait (clock job)
 - Does: raises one pain signal per manager wait that lasts over MANAGER_WAIT_LONG_MIN (#4362)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every tick (timeout 30 s)
