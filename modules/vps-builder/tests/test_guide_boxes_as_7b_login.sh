@@ -72,13 +72,17 @@ cat /etc/sudoers /etc/sudoers.d/* 2>/dev/null | grep -v "^ *#" | grep -q NOPASSW
 mkdir -p /home/qs7b/vb/x/modules
 cp -r /repo/modules/vps-builder /home/qs7b/vb/x/modules/
 chown -R qs7b:qs7b /home/qs7b/vb
+# never cache the password (not NOPASSWD): every sudo must ask
+echo 'Defaults timestamp_timeout=0' >/etc/sudoers.d/zz-test-ask
+chmod 440 /etc/sudoers.d/zz-test-ask
+visudo -c >/dev/null || { echo "FAIL sudoers"; exit 1; }
 E="export ANSIBLE_RUN_TAGS=updates,admin_user,claude_ro,remote_workers,monitoring"
 echo "== sudo -n must refuse (no NOPASSWD)"
 su -l qs7b -c 'sudo -n true' 2>/dev/null && { echo "FAIL sudo -n worked"; exit 1; }
 for s in b5b b5c; do
   echo "== $s as qs7b"
   # drop sudo's cached password: each box must ask for it itself
-  su -l qs7b -c 'sudo -K' 2>/dev/null
+  rm -rf /run/sudo/ts/qs7b
   $P su --pty -l qs7b -c "$E; bash /w/$s.sh" >/w/$s.out 2>&1; echo "rc=$?"
   tail -5 /w/$s.out
   grep -q 'PTY-PASSWORDS-TYPED: [1-9]' /w/$s.out || { head -c 3000 /w/$s.out; echo "FAIL $s: no password typed"; exit 1; }
