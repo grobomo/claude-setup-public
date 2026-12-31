@@ -115,8 +115,8 @@ check("follow-up resumes the same session",
 body = q[0][-1] if q else ""
 check("queued request holds Title:, Details:, Priority:",
       all(re.search("^" + k, body, re.M) for k in ("Title:", "Details:", "Priority:")), body[-600:])
-check("reply ends with one line naming the queued request",
-      code == 200 and res.get("answer", "").splitlines()[-1] == "I sent it as request item 7.", res)
+check("reply has no request-id line (#4495: it is a server update)",
+      code == 200 and "I sent it as request" not in res.get("answer", ""), res)
 
 # #4606: the logged row of a real turn carries the turn's topic key
 # (run_turn sits inside chat(), so topic is in scope there).
