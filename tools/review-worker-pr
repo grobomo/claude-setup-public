@@ -216,6 +216,16 @@ def blob_at(head, path):
     return (mode, data) if rc == 0 else None
 
 
+def merge_base(head):
+    """#4693: merge base of HEAD and the main branch, or None (then every
+    hit counts as new: strict)."""
+    for ref in ("origin/main", "main", "master"):
+        rc, out = git("merge-base", head, ref)
+        if rc == 0 and out.strip():
+            return out.decode().strip()
+    return None
+
+
 def root_findings(n, head, files):
     """#4369: deterministic checks on root-installed files. A
     wiki/queue/*.steps file at head: each gsu-file SRC must be a plain
@@ -228,12 +238,29 @@ def root_findings(n, head, files):
     if git("cat-file", "-e", head + "^{commit}")[0]:
         git("fetch", "-q", "origin", f"pull/{n}/head")
     out = []
+    base = merge_base(head)  # #4693: only lines new since the base are findings
+    old = []
+
+    def hit_lines(t):
+        """(kind, line) for each IP or secret/home-path shape in T."""
+        r = []
+        for ln in t.splitlines():
+            if any(not DOC_IP.match(i) for i in IPV4.findall(ln)):
+                r.append(("ip", ln))
+            if SECRET.search(ln):
+                r.append(("secret", ln))
+        return r
 
     def scan(path, data):
         t = data.decode("utf-8", "replace")
-        if any(not DOC_IP.match(i) for i in IPV4.findall(t)):
+        b = blob_at(base, path) if base else None
+        seen = set(hit_lines(b[1].decode("utf-8", "replace"))) if b and b[0] != "120000" else set()
+        hits = hit_lines(t)
+        if any(h in seen for h in hits):
+            old.append(path)
+        if any(k == "ip" and (k, ln) not in seen for k, ln in hits):
             out.append(f"{path}: contains an IP address; use a documentation IP")
-        if SECRET.search(t):
+        if any(k == "secret" and (k, ln) not in seen for k, ln in hits):
             out.append(f"{path}: has a secret or home-path shape")
 
     for sp in steps:
@@ -257,6 +284,8 @@ def root_findings(n, head, files):
                 out.append(f"{sp}: sha256 of {src} at head is not the pinned hash; re-pin")
             else:
                 scan(src, s[1])
+    if old:  # #4693: info once, not a fix
+        print("info: old hits already on the base, not flagged: " + ", ".join(sorted(set(old))), file=sys.stderr)
     return out[:MAX_FIXES]
 
 
