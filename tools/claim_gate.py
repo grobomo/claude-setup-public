@@ -270,6 +270,37 @@ def split(text):
     return text[:m.start()], entries
 
 
+EVREF = re.compile(r"(?i)\(evidence\s+(\d+)\)")
+NUMBERED = re.compile(r"^\s*(\d+)[.)](?:\s+(.*))?$")
+
+
+def dangling_refs(text):
+    """#4673: '(evidence N)' needs a non-blank entry N; '1. ' alone is refused."""
+    m = SECTION.search(text)
+    filled, out, n_plain = set(), [], 0
+    if m:
+        if m.group(2).strip():
+            n_plain = len(re.split(r"[\s,]+", m.group(2).strip()))
+        for line in text[m.end():].splitlines():
+            nm = NUMBERED.match(line)
+            if nm:
+                if (nm.group(2) or "").strip():
+                    filled.add(int(nm.group(1)))
+                else:
+                    out.append(f"entry {nm.group(1)} is blank: put the"
+                               " evidence on that line or drop it")
+            elif re.match(r"^\s*[-*]\s+\S", line):
+                n_plain += 1
+            elif line.strip():
+                break
+    body = text[:m.start()] if m else text
+    for n in sorted({int(r) for r in EVREF.findall(body)}):
+        if n not in filled and not (not filled and 1 <= n <= n_plain):
+            out.append(f"(evidence {n}) points to no entry {n}:"
+                       f" add '{n}. ENTRY' under Evidence:")
+    return out
+
+
 def _run(cmd, cwd=None):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=cwd).returncode
@@ -359,6 +390,9 @@ def check(text, poster):
     body = QUOTE_LINE.sub(" ", body)  # #4581: quoted user chat is not our claim
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
     body = PLAN.sub(plan_residue, body)  # #4084/#4124: keep Plan results
+    dangling = dangling_refs(text)  # #4673: on every path
+    if dangling:
+        return [] if break_glass(poster) else dangling
     if not TRIGGERS.search(body):
         # #2707: no trigger word, but listed entries are still checked.
         # Only the model hook and the trigger rules are skipped.
