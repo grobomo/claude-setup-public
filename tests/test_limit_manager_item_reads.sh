@@ -19,14 +19,14 @@ LS='{"tool_name":"Bash","tool_input":{"command":"ls /tmp"}}'
 DL='{"tool_name":"Bash","tool_input":{"command":"tools/delegate JOB"}}'
 PD='{"tool_name":"Bash","tool_input":{"command":"gh pr diff 5"}}'
 JC='{"tool_name":"Bash","tool_input":{"command":"journalctl -u x"}}'
-for i in 1 2 3 4 5 6 7 8; do run "$LS" >/dev/null; done
+for _ in 1 2 3 4 5 6 7 8; do run "$LS" >/dev/null; done
 chk "call 9 read denied" "$(run "$RD")" 2
 chk "gh pr diff allowed" "$(run "$PD")" 0
 chk "journalctl denied" "$(run "$JC")" 2
 chk "non-read allowed" "$(run "$LS")" 0
 chk "delegate allowed" "$(run "$DL")" 0
 chk "read after delegate" "$(run "$RD")" 0
-for i in 1 2 3 4 5 6 7 8; do run "$LS" >/dev/null; done
+for _ in 1 2 3 4 5 6 7 8; do run "$LS" >/dev/null; done
 chk "denied again after 8" "$(run "$RD")" 2
 export CLAUDE_AGENT=claude2
 chk "worker never denied" "$(run "$RD")" 0
