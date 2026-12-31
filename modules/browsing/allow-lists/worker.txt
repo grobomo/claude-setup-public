@@ -1,0 +1,4 @@
+# Browser URL allow list for the role "worker" (#4437).
+# One origin per line (scheme://host:port). Blank lines and # lines are ignored.
+# The worker browser may open the app and nothing else.
+http://127.0.0.1:8080

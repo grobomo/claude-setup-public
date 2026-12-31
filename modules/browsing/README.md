@@ -10,6 +10,8 @@ A headless Chromium in a rootless Podman container. Claude drives it over the De
 - `input-browser.py`: taps and keys from the login view.
 - `forward-browser-log.sh`: copies the log to the host.
 - `install-forward-browser-log.sh`: removes the old minute timer (the clock runs the copy now).
+- `allow-lists/`: the URL allow list per role (#4437).
+- `gsu-browser-egress-steps.md`: root steps for the proxy and firewall rule (#4437).
 - `README.md`: this page.
 - `tests/`: the tests, all with fakes except one real-container click test.
 
