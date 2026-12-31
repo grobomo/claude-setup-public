@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC1091
 . "$(dirname "$0")/../../../tests/lib/hermetic-header.sh"
 # Role vps_auditd (#4556): its audit rules must equal the hardening watch
 # rules file (the role says "same rules as ..."). A rule in one list only
