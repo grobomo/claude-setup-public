@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4412: file-quickstart-pin-card files one card when the pin lags main, none when current or when an open card exists.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
