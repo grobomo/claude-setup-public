@@ -987,12 +987,24 @@ def still_out(keys, d):
             isinstance(counts.get(k), int) and counts[k] >= mx}
     if not keys:
         return keys
-    tcmd = ("gh issue list --state all --limit 1000 --json title "
-            "--jq .[].title")
-    if not os.environ.get("ALARM_RETIRED_TITLES_CMD") and \
-            os.environ.get("PUBLIC_REPO"):
-        tcmd += " -R " + shlex.quote(os.environ["PUBLIC_REPO"])
-    named = cmd_text("ALARM_RETIRED_TITLES_CMD", tcmd)
+    if not os.environ.get("ALARM_RETIRED_TITLES_CMD"):
+        # #4624: one definition of "has a card" with the filer: titles and
+        # bodies of both board repos, and CLAIMS.carded (p0_step.py named)
+        try:
+            r = subprocess.run(
+                [sys.executable, "-I", os.path.join(os.path.dirname(
+                    os.path.dirname(os.path.realpath(__file__))), "modules",
+                    "runner", "p0_step.py"), "named", "--claims",
+                 rp[:-len(".retired")] if rp.endswith(".retired") else rp,
+                 "--keys", ",".join(sorted(keys))],
+                capture_output=True, text=True, timeout=120,
+                stdin=subprocess.DEVNULL)
+            nm = set(r.stdout.split()) if r.returncode == 0 else set()
+        except (OSError, subprocess.SubprocessError):
+            nm = set()
+        keys = {k: u for k, u in keys.items() if k not in nm}
+    named = cmd_text("ALARM_RETIRED_TITLES_CMD", "true") \
+        if os.environ.get("ALARM_RETIRED_TITLES_CMD") else ""
     named += cmd_text("ALARM_RETIRED_MAINLOG_CMD",
                       "git -C %s log origin/main -n 300 --format=%%s"
                       % shlex.quote(os.path.dirname(os.path.dirname(
