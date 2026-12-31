@@ -1125,19 +1125,20 @@ def p0_step_file_cards_pass():
                     pass
 
 
+def _utc_stamp():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
 def _file_cards_run(log, cmd, feed, env):
-    if True:
-        if not os.path.exists(feed):
-            log.write("%s p0_step: file-cards: no feed %s, filed nothing\n" % (
-                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), feed))
-            return 0
-        try:
-            return subprocess.run(cmd + main_log_args(), stdin=subprocess.DEVNULL, stdout=log,
-                                  stderr=log, env=env, timeout=240).returncode
-        except (OSError, subprocess.SubprocessError) as e:
-            log.write("%s p0_step: file-cards: run failed: %s\n" % (
-                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), type(e).__name__))
-            return 1
+    if not os.path.exists(feed):
+        log.write("%s p0_step: file-cards: no feed %s, filed nothing\n" % (_utc_stamp(), feed))
+        return 0
+    try:
+        return subprocess.run(cmd + main_log_args(), stdin=subprocess.DEVNULL, stdout=log,
+                              stderr=log, env=env, timeout=240).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        log.write("%s p0_step: file-cards: run failed: %s\n" % (_utc_stamp(), type(e).__name__))
+        return 1
 
 
 def p0_step_keys(worker, n=1):
