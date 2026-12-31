@@ -4,6 +4,7 @@
 # S=path overrides the script (mutation checks).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 # shellcheck source=tests/worker-alarm-lib.sh
+. "$(dirname "$0")/lib/hermetic-header.sh"
 . "$(dirname "$0")/worker-alarm-lib.sh"
 export ALARM_CARD_LABELS_CMD="echo none"
 export MASTER_LOG_CMD=$T/mlog
