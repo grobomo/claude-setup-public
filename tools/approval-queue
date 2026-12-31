@@ -11,7 +11,8 @@
   approval-queue audit RUNID           same, from the gsu run's own dir
                                        $SUDO_LOG_DIR/RUNID/{plan.md,run.log}
   approval-queue audit PLAN RUNLOG     one result per card: ok | FAILED |
-                                       SKIPPED | unknown | not run
+                                       SKIPPED | SKIPPED (no input) |
+                                       unknown | not run
   approval-queue after RUNID | PLAN RUNLOG
                                        ok cards back to Queued and a PR
                                        retires their N.steps (#760); failed
@@ -912,7 +913,20 @@ def results(plan, log):
                     and f"echo {RESULT} {n} FAILED || echo" in c):
                 skipped = f"| {RESULT} {n} SKIPPED (needs" in o
                 res[n] = "SKIPPED" if skipped else "FAILED"
+        # #4658: Enter alone at the ask = skipped on purpose (no input)
+        if check_exits(plan, log).get(n, "").startswith("skipped (no input)"):
+            res[n] = NO_INPUT
     return res
+
+
+NO_INPUT = "SKIPPED (no input)"
+
+
+def check_exits(plan, log):
+    """{card: exit text of its check step} (None: never closed)."""
+    checks = [s for s in steps_of(log)
+              if s[1] in ("gsu-check", "gsu-ask-check")]
+    return {n: c[4] or "" for n, c in zip(plan_cards(plan), checks)}
 
 
 def check_blocks(plan, log):
@@ -1670,6 +1684,9 @@ def main(a):
             elif r == "ok":
                 full_pass(n, run_id)
                 note_pass_once(n, run_id)
+            elif r == NO_INPUT:  # #4658: skipped on purpose, no ping
+                print(f"{RESULT} {n} {NO_INPUT}")
+                continue
             elif r == "SKIPPED":
                 note(n, "gsu batch: skipped, a card it needs did not pass "
                      "in this run. Still in Pending approval.")

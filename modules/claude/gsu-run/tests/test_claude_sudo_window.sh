@@ -261,22 +261,22 @@ out=$(timeout 3 python3 "$HERE/tests/drive-pty.py" -- sh -c 'echo early-out; sle
 check "42t driver killed by timeout: output still shown (#372)" '[ $rc -eq 124 ] && [[ "$out" == *early-out* ]]'
 printf '%s\n' '#!/bin/sh' "printf 'Name? '; read -r n; echo \"hi-\$n\"" "stty -echo; printf 'Pass? '; read -r p; stty echo; echo" '[ "$p" = PW-77 ] && echo pass-ok' > /tmp/csw-ask.sh
 plan '$ gsu-ask sh /tmp/csw-ask.sh\n$ gsu-run touch /etc/csw-after\n'
-out=$($DRV "Type yes" yes "Name?" bob "Pass?" PW-77 -- $B grant 1 2>&1); rc=$?; L=$(LD)
+out=$($DRV "Type yes" yes "skip it." y "Name?" bob "Pass?" PW-77 -- $B grant 1 2>&1); rc=$?; L=$(LD)
 check "42 gsu-ask: typed answers used, rest runs" '[ $rc -eq 0 ] && [[ "$out" == *"ASKS YOU"*hi-bob*pass-ok* ]] && [ -e /etc/csw-after ]'
 check "42b run.log has the output, never the hidden answer" 'grep -q hi-bob "$L/run.log" && grep -q pass-ok "$L/run.log" && ! grep -rq PW-77 "$L"'
 check "42c gsu-ask default limit is 5 min (#231)" 'grep -q "(gsu-ask, limit 5 min)" "$L/run.log"'
 rm -f /etc/csw-after
 plan '$ gsu-ask sh -c "exit 3"\n$ gsu-run touch /etc/csw-after\n'
-out=$($DRV "Type yes" yes -- $B grant 1 2>&1); rc=$?
+out=$($DRV "Type yes" yes "skip it." y -- $B grant 1 2>&1); rc=$?
 check "43 gsu-ask fails: rest skipped, exit 4" '[ $rc -eq 4 ] && [ ! -e /etc/csw-after ]'
 plan '$ gsu-ask sleep 30; touch /etc/csw-late\n'
-s0=$(date +%s); ( $DRV "Type yes" yes -- $B grant 1 > /tmp/csw-out 2>&1; echo $? > /tmp/csw-rc ) &
+s0=$(date +%s); ( $DRV "Type yes" yes "skip it." y -- $B grant 1 > /tmp/csw-out 2>&1; echo $? > /tmp/csw-rc ) &
 sleep 3; as touch "$S/gsu-stop"; wait; rc=$(cat /tmp/csw-rc); dt=$(( $(date +%s) - s0 ))
 out="dt=$dt rc=$rc $(cat /tmp/csw-out)"
 check "44 stop during gsu-ask: killed in seconds, exit 5" '[ "$rc" = 5 ] && [ $dt -lt 15 ] && [ ! -e /etc/csw-late ]'
 plan '$ gsu-limit 1\n$ gsu-ask sleep 300; touch /etc/csw-late\n'
 echo "    waiting for a 1-minute gsu-ask limit..."
-s0=$(date +%s); out=$($DRV "Type yes" yes -- $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
+s0=$(date +%s); out=$($DRV "Type yes" yes "skip it." y -- $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
 out="dt=$dt $out"
 check "45 time limit kills gsu-ask, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ]'
 L=$(LD)
@@ -287,11 +287,17 @@ check "45b gsu-limit overrides the ask default" 'grep -q "(gsu-ask, limit 1 min)
 printf '%s\n' '#!/bin/sh' "printf 'Code? '; IFS= read -r c" '[ "$c" = CODE-4711 ]' > /tmp/csw-gate.sh
 rm -f /etc/csw-after
 plan '$ gsu-ask-check sh /tmp/csw-gate.sh\n$ gsu-if-ok echo QUEUE-RESULT 7 ok\n$ gsu-if-fail echo QUEUE-RESULT 7 FAILED\n$ gsu-ask-check sh -c "exit 3"\n$ gsu-if-ok echo QUEUE-RESULT 8 ok\n$ gsu-if-fail echo QUEUE-RESULT 8 FAILED\n$ gsu-check true\n$ gsu-if-ok touch /etc/csw-after\n'
-out=$($DRV "Type yes" yes "Code?" CODE-4711 -- $B grant 1 2>&1); rc=$?; L=$(LD)
+out=$($DRV "Type yes" yes "skip it." y "Code?" CODE-4711 "skip it." y -- $B grant 1 2>&1); rc=$?; L=$(LD)
 check "45c gsu-ask-check: typed line reaches the gate, ok prints" '[ $rc -eq 0 ] && grep -q "^| QUEUE-RESULT 7 ok" "$L/run.log"'
 check "45d gsu-ask-check: typed text not in run.log" '! grep -rq CODE-4711 "$L"'
 check "45e failing gsu-ask-check: if-fail runs, next card runs" 'grep -q "^| QUEUE-RESULT 8 FAILED" "$L/run.log" && [ -e /etc/csw-after ]'
-rm -f /etc/csw-after /tmp/csw-gate.sh
+# #4658: Enter alone at an ask = SKIPPED (no input): the gate's
+# if-ok and if-fail both stay off, the rest runs, exit 0
+rm -f /etc/csw-after
+plan '$ gsu-ask-check sh /tmp/csw-gate.sh\n$ gsu-if-ok echo QUEUE-RESULT 7 ok\n$ gsu-if-fail echo QUEUE-RESULT 7 FAILED\n$ gsu-ask touch /etc/csw-late\n$ gsu-run touch /etc/csw-after\n'
+out=$($DRV "Type yes" yes "skip it." "" "skip it." "" -- $B grant 1 2>&1); rc=$?; L=$(LD)
+check "45f empty answers: SKIPPED (no input), no FAILED, rest runs" '[ $rc -eq 0 ] && [ -e /etc/csw-after ] && [ ! -e /etc/csw-late ] && grep -q "exit skipped (no input)" "$L/run.log" && ! grep -q "^| QUEUE-RESULT 7" "$L/run.log"'
+rm -f /etc/csw-after /etc/csw-late /tmp/csw-gate.sh
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc /tmp/csw-ask.sh
 rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
 printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
