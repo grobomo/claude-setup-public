@@ -194,9 +194,8 @@ Parts grouped by their first named watcher (the Watched by field).
 
 - cleanups.service
 
-### cleanups.service (77)
+### cleanups.service (76)
 
-- score-user-messages
 - cleanups.timer **GAP**
 - alarm-agent
 - audit-manager-day
@@ -319,6 +318,10 @@ Parts grouped by their first named watcher (the Watched by field).
 ### no named watcher of its own (1)
 
 - send-push-subs.service **GAP**
+
+### nothing on failure (1)
+
+- score-user-messages
 
 ### pain-heldout-replay.service (1)
 
