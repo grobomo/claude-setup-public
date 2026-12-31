@@ -43,7 +43,7 @@ export PATH=$T/bin:$PATH
 echo '{"is_error":false,"structured_output":{"verdict":"no-blocking-findings","fixes":[]}}' >"$T/claude.out"
 run() {
   printf '{"number":12,"title":"#133 x","body":"design","headRefName":"claude2/133-x","headRefOid":"%s","state":"OPEN","files":[{"path":"wiki/queue/9.steps"},{"path":"modules/a.sh"}],"comments":[]}\n' "$1" >"$T/pr.json"
-  printf '{"headRefOid":"%s","statusCheckRollup":[{"name":"ci","conclusion":"%s"}]}\n' "$1" "${CI:-SUCCESS}" >"$T/ci.json"
+  printf '{"headRefOid":"%s","statusCheckRollup":[{"name":"ci","conclusion":"%s"}]}\n' "$1" "${CI_RES:-SUCCESS}" >"$T/ci.json"
   rm -rf "$T/approve.args" "$T/claude.calls"
   "$RV" 12 >"$T/o" 2>"$T/e"; rc=$?
 }
@@ -73,7 +73,7 @@ t "IP in a root script: changes" 'grep -qx "verdict: changes" "$T/o" && fx | gre
 
 rm "$T/g/modules/a.sh"; echo 'echo hi' >"$T/g/modules/a.sh"
 steps "$SHA"; H=$(head_of redci)
-CI=FAILURE run "$H"
+CI_RES=FAILURE run "$H"
 t "failing CI at head: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "CI fails at the PR head"'
 
 # PR code must never run in the reviewer's account (pwn request):
