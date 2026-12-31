@@ -2547,12 +2547,27 @@ def sys_stats():
     return " / ".join(parts)
 
 
+def server_label():
+    """#4675: this server's name in the app (default vps1). From
+    SERVER_LABEL or ~/.config/claude-setup/server-label (untracked,
+    one line); rule 8: no real hostname in code."""
+    v = os.environ.get("SERVER_LABEL", "")
+    if not v:
+        try:
+            with open(os.path.expanduser(
+                    "~/.config/claude-setup/server-label"), encoding="utf-8") as f:
+                v = f.readline().strip()
+        except OSError:
+            pass
+    return v or "vps1"
+
+
 HOST_STALE = 600  # #827: older remote numbers -> "no data since HH:MM"
 
 
 def stat_rows(now=None):
     """#827: one {"k","v"} row per server under the token usage line:
-    {"k": "this server", "v": "cpu 12% / ram 40% / disk 55%"}, then one
+    {"k": "vps1", "v": "cpu 12% / ram 40% / disk 55%"}, then one
     row per remote host (STATE/host-stats/LABEL.json, written by the
     router; default label VPS2). A missing stat shows "?". A host with
     no usable data never shows bare "?" (#921): no file or a bad one ->
@@ -2568,14 +2583,14 @@ def stat_rows(now=None):
     except Exception:
         pass
     line = lambda g: " / ".join(f"{k} {g(k)}" for k in ("cpu", "ram", "disk"))
-    rows = [{"k": "this server", "v": line(lambda k: mine.get(k) or "?")}]
+    rows = [{"k": server_label(), "v": line(lambda k: mine.get(k) or "?")}]
     d = os.path.join(STATE, "host-stats")
     try:
         found = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json"))
     except OSError:
         found = []
     for lab in sorted(set(found) | {"VPS2"}):
-        name = "second server" if lab == "VPS2" else lab
+        name = lab.lower()  # #4675: VPS2 -> vps2
         try:
             with open(os.path.join(d, lab + ".json"), encoding="utf-8") as f:
                 j = json.load(f)

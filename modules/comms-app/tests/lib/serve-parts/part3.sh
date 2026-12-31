@@ -82,15 +82,15 @@ mv "$T/proc" "$T/proc.x"
 check "SY3 /proc unreadable: only the disk part stays (#323)" '[[ "$(curl -s $U/api/sysstats)" =~ ^\{\"text\":\ \"disk\ [0-9]+%\"\}$ ]]'
 mv "$T/proc.x" "$T/proc"
 check "SY4 page fetches usage line and stat rows separately (#827)" 'J=$(curl -s $U/app.js); [[ "$J" == *"fetch(\"api/usage\")"* && "$J" == *"fetch(\"api/statrows\")"* && "$J" != *"join(\" | \")"* ]]'
-# #827: one row per stat: this server, then VPS2
+# #827: one row per stat: vps1, then VPS2
 rows() { curl -s $U/api/statrows | python3 -I -c "import json,sys;print('; '.join(x['k']+'='+x['v'] for x in json.load(sys.stdin)['rows']))"; }
 rm -rf "$T/st/host-stats"
 printf 'cpu 125 0 125 850 100 0 0 0\n' > "$T/proc/stat"
 R=$(rows)
-check "SR1 no host file: one row per server (#827)" '[[ "$R" == "this server=cpu "*" / ram 25% / disk "*"; second server=no data yet" ]]'
+check "SR1 no host file: one row per server (#827)" '[[ "$R" == "vps1=cpu "*" / ram 25% / disk "*"; vps2=no data yet" ]]'
 mkdir -p "$T/st/host-stats"
 mv "$T/proc" "$T/proc.x"
-check "SR5 /proc unreadable: this-server cpu/ram show ?" '[[ "$(rows)" == "this server=cpu ? / ram ? / disk "* ]]'
+check "SR5 /proc unreadable: this-server cpu/ram show ?" '[[ "$(rows)" == "vps1=cpu ? / ram ? / disk "* ]]'
 mv "$T/proc.x" "$T/proc"
 rm -rf "$T/st/host-stats"
 # #139: minutes the user spends in the app
