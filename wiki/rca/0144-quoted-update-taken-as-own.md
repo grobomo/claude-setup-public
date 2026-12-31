@@ -22,7 +22,7 @@ No rule says a model rule needs a code check on the output when one is possible 
 ## Fix (#4524)
 - Prompt: a change request on a quoted message goes to that message's author (an update -> the update writer, modules/comms-app/relay_line.py; a worker -> that worker), never to the receptionist's own replies.
 - Code: modules/comms-app/quote_target.py reads the quote author; when it is not the receptionist and the answer takes the change on itself ("I'll leave out", "my standing instructions", a Title naming the receptionist), the server runs one retry turn (QUOTE_ASK) and uses that answer; a second miss is logged.
-- Test: tests/test_quote_target.py replays the 18:00:51 chat (update quote -> flagged) and a quoted receptionist message (not flagged); a mutant that drops the author check fails it.
+- Test: modules/comms-app/tests/test_quote_target.py replays the 18:00:51 chat (update quote -> flagged) and a quoted receptionist message (not flagged); a mutant that drops the author check fails it.
 
 ## Options considered
 - Prompt only, reworded: same failure mode as #4155; rejected.
