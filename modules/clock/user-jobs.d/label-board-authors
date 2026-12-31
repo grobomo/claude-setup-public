@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#3084): daily, label board issues and PRs by author (user, Claude, unsure); the first run posts the all-time counts.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+exec "$here/../../../tools/label-board-authors" --apply

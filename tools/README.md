@@ -201,6 +201,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `planner-filed`: what the planner filed (wrapper for modules/phase5/planner_inputs.py)
 - `planner-input-check`: check the planner's inputs (wrapper for modules/phase5/planner_inputs.py)
 - `planner-would-file`: what the planner would file (wrapper for modules/phase5/planner_inputs.py)
+- `label-board-authors`: label board issues and PRs by author (by-user, by-claude, author-unsure) and print all-time counts; dry run unless `--apply` (#3084, decision 0310)
 - `post-daily-briefing`: build the daily briefing and post it once a day
 - `post-assign-progress`: one short progress post a day on the assign card
 - `post-major-digest`: the twice-daily digest of major events
