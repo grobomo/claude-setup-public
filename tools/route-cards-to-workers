@@ -4677,7 +4677,6 @@ class Router:
         plan_txt = None  # #2800: newest Plan text, read once
         made = []
         refused = []  # #2447: (title, twin number) the board refused as a twin
-        overlaps = []  # #2660: (title, PR numbers) skipped for an open-PR overlap
         filed = {}  # #3598: item title (no suffix) -> "#N" or ("twin", "W")
         replaced = set()  # #4228: PRs a filed item replaces (closed when all are filed)
         cut = False  # #4228: the cap stopped the loop before every item
@@ -4732,13 +4731,16 @@ class Router:
             hit = sorted({f"{p} (PR {pr})" for pr, fs in mine.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
             if hit:  # #1593: two PRs in one file = a merge conflict later
+                # #4444: file the item as a card that waits on each PR
+                # (tools/unblock-cards blocks it until they end), not a skip
                 wm = WHY_KEY_RX.search(it["body"])  # #4228: the hold reads this key
                 dk = (wm.group(1) or wm.group(2)).rstrip(".,;:") if wm else ""
-                print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}"
+                prs = sorted({pr for pr, fs in mine.items()
+                              if plan_files.overlap(plan_files.plan_files(body), fs)})
+                body = body.rstrip() + "\n\n" + "\n".join(f"After: PR {pr}" for pr in prs)
+                print(f"split #{n}: overlap with an open PR, filed after PR "
+                      f"{', '.join(map(str, prs))}: {title}: {', '.join(hit)}"
                       + (f" [draft {dk}]" if dk else ""))
-                overlaps.append((title, ", ".join(sorted({str(pr) for pr, fs in mine.items()
-                                 if plan_files.overlap(plan_files.plan_files(body), fs)}))))
-                continue
             if rep:
                 replaced.add(rep)
             print(f"split #{n}: " + ("would add " if self.dry else "add ") + title)
@@ -4775,7 +4777,7 @@ class Router:
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
-        if replaced and not self.dry and not overlaps and not refused \
+        if replaced and not self.dry and not refused \
                 and not cut:  # #4228: every item filed
             repo = public_repo()
             for pr in sorted(replaced):
@@ -4789,7 +4791,7 @@ class Router:
                 except RuntimeError as e:
                     print(f"  WARNING: close PR {pr} failed: {e}")
         if not made:  # #1745: all dropped or over the cap
-            self.split_nothing(n, worker, cards, refused, len(items), overlaps)
+            self.split_nothing(n, worker, cards, refused, len(items))
         if made and refused and not self.dry:
             self.split_refused(n, worker, made, refused)  # #3461
         if made and not self.dry:
