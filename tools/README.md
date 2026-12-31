@@ -125,6 +125,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
 - `run-pain-detectors`: run every pain sensor once; read-only unless PAIN_DETECT_LIVE=1
+- `fix-home-paths-in-pr-reviews`: rewrite the home dir as ~ in old public PR reviews; `--home DIR` for another user's home (#4483)
 - `find-ci-flake`: is this red CI job a known flake
 - `find-relevant-notes`: find lessons and decisions that fit a text
 - `finish-deploy-requests`: after a good approval run, move cards out of Pending approval
@@ -211,6 +212,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
 - `prune-unpinned-images`: remove podman images no module or tool names; dry run unless --apply (#4151)
+- `public_text.py`: shared helper that writes the home dir as ~ in public posts and finds any left (#4483)
 - `push-and-open-pr`: detached git push, then open the PR unless one exists; `--wait STATUSFILE` reads the result (#3773)
 - `print-hub-tasks`: print the hub GET /tasks body (source for the state-mismatch pain producer, #3139).
 - `promote-release`: move prod to a release tag
