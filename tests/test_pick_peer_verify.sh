@@ -37,4 +37,11 @@ check "4 no worker: exit 2" '[ $rc -eq 2 ]'
 check "5 pass moves card to Done" 'grep -q "^move 10 Done" "$CALLS"'
 : > "$CALLS"; out=$($P --fail 10 --worker claude1 --run /tmp/r 2>&1)
 check "6 fail files a p0-of-1728 card with the run" 'grep -q "^add Queued .*#10.*/tmp/r.*--label p0-of-1728" "$CALLS"'
+# 7-9 (#4637): a builder cannot pass or fail its own card
+: > "$CALLS"; out=$($P --pass 10 --worker claude2 2>&1); rc=$?
+check "7 builder --pass refused, exit 3, no board call" '[ $rc -eq 3 ] && [ ! -s "$CALLS" ]'
+: > "$CALLS"; out=$($P --fail 10 --worker claude2 --run /tmp/r 2>&1); rc=$?
+check "8 builder --fail refused, exit 3, no board call" '[ $rc -eq 3 ] && [ ! -s "$CALLS" ]'
+out=$($P --count 2>&1); rc=$?
+check "9 --count prints the backlog, no worker needed" '[ $rc -eq 0 ] && [ "$out" = "VERIFY-BACKLOG 1" ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

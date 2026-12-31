@@ -3,6 +3,7 @@
 Verify backlog to idle workers.
 
   pick-peer-verify --worker claudeN [--of 1728]   pick a job
+  pick-peer-verify --count                  print VERIFY-BACKLOG N only
   pick-peer-verify --pass CARD --worker W [--note TEXT]
   pick-peer-verify --fail CARD --worker W --run DIR [--note TEXT]
 
@@ -13,7 +14,9 @@ worker is skipped (a builder never verifies its own work). Output:
   peer-verify job CARD worker W pr P
 or "peer-verify none: WHY". The job: run the card's test steps (a UI:
 tools/run-app-flow FLOW URL DIR), keep the run dir, then --pass or --fail.
---pass moves the card to Done like a user ok. --fail files a Queued
+--pass and --fail refuse the builder of the card's PR (exit 3, no board
+call; a builder never verifies its own work). --pass moves the card to
+Done like a user ok. --fail files a Queued
 problem card p0-of-N naming the kept run DIR.
 
 Inputs (tests): PEER_VERIFY_CARDS (cards-json file), PEER_VERIFY_PRS
@@ -71,12 +74,33 @@ def p0_label(card, of):
     return None
 
 
+def is_builder(n, worker):
+    """True when worker built card n (PR branch prefix, else the card's agent)."""
+    b, _ = builder_of(int(n))
+    if not b:
+        b = next((c.get("agent") for c in load_cards() if str(c.get("number")) == str(n)), None)
+    return b == worker
+
+
+def backlog(of):
+    return [c for c in load_cards() if c.get("status") == "Verify" and p0_label(c, of)]
+
+
 def main():
+    if "--count" in sys.argv:
+        print(f"VERIFY-BACKLOG {len(backlog(arg('--of')))}")
+        return 0
     worker = arg("--worker")
     if not worker or not WORKER_RE.match(worker):
         print("pick-peer-verify: --worker claudeN is required", file=sys.stderr)
         return 2
     note = arg("--note", "")
+    for flag in ("--pass", "--fail"):
+        n = arg(flag) if flag in sys.argv else None
+        if n and n.isdigit() and is_builder(n, worker):
+            print(f"pick-peer-verify: {worker} built #{n}: a builder cannot {flag[2:]} its own card",
+                  file=sys.stderr)
+            return 3
     if "--pass" in sys.argv:
         n = arg("--pass")
         r = board("move", n, "Done")
@@ -97,8 +121,7 @@ def main():
         print(f"peer-verify fail #{n} by {worker}: problem card filed, run {run}")
         return r.returncode
     of = arg("--of")
-    cards = [c for c in load_cards()
-             if c.get("status") == "Verify" and p0_label(c, of)]
+    cards = backlog(of)
     cards.sort(key=lambda c: (str(c.get("updated") or ""), int(c.get("number", 0))))
     print(f"VERIFY-BACKLOG {len(cards)}")
     refused = []
