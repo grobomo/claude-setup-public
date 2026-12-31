@@ -16,10 +16,10 @@ Baseline (2026-12-28..30, minutes): other-bash 630, pr-review 598, code-read 483
 ## Run
 
     tools/count-hand-chores
-    tools/count-hand-chores --hours 72 --by-day
-    tools/count-hand-chores --dir D --now ISO
+    tools/count-hand-chores --by-day
+    tools/count-hand-chores --dir D
 
-First: last 24 h. Second: 72 h, a table per day. Third: a test directory and a fixed clock.
+First: last 24 h. Second: a table per day. Third: another directory. Also --hours N and --now ISO.
 
 It prints chore names and numbers only, never transcript text. Test: `tests/test_count_hand_chores.sh` (fixture `tests/fixtures/hand-chores/transcript.jsonl`).
 
