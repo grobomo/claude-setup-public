@@ -164,7 +164,8 @@ def note_top():
 def note_primary(gh, args):
     """#3560: after a primary-limit answer: read `gh api rate_limit` and block
     each resource with remaining 0 until its reset. rate_limit failing blocks
-    REST for RATE_FAIL_BLOCK s. Returns True if a block was written."""
+    REST for RATE_FAIL_BLOCK s. Nothing spent: GraphQL blocks for
+    GH_LIMIT_UNSEEN_S (900). Returns True if a block was written."""
     if not ENABLED:
         return False
     note_top()
@@ -185,6 +186,10 @@ def note_primary(gh, args):
         res = None
     if res is None:
         blocks = {"core": time.time() + RATE_FAIL_BLOCK}
+    elif not blocks:
+        # #4577: answer was primary, nothing shows as spent: only GraphQL
+        # waits (REST keeps running) for GH_LIMIT_UNSEEN_S seconds
+        blocks = {"graphql": time.time() + float(os.environ.get("GH_LIMIT_UNSEEN_S", "900"))}
     try:
         os.makedirs(DIR, exist_ok=True)
         for name, until in blocks.items():
@@ -347,11 +352,11 @@ def note_hit(err, caller, args, attempt=0, gh=None):
     if not is_secondary(err):
         return False
     if gh and is_primary(err) and note_primary(gh, args):
-        _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+        _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}\tprimary")
         return True
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
     w = min(wait_for(attempt, retry_after(err)), cap)
-    _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+    _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}\tsecondary")
     try:
         if ENABLED:
             os.makedirs(DIR, exist_ok=True)
@@ -533,7 +538,7 @@ def run(argv, timeout=60, caller=None, out_path=None):
         if r.returncode == 0 or not is_secondary(out):
             return r
         if is_primary(out) and note_primary(argv[0], argv[1:]):
-            _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}")
+            _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}\tprimary")
             return r  # #3560: only that resource is blocked; no sleep, no retry
         note_hit(out, caller, argv[1:], attempt)
         # the loop top sleeps out the block we just wrote
