@@ -51,6 +51,12 @@ chk "(g) hub back: the wait is sent then" \
 # #4583: card state ends a wait
 for c in 21 22 23 24 25; do
   echo "{\"t\":4,\"card\":$c,\"kind\":\"flag\",\"text\":\"x\"}" >>"$T/flags"; done
+# no cards copy yet: all five wait
+# shellcheck disable=SC2034  # used in eval
+B=$(n)
+chk "(h) no cards copy: flag-21..25 all wait" \
+  "run && [ \$((\$(n)-B)) = 5 ] && has manager_wait flag-21 && has manager_wait flag-22 && has manager_wait flag-23 && has manager_wait flag-24 && has manager_wait flag-25"
+# now the copy: each of 21-24 ends its wait by one condition; 25 stays open
 cat >"$T/st/cards-json-cache.json" <<'J'
 [{"number":21,"state":"CLOSED","status":"Queued","labels":[]},
  {"number":22,"state":"OPEN","status":"Verify","labels":[]},
@@ -60,8 +66,12 @@ cat >"$T/st/cards-json-cache.json" <<'J'
 J
 # shellcheck disable=SC2034  # used in eval
 B=$(n)
-chk "(h) open Queued card 25 waits, 21-24 write nothing" \
-  "run && [ \$((\$(n)-B)) = 1 ] && has manager_wait flag-25 && ! has manager_wait flag-21 && ! has manager_wait flag-22 && ! has manager_wait flag-23 && ! has manager_wait flag-24"
+chk "(i1) CLOSED card 21: manager_done flag-21" "run && has manager_done flag-21"
+chk "(i2) Verify card 22: manager_done flag-22" "has manager_done flag-22"
+chk "(i3) Done card 23: manager_done flag-23" "has manager_done flag-23"
+chk "(i4) blocked card 24: manager_done flag-24" "has manager_done flag-24"
+chk "(i5) open Queued card 25: no manager_done, 4 rows" \
+  "! has manager_done flag-25 && [ \$((\$(n)-B)) = 4 ]"
 echo '[{"number":25,"state":"CLOSED","status":"Queued","labels":[]}]' >"$T/st/cards-json-cache.json"
 chk "(i) card 25 closed: manager_done flag-25" "run && has manager_done flag-25"
 echo '{"t":5,"card":26,"kind":"flag","text":"x"}' >>"$T/flags"

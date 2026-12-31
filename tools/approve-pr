@@ -44,7 +44,9 @@ line in the body (PR 3702 merged on a manager OK without one, #4337).
 reads "Manager: OK over rca: reason". Checked after the changes gate.
 
 REASON keeps its line breaks (#1751), so an "Evidence:" list starts
-a line. An empty or all-blank REASON is refused (exit 4, #3884):
+a line. The posted review writes the home dir as ~ (#4483); the
+evidence gate still reads the absolute paths, and a body that
+still holds the home dir is refused (exit 2, nothing written). An empty or all-blank REASON is refused (exit 4, #3884):
 a shell variable that expanded to nothing must not skip the gate.
 The evidence gate (tools/claim_gate.py) runs before the .ok
 file is written: a refused review leaves nothing behind (exit 2).
@@ -297,6 +299,13 @@ def main(a):
         # this tool reads from gh, and no evidence can precede it
         if over or reason:
             claim_gate.require(over or reason, "approve-pr")  # #1751
+        # #4483: the gate read the real paths; the public post gets ~
+        import public_text
+        body = public_text.tilde(body)
+        if public_text.holds_home(body):
+            print("not approved: the review text still holds the home"
+                  " dir; nothing written (#4483)")
+            return 2
     path = os.path.join(d, f"pr-{n}-{head[:12]}.ok")
     try:
         os.makedirs(d, mode=0o700, exist_ok=True)
