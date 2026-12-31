@@ -141,6 +141,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
 - `grade-worker-review`: record how a worker review was graded and say when a check is due (#4466)
+- `log-card-label-change`: append one JSON line per card label change so a relabel is traceable (#4668)
 
 ## Tools H-Z
 
