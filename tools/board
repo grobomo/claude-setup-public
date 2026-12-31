@@ -1781,6 +1781,18 @@ def admin_close(b, keep):
     return done
 
 
+def log_p0_action(card, did, why):
+    """#4498 (decision 0319): log a manager action on the P0 log card.
+    log-p0-action skips workers and the router; never fails the command."""
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     "log-p0-action"),
+                        "card #" + card, did, why[:200], "#" + card],
+                       check=False, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
 def manager_labels():
     """#901, #990: opt-out routing (#838): an unlabelled Queued card is
     the workers'. A card the manager's own tools put on the board opts
@@ -3037,8 +3049,9 @@ def main(a):
         b.verify(a[1].lstrip("#"), note, steps, no_test, done)
     elif cmd == "block" and len(a) >= 3 and a[1].lstrip("#").isdigit() \
             and len([x for x in a[2:] if x != "--manual"]) == 1:
-        b.block(a[1].lstrip("#"), [x for x in a[2:] if x != "--manual"][0],
-                manual="--manual" in a[2:])
+        why = [x for x in a[2:] if x != "--manual"][0]
+        b.block(a[1].lstrip("#"), why, manual="--manual" in a[2:])
+        log_p0_action(a[1].lstrip("#"), "board block", why)
     elif cmd == "archive-done":
         rest, days = a[1:], 2
         if rest[:1] == ["--days"] and len(rest) > 1 and rest[1].isdigit():
