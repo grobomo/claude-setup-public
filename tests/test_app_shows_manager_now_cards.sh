@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4470: the board has 3 manager Now cards; the app showed 1.
 # Cause: now_override (#219) makes Now = one fresh task line
 # per agent, so the manager's other Now cards turn Queued.
