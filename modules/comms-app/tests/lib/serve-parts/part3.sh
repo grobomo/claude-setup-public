@@ -87,10 +87,10 @@ rows() { curl -s $U/api/statrows | python3 -I -c "import json,sys;print('; '.joi
 rm -rf "$T/st/host-stats"
 printf 'cpu 125 0 125 850 100 0 0 0\n' > "$T/proc/stat"
 R=$(rows)
-check "SR1 no host file: one row per server (#827)" '[[ "$R" == "this server=cpu "*" / ram 25% / disk "*"; second server=no data yet" ]]'
+check "SR1 no host file: one row per server (#827)" '[[ "$R" == "today="*"; this server=cpu "*" / ram 25% / disk "*"; second server=no data yet" ]]'
 mkdir -p "$T/st/host-stats"
 mv "$T/proc" "$T/proc.x"
-check "SR5 /proc unreadable: this-server cpu/ram show ?" '[[ "$(rows)" == "this server=cpu ? / ram ? / disk "* ]]'
+check "SR5 /proc unreadable: this-server cpu/ram show ?" '[[ "$(rows)" == "today="*"; this server=cpu ? / ram ? / disk "* ]]'
 mv "$T/proc.x" "$T/proc"
 rm -rf "$T/st/host-stats"
 # #139: minutes the user spends in the app
