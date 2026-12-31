@@ -29,6 +29,7 @@ ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
 DISP = os.path.join(ROOT, "tools", "report-l1-dispatch")
 IDLE = os.path.join(ROOT, "tools", "report-no-cards-causes")
 FLOW = os.path.join(ROOT, "tools", "report-card-flow")
+BOARD = os.path.join(ROOT, "tools", "board")
 RCA = os.path.join(ROOT, "wiki", "rca")
 LESSONS = os.path.join(ROOT, "wiki", "lessons.md")
 HOOKLOG = os.path.expanduser("~/.cache/claude-setup/work-hooks.log")
@@ -172,7 +173,13 @@ def gather(repo, days, out, now, runner=run):
                 str(days)], timeout=300)
     if r.returncode:
         raise RuntimeError("facts: " + r.stderr.strip()[:200])
-    write(out, "facts.md", r.stdout)
+    facts = r.stdout
+    # #3260: Verify column state from the board; a failure is a line.
+    b = runner([sys.executable, "-I", BOARD, "qa-stats"], timeout=120)
+    facts = facts.rstrip("\n") + "\n" + (
+        b.stdout.strip() if b.returncode == 0 and b.stdout.strip()
+        else "Verify now: unknown (board qa-stats failed)") + "\n"
+    write(out, "facts.md", facts)
     r = runner([ASKS, "--days", str(days)], timeout=300)
     write(out, "ask-answers.txt", r.stdout if r.returncode == 0
           else "report-ask-answers failed: " + r.stderr[:200])
