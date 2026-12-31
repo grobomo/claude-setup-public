@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""recheck-refused-done: close a refused DONE ALREADY without the manager (#4685).
+
+The router saves a worker's DONE ALREADY whose evidence the claim gate refused
+as a "done" row with "refused" in worker-flags.jsonl; until now only the
+manager closed it (answer-flag --done), after a mechanical check. This job
+does that check from the worker's own text:
+
+  tokens   OWNER/REPO#N, commit shas and repo-relative path:LINE are pulled
+           out of the row text (no "Evidence:" line needed)
+  checks   a PR is MERGED, a sha is on origin/main, a path:LINE exists
+           (tools/claim_gate.entry_problem), a card number must exist
+  all pass route-act note (the check lines), then route-act verify N KEPT
+  a miss   FIRST time: route-act note with the gate's exact reason and what
+           failed, route-act relabel N (back to the worker), row recheck-back
+           SECOND time (a later done row is refused again): row recheck-skip,
+           nothing else: the manager sees the row
+  none     no token at all counts as a miss
+  crash    nothing changes; a line on stderr; after 3 failed ticks a
+           recheck-skip row (left to the manager)
+
+Rows added to the flags file: rechecked (verified), recheck-back, recheck-skip.
+A P1 health card ("P1 health: NAME failing") is left to retest-refused-done.
+Env (tests): ROUTE_FLAGS, ROUTE_OUT, STATE_DIR, RECHECK_ACT (route-act),
+RECHECK_TITLE_CMD (prints the card title), RECHECK_GH (gh), RECHECK_MAIN_REF
+(origin/main), CLAIM_GATE_GIT_DIR (the checkout to look in).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import claim_gate  # noqa: E402
+
+STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+FLAGS = os.environ.get("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+OUT = os.environ.get("ROUTE_OUT", os.path.join(STATE, "routes"))
+FAILS = os.path.join(STATE, "recheck-fails.txt")
+SKIP = os.path.join(STATE, "recheck-skip.txt")
+MAX_FAILS = 3
+HANDLED = ("retested", "retest-error", "rechecked", "recheck-back", "recheck-skip")
+HEALTH_RX = re.compile(r"^P1 health: ")
+TIMEOUT = 120
+
+PR_RX = re.compile(r"(?<![\w/.-])([\w.-]+/[\w.-]+#\d+)\b")
+SHA_RX = re.compile(r"(?<![\w/.-])([0-9a-f]{7,40})(?![\w-])")
+PATH_RX = re.compile(r"(?<![\w/.:-])((?:[\w.-]+/)*[\w-]+\.[A-Za-z0-9]+:\d+)(?![\w])")
+
+
+def say(text):
+    print("recheck-refused-done: " + " ".join(text.split())[:300], file=sys.stderr)
+
+
+def cmd(name, default):
+    return shlex.split(os.environ.get(name) or default)
+
+
+def read_rows():
+    try:
+        lines = open(FLAGS, encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    rows = []
+    for l in lines:
+        try:
+            r = json.loads(l)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            rows.append(r)
+    return rows
+
+
+def pending(rows):
+    """{card: (row, sent_back_before)}: a refused done row with no later
+    handled row of the same card."""
+    todo, back = {}, {}
+    for r in rows:
+        c = r.get("card")
+        if r.get("kind") == "done" and r.get("refused"):
+            todo[c] = r
+        elif r.get("kind") in HANDLED:
+            todo.pop(c, None)
+            if r.get("kind") == "recheck-back":
+                back[c] = back.get(c, 0) + 1
+    return {c: (r, back.get(c, 0)) for c, r in todo.items()}
+
+
+def tokens(text):
+    out = []
+    for rx in (PR_RX, PATH_RX, SHA_RX):
+        for m in rx.finditer(text):
+            t = m.group(1)
+            if rx is SHA_RX and not (re.search(r"\d", t) and re.search(r"[a-f]", t)):
+                continue  # a word like "defaced" or a plain number
+            if t not in out:
+                out.append(t)
+    return out
+
+
+def run(args, cwd=None):
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=30, cwd=cwd)
+        return r.returncode, r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return 99, ""
+
+
+def root():
+    return os.environ.get("CLAIM_GATE_GIT_DIR") or os.path.dirname(HERE)
+
+
+def problem(tok):
+    """None if the token checks out, else why not."""
+    bad = claim_gate.entry_problem(tok)
+    if bad:
+        return bad
+    m = PR_RX.fullmatch(tok)
+    if m:
+        repo, n = tok.split("#")
+        rc, state = run(cmd("RECHECK_GH", "gh") + ["pr", "view", n, "-R", repo,
+                                                  "--json", "state", "-q", ".state"])
+        if rc == 0 and state and state != "MERGED":
+            return f"{tok}: the PR is {state}, not merged"
+        return None  # merged, or an issue (no PR with that number)
+    if SHA_RX.fullmatch(tok):
+        ref = os.environ.get("RECHECK_MAIN_REF", "origin/main")
+        rc, _ = run(["git", "merge-base", "--is-ancestor", tok, ref], cwd=root())
+        return None if rc == 0 else f"{tok}: not on {ref}"
+    return None
+
+
+def act(*args):
+    r = subprocess.run(cmd("RECHECK_ACT", os.path.join(HERE, "route-act")) + [str(a) for a in args],
+                       capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        raise RuntimeError(f"route-act {args[0]} {args[1]} rc={r.returncode}: {r.stderr.strip()[-150:]}")
+
+
+def title_of(card):
+    r = subprocess.run(cmd("RECHECK_TITLE_CMD", os.path.join(HERE, "board-card-title")) + [str(card)],
+                       capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        raise RuntimeError(f"title of #{card}: rc={r.returncode}")
+    return r.stdout.strip()
+
+
+def mark(card, kind, text):
+    row = json.dumps({"t": int(time.time()), "card": card, "kind": kind,
+                      "worker": "recheck", "text": text})
+    with open(FLAGS, "a", encoding="utf-8") as f:
+        f.write(row + "\n")
+
+
+def handle(card, row, sent_back):
+    if HEALTH_RX.match(title_of(card)):  # retest-refused-done runs the check itself
+        with open(SKIP, "a", encoding="utf-8") as f:
+            f.write(f"{card}\n")
+        return
+    text = str(row.get("full") or row.get("text") or "")
+    toks = tokens(text)
+    results = [(t, problem(t)) for t in toks]
+    bad = [p for _, p in results if p]
+    if toks and not bad:
+        lines = "; ".join(f"{t} ok" for t in toks)
+        act("note", card, f"recheck: evidence checked by machine: {lines}")
+        kept = os.path.join(OUT, f"{card}.out").replace(os.path.expanduser("~"), "~")
+        act("verify", card, kept)
+        mark(card, "rechecked", "verified")
+        return
+    why = "; ".join(bad) if bad else "no PR, commit sha or path:LINE found in the text"
+    if sent_back:
+        mark(card, "recheck-skip", "refused twice: " + why)
+        return
+    act("note", card, f"recheck: your DONE ALREADY was refused. Gate said: {row.get('refused')}. "
+                      f"Checked: {why}. Answer again with the DONE ALREADY ending in an "
+                      "Evidence: list of OWNER/REPO#N (merged), sha on main or path:LINE, "
+                      "and pipe it through tools/claim-gate route-done first.")
+    act("relabel", card)
+    mark(card, "recheck-back", why)
+
+
+def count_failure(card):
+    with open(FAILS, "a", encoding="utf-8") as f:
+        f.write(f"{card}\n")
+    return open(FAILS, encoding="utf-8").read().split().count(str(card))
+
+
+def main():
+    os.makedirs(STATE, exist_ok=True)
+    try:
+        skipped = set(open(SKIP, encoding="utf-8").read().split())
+    except OSError:
+        skipped = set()
+    for card, (row, sent_back) in pending(read_rows()).items():
+        if str(card) in skipped:
+            continue
+        try:
+            handle(card, row, sent_back)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            say(f"#{card}: {e}")
+            try:
+                if count_failure(card) >= MAX_FAILS:
+                    mark(card, "recheck-skip", "error")
+                    say(f"#{card}: failed {MAX_FAILS} ticks, left to the manager")
+            except OSError as e2:
+                say(f"#{card}: cannot record failure: {e2}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

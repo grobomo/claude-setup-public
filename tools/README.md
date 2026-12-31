@@ -252,6 +252,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `rerun-network-flakes`: rerun CI runs that failed only on network errors
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
+- `recheck-refused-done`: check the evidence of a refused DONE ALREADY by machine; close it or send it back once (#4685)
 - `review-coverage`: which part to review next, changed parts first (#4466)
 - `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
