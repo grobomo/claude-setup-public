@@ -7,6 +7,13 @@ the same key (and modules/runner/collect-planner-feeds lists it once).
 TEXT of one word is refused (exit 2, no row, #3377).
 delegate --done KEY: append {key, t, done: true}; the feed then drops
 KEY (#3581). KEY must be "dl-" plus 8 hex digits, else exit 2, no row.
+delegate --done KEY --why TEXT (#4626): also retire the open card whose
+title starts with "KEY:" (planner draft cards, tools/board plan_key_title)
+by running `board drop N "retired: TEXT"`, so no worker starts a job that
+was given up. One line per outcome: dropped, refused (the board tool's own
+reason), or no open card. Without --why no card is touched. Env:
+DELEGATE_BOARD (the board tool), DELEGATE_FIND_CARD (a command that gets
+KEY and prints open card numbers, one per line; default: a gh title search).
 Each evidence PATH must be absolute and exist, else exit 2.
 --priority user (#3868): the row gets "priority": "user", and
 modules/runner/p0_step.py hands it out first. Any other value: exit 2.
@@ -96,6 +103,50 @@ def append(d):
         f.write(json.dumps(d, sort_keys=True) + "\n")
 
 
+def find_cards(key):
+    """Numbers of open cards whose title starts with 'KEY:' (#4626)."""
+    cmd = os.environ.get("DELEGATE_FIND_CARD")
+    if cmd:
+        r = subprocess.run([cmd, key], capture_output=True, text=True)
+        return [n for n in r.stdout.split() if n.isdigit()]
+    cfg = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    repo = []
+    try:
+        for line in open(cfg, encoding="utf-8"):
+            if line.startswith("REPO="):
+                repo = ["-R", line.split("=", 1)[1].strip()]
+    except OSError:
+        pass
+    try:
+        r = subprocess.run(
+            ["gh", "issue", "list"] + repo + ["--state", "open", "--search",
+             '"%s:" in:title' % key, "--json", "number,title"],
+            capture_output=True, text=True, timeout=30)
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = []
+    return [str(x["number"]) for x in rows
+            if isinstance(x, dict) and str(x.get("title", "")).startswith(key + ":")]
+
+
+def retire_card(key, why):
+    """Drop the open card of KEY through tools/board drop; print one line."""
+    nums = find_cards(key)
+    if not nums:
+        print("no open card for " + key)
+        return
+    board = os.environ.get("DELEGATE_BOARD") or os.path.join(ROOT, "tools", "board")
+    for n in nums:
+        r = subprocess.run([board, "drop", n, "retired: " + why],
+                           capture_output=True, text=True)
+        out = (r.stdout.strip() or r.stderr.strip()).splitlines()
+        if r.returncode == 0:
+            print("dropped #%s" % n)
+        else:
+            print("refused #%s: %s" % (n, out[-1] if out else "exit %d" % r.returncode))
+
+
 def log_p0(text, key):
     """#4498: a job text that names the P0 card (#1728) is a P0 action:
     log it on the manager-only log card. Never fails the delegate."""
@@ -111,9 +162,10 @@ def log_p0(text, key):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY')
+        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY [--why TEXT]')
     ap.add_argument("text", nargs="?")
     ap.add_argument("--done", metavar="KEY")
+    ap.add_argument("--why", metavar="TEXT")
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
@@ -123,9 +175,17 @@ def main(argv=None):
             print("delegate: --done takes one KEY: dl- and 8 hex digits",
                   file=sys.stderr)
             return 2
+        if a.why is not None and not a.why.strip():
+            print("delegate: --why needs a reason", file=sys.stderr)
+            return 2
         append({"key": a.done, "t": int(time.time()), "done": True})
         print(a.done)
+        if a.why:
+            retire_card(a.done, a.why)
         return 0
+    if a.why is not None:
+        print("delegate: --why goes with --done", file=sys.stderr)
+        return 2
     if a.priority is not None and a.priority != "user":
         print("delegate: --priority takes only: user", file=sys.stderr)
         return 2
