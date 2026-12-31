@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # check-agent-processes (#4413): a normal list is clean, one extra
 # claude process under a wrong account gives exactly one finding, an
 # operator rule passes it, a failing host is a finding.
