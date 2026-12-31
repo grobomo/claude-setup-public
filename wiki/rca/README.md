@@ -37,6 +37,9 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
 ## Template (copy to NNNN-short-name.md)
 
     # NNNN: short name
+    Correction: YYYY-MM-DD HH:MM CST
+    Prevents: dl-xxxxxxxx
+    (only if the user corrected us)
     Found: DATE CST, by WHO, issue #N. Fix: commit/ship.
     Auto-fix: ID      (only for an auto-fix; ID from the
                       queued item, e.g. cpu-load-20261215-0930)
@@ -48,6 +51,21 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
     ## Fix          what changed, which test pins it
     ## Prevention   test, alarm or rule so this class can't recur;
                     each item done (link) or a board card
+
+## Closing a user correction (#4370)
+
+A user correction (user-corrections.py, manager Stop hook) stays open until
+a page here has BOTH lines, each on its own line:
+
+    Correction: 2026-12-31 15:13 CST
+    Prevents: dl-dae51c90
+
+`Correction:` is the "when" printed in the hook message, character for
+character. `Prevents:` (or the same line) needs a dl- key or #N. The page
+counts from the working tree, origin/main or any open PR branch, so open
+the PR early. Check: `user-corrections.py --facts` (in
+modules/claude/continuous-work) prints nothing when no case is open. Example: the page for the 15:13 CST
+Reddit-skip correction (PR 4194).
 
 ## Pages
 - [0001: secretary "since" mark stuck](0001-secretary-since-mark-stuck.md)

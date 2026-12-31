@@ -1,0 +1,3 @@
+# file<TAB>reason. Remove a line when its text is fixed (a stale line fails).
+route-cards-to-workers	cap_item asks the manager to take over by hand: remove when the sibling router card (dl-78d1e634) lands (#4683)
+route-merge-green-prs	"Open the card by hand" item text: reword to a delegate form (#4683)

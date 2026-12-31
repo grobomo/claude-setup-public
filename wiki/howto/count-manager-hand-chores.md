@@ -19,6 +19,8 @@ Baseline (2026-12-28..30, minutes): other-bash 630, pr-review 598, code-read 483
     tools/count-hand-chores --by-day
     tools/count-hand-chores --dir D
 
+Run it from the manager's clone: by default it reads only the project dir of the current directory, so the receptionist's and auditor's calls are not counted (#4684). `--project P` picks another project dir, `--all-projects` reads all of them.
+
 First: last 24 h. Second: a table per day. Third: another directory. Also --hours N and --now ISO.
 
 It prints chore names and numbers only, never transcript text. Test: `tests/test_count_hand_chores.sh` (fixture `tests/fixtures/hand-chores/transcript.jsonl`).
