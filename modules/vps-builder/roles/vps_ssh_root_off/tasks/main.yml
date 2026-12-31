@@ -1,7 +1,9 @@
 - name: Refuse when connected as root (that login is the one being closed)
   ansible.builtin.assert:
     that: (ansible_user | default('root')) != 'root'
-    fail_msg: "Connect as the deploy user first (vps_deploy_user role)."
+    fail_msg: >-
+      Connected as root: this role closes that login. Set ansible_user in the
+      inventory to the account the vps_deploy_user role creates, then run again.
 
 - name: Is the drop-in already in place?
   ansible.builtin.slurp:

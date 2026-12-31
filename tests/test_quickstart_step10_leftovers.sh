@@ -41,6 +41,7 @@ N=c4445-$$
 W=$(mktemp -d)
 cleanup() { podman rm -f "$N" >/dev/null 2>&1; rm -rf "$W"; }
 trap cleanup EXIT
+. "$D/tests/lib/systemd-box-lock.sh"
 podman run -d --name "$N" --privileged --cgroupns=host "$IMG" /usr/sbin/init \
   >/dev/null 2>&1 || skip "podman cannot start a systemd box"
 sx() { podman exec "$N" "$@"; }

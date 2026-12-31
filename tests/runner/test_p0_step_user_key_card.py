@@ -26,6 +26,7 @@ def run(d):
         f.write('#!/bin/sh\necho "$@" >> %s\n' % log)
     os.chmod(board, os.stat(board).st_mode | stat.S_IEXEC)
     os.environ["P0_STEP_TITLES_CMD"] = "cat " + titles
+    os.environ["P0_STEP_BODY_CMD"] = "true"
     rows = [{"kind": "delegate", "key": "dl-lim", "priority": "user",
              "title": "limit req", "t": now},
             {"kind": "delegate", "key": "dl-old", "priority": "user",
@@ -82,6 +83,38 @@ def run(d):
     os.unlink(claims + ".carded")
     if go():
         fails.append("FAIL filed with unreadable titles")
+    # #4514: a key named only in a card body gets no card, no user-flag
+    # row, and leaves the hold; a failed body search files nothing
+    bd = os.path.join(d, "bodies.txt")
+    bs = os.path.join(d, "bodysearch")
+    with open(bs, "w") as f:
+        f.write('#!/bin/sh\ngrep -q -- "$1" %s && echo 4466\nexit 0\n' % bd)
+    os.chmod(bs, os.stat(bs).st_mode | stat.S_IEXEC)
+    os.environ["P0_STEP_BODY_CMD"] = bs
+    os.environ["P0_STEP_TITLES_CMD"] = "cat " + titles
+    open(titles, "w").close()
+    open(bd, "w").write("twin of dl-lim, see card\n")
+    if os.path.exists(claims + ".carded"):
+        os.unlink(claims + ".carded")
+    open(log, "w").close()
+    if go() != ["dl-old"]:
+        fails.append("FAIL body-named key got a twin card")
+    if "dl-lim" not in json.load(open(claims + ".carded")):
+        fails.append("FAIL body-named key not written to carded")
+    ret = claims + ".retired"
+    f2 = os.path.join(d, "feed2.jsonl")
+    open(f2, "w").write(json.dumps(rows[0]) + "\n")
+    p0_step.pick([], f2, claims, "", 3600, now, "", 2)
+    rr = p0_step.read_jsonl(ret)
+    if any(r.get("key") == "dl-lim" and r.get("kind") == "user-flag"
+           for r in rr):
+        fails.append("FAIL body-named key still written to the hold")
+    os.environ["P0_STEP_BODY_CMD"] = "false"
+    os.unlink(claims + ".carded")
+    os.environ["P0_STEP_BODY_CMD"] = "false"
+    if go():
+        fails.append("FAIL filed with a failed body search")
+    os.environ["P0_STEP_BODY_CMD"] = bs
     # main(): file-cards files a card only when P0_STEP_BOARD is set; pick
     # never files one (#4488)
     import subprocess
