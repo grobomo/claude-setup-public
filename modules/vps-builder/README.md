@@ -253,7 +253,10 @@ One line per role (#4386). Each command line is at most 38 columns and a command
       sudo dnf remove claude-code
       R=/etc/yum.repos.d/claude*.repo
       sudo rm -f $R
-      sudo userdel -r claude
+      U=claude
+      sudo loginctl disable-linger $U
+      sudo loginctl terminate-user $U
+      sudo userdel -r $U
 
 - `vps_ssh_key_only`: Undo: password login back on **[customer box]**:
 
@@ -267,7 +270,10 @@ One line per role (#4386). Each command line is at most 38 columns and a command
 
 - `vps_remote_workers`: Undo: for each worker NAME and the `ctl` account **[customer box]**:
 
-      sudo userdel -r NAME
+      U=NAME
+      sudo loginctl disable-linger $U
+      sudo loginctl terminate-user $U
+      sudo userdel -r $U
       sudo userdel -r ctl
       D=/etc/sudoers.d
       sudo rm -f $D/worker-ctl
