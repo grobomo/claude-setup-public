@@ -59,6 +59,32 @@ def phrase(text):
     return p or "unknown"
 
 
+# A Starts phrase that names no entry still names a real starter:
+# map it to that part, most specific first (#4410).
+ROOT_ALIASES = [
+    ("systemd user manager", "systemd user manager"),
+    ("systemd", "systemd"),
+    ("clock job", "clock.service"),
+]
+
+
+def root_name(text):
+    """Real starter for a Starts phrase that names no entry."""
+    low = text.lower()
+    for word, name in ROOT_ALIASES:
+        if re.search(r"\b" + re.escape(word) + r"\b", low):
+            return name
+    return cut(phrase(text))
+
+
+def cut(text, width=WIDTH):
+    """Cut text to width at a word boundary, no trailing space."""
+    if len(text) <= width:
+        return text
+    head = text[:width + 1].rsplit(" ", 1)[0].rstrip()
+    return head or text[:width]
+
+
 def build(entries, gaps):
     names = [e["name"] for e in entries]
     gapset = set(gaps)
@@ -67,7 +93,7 @@ def build(entries, gaps):
         if w.lower().startswith("nobody"):
             gapset.add(e["name"])
         e["starter"] = (first_name(e.get("Starts", ""), names, e["name"])
-                        or phrase(e.get("Starts", "")))
+                        or root_name(e.get("Starts", "")))
         if w.lower().startswith("nobody"):
             e["watcher"] = "nobody named"
         else:
@@ -113,7 +139,7 @@ def render(text):
                 total.append(c)
                 walk(c)
         walk(r)
-        out.append(r[:WIDTH])
+        out.append(cut(r))
         out.append(("  +- %d parts below" % len(total))[:WIDTH])
     out += ["```", "", "## Hierarchy: who starts whom", "",
             "Each part sits under the part that starts it (the Starts "
