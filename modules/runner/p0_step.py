@@ -358,13 +358,15 @@ def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
             first[k] = t if isinstance(t, (int, float)) else None
             req[k] = " ".join(str(r.get(x) or "").strip()
                               for x in ("title", "fact")).strip()
-    others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
-                      for r in rows if r.get("kind") != "delegate")
+    # user-flag rows are the #4293 hold of the key itself, not a card
+    others = [(r.get("key"), str(r.get("title", "")) + " " +
+               str(r.get("fact", "")))
+              for r in rows if r.get("kind") not in ("delegate", "user-flag")]
     try:
         with open(main_log, encoding="utf-8", errors="replace") as f:
-            others += " " + f.read()
+            log_text = f.read()
     except OSError:
-        pass
+        log_text = ""
     counts = read_json(claims + ".counts")
     carded = read_json(claims + ".carded")
     out = []
@@ -373,7 +375,9 @@ def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
         old = t is not None and now - t > user_age_s()
         if not (old or (isinstance(n, int) and n >= max_claims)):
             continue
-        if k in carded or k in titles or k in others:
+        if k in carded or k in titles or k in log_text:
+            continue
+        if any(k in txt for rk, txt in others if rk != k):
             continue
         out.append((k, req[k]))
     return out

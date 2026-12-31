@@ -64,6 +64,19 @@ def run(d):
                                        "dl-lim dl-old", 2))
     if n != 0:
         fails.append("FAIL uncarded count %d, want 0" % n)
+    # a user-flag row (the #4293 hold) is not a card: the key still gets one
+    os.unlink(claims + ".carded")
+    open(titles, "w").close()
+    with open(feed, "a") as f:
+        f.write(json.dumps({"kind": "user-flag", "key": "dl-lim",
+                            "title": "dl-lim held", "claims": 2}) + "\n")
+        f.write(json.dumps({"kind": "user-flag", "key": "dl-zz",
+                            "title": "dl-old held", "claims": 2}) + "\n")
+    # nor is any other row of the key itself (it names itself)
+        f.write(json.dumps({"kind": "claim", "key": "dl-old",
+                            "title": "dl-old claimed"}) + "\n")
+    if sorted(go()) != ["dl-lim", "dl-old"]:
+        fails.append("FAIL own row counted as a card")
     # unreadable titles: nothing filed
     os.environ["P0_STEP_TITLES_CMD"] = "false"
     os.unlink(claims + ".carded")
