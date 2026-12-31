@@ -3,8 +3,8 @@
 scrolls the page behind it. All four overlays (detail sheet, settings,
 new issue, chat panel) use the one shared lockPage/unlockPage pair.
 Browser part (Playwright, 390x844) needs BASE_URL OUT_DIR: open chat,
-wheel-scroll past its end, close it: scrollY unchanged; chat opened over
-the detail sheet then closed: body still locked. FAIL lines, "failed N".
+wheel-scroll past its end, close it: scrollY unchanged; chat opened from the real
+detail sheet (Chat about this) then closed: body still locked. FAIL lines, "failed N".
 """
 import os, re, sys
 H = os.path.dirname(os.path.abspath(__file__))
@@ -56,17 +56,28 @@ with sync_playwright() as p:
     page.mouse.move(195, 400)
     for _ in range(5):
         page.mouse.wheel(0, 2000)
-    page.click("#chatpanel .cpmin, #cpmin")
+    page.click("#cpmin")
     check("close chat unlocks", not page.evaluate("document.body.classList.contains('lock')"))
     y1 = page.evaluate("scrollY")
     check("list scrollY unchanged after chat closes", y1 == y0, (y0, y1))
-    page.evaluate("lockPage('sheet')")
-    page.evaluate("window.chatAbout ? window.chatAbout(1,'x') : document.getElementById('chattab').click()")
+    # chat over the real detail sheet (#4621): open a case, Summarize,
+    # tap Chat about this, close chat: the sheet keeps the page locked
+    page.route("**/api/case-summary", lambda r: r.fulfill(status=200, content_type="application/json",
+               body='{"answer": "- S", "items": 1, "warn": ""}'))
+    page.route("**/api/chat", lambda r: r.fulfill(status=200, content_type="application/json",
+               body='{"sid": "s1", "answer": "A"}'))
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#sumb", state="visible")
+    check("open sheet locks the page", page.evaluate("document.body.classList.contains('lock')"))
+    page.click("#sumb")
+    page.click("#sumout .smenu button[data-range=today]")
+    page.wait_for_selector("#sumchat", state="visible")
+    page.click("#sumchat")
     page.wait_for_selector("#chatpanel", state="visible")
     page.click("#cpmin")
     check("chat closed over the sheet: body still locked", page.evaluate("document.body.classList.contains('lock')"))
-    page.evaluate("unlockPage('sheet')")
-    check("sheet closed: scroll restored", page.evaluate("scrollY") == y0, page.evaluate("scrollY"))
+    page.click("#close")
+    check("sheet closed: page unlocked", not page.evaluate("document.body.classList.contains('lock')"))
     b.close()
 print("failed", len(fails))
 sys.exit(1 if fails else 0)
