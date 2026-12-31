@@ -33,4 +33,21 @@ chk "no stuck comment: nothing, exit 0" "[ \$? = 0 ] && [ ! -s '$T/out' ]"
 rm "$T/none"; touch "$T/fail"
 chk "gh failure exits 1" "python3 -I '$X' o/r#42 >/dev/null 2>&1; [ \$? = 1 ]"
 chk "bad ref exits 2" "python3 -I '$X' nonsense >/dev/null 2>&1; [ \$? = 2 ]"
+# --from FILE (#4419): two refs, each with its card
+rm "$T/fail"; umask 077
+printf '# refs\no/r#42 1199\n\no/s#7 2000\n' >"$T/list"
+python3 -I "$X" --from "$T/list" >"$T/out" 2>/dev/null; RC=$?
+chk "from: exit 0, rows of both refs (2+2)" "[ $RC = 0 ] && [ \$(wc -l <'$T/out') = 4 ]"
+chk "from: each ref with its card" "grep -c '\"source\": \"o/r#42\".*\"card\": 1199' '$T/out' | grep -qx 2 && grep -c '\"source\": \"o/s#7\".*\"card\": 2000' '$T/out' | grep -qx 2"
+python3 -I "$X" --from "$T/nofile" >"$T/out" 2>&1
+chk "from: missing file prints nothing, exit 0" "[ \$? = 0 ] && [ ! -s '$T/out' ]"
+ln -s "$T/list" "$T/lnk"
+chk "from: symlink exits 2" "python3 -I '$X' --from '$T/lnk' >/dev/null 2>&1; [ \$? = 2 ]"
+cp "$T/list" "$T/open"; chmod 664 "$T/open"
+chk "from: group-writable exits 2" "python3 -I '$X' --from '$T/open' >/dev/null 2>&1; [ \$? = 2 ]"
+touch "$T/fail"
+chk "from: every ref fails exits 1" "python3 -I '$X' --from '$T/list' >/dev/null 2>&1; [ \$? = 1 ]"
+rm "$T/fail"
+printf 'bad line\no/r#42 1199\n' >"$T/half"
+chk "from: one bad line, other ref still prints, exit 0" "python3 -I '$X' --from '$T/half' 2>/dev/null | wc -l | grep -qx 2"
 echo "$P passed, $F failed"; [ $F = 0 ]
