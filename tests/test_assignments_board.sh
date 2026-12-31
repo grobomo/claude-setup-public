@@ -66,5 +66,19 @@ print(*out)
 PY
 OUT=$(python3 -I "$T/may.py" "$S" 2>&1 | tail -1)
 chk "may: unassigned refused non-P0 and assign card; P0 ok; assigned ok on assign-of-N, refused P0" '[ "$OUT" = "False False True True False" ]'
-chk "worker-alarm names DRIFT" 'grep -q "DRIFT" "$D/tools/worker-alarm"'
+# drift_alarm with a fake board: a drifting row gives the alarm key and message
+mkdir -p "$T/fk"; cp "$D/tools/worker-alarm" "$T/fk/worker-alarm"
+printf '#!/bin/sh\necho %s\n' "'[{\"worker\":\"claude2\",\"card\":77,\"assign\":1199,\"state\":\"drifting\"},{\"worker\":\"claude6\",\"card\":5,\"assign\":1199,\"state\":\"ok\"}]'" >"$T/fk/assignments-board"
+chmod +x "$T/fk/assignments-board"
+cat >"$T/drift.py" <<'PY'
+import importlib.machinery as M, importlib.util as U, sys
+sys.path.insert(0, sys.argv[2])
+l = M.SourceFileLoader("wa", sys.argv[1]); sp = U.spec_from_loader("wa", l)
+m = U.module_from_spec(sp); l.exec_module(m)
+r = m.drift_alarm(["claude2", "claude6"])
+print(sorted(r), r.get("flow:drift:claude2", (0, ""))[1])
+PY
+OUT=$(python3 -I "$T/drift.py" "$T/fk/worker-alarm" "$D/tools" 2>&1 | tail -1)
+W="['flow:drift:claude2'] DRIFT: claude2 runs #77, not its assignment (A#1199) or a P0 card"
+chk "drift_alarm: drifting row -> key and message, ok row silent" '[ "$OUT" = "$W" ]'
 echo "passed $P failed $F"; [ "$F" -eq 0 ]
