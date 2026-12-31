@@ -1,7 +1,7 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# #4650: a refusal shows the passing form, every reason on its own
-# line, and the log counts refusals before a pass.
+# #4650: a refusal shows the passing form and every
+# reason on its own line.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
