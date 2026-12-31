@@ -22,7 +22,7 @@ echo "$part" | grep -q '/main\b' && bad "part fetches main"
 echo "$part" | grep -qE '^    V=' || bad "no pinned V="
 # dry run comes before the real run
 a=$(grep -n -F -- 'site.yml $S --check --diff' "$G" | tail -1 | cut -d: -f1)
-b=$(grep -n '^    \$A site.yml \$S --ask-become-pass' "$G" | tail -1 | cut -d: -f1)
+b=$(grep -n '^    \$A site.yml \$S \$K' "$G" | tail -1 | cut -d: -f1)
 [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || bad "dry run not before real run"
 # #4221: no deploy account on the customer's own VPS
 echo "$part" | grep -qF "S='--skip-tags deploy_user'" || bad "no deploy_user skip"
@@ -66,6 +66,10 @@ echo "$part" | awk '
 echo "$part" | tr '\n' ' ' | grep -o '[^.;]*claude -c[^.;]*' \
   | grep -v 'cd`*,* *then[^`]*`*claude -c' | grep . \
   && bad "claude -c without cd before it"
+# #4628: no line of a customer box ends in a backslash (a pasted
+# trailing space breaks it); a pipe at the line end continues it
+echo "$part" | grep -E '^    ' | grep -q '\\$' \
+  && bad "customer box line ends in a backslash"
 # every command line (4-space indent) fits 38 columns
 awk '/^    [^ ]/ && length>38 {print "line " NR ": " $0; e=1} END{exit e}' "$G" \
   || bad "command line over 38 columns"
