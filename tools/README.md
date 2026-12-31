@@ -205,6 +205,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `phase5-measure`: Phase 5 targets and clean days, read-only
 - `phase5-ready`: go/no-go checks before a Phase 5 shadow flip
 - `phase5-preflight`: read-only, one BLOCK line per thing that blocks the Phase 5 shadow start (#2634)
+- `pick-peer-verify`: pick a P0 Verify card for an idle worker to check; pass or fail it (#4515)
 - `plan_files.py`: the repo file paths named in a card's plan
 - `plan-missing-files`: list plan step files that are absent at a git ref
 - `planner-filed`: what the planner filed (wrapper for modules/phase5/planner_inputs.py)
