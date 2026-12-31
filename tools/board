@@ -2037,7 +2037,7 @@ def qa_note(number, path, voice=None):
         qa_noted(number, time.time())
         print(f"#{number}: open ask still shown; marked noted")
         return
-    if r.returncode and r.returncode != 4:  # #2085: 4 = queued for digest
+    if r.returncode:
         die(f"#{number}: secretary say refused the note: {msg}", 2)
     qa_noted(number, time.time())
     print(f"#{number}: status note posted and recorded")
@@ -2280,9 +2280,6 @@ def secretary_say(number, text, what):
                            capture_output=True, text=True)
     finally:
         os.unlink(path)
-    if r.returncode == 4:  # #2085: held for the daily digest, not a failure
-        print(f"#{number}: {what}: queued for digest")
-        return
     if r.returncode:
         die(f"#{number}: secretary say refused {what}: "
             f"{(r.stderr or r.stdout).strip()}", 2)
