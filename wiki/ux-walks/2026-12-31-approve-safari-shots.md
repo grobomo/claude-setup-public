@@ -17,8 +17,8 @@ Normal browser: the plain "Approve: deploy 1" button, no link.
 
 ## CI runs, with their commit
 
-- test-modules, success, head 146fea7: https://github.com/grobomo/claude-setup-public/actions/runs/52935813394
-- take-screenshots, success, head 146fea7: https://github.com/grobomo/claude-setup-public/actions/runs/52935823251
+- test-modules, success, head 146fea7: run 52935813394
+- take-screenshots, success, head 146fea7: run 52935823251
 
 Check: `gh run view RUN --json headSha,conclusion`.
 
