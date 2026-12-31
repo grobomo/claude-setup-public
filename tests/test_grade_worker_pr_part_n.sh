@@ -1,6 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC2015,SC1091  # ok() never fails
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# shellcheck disable=SC2015  # ok() never fails
 # #4511: grade-worker-pr --preflight refuses a "part N" title or Plan
 # without "(part of #N)" or "(PR n of m)", and names both forms.
 D=$(cd "$(dirname "$0")/.." && pwd)
