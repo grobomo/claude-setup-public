@@ -1,0 +1,8 @@
+{
+ "source": "rca.0139",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "doing admin card twins",
+ "text": "tools/doing made a second Manager admin card for one day when board ensure was slow, and a slow call left the task line blank or titled admin TEXT",
+ "evidence": "wiki/rca 0139: tools/doing made a second Manager admin card for one day when board ensure was slow, and a slow call left the task line blank or titled admin TEXT"
+}
