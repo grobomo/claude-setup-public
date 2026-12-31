@@ -7,7 +7,7 @@ Prints only the wrapped summary (data envelope) with both screens. The
 raw text never reaches stdout, so the calling agent never reads it.
 
 Usage:
-  summarize-reddit-quarantined search SUBREDDIT "QUERY" [--limit N] [--time T] [--threads N]
+  summarize-reddit-quarantined search SUBREDDIT "QUERY" [--sort S] [--limit N] [--time T] [--threads N]
   summarize-reddit-quarantined post URL
 search then opens the top N (default 3, 0 = listing only) result threads
 that have comments, one `reddit post URL` each (the reddit tool keeps its
@@ -16,6 +16,12 @@ listing and the threads. A failed or STOPPED thread read ends the reads:
 what was fetched is still summarized and a note goes to stderr.
 After the summary envelope it prints "Threads read:" and the URLs of the
 threads it fetched, one per line (built by code, never from the summary).
+Search rules (decision 0325, wiki/howto/reddit-broker-search-rules.md): the
+reader defaults sort by new, so this script always passes the rules itself:
+--sort relevance --time year --limit 25 to search, and --limit 25
+--depth 2 to every thread read (top-level comments, then 2 reply levels).
+A --sort, --time or --limit given on the command line wins. The first
+line of the summary says which rules ran (built by code).
 Env: REDDIT_BIN, CLAUDE_BIN, SCOPE_CMD, FIREWALL_LOG, RAW_MAX (chars).
 Exit: 0 ok (flags are reported, not blocking), 1 fetch/summary failed,
 2 bad usage.
@@ -32,6 +38,9 @@ import quarantine  # noqa: E402
 REDDIT_BIN = os.environ.get("REDDIT_BIN", os.path.join(HERE, "..", "..", "tools", "reddit"))
 RAW_MAX = int(os.environ.get("RAW_MAX", "60000"))
 THREADS = 3
+# Search rules (decision 0325): explicit, never the reader's defaults.
+SEARCH_RULES = (("--sort", "relevance"), ("--time", "year"), ("--limit", "25"))
+POST_RULES = ("--limit", "25", "--depth", "2")
 THREAD_URL = re.compile(r"https?://(?:www\.|old\.)?reddit\.com/r/[\w.-]+/comments/[\w]+[^\s)\]>\"']*")
 COUNT = re.compile(r"(\d+)\s+comments?\b|comments?\s*[:=]\s*(\d+)", re.I)
 
@@ -104,6 +113,21 @@ def main(argv):
     else:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    rules = ""
+    if argv[0] == "search":
+        extra, shown = [], []
+        for flag, val in SEARCH_RULES:
+            if flag in argv:
+                i = argv.index(flag)
+                val = argv[i + 1] if i + 1 < len(argv) else val
+            else:
+                extra += [flag, val]
+            shown.append(f"{flag[2:]} {val}")
+        argv = argv + extra
+        rules = (f"Search rules: {', '.join(shown)}; {n} threads, "
+                 f"{POST_RULES[1]} top-level comments, reply depth {POST_RULES[3]}\n")
+    elif "--limit" not in argv and "--depth" not in argv:
+        argv = argv + list(POST_RULES)
     r = subprocess.run([REDDIT_BIN, *argv], capture_output=True, text=True, timeout=180)
     if r.returncode != 0 or not r.stdout.strip():
         # stderr of the reddit tool is ours (block notice etc.), not Reddit text.
@@ -124,7 +148,7 @@ def main(argv):
         share = RAW_MAX // (1 + len(urls))      # one long thread cannot crowd out the rest
         parts = ["== search listing ==\n" + raw[:share]]
         for k, url in enumerate(urls, 1):
-            t = subprocess.run([REDDIT_BIN, "post", url], capture_output=True, text=True, timeout=180)
+            t = subprocess.run([REDDIT_BIN, "post", url, *POST_RULES], capture_output=True, text=True, timeout=180)
             if t.returncode != 0 or not t.stdout.strip():
                 print(f"thread read stopped at {k} of {len(urls)} (exit {t.returncode}): "
                       f"{t.stderr.strip()[:300]}; summarizing what was fetched ({k - 1} threads)",
@@ -137,7 +161,7 @@ def main(argv):
     if raw_flags is None:
         print(f"summary failed (Haiku): {summary}", file=sys.stderr)
         return 1
-    print(quarantine.report(raw_flags, summary, source))
+    print(quarantine.report(raw_flags, rules + summary, source))
     if read:
         # #3548: after the envelope, so the router can keep these links.
         print("Threads read:\n" + "\n".join(read))
