@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034,SC1090,SC2154  # eval strings, sourced setup
 # #4527: the split loop files an "(assign-of-N)" draft that board add
 # refuses as off topic again with the p0-of label, never loses it.
@@ -28,7 +29,6 @@ chmod +x "$T"/bin/*
 printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Foo (assign-of-1199)\\", \\"body\\": \\"Plan: x\\"}]}\\n```"}' >"$T/out/split-9.out"
 rm -rf "$T/proc"/*; rm -f "$STATE_DIR/split-empty.json" "$STATE_DIR/adds"
 python3 -I "$S" >"$T/run.log" 2>&1; python3 -I "$S" >>"$T/run.log" 2>&1
-OUT=$(cat "$T/run.log")
 chk "R1 first add had the assign label" 'grep -q "assign-of-1199" "$STATE_DIR/adds"'
 chk "R2 a second add without it, with p0-of-9" '[ "$(wc -l <"$STATE_DIR/adds")" = 2 ] && tail -n1 "$STATE_DIR/adds" | grep -q "p0-of-9" && ! tail -n1 "$STATE_DIR/adds" | grep -q -e "--label assign-of"'
 chk "R3 one line names the item" 'grep -q "refused for Fix Foo" "$T/run.log"'
