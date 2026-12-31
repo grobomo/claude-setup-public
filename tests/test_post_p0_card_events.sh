@@ -69,6 +69,7 @@ check "after dry run, live run still posts it" '[ "$(n)" = 5 ]'
 # #4456: refusals are dead-lettered, other failures retried 3 times.
 # shellcheck disable=SC2034  # used inside eval check strings
 DL=$STATE_DIR/p0-card-events-dead.jsonl
+# shellcheck disable=SC2034
 before=$(n)
 cards 44 "Waiting on user" OPEN p0-of-20 45 Done CLOSED p0-of-20
 echo 2 > "$T/postrc"; run; rm "$T/postrc"
