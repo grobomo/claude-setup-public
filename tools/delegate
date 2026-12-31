@@ -18,7 +18,8 @@ Each evidence PATH must be absolute and exist, else exit 2.
 --priority user (#3868): the row gets "priority": "user", and
 modules/runner/p0_step.py hands it out first. Any other value: exit 2.
 --quote-chat AT (#4142): AT is a chat turn time ("2026-12-29 15:43:25
-CST"); the user's text (field q of that row in receptionist-chats.jsonl)
+CST"); the user's text (field q of that row in receptionist-chats.jsonl or
+direct-chats.jsonl)
 is appended verbatim, curly quotes and dashes made ASCII, as
 The user (chat AT, verbatim): "...". A --priority user row needs
 --quote-chat or a double-quoted span of 20+ chars found in some q, else
@@ -62,22 +63,27 @@ def ascii_quotes(s):
     return "".join(MAP.get(c, c) for c in s)
 
 
+CHAT_FILES = ("receptionist-chats.jsonl", "direct-chats.jsonl")
+
+
 def chat_rows():
     state = (os.environ.get("STATE_DIR")
              or os.path.expanduser("~/.local/state/claude-setup"))
     rows = []
-    try:
-        with open(os.path.join(state, "receptionist-chats.jsonl"),
-                  encoding="utf-8") as f:
-            for line in f:
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(d, dict) and isinstance(d.get("q"), str):
-                    rows.append(d)
-    except OSError:
-        pass
+    # dl-da3926be, #4142: direct Claude Code chats (post-direct-chat.py)
+    # are in direct-chats.jsonl, not in the receptionist file
+    for name in CHAT_FILES:
+        try:
+            with open(os.path.join(state, name), encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(d, dict) and isinstance(d.get("q"), str):
+                        rows.append(d)
+        except OSError:
+            pass
     return rows
 
 
@@ -205,8 +211,8 @@ def main(argv=None):
     if a.quote_chat is not None:
         hit = [r for r in chat_rows() if r.get("at") == a.quote_chat]
         if not hit:
-            print("delegate: no chat turn at %r in receptionist-chats.jsonl"
-                  % a.quote_chat, file=sys.stderr)
+            print("delegate: no chat turn at %r in %s"
+                  % (a.quote_chat, " or ".join(CHAT_FILES)), file=sys.stderr)
             return 2
         a.text += ' The user (chat %s, verbatim): "%s"' % (
             a.quote_chat, ascii_quotes(hit[-1]["q"]))
