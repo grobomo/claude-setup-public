@@ -54,7 +54,6 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `check-card-repo-audit`: find tools that read cards without board_repo
-- `chore-playbooks-stop-hook`: Stop hook wrapper: blocks once if a chore kind has no playbook page (#4692)
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
 - `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
@@ -88,6 +87,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-wiki-numbers`: fail when two records share a number prefix
 - `check-workflow-images`: fail if a CI workflow pulls an image from Docker Hub
 - `check-workflow-push-triggers`: fail if a workflow runs twice for one PR push
+- `chore-playbooks-stop-hook`: Stop hook wrapper: blocks once if a chore kind has no playbook page (#4692)
 - `ci-only-tests.txt`: test files that run in CI only
 - `ci-pick-jobs`: pick the test-modules jobs for a CI run
 - `ci_state.py`: one shared reader of gh's statusCheckRollup: the newest run of a check name wins (#3942)
