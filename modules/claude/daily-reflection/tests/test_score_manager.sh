@@ -91,6 +91,10 @@ _p = [{"number": 674, "headRefName": "claude3/844-x",
 check("pr: age counts from createdAt, not updatedAt (#1063)",
       round(s.oldest_pr(_p, NOW)[0], 1) == 10.6)
 
+check("pr: a draft (held on purpose) is not counted (#2663)",
+      s.oldest_pr([dict(PRS[0], isDraft=True)], NOW) is None
+      and s.oldest_pr([dict(PRS[0], isDraft=True), PRS[2]], NOW)[1] == 7)
+
 db = os.path.join(t, "secretary.db")
 c = sqlite3.connect(db)
 c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER,"

@@ -1,3 +1,16 @@
+# A dry run on a fresh VPS has no firewalld yet: the system role would stop
+# on "service firewalld not found". Skip it then, only in a dry run (#4366).
+- name: Is firewalld installed? (dry-run guard)
+  ansible.builtin.stat:
+    path: "{{ vps_firewall_daemon_path }}"
+  register: vps_firewall_daemon
+  check_mode: false
+
+- name: Dry run - firewalld would be installed (firewall role skipped)
+  ansible.builtin.debug:
+    msg: "would install firewalld, then allow ssh and drop cockpit and dhcpv6-client"
+  when: ansible_check_mode and not vps_firewall_daemon.stat.exists
+
 # ssh is enabled BEFORE anything is removed, so we never cut ourselves off.
 - name: Firewall on, ssh allowed (rhel-system-roles firewall)
   ansible.builtin.include_role:
@@ -5,3 +18,4 @@
   vars:
     firewall: "{{ vps_firewall_rules }}"
     vps_firewall_rules: "{{ [{'service': vps_firewall_services, 'state': 'enabled', 'permanent': true, 'runtime': true}, {'service': vps_firewall_remove_services, 'state': 'disabled', 'permanent': true, 'runtime': true}] }}"
+  when: not (ansible_check_mode and not vps_firewall_daemon.stat.exists)

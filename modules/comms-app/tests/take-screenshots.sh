@@ -145,6 +145,7 @@ python3 -I "$H/test_chat_enter_newline.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3796: chat box clear x (hidden while empty, one tap clears)
 python3 -I "$H/test_chat_clear_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_chat_search.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_chat_case_updates_toggle.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3431: browser-level mutants of the jump button; each must make
 # the jump test fail (inner runs set SHOTS_ONLY, so no recursion)
 R=$(cd "$H/../../.." && pwd)   # repo root, not the cwd (#3438); the TEST_CMD runs in the mutated copy, so its paths stay relative

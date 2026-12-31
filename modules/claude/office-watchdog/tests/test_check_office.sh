@@ -390,6 +390,10 @@ chk "START FAILS / ALL IDLE: changed lists keep one streak" '[ "$(grep -c "\"str
 esetup; alarm "printf '%s\n' 'claude2 LOW-BUSY claude2 61% 3h (no-cards 40m)' 'flow SLOW-DISPATCH: free worker -> next card p95 300 s over 4 starts' 'flow LOW-SUPPLY: 1 startable cards for 2 free workers for 10 min; causes: a' 'claude2 HOST-BUSY claude2 12m load 9.1 top: x' 'MERGE STALLED: PR 5 approved, CI green, no merge for 2 h'"; run
 alarm "printf '%s\n' 'claude2 LOW-BUSY claude2 58% 3h (no-cards 55m)' 'flow SLOW-DISPATCH: free worker -> next card p95 410 s over 5 starts' 'flow LOW-SUPPLY: 0 startable cards for 3 free workers for 14 min; causes: b' 'claude2 HOST-BUSY claude2 13m load 8.0 top: y' 'MERGE STALLED: PR 5 approved, CI green, no merge for 3 h'"; run
 chk "moving numbers (LOW-BUSY, SLOW-DISPATCH, LOW-SUPPLY, HOST-BUSY, MERGE STALLED) keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 5 ]'
+# #2665: cause, % and lists that move inside a line keep one streak
+esetup; alarm "printf '%s\n' 'claude2 OLD PR: #5 PR 7 open 5 h (limit 4) reason no-ok' 'claude2 DISK: root disk 91% full (limit 90%); free space there' 'flow RETIRED-KEY: 2 delegate keys retired or over-claimed with no card (3 user priority): a, b'"; run
+alarm "printf '%s\n' 'claude2 OLD PR: #5 PR 7 open 13 h (limit 4) reason ci-red ESCALATE (over 3x limit)' 'claude2 DISK: root disk 95% full (limit 90%); free space there' 'flow RETIRED-KEY: 3 delegate keys retired or over-claimed with no card (4 user priority): a, b, c'"; run
+chk "OLD PR reason, DISK %, RETIRED-KEY list keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 3 ]'
 NCK="worker:claude2 NO CARDS: none"
 esetup; alarm "echo '$NC'"; presets "$NCK" 5; run
 chk "L4-only key at streak 6 -> no inbox line" '[ "$(ib)" = 0 ]'
