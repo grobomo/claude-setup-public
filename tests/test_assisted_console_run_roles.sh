@@ -83,6 +83,21 @@ ok "provider: a symlink at the target is refused (rc $rc)" '[ $rc = 2 ]'
 o=$(runp provider "$(printf 'Bad_Name\n%s' "$T/good.json")"); rc=$?
 ok "provider: a bad name is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/Bad_Name.json" ]'
 ok "steps file 1: provider is the first command line" '[ "$(grep -v "^#" $D/wiki/queue/dl-e1d9a3f2-1.steps | grep -v "^gsu-file" | head -1)" = "/opt/claude-setup/modules/console-runner/gsu-console-step.sh provider" ]'
+# survey in the box (#4671): the real start-console-session.sh, a fake
+# podman and runuser log their argv; every absolute path handed to
+# run_survey.py must exist inside the box (/code /out /dev/log /run/console-cred)
+B=$T/box; mkdir -p "$B/usr/local/lib/console-runner/providers" "$B/etc/console-runner" "$B/var/lib/console-runner" "$B/dev/shm/cred-console-runner" "$B/bin" "$B/dev"
+cp "$D/modules/console-runner/start-console-session.sh" "$B/usr/local/lib/console-runner/"
+printf 'IMAGE=example.invalid/box@sha256:%064d\n' 0 > "$B/etc/console-runner/image.conf"
+python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$B/dev/log"
+echo x > "$B/dev/shm/cred-console-runner/cred"
+printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done > "%s/podman.argv"\n' "$B" > "$B/bin/podman"
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$B/bin/runuser"; chmod +x "$B/bin/podman" "$B/bin/runuser"
+printf '%s\n' 'S1' '203.0.113.9' 'host.example' 'https://c.example/x' 'fake-console' 'I accept terms no-billing v1 sha256:abcdef123456' 'root' > "$B/tty"
+CR_ROOT=$B PODMAN=$B/bin/podman RUNUSER=$B/bin/runuser PATH=$B/bin:$PATH sh "$W" survey >"$T/box.out" 2>"$T/box.err"; rc=$?
+ok "survey in the box: the real session script runs (rc $rc)" '[ $rc = 0 ] && [ -s "$B/podman.argv" ]'
+badp=$(sed -n '/run_survey.py/,$p' "$B/podman.argv" | grep '^/' | grep -vE '^(/code|/out|/dev/log|/run/console-cred)(/|$)')
+ok "survey in the box: no run_survey.py argument is a path outside the box [${badp:-}]" '[ -s "$B/podman.argv" ] && [ -z "$badp" ]'
 o=$(run nosuch ""); rc=$?
 ok "an unknown mode is refused (rc $rc)" '[ $rc = 2 ]'
 : "${out:-}" "${o:-}"  # read by the eval strings

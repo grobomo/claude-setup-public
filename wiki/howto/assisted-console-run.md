@@ -94,7 +94,6 @@ start-console-session.sh survey \
   --accepted '<consent line>' \
   --server-id <ID> --ip <IP> \
   --hostname <HOST> --base <URL> \
-  --render-consent <path> \
   --credential <tmpfs-dir>/cred \
   --sign-in-user <login>
 ```
