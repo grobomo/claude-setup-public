@@ -553,6 +553,8 @@ tests/test_route_merge_master_log.sh
 tests/test_route_oom_adj.sh
 tests/test_route_open_reminders_repo.sh
 tests/test_route_orphan_review.sh
+tests/test_route_p0_borrow_fix.sh
+tests/test_route_p0_borrow.sh
 tests/test_route_p0_flag_held.sh
 tests/test_route_p0_orphan_standby.sh
 tests/test_route_p0_standby_rebase.sh
