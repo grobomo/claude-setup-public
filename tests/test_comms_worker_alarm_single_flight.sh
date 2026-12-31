@@ -15,7 +15,8 @@ echo run >> "$1"; sleep "$2"; echo "idle worker"; exit "$3"
 SH
 chmod +x "$T/stub"
 echo ROUTE_ENABLED=1 > "$T/env"
-WORKER_ALARM_ENV="$T/env" T="$T" python3 -I - \
+export T
+WORKER_ALARM_ENV="$T/env" python3 -I - \
   "${SRC:-$ROOT/modules/comms-app/serve-comms-app.py}" <<'PY'
 import importlib.util, os, sys, threading, time
 s = importlib.util.spec_from_file_location("m", sys.argv[1])
