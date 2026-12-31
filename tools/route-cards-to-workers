@@ -3497,6 +3497,16 @@ class Router:
         n = read_assigns().get(worker) if worker else None
         return not (x and n is not None and assign_card(x, n))
 
+    def takeover_by(self, x, worker):
+        """#4597: the worker assigned to n whose assign-of-n card x is
+        owned by another worker; assign_fix takes its red PR under P0."""
+        if not x:
+            return None
+        for w, n in read_assigns().items():
+            if w != worker and assign_card(x, n):
+                return w
+        return None
+
     def broker(self, card, p):
         """#567: Reddit for workers (decision 0071). The PR body has up
         to 3 "Reddit-query:" lines (route-prs "reddit"); each one not
@@ -3730,25 +3740,36 @@ class Router:
         opens = json.loads(run(cmd, "--open") or "[]")
         for o in sorted(opens, key=lambda o: o.get("number") or 0):
             card = o.get("card")
-            if o.get("worker") != w or card not in mine:
+            owner = o.get("worker")
+            # #4597: under a P0 another worker's PR on an assign-of-n card
+            # is held (#555): w takes it over on the PR's own branch
+            take = bool(owner and owner != w and self.p0 and card in mine)
+            if (owner != w and not take) or card not in mine:
                 continue
             row = self.c.execute("SELECT worker, state FROM routes WHERE card=?",
                                  (card,)).fetchone()
-            if row and (row[0] != w or row[1] in ("running", "review")):
+            if take:
+                if row and row[1] == "running":
+                    continue  # the owner is on it
+            elif row and (row[0] != w or row[1] in ("running", "review")):
                 continue  # another worker's row, or check() already walks it
-            rows = json.loads(run(cmd, w, card) or "[]")
+            rows = json.loads(run(cmd, owner if take else w, card) or "[]")
             p = next((x for x in rows if x.get("state") == "OPEN"
                       and x.get("number") == o.get("number")), None)
             if not p or not (p.get("fix") or p.get("changes")):
                 continue
-            print(f"{w}: assigned to #{n}: own PR {p['number']} (#{card}) needs a fix"
-                  " -> fix run before any assign-step (#4209)")
+            if take:
+                print(f"{w}: assigned to #{n}: takes over {owner}'s PR {p['number']}"
+                      f" (#{card}) under P0 -> fix run (#4597)")
+            else:
+                print(f"{w}: assigned to #{n}: own PR {p['number']} (#{card}) needs a fix"
+                      " -> fix run before any assign-step (#4209)")
             if self.dry:
                 print("  would start a fix run")
                 return card
             if row:
-                self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
-                               (p["url"], card))
+                self.c.execute("UPDATE routes SET state='review', pr=?, worker=?"
+                               " WHERE card=?", (p["url"], w, card))
             else:
                 self.c.execute("INSERT INTO routes(card, worker, started, pid,"
                                " state, pr, st, miss) VALUES(?,?,?,0,'review',?,0,0)",
@@ -3872,6 +3893,10 @@ class Router:
                 # card anyway: its own red PR goes first, no borrow this tick
                 say(card, worker, f"fix run under P0: p0-standby past"
                       " borrow wait, own red PR first (#3764)")
+            elif (tk := self.takeover_by(x, worker)):
+                # #4597: assign_fix gives it to the assigned worker
+                say(card, worker, f"PR needs a fix; assigned {tk} takes it over (#4597)")
+                return
             else:
                 say(card, worker, f"PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
                 # assign() retries it if the worker has no P0 card; only a conflict or send-back passes then

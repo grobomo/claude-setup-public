@@ -75,6 +75,28 @@ chk "G1 own green PR: assign-step as before" '[[ $LOG == *"start claude2 --assig
 reset; ticks; opn 9 77 claude2; red 9 77; r
 chk "G2 red PR on an unrelated card: not this path" '[[ $OUT != *"before any assign-step"* ]]'
 
+# #4597: under a P0 a red PR of another worker on an assign-of-N card is
+# taken over by the assigned worker (own branch), with no P0 hold message
+echo "[{\"number\":20,\"status\":\"Now\",$q,\"labels\":[\"worker-ok\"]},{\"number\":30,\"status\":\"Now\",$q,\"labels\":[\"assign-of-20\"]},{\"number\":9,\"status\":\"Queued\",$q,\"labels\":[\"worker-ok\"]}]" >"$T/cards.json"
+p0() { printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"; }
+rm -f "$STATE_DIR/P0"
+reset; ticks; p0; opn 11 30 claude3; red 11 30; r
+chk "T1 P0, red PR of claude3 on assign-of-N: one fix run for claude2" '[ "$(grep -c "^start claude2 30" "$T/log")" = 1 ] && [[ $LOG == *"u/pull/11"* ]]'
+chk "T2 takeover logged, no P0 hold message" '[[ $OUT == *"takes over claude3'"'"'s PR 11"* && $OUT != *"held until P0"* ]]'
+reset; ticks; p0; opn 11 30 claude3; red 11 30
+python3 -I -c 'import sqlite3,sys,time;c=sqlite3.connect(sys.argv[1]);c.execute("CREATE TABLE IF NOT EXISTS x(a)");c.close()' "$T/routes.db"
+r
+chk "T3 row of that card moves to claude2" '[ "$(db "SELECT worker FROM routes WHERE card=30")" = "('"'"'claude2'"'"',)" ]'
+# the owner's own review row: check() names the takeover, not the P0 wait
+reset; ticks; p0; opn 11 30 claude3; red 11 30; r
+sqlite3 "$T/routes.db" "UPDATE routes SET worker='claude3'" 2>/dev/null || python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE routes SET worker=\"claude3\", state=\"review\", pid=0");c.commit()' "$T/routes.db"
+: >"$T/log"; r
+chk "T5 owner row in review: takeover named, no P0 wait" '[[ $OUT != *"held until P0"* ]] && [ "$(db "SELECT worker FROM routes WHERE card=30")" = "('"'"'claude2'"'"',)" ]'
+rm -f "$STATE_DIR/P0"
+reset; ticks; opn 11 30 claude3; red 11 30; r
+chk "T4 no P0: no takeover (owner fixes it)" '[[ $OUT != *"takes over"* ]]'
+rm -f "$STATE_DIR/P0"
+
 # #4288: route-start refuses (rc 2): the round is kept, no fix_starts row
 sh_ start 'echo "route-start: #20 has a manager label" >&2; exit 2'
 chmod +x "$T"/bin/*

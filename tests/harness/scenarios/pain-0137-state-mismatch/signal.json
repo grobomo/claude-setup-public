@@ -1,0 +1,8 @@
+{
+ "source": "rca.0137",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "assign pr fix orphaned",
+ "text": "A red PR on an assign-of-N card owned by another worker got no fix run during a P0: the assigned worker only fixed its own PRs and the owner was held",
+ "evidence": "wiki/rca 0137: A red PR on an assign-of-N card owned by another worker got no fix run during a P0: the assigned worker only fixed its own PRs and the owner was held"
+}
