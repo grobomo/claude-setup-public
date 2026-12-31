@@ -153,7 +153,7 @@ def log_break(signal, why, now):
         with open(os.path.join(sd(), "manager-rules.log"), "a") as f:
             f.write(json.dumps({"time": int(now), "rule": "rule:p0-support",
                                 "evidence": "none for %s: %s" % (signal, why)}, sort_keys=True) + "\n")
-        open(m, "w").close()
+        open(m, "w").close()  # plain-write: empty mtime marker, no content
     except OSError:
         pass
 
