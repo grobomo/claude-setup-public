@@ -91,6 +91,7 @@ OWNERS = {
     "0107": "planner",
     "0108": "limiter",
     "0109": "ingest",
+    "0110": "tests",
 }
 
 
