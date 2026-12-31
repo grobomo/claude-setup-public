@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""count-hand-chores (#4580, part of #1728): the manager's tool calls by
+chore, from the Claude Code transcripts.
+
+usage: count-hand-chores [--dir D] [--hours N] [--now ISO] [--by-day]
+
+Reads D/*/*.jsonl (default ~/.claude/projects), read-only. Method (see
+wiki/howto/count-manager-hand-chores.md): each assistant tool_use is one
+call; a line with no timestamp is skipped; a Bash command is matched
+against one regex per chore in CHORES order (first hit wins), Read/Grep/
+Glob count as code-read, Edit/Write as edit by path; minutes = gap to the
+next call (all files merged by time), capped at 10; the last call gets 0.
+Only calls in the last N hours (default 24, counted back from --now, default
+the current time). Prints a plain text table: chore, calls, percent, minutes.
+Never prints transcript text, only chore names and numbers.
+Exit: 0 ok, 2 bad args.
+"""
+import argparse, collections, datetime, glob, json, os, re, sys
+
+CAP_MIN = 10
+
+# Order matters: first hit wins. Finer other-bash chores come before it.
+CHORES = [
+    ("pr-review", r"\bgh\s+pr\s+(view|diff|checks|review|comment|list|status)\b|grade-worker-pr|read-pr\b"),
+    ("board", r"tools/(board|read-card|doing|card)\b|\bgh\s+(issue|project)\b"),
+    ("items", r"tools/items?\b|tools/item-|\bitems?[-.]"),
+    ("alarm-dig", r"alarm|journalctl|master-log|read-log"),
+    ("delegate", r"tools/(delegate|dispatch|route-|queue-)|\bgh\s+workflow\b"),
+    ("qa-notes", r"qa-notes|wiki/qa\b"),
+    ("evidence", r"evidence|claim-gate"),
+    ("worktrees", r"\bgit\s+worktree\b|\.wt-\d+"),
+    ("cleanup", r"\brm\s+-|\bgit\s+branch\s+-D\b|\bgit\s+(clean|gc|prune)\b|\bgit\s+stash\s+drop\b"),
+    ("steps", r"tools/(step|run-step|steps)\b|step-key|\bstep\b.*\.sh"),
+    ("code-read", r"^\s*(cat|head|tail|ls|find|grep|rg|sed\s+-n|wc|git\s+(log|show|diff|status|blame))\b"),
+]
+COMPILED = [(n, re.compile(p)) for n, p in CHORES]
+OTHER = "other-bash"
+
+
+def classify(name, inp):
+    """Chore name for one tool_use, or None for a call we do not count."""
+    if not isinstance(inp, dict):
+        inp = {}
+    if name == "Bash":
+        cmd = inp.get("command")
+        cmd = cmd if isinstance(cmd, str) else ""
+        for chore, rx in COMPILED:
+            if rx.search(cmd):
+                return chore
+        return OTHER
+    if name in ("Read", "Grep", "Glob"):
+        return "code-read"
+    if name in ("Edit", "Write", "NotebookEdit"):
+        path = str(inp.get("file_path") or inp.get("notebook_path") or "")
+        return "edit-wiki" if "/wiki/" in path or path.startswith("wiki/") else "edit-code"
+    return "other-tool"
+
+
+def parse_ts(s):
+    if not isinstance(s, str):
+        return None
+    try:
+        d = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=datetime.timezone.utc)
+    return d
+
+
+def calls(path):
+    """Yield (datetime, chore) per tool_use with a timestamp."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            ts = parse_ts(rec.get("timestamp"))
+            if ts is None:
+                continue
+            msg = rec.get("message")
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if not isinstance(content, list) or rec.get("type") != "assistant":
+                continue
+            for item in content:
+                if isinstance(item, dict) and item.get("type") == "tool_use":
+                    chore = classify(item.get("name"), item.get("input"))
+                    if chore:
+                        yield ts, chore
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="count-hand-chores")
+    ap.add_argument("--dir", default=os.path.expanduser("~/.claude/projects"))
+    ap.add_argument("--hours", type=float, default=24)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--by-day", action="store_true")
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    now = parse_ts(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
+    if now is None:
+        print("count-hand-chores: bad --now", file=sys.stderr)
+        return 2
+    start = now - datetime.timedelta(hours=a.hours)
+    allc = []
+    for p in sorted(glob.glob(os.path.join(a.dir, "*", "*.jsonl"))):
+        allc.extend(calls(p))
+    allc.sort(key=lambda c: c[0])
+    calls_n = collections.Counter()
+    mins = collections.Counter()
+    for i, (ts, chore) in enumerate(allc):
+        if not (start <= ts <= now):
+            continue
+        key = (ts.strftime("%Y-%m-%d") if a.by_day else "", chore)
+        calls_n[key] += 1
+        if i + 1 < len(allc):
+            gap = (allc[i + 1][0] - ts).total_seconds() / 60
+            mins[key] += min(max(gap, 0), CAP_MIN)
+    total = sum(calls_n.values())
+    print("%-10s %-14s %6s %6s %8s" % ("day", "chore", "calls", "pct", "minutes"))
+    for key in sorted(calls_n, key=lambda k: (k[0], -calls_n[k], k[1])):
+        print("%-10s %-14s %6d %5.1f%% %8.1f"
+              % (key[0] or "all", key[1], calls_n[key], 100.0 * calls_n[key] / total,
+                 mins[key]))
+    print("%-10s %-14s %6d %6s %8.1f" % ("all", "TOTAL", total, "", sum(mins.values())))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

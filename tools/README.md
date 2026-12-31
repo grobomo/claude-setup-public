@@ -95,6 +95,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `claude-unattended`: old path, forwards to modules/claude/lock/claude-unattended
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
+- `count-hand-chores`: the manager's tool calls by chore, calls and minutes (#4580)
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release

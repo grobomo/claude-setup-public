@@ -1,0 +1,24 @@
+# How to count the manager's hand chores (#4580)
+<!-- Index: Count the manager's hand chores || method and tool: tool calls by chore, calls and minutes (part of #1728) -->
+
+Why: on 2026-12-28..30 the manager made 11063 tool calls on hand work; 2935 fell into `other-bash`. A chore that has a name can get a tool; a chore in `other-bash` cannot. Count first, then automate the biggest.
+
+## Method (what the tool does)
+
+1. Read every assistant `tool_use` from the Claude transcripts (`~/.claude/projects/*/*.jsonl`). A line with no timestamp is skipped.
+2. A Bash command is matched against one regex per chore, in order; the first hit wins. Read, Grep and Glob count as `code-read`; Edit and Write count by path (`edit-wiki` under wiki/, else `edit-code`). Anything left in Bash is `other-bash`.
+3. Minutes = the gap to the next call (all files merged by time), capped at 10. The last call gets 0.
+
+The regex list is `CHORES` in `tools/count-hand-chores`. Finer chores (evidence, cleanup, steps, worktrees) split `other-bash`; the goal is `other-bash` under 10 percent of calls.
+
+Baseline (2026-12-28..30, minutes): other-bash 630, pr-review 598, code-read 483, items 476, board 178, alarm-dig 114, delegate 70, qa-notes 55.
+
+## Run
+
+    tools/count-hand-chores                 # last 24 h
+    tools/count-hand-chores --hours 72 --by-day
+    tools/count-hand-chores --dir D --now ISO   # a test directory, a fixed clock
+
+It prints chore names and numbers only, never transcript text. Test: `tests/test_count_hand_chores.sh` (fixture `tests/fixtures/hand-chores/transcript.jsonl`).
+
+Later slices (not in this change): a card per chore, a daily run, a correction case.
