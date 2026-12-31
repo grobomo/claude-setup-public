@@ -1,0 +1,8 @@
+{
+ "source": "rca.0132",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "answer misses refused done",
+ "text": "an answered refused DONE ALREADY row is shown again as a new flag",
+ "evidence": "wiki/rca 0132: an answered refused DONE ALREADY row is shown again as a new flag"
+}
