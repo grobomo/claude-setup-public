@@ -1,8 +1,9 @@
+#!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
+# shellcheck disable=SC2016  # eval strings
 # #4658: an empty answer at a gsu ask step is SKIPPED (no input), not
 # FAILED. Part A drives the window's ask_wanted on a pty (drive-pty.py,
 # like the gsu tests); part B feeds approval-queue audit/after logs.
-# shellcheck disable=SC2016  # eval strings
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 W=${W:-$D/modules/claude/gsu-run/claude-sudo-window.sh}
