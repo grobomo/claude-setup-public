@@ -97,9 +97,13 @@ PLANNER_PLAN_LINE = re.compile(
 
 
 def drop_planner_plan_lines(text):
-    """#4356: TEXT with each planner plan line cut to its residue."""
+    """#4356: TEXT with each planner plan line cut to its residue.
+    #4435: only above the first Evidence/Sources header, so numbered
+    entries ("1. path:line") under it are not cut as item titles."""
+    m = SECTION.search(text)
+    cut = m.start() if m else len(text)
     return PLANNER_PLAN_LINE.sub(
-        lambda m: plan_residue(m).strip(), text)
+        lambda m: plan_residue(m).strip(), text[:cut]) + text[cut:]
 
 
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
