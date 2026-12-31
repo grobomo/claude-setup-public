@@ -317,3 +317,10 @@ Test: [test_overlay_locks_page.py](../modules/comms-app/tests/test_overlay_locks
 The user said of the alarm list "I can't really tell where one ends and the next begins". Every alarm is its own bordered element with a gap, a title of at most 38 characters, the owner on line 2, details behind a tap, and a short link ("PR 3832", never a full URL). Repeats fold into one card with a count. Severity shows by a left border and a number, never by colour alone. The Stop all and P0 buttons sit outside the list and never cover it. Plan: [alarms-panel-phone](plans/alarms-panel-phone.md).
 
 Test: planned in build card 3 of the plan (browser test at 390x844: boxes do not overlap, gap at least 6 px, buttons visible; mutation: removing the gap must FAIL).
+
+## A group that does different work gets its own band, split by a thin divider (#4499)
+<!-- Index: UX principle: a different kind of work gets its own band in a shared list -->
+
+In the Now section the manager's cards (worker or Agent is the manager, or the manager label) are listed first, then one thin divider line, then the worker cards. Why: the two groups need different things from the user, and mixed together the manager's cards got lost between worker cards. Each group keeps its order. With no manager cards or no worker cards there is no divider (a divider with nothing on one side is noise). Screenshot at 390x844: [4499-now-band-0.png](shots/4499-now-band-0.png).
+
+Test: [test_now_manager_band.py](../modules/comms-app/tests/test_now_manager_band.py) (both groups: manager first and one divider; only workers; only manager). Mutation: always drawing the divider FAILS it (CAUGHT).
