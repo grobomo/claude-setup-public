@@ -1,0 +1,23 @@
+#!/bin/bash
+# log-card-label-change (#4668, part of #1728): append one JSON line per
+# card label change made by our tools or runs, so a relabel is traceable.
+#   log-card-label-change CARD added|removed LABEL WHY
+# Who: $LABEL_CHANGE_WHO, else the script calling it, else $USER.
+# Log: $STATE_DIR/card-label-changes.jsonl (default
+# ~/.local/state/claude-setup). Exit 2 on bad arguments.
+set -u
+if [ $# -ne 4 ] || ! [[ $1 =~ ^#?[0-9]+$ ]] ||
+   { [ "$2" != added ] && [ "$2" != removed ]; } || [ -z "$3" ]; then
+  echo "usage: log-card-label-change CARD added|removed LABEL WHY" >&2
+  exit 2
+fi
+state=${STATE_DIR:-$HOME/.local/state/claude-setup}
+mkdir -p "$state"
+caller=$(ps -o args= -p "$PPID" 2>/dev/null | cut -c1-120)
+who=${LABEL_CHANGE_WHO:-${caller:-${USER:-unknown}}}
+python3 -I -c '
+import json, sys, time
+c, act, lab, why, who = sys.argv[1:6]
+print(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+  "card": int(c.lstrip("#")), act: lab, "who": who, "why": why[:300]}))
+' "$1" "$2" "$3" "$4" "$who" >> "$state/card-label-changes.jsonl"  # plain-write: append-only log
