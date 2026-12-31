@@ -1,9 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings; r() sets globals the checks read
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Offline tests for #4676 (RCA 0162): a conflicting PR with its fix cap and
 # rebases used up gets one rebase-only run per new main head (own cap of 3),
 # then a planner backlog entry, never a secretary item.
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
