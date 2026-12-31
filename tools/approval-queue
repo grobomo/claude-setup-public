@@ -945,7 +945,8 @@ def note_pass_once(n, run_id):
             return
     except OSError:
         pass
-    note(n, "gsu batch: your steps passed. Back to you.")
+    if not note(n, "gsu batch: your steps passed. Back to you."):
+        return  # a refused note is retried next pass, not recorded
     try:
         os.makedirs(state, exist_ok=True)
         with open(path, "a", encoding="ascii") as f:
@@ -960,7 +961,7 @@ def note(n, text):
     would hide the buttons). Say why on stderr (#2040: the rc and the
     first stderr line) and go on."""
     if not SECRETARY:
-        return
+        return False
     target = f"{board_repo()}#{n}"
     flags = ["--no-ask"]
     try:
@@ -979,11 +980,13 @@ def note(n, text):
                            capture_output=True, text=True)
     except OSError as e:
         print(f"#{n} note not posted: cannot run secretary: {e}", file=sys.stderr)
-        return
+        return False
     if r.returncode:
         lines = (r.stderr or "").strip().splitlines()
         why = lines[0] if lines else "no stderr"
         print(f"#{n} note not posted: rc={r.returncode}: {why}", file=sys.stderr)
+        return False
+    return True
 
 
 def retire_tests(wt, n):

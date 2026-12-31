@@ -282,23 +282,28 @@ out=$($Q plan 10 2>&1); t "45 plan: steps changed since the pass -> planned agai
 out=$($Q plan 11 2>&1); t "46 plan: a card that FAILED is planned again" '[ $? -eq 0 ] && [[ $out == *"## #11 "* ]]'
 # after: an open ask makes secretary refuse the note; the move still happens
 printf '#!/bin/sh\necho "say $*" >> %s/calls\nexit 2\n' "$T" > "$T/sec"
-: > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
+: > "$T/calls"; rm -f "${STATE_DIR:-$HOME/.local/state/claude-setup}/approval-queue-noted"  # #4512: once per pair
+out=$($Q after 20261215-050636 2>&1)
 t "47 after: note refused -> cards still moved, stderr says so" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && [[ $out == *"#10 note not posted"* ]]'
 # #2874: an open ask -> the note repeats its marker as the last line, no --no-ask
 printf '#!/bin/sh\nif [ "$1" = open-ask ]; then echo "<!-- ask: ok|problem -->"; exit 0; fi\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
-: > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
+: > "$T/calls"; rm -f "${STATE_DIR:-$HOME/.local/state/claude-setup}/approval-queue-noted"  # #4512: once per pair
+out=$($Q after 20261215-050636 2>&1)
 t "47c after: open ask -> note ends with its marker, no --no-ask" 'grep -q "^say say --as L4 service .*<!-- ask: ok|problem --> *$" "$T/calls" || grep -q "^say --as L4 service .*<!-- ask: ok|problem --> *$" "$T/calls"; [ -z "$(grep -- "--no-ask" "$T/calls")" ]'
 # no open ask (empty answer) and open-ask failing: as before
 printf '#!/bin/sh\nif [ "$1" = open-ask ]; then exit 0; fi\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
-: > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
+: > "$T/calls"; rm -f "${STATE_DIR:-$HOME/.local/state/claude-setup}/approval-queue-noted"  # #4512: once per pair
+out=$($Q after 20261215-050636 2>&1)
 t "47d after: no open ask -> note with --no-ask, no marker" 'grep -q -- "--no-ask" "$T/calls" && ! grep -q "ask: " "$T/calls"'
 printf '#!/bin/sh\nif [ "$1" = open-ask ]; then echo boom >&2; exit 1; fi\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
-: > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
+: > "$T/calls"; rm -f "${STATE_DIR:-$HOME/.local/state/claude-setup}/approval-queue-noted"  # #4512: once per pair
+out=$($Q after 20261215-050636 2>&1)
 t "47e after: open-ask fails -> note with --no-ask as today" 'grep -q -- "--no-ask" "$T/calls" && ! grep -q "ask: " "$T/calls"'
 printf '#!/bin/sh\nif [ "$1" = open-ask ]; then cat %s/openask 2>/dev/null; exit 0; fi\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" "$T" > "$T/sec"
 # #2040: the line names the rc and the first stderr line of the refusal
 printf '#!/bin/sh\necho "say $*" >> %s/calls\necho "refused: open ask on card" >&2\necho "second line" >&2\nexit 3\n' "$T" > "$T/sec"
-: > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
+: > "$T/calls"; rm -f "${STATE_DIR:-$HOME/.local/state/claude-setup}/approval-queue-noted"  # #4512: once per pair
+out=$($Q after 20261215-050636 2>&1)
 t "47b after: failed note -> '#N note not posted: rc=3: FIRST stderr line'" '[[ $out == *"#10 note not posted: rc=3: refused: open ask on card"* ]] && [[ $out != *"second line"* ]] && grep -q "^board move 10 Queued" "$T/calls"'
 
 # #775: the fetch takes deploy-main's lock and retries once
