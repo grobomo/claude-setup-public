@@ -109,13 +109,14 @@ def post_once(text, card, state_dir):
     sec = os.environ.get("SECRETARY") or os.path.join(HERE, "secretary")
     sys.path.insert(0, HERE)
     import board_repo
+    from atomic_write import write_atomic
     ref = board_repo.full_ref(card)
     if not ref:
         print("no board repo known: counts not posted", file=sys.stderr)
         return
     subprocess.run([sec, "say", ref, text], check=True)
     os.makedirs(state_dir, exist_ok=True)
-    open(mark, "w").close()
+    write_atomic(mark, "posted\n")
 
 
 def main(argv):
