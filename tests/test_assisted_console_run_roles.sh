@@ -22,7 +22,10 @@ ok "14 or more Needs lines name a gsu file or the user" '[ "$(grep -cE "^Needs a
 RUNFILES=$(printf "%s\n" $(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u) | grep -v 3512 | while read -r x; do [ -f "$D/$x" ] && echo "$D/$x"; done)
 files=$(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u)
 ok "the how-to names steps files" '[ -n "$files" ]'
-for f in $files; do case $f in */dl-*|*/3512.*) ok "$f exists" '[ -f "$D/$f" ]' ;; esac; done  # a numbered file is gone once its card is done (retire_steps)
+for f in $files; do
+  # a numbered file may be gone only when a retire commit deleted it (#4315)
+  case $f in */3512.*) ok "$f exists" '[ -f "$D/$f" ]' ;; *) ok "$f exists or was retired" '[ -f "$D/$f" ] || [ -n "$(git -C "$D" log --diff-filter=D --format=%h -1 -- "$f" 2>/dev/null)" ]' ;; esac
+done
 # each named dl-* file builds a plan with the real approval-queue, under
 # a throwaway card number (the tool plans numbered cards only)
 for f in $files; do
