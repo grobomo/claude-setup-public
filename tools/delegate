@@ -519,6 +519,10 @@ def main(argv=None):
                   + "\n  or add --draft to let the planner draft it",
                   file=sys.stderr)
             return 2
+    tk = TAKEOVER.search(a.text) and re.search(r"\bPR #?([0-9]+)", a.text)
+    if tk and not re.search(r"\bTakeover:\s*PR\s*#?[0-9]+", a.text):
+        # #4665: the router judges a takeover run by this PR
+        a.text += " Takeover: PR %s." % tk.group(1)
     for p in a.evidence:
         if not os.path.isabs(p) or not os.path.exists(p):
             print("delegate: evidence must be an absolute path that"
