@@ -32,6 +32,7 @@
   "tool_failure_repeat": {"owner": "runner", "runbook": "retry-task", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 1, "tag": "noise", "groupable": true},
   "stuck_pr": {"owner": "merger", "runbook": "requeue-review", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "tag": "noise", "groupable": true},
   "unsaved_work": {"owner": "runner", "runbook": "restore-handoff", "sensor": "unsaved-work", "settle_s": 120, "deadline_min": 30, "severity": 3, "tag": "safety", "groupable": false},
+  "org_chart_unknown_part": {"owner": "sync", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 1440, "severity": 2, "tag": "noise", "groupable": true},
   "past_due": {"owner": "merger", "runbook": "diagnose-only", "sensor": "past-due", "settle_s": 120, "deadline_min": 240, "severity": 2, "tag": "noise", "groupable": true},
   "resource_oom": {"owner": "limiter", "runbook": "diagnose-only", "sensor": "resource-oom", "settle_s": 120, "deadline_min": 15, "severity": 3, "tag": "safety", "groupable": false},
   "session_overrun": {"owner": "runner", "runbook": "diagnose-only", "sensor": "session-overrun", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": true},
@@ -145,6 +146,6 @@
   "0101": {"kind": "planner_starved", "fixes_cause": "y"},
   "0102": {"kind": "idle_with_work", "fixes_cause": "y"},
   "0103": {"kind": "past_due", "fixes_cause": "y"},
-  "0105": {"kind": "state_mismatch", "fixes_cause": "y"}
+  "0105": {"kind": "org_chart_unknown_part", "fixes_cause": "y"}
  }
 }

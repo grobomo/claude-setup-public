@@ -1,7 +1,7 @@
 {
- "source": "rca.0105",
- "kind": "state_mismatch",
- "severity": 1,
+ "source": "check-org-chart-live",
+ "kind": "org_chart_unknown_part",
+ "severity": 2,
  "subject": "org chart",
  "text": "org chart had no entry for the receptionist",
  "evidence": "wiki/rca 0105: org chart part list hand-kept"

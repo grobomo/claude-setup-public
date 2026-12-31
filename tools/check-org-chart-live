@@ -133,13 +133,13 @@ def main():
     if a not in ([], ["--raise"]):
         print(__doc__)
         return 1
-    raise_cmd = os.environ.get("PAIN_RAISE_CMD") or os.path.join(ROOT, "tools", "pain-raise")
+    PAIN_CMD = os.environ.get("PAIN_RAISE_CMD") or os.path.join(ROOT, "tools", "pain-raise")
     found = unknown(chart())
     for kind, what in found:
         print("BOARD ITEM: org chart has no entry for %s: %s" % (kind, what))
         if a == ["--raise"]:
-            subprocess.run([raise_cmd, "--kind", "org_chart_unknown_part", "--source",
-                            "check-org-chart-live", "--subject", what, "--severity", "2",
+            subprocess.run([PAIN_CMD, "--kind", "org_chart_unknown_part", "--source", "check-org-chart-live",
+                            "--subject", what, "--severity", "2",
                             "--key", "org-chart-unknown-%s-%s" % (kind.replace(" ", "-"), what),
                             "--evidence", "running %s not in the org chart: %s" % (kind, what)],
                            check=False)
