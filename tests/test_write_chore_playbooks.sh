@@ -18,5 +18,13 @@ m=$(tools/write-chore-playbooks --missing --dir "$d" --out "$d/o" --now $N); rc=
 [ $rc = 1 ] && echo "$m" | grep -q "pr-re-review" || { echo "FAIL nudge for kind with no page"; fail=1; }
 tools/write-chore-playbooks --missing --dir "$d" --out "$d/o" --now 2027-02-01T00:00:00Z || { echo "FAIL window"; fail=1; }
 tools/write-chore-playbooks --bogus >/dev/null 2>&1; [ $? = 2 ] || { echo "FAIL bad args"; fail=1; }
+h=tools/chore-playbooks-stop-hook
+o=$(echo '{}' | $h --dir "$d" --out "$d/o" --now $N)
+echo "$o" | grep -q '"decision": "block"' && echo "$o" | grep -q pr-re-review || { echo "FAIL hook blocks"; fail=1; }
+o=$(echo '{"stop_hook_active": true}' | $h --dir "$d" --out "$d/o" --now $N)
+[ -z "$o" ] || { echo "FAIL hook loop guard"; fail=1; }
+tools/write-chore-playbooks --dir "$d" --out "$d/o" --now $N >/dev/null
+o=$(echo '{}' | $h --dir "$d" --out "$d/o" --now $N)
+[ -z "$o" ] || { echo "FAIL hook quiet when pages exist"; fail=1; }
 [ $fail = 0 ] && echo "ok write-chore-playbooks"
 exit $fail
