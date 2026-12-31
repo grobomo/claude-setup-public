@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""write-chore-playbooks (#4686, part of #1728): one wiki page per manager
+chore kind, with steps, why, gotchas, the automation key and the numbers.
+
+usage: write-chore-playbooks [--dir D] [--out O] [--hours N] [--now ISO]
+       write-chore-playbooks --missing [--dir D] [--out O] [--hours N] [--now ISO]
+
+Reads D/*/*.jsonl (default ~/.claude/projects; pass the manager project dir
+only), read-only. A Bash command that matches a KINDS regex is one call of
+that kind; calls of one kind less than 10 min apart are one episode. Writes
+O/KIND.md (default wiki/howto/manager-chores): the curated text below plus
+per-day calls, episodes and minutes. Never copies transcript text.
+--missing (the Stop hook): print each kind that had calls in the window but
+has no page or a page with no "Automation:" line; exit 1 if any, else 0.
+Exit 2: bad args.
+"""
+import argparse, collections, datetime, glob, json, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
+GAP_MIN = 10
+
+# Order matters: first hit wins. (kind, regex, title, steps, why, gotchas, key)
+KINDS = [
+    ("done-already-close",
+     r"answer-flag\b.*--done|merge-base\s+--is-ancestor|cat-file\s+-e",
+     "Close a DONE ALREADY flag",
+     ["Keep the output of `gh pr view N` (state MERGED).",
+      "Keep `git merge-base --is-ancestor SHA origin/main` (exit 0).",
+      "Keep `git cat-file -e origin/main:PATH` for each named file, and the test file.",
+      "Run `answer-flag N --done REASON`. REASON is only bare quotes of kept lines, then a blank line, then `Evidence: PATH` on its own line."],
+     "A worker says the work is already on main. Closing on its word would hide a wrong claim; kept output is proof the gate and a later reader can open.",
+     ["Plain sentences in REASON are refused.", "`Evidence:` in the middle of a line is refused; it needs its own line."],
+     "dl-63f486c2"),
+    ("pr-re-review",
+     r"approve-pr\b|gh\s+api\b.*compare/",
+     "Re-review a PR after a send-back (0302)",
+     ["Read the send-back comment.",
+      "`gh api repos/OWNER/REPO/compare/OLD...NEW` and list the commits.",
+      "Keep `gh pr checks N`.",
+      "Run `approve-pr N REASON` naming what was fixed."],
+     "Only the new commits matter after a send-back; comparing OLD...NEW shows whether each requested fix landed without re-reading the whole PR.",
+     ["Approve only with green checks kept in the same turn."],
+     "dl-158ab25d"),
+    ("repeat-alarm",
+     r"delegate\.jsonl",
+     "Handle a repeat alarm item",
+     ["Check the PR state and its newest comments.",
+      "Search delegate.jsonl for a key that already covers the cause.",
+      "`defer` the item, naming the covering keys."],
+     "The same alarm returns until the cause is fixed. A covered cause needs no new card; naming the keys tells the next reader why it was deferred.",
+     ["Deferring without a key makes the item come back."],
+     "dl-b6a69d7e, dl-41487130"),
+    ("merge-sweep-stuck",
+     r"gh\s+pr\s+update-branch",
+     "Unstick the merge sweep after a send-back",
+     ["Find the PR the sweep skips (behind main after a send-back).",
+      "Run `gh pr update-branch N`.",
+      "Check `gh pr checks N` starts again."],
+     "A PR sent back falls behind main and the sweep will not merge it. Updating the branch is a stopgap that ends the stall.",
+     ["It is a stopgap: the fix is the sweep updating the branch itself."],
+     "dl-588acadf"),
+    ("stalled-delegate-refile",
+     r"delegate\S*\s.*--done|refile",
+     "Refile a stalled delegate that has no card",
+     ["Confirm the key has no card and no run.",
+      "File it again at priority user.",
+      "Retire the old key with `--done`."],
+     "A delegate with no card never reaches a worker; refiling at user priority gets it built, and retiring the old key stops a duplicate.",
+     ["Retire the old key only after the new one is filed."],
+     "none yet"),
+]
+COMPILED = [(k[0], re.compile(k[1])) for k in KINDS]
+BY_KIND = {k[0]: k for k in KINDS}
+
+
+def parse_ts(s):
+    if not isinstance(s, str):
+        return None
+    try:
+        d = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
+
+
+def kind_of(cmd):
+    for name, rx in COMPILED:
+        if rx.search(cmd):
+            return name
+    return None
+
+
+def calls(path):
+    """Yield (datetime, kind) per Bash tool_use that matches a kind."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict) or rec.get("type") != "assistant":
+                continue
+            ts = parse_ts(rec.get("timestamp"))
+            msg = rec.get("message")
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if ts is None or not isinstance(content, list):
+                continue
+            for it in content:
+                if isinstance(it, dict) and it.get("type") == "tool_use" and it.get("name") == "Bash":
+                    inp = it.get("input")
+                    cmd = inp.get("command") if isinstance(inp, dict) else None
+                    k = kind_of(cmd) if isinstance(cmd, str) else None
+                    if k:
+                        yield ts, k
+
+
+def stats(allc, start, now):
+    """{kind: {day: [calls, episodes, minutes]}} for calls in the window."""
+    out = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0, 0.0]))
+    last = {}
+    for ts, k in allc:
+        if not (start <= ts <= now):
+            continue
+        row = out[k][ts.strftime("%Y-%m-%d")]
+        row[0] += 1
+        prev = last.get(k)
+        if prev is None or (ts - prev).total_seconds() > GAP_MIN * 60:
+            row[1] += 1
+        else:
+            row[2] += (ts - prev).total_seconds() / 60
+        last[k] = ts
+    return out
+
+
+def page(kind, days):
+    _, _, title, steps, why, gotchas, key = BY_KIND[kind]
+    L = ["# Chore: %s" % title,
+         "<!-- Index: Chore: %s || manager chore playbook, written by tools/write-chore-playbooks (#4686) -->" % title,
+         "", "Generated by `tools/write-chore-playbooks`; edit the KINDS table there, not this page.",
+         "", "## Steps"]
+    L += ["%d. %s" % (i, s) for i, s in enumerate(steps, 1)]
+    L += ["", "## Why", why, "", "## Gotchas"] + ["- " + g for g in gotchas]
+    L += ["", "Automation: %s" % key, "", "## Numbers", "",
+          "    day         calls  eps    min"]
+    for d in sorted(days):
+        c, e, m = days[d]
+        L.append("    %s  %5d  %3d  %5.1f" % (d, c, e, m))
+    if not days:
+        L.append("    (no calls in the window)")
+    return "\n".join(L) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="write-chore-playbooks")
+    ap.add_argument("--dir", default=os.path.expanduser("~/.claude/projects"))
+    ap.add_argument("--out", default="wiki/howto/manager-chores")
+    ap.add_argument("--hours", type=float, default=24)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--missing", action="store_true")
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    now = parse_ts(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
+    if now is None:
+        print("write-chore-playbooks: bad --now", file=sys.stderr)
+        return 2
+    allc = []
+    for p in sorted(glob.glob(os.path.join(a.dir, "*", "*.jsonl"))):
+        allc.extend(calls(p))
+    allc.sort(key=lambda c: c[0])
+    st = stats(allc, now - datetime.timedelta(hours=a.hours), now)
+    if a.missing:
+        bad = 0
+        for k in sorted(st):
+            f = os.path.join(a.out, k + ".md")
+            try:
+                ok = re.search(r"^Automation: \S", open(f, encoding="utf-8").read(), re.M)
+            except OSError:
+                ok = None
+            if not ok:
+                print("chore kind '%s' had calls but has no page or no Automation line: %s" % (k, f))
+                bad = 1
+        return bad
+    os.makedirs(a.out, exist_ok=True)
+    for k in BY_KIND:
+        write_atomic(os.path.join(a.out, k + ".md"), page(k, st.get(k, {})))
+    print("wrote %d pages to %s" % (len(BY_KIND), a.out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

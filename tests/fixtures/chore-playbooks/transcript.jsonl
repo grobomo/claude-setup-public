@@ -1,0 +1,6 @@
+{"type": "assistant", "timestamp": "2026-12-31T10:00:00Z", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "answer-flag 5 --done x"}}]}}
+{"type": "assistant", "timestamp": "2026-12-31T10:02:00Z", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "git merge-base --is-ancestor abc origin/main"}}]}}
+{"type": "assistant", "timestamp": "2026-12-31T10:04:00Z", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "approve-pr 7 ok"}}]}}
+{"type": "assistant", "timestamp": "2026-12-31T10:06:00Z", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "gh pr update-branch 9"}}]}}
+{"type": "assistant", "timestamp": "2026-12-31T10:08:00Z", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "grep k delegate.jsonl"}}]}}
+{"type": "assistant", "timestamp": "2026-12-31T10:10:00Z", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}}

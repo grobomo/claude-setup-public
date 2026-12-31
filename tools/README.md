@@ -97,6 +97,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
 - `count-hand-chores`: the manager's tool calls by chore, calls and minutes (#4580)
+- `write-chore-playbooks`: one wiki page per manager chore kind; --missing for the Stop hook (#4686)
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
