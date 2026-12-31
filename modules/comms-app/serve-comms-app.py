@@ -5736,7 +5736,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
-#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */body.chat{height:100vh;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}body.chat>*{flex:none}body.chat>#chatlog{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}/* #4525: only the conversation scrolls, send area pinned (same flex pattern as #3993) */"""
+#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */body.chat{height:100vh;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}body.chat>*{flex:none}body.chat>#chatlog{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}/* #4525: only the conversation scrolls, send area pinned (same flex pattern as #3993) */#chatpanel{overscroll-behavior:contain}/* #4521: a swipe past the chat end never reaches the page */"""
 
 # #969: no color within 40 degrees of hue of the Stop all red (it means danger only).
 # #940: every worker gets a color without a code change per worker. The five
@@ -5755,6 +5755,11 @@ CSS += ("\nbody{" + "".join("--w-%s:%s;--w-%s-sh:%s;" % (n, lb, n, le) for n, lb
             for i in range(6, 61)))
 
 JS = r"""(function(){
+// #4521: one lock for every overlay; the page stays fixed while any is open
+if(!window.lockPage){var PL={k:{},n:0,y:0};
+window.lockPage=function(k){if(PL.k[k])return;if(!PL.n){PL.y=window.scrollY;document.body.style.top=-PL.y+"px";document.body.classList.add("lock")}PL.k[k]=1;PL.n++};
+window.unlockPage=function(k){if(!PL.k[k])return;delete PL.k[k];if(--PL.n)return;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,PL.y)}}
+var lockPage=window.lockPage,unlockPage=window.unlockPage;
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -6066,7 +6071,7 @@ function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;va
 function offMsg(e){return "Could not load from GitHub"+(/rate limit/i.test(e||"")?" (rate limit)":"")+". Retrying; View in GitHub works."}
 function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){JUMPN=0;SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur){LT=1e9;sumclear()}cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
- if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");hsync();
+ $("modal").hidden=false;lockPage("sheet");hsync();
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  // #1632: a failed read (502 {error}) is no issue: say so, never "undefined"
@@ -6331,9 +6336,9 @@ var CONV=localStorage.getItem("conv")!="0";$("convview").checked=CONV;
 function conv(){document.body.classList.toggle("conv",CONV);$("close").textContent=CONV?"<":"x";$("close").setAttribute("aria-label",CONV?"Back":"Close")}conv();
 $("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");conv()};
 $("back").onclick=function(){$("close").click()};
-$("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("setmodal").hidden=false}};
+$("gear").onclick=function(){if($("setmodal").hidden){lockPage("settings");$("setmodal").hidden=false}};
 if(/[?&]settings=1/.test(location.search)){history.replaceState(null,"",location.pathname);$("gear").click()}// #192
-$("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
+$("setclose").onclick=function(){$("setmodal").hidden=true;unlockPage("settings")};
 $("new").onclick=function(){openNewIssue("stay")};// #142: form in help.js
 addEventListener("issuecreated",function(){load()});addEventListener("newclosed",function(){load(1)});
 // #168: an issue link inside an issue pushes the one you were on,
@@ -6352,7 +6357,7 @@ function hsync(){if(POP||HPEND)return;var s=steps();
 addEventListener("popstate",function(e){var d=(e.state&&e.state.cd)||0;HD=d;if(HPEND){HPEND=false;hsync();return}
  POP=true;try{if(!$("modal").hidden){var p=null;while(BACK.length&&steps()>d)p=BACK.pop();if(steps()>d){HELD=false;closeSheet()}else if(p)open_(p[0],p[1])}
  if(steps()>d&&recon())recset(false)}finally{POP=false}});
-function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load();hsync()}
+function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;unlockPage("sheet");load();hsync()}
 $("close").onclick=function(){if(HELD){HELD=false;return}if(BACK.length){var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()};
 function hold(id){var b=$(id),t=null;function up(){if(t){clearTimeout(t);t=null}b.classList.remove("held")}
  b.addEventListener("pointerdown",function(){HELD=false;b.classList.add("held");t=setTimeout(function(){t=null;HELD=true;BACK=[];b.classList.remove("held");closeSheet()},1000)});
@@ -6417,6 +6422,11 @@ addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(win
 # #142: floating "?" on every page: open chat (panel) or submit
 # feedback (the shared new-issue form). wiki/plans/help-button.md
 HELP_JS = r"""(function(){
+// #4521: one lock for every overlay; the page stays fixed while any is open
+if(!window.lockPage){var PL={k:{},n:0,y:0};
+window.lockPage=function(k){if(PL.k[k])return;if(!PL.n){PL.y=window.scrollY;document.body.style.top=-PL.y+"px";document.body.classList.add("lock")}PL.k[k]=1;PL.n++};
+window.unlockPage=function(k){if(!PL.k[k])return;delete PL.k[k];if(--PL.n)return;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,PL.y)}}
+var lockPage=window.lockPage,unlockPage=window.unlockPage;
 var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
 // #503: the one picture resize loop for every page (reply box, new
 // issue, chat): scale to 2000 px, PNG, then JPEG shrinking until
@@ -6513,17 +6523,17 @@ window.chatAbout=function(n,t){chat();function put(){var w=fr.contentWindow;if(!
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
- pan.hidden=false;menu.hidden=true}
+ pan.hidden=false;lockPage("chat");menu.hidden=true}
 oc.onclick=chat;tab.onclick=function(){if(pan.hidden)chat();else pm.onclick()};
-pm.onclick=function(){pan.hidden=true};// text stays: the frame is kept
+pm.onclick=function(){pan.hidden=true;unlockPage("chat")};// text stays: the frame is kept
 addEventListener("message",function(e){if(fr&&e.source===fr.contentWindow&&e.data&&e.data.open)pm.onclick()});// #146
 q.onclick=function(){menu.hidden=!menu.hidden};
 document.addEventListener("click",function(e){if(!menu.hidden&&e.target!=q&&!menu.contains(e.target))menu.hidden=true});
-function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
+function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;unlockPage("new")}
 function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
  // #212: feedback keeps the page it came from + its text (no screenshot)
  PG=m=="close"?pgsnap():null;g("npagel").hidden=!PG;if(PG)g("npagen").textContent=PG.where;
- if(nm.hidden){Y=scrollY;B.style.top=-Y+"px";B.classList.add("lock");nm.hidden=false}
+ if(nm.hidden){lockPage("new");nm.hidden=false}
  g("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
  fetch("api/labels").then(function(r){return r.json()}).catch(function(e){if(!(e instanceof TypeError))throw e}).then(function(L){
  if(!L)return;var S=g("nproj");S.textContent="";L.forEach(function(l){S.appendChild(mk("option","",l))});

@@ -5,7 +5,9 @@
 # test_console_export.sh): the good file passes (sha256 equals the
 # `export ok` value, SHA256SUMS check ok, action lines print); a copy
 # with one changed byte inside fails the SHA256SUMS box and a copy with a
-# changed archive byte fails the sha256 compare. PAGE overrides the page.
+# changed archive byte fails the sha256 compare. F is a path in a
+# downloads subfolder (step 3 uses its base name); boxes under ci-skip
+# are not run. PAGE overrides the page.
 # Usage: bash tests/test_customer_check_session_export.sh
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,10 +17,12 @@ fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-# the boxes, in page order: $T/box1 ... boxN
-awk -v t="$T" '/^```/ {if (b) {close(f)} else {n++; f=t "/box" n}; b=!b; next} b {print > f}' "$PAGE"
+# the boxes, in page order: $T/box1 ... boxN; a box right after a
+# `<!-- ci-skip ... -->` line is not run (it needs a phone app, #4612)
+awk -v t="$T" '/^<!-- ci-skip/ {sk=1; next} /^```/ {if (b) {close(f)} else if (sk) {f="/dev/null"} else {n++; f=t "/box" n}; if (b) sk=0; b=!b; next} b {print > f}' "$PAGE"
 nbox=$(ls "$T"/box* 2>/dev/null | wc -l)
-[ "$nbox" = 5 ] && ok "page has 5 boxes" || bad "page has $nbox boxes, want 5"
+[ "$nbox" = 5 ] && ok "page has 5 unskipped boxes" || bad "page has $nbox unskipped boxes, want 5"
+[ "$(grep -c '^<!-- ci-skip' "$PAGE")" = 2 ] && ok "2 boxes under ci-skip" || bad "ci-skip count"
 grep -q 'sha256sum -c SHA256SUMS' "$T"/box* 2>/dev/null &&
   ok "a box runs the SHA256SUMS check" || bad "no SHA256SUMS check box"
 
@@ -59,13 +63,15 @@ PY
 [ -s "$T/value" ] || { echo "failures: $((fails + 1))"; exit 1; }
 want=$(cat "$T/value")
 
+# (steps 4 and 5 use the D the page sets in box 3)
 # run the boxes 1..5 in order in $1 on file $2; output in $1/out
 run_boxes() {
   mkdir -p "$1/w"
-  cp "$2" "$1/w/survey.tar.gz"
+  mkdir -p "$1/w/downloads"
+  cp "$2" "$1/w/downloads/survey.tar.gz"
   for i in 1 2 3 4 5; do
-    printf 'F=survey.tar.gz\n' > "$1/script$i"
-    [ "$i" -ge 3 ] && printf 'D="check-${F%%.tar.gz}"\n' >> "$1/script$i"
+    printf 'F=downloads/survey.tar.gz\n' > "$1/script$i"
+    [ "$i" -ge 3 ] && grep '^D=' "$T/box3" >> "$1/script$i"
     cat "$T/box$i" >> "$1/script$i"
   done
   (cd "$1/w" && for i in 1 2 3 4 5; do
