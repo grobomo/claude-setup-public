@@ -10,8 +10,13 @@ its threshold:
                 (STATE_DIR/fleet-busy.cache)
   planner-gap   newest planner tick older than 30 min
                 ($PLANNER_STATE_DIR/planner-ticks.jsonl)
-  approval-age  a card in Pending approval untouched for 12 h
-                (BOARD_CARDS_CACHE, the board's cards-v2.json)
+  approval-age  a card in Pending approval for 12 h, counted from its
+                move into the column ("status_at" when the row has it,
+                else "updated", the project item's updatedAt, which a
+                Status move bumps) (BOARD_CARDS_CACHE, cards-v2.json).
+                A cache older than 1 h is refreshed once with
+                `board cards-json` (P0_BOARD_CMD, 60 s); if that fails, a
+                stale cache gives no signal (#4613, RCA 0146)
 A signal is covered when STATE_DIR/delegate.jsonl has a row (tools/delegate)
 whose text contains "p0-support:SIGNAL", that is not done, and whose key no
 card title names yet (the planner has not made it a card). Unreadable
@@ -26,10 +31,10 @@ usage: p0-support.py MODE
   --key    the covering key(s), space separated, or "none" when a signal
            is over with no key, or nothing when calm (status line)
 Never fails: any error prints nothing and exits 0."""
-import json, os, sys, time
+import json, os, subprocess, sys, time
 from datetime import datetime
 
-LOW, TICK_MAX_MIN, APPROVAL_MAX_H = 60, 30, 12
+LOW, TICK_MAX_MIN, APPROVAL_MAX_H, CACHE_MAX_H = 60, 30, 12, 1
 IDLE_CAUSES = ("p0-standby", "none-startable")
 NOT_IDLE = ("busy", "no-data")
 
@@ -100,14 +105,34 @@ def planner(now):
     return None
 
 
+def fresh_cards(now):
+    """Card rows from the cache; if it is older than CACHE_MAX_H, from a
+    live `board cards-json` read instead (#4613). None: no fresh data."""
+    p = cards_path()
+    try:
+        if now - os.path.getmtime(p) <= CACHE_MAX_H * 3600:
+            with open(p, encoding="utf-8") as f:
+                return json.load(f).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        pass
+    cmd = os.environ.get("P0_BOARD_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "board")
+    try:
+        r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
+                           timeout=60, stdin=subprocess.DEVNULL)
+        got = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return got if isinstance(got, list) else None
+
+
 def approval(now):
     try:
-        with open(cards_path(), encoding="utf-8") as f:
-            items = json.load(f).get("items") or []
         old = []
-        for c in items:
+        for c in fresh_cards(now) or []:
             if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
-                t = datetime.fromisoformat(str(c.get("updated")).replace("Z", "+00:00")).timestamp()
+                since = c.get("status_at") or c.get("updated")  # the move, else any edit
+                t = datetime.fromisoformat(str(since).replace("Z", "+00:00")).timestamp()
                 if now - t > APPROVAL_MAX_H * 3600:
                     old.append(now - t)
         if old:
