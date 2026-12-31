@@ -3,7 +3,10 @@
 in the iOS home-screen app (navigator.standalone) each waiting
 approval gets "Open in Safari" (x-safari-https:// link) and "Copy link";
 other browsers keep the plain "Approve: NAME" button. Static checks run
-anywhere; the browser part runs when BASE_URL OUT_DIR are given.
+anywhere (the local-tests .conf runs only these); the browser part
+runs when BASE_URL OUT_DIR are given. #4517: a refused clipboard write
+falls back to copyText's execCommand path, so the button never stays
+on "Copy link".
 PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
 import os, re, sys
@@ -21,7 +24,9 @@ def check(name, ok, got=None):
 
 check("standalone test uses navigator.standalone", "if(navigator.standalone){" in src)
 check("href swaps https for x-safari-https", 'a.href=w.url.replace(/^https:\\/\\//,"x-safari-https://")' in src)
-check("copy writes the plain run url", "navigator.clipboard.writeText(w.url)" in src and 'textContent="copied"' in src)
+check("copy writes the plain run url via copyText", "copyText(w.url," in src)
+check("copy shows copied or copy failed", 'c.textContent=k?"copied":"copy failed"' in src)
+check("copyText falls back on a refused write", ".writeText(t).then(ok,old)" in src and "function copyText(t,s)" in src)
 check("plain button kept", 'el("button","yes","Approve: "+w.name)' in src)
 check("help names GitHub Mobile", "GitHub Mobile" in src)
 
@@ -43,6 +48,8 @@ with sync_playwright() as p:
          else p.chromium.launch(channel="chrome"))
     for standalone in (True, False):
         ctx = b.new_context(viewport={"width": 375, "height": 844}, locale="en-US")
+        if standalone:
+            ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
         ctx.set_default_timeout(int(os.environ.get("SHOT_TIMEOUT_MS") or 30000))
         if standalone:
             ctx.add_init_script("Object.defineProperty(navigator,'standalone',{get:()=>true})")
@@ -60,9 +67,18 @@ with sync_playwright() as p:
             check("standalone: help names GitHub Mobile", "GitHub Mobile" in page.inner_text("#approve"))
             btn.click()
             check("standalone: Copy shows copied", page.wait_for_function("document.querySelector('#approve button').textContent=='copied'") is not None)
+            # #4517: a refused clipboard write still ends on a result label
+            page.evaluate("navigator.clipboard.writeText=function(){return Promise.reject(new Error('denied'))};document.querySelector('#approve button').textContent='Copy link'")
+            btn.click()
+            check("standalone: refused clipboard still answers", page.wait_for_function("['copied','copy failed'].includes(document.querySelector('#approve button').textContent)") is not None)
         else:
             check("browser: plain Approve button, no link",
                   page.query_selector("#approve a") is None and page.inner_text("#approve button") == "Approve: deploy 1")
+            # #4517: the non-standalone button still opens the https run url
+            page.evaluate("window.__o=null;window.open=function(u){window.__o=u}")
+            page.click("#approve button")
+            got = page.evaluate("window.__o")
+            check("browser: button opens the https url", got == "https://example.test/run/1", got)
         page.screenshot(path=os.path.join(sys.argv[2], "4502-approve-%s.png" % tag))
         ctx.close()
     b.close()

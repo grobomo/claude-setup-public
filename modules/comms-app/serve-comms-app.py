@@ -5784,7 +5784,7 @@ function approve(){fetch("api/approvals").then(function(r){return r.json()}).the
  if(navigator.standalone&&d.length)A.appendChild(el("p","aphelp","Approve in Safari, paste the copied link in Safari, or use the GitHub Mobile app."));
  d.forEach(function(w){if(navigator.standalone){/* #4502: the home-screen app opens links in its own view, not logged in to GitHub: Safari link + copy */
   var r=el("div","aprow"),a=el("a","yes","Open in Safari: "+w.name),c=el("button","yes","Copy link");a.href=w.url.replace(/^https:\/\//,"x-safari-https://");
-  c.onclick=function(){var d=function(){c.textContent="copied"};if(navigator.clipboard)navigator.clipboard.writeText(w.url).then(d,function(){});else d()};r.appendChild(a);r.appendChild(c);A.appendChild(r);return}
+  c.onclick=function(){copyText(w.url,function(k){c.textContent=k?"copied":"copy failed"})}; /* #4517: copyText falls back to execCommand when the clipboard API refuses */r.appendChild(a);r.appendChild(c);A.appendChild(r);return}
   var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)});apbar()}).catch(function(){})}
 function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
 // #133 v7: a refresh drops at once (the saved list, not after the
@@ -6054,11 +6054,12 @@ var EDIT=null;
 // #169: the Clipboard API works only on HTTPS (MDN writeText:
 // "secure context"); the app is plain http over the VPN, so
 // fall back to a selected textarea + execCommand("copy").
-function copyText(t){function ok(){$("msg").textContent="copied"}
+// #4517: s(ok) shows the result; default is the #msg line.
+function copyText(t,s){s=s||function(k){$("msg").textContent=k?"copied":"copy failed: long-press the text to select it"};function ok(){s(true)}
  function old(){var a=el("textarea"),r=false;a.value=t;a.setAttribute("readonly","");
   a.style.position="fixed";a.style.top="0";a.style.opacity="0";document.body.appendChild(a);
   a.focus();a.select();a.setSelectionRange(0,t.length);try{r=document.execCommand("copy")}catch(e){}
-  a.remove();$("msg").textContent=r?"copied":"copy failed: long-press the text to select it"}
+  a.remove();s(r)}
  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,old);else old()}
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
  var m=x.querySelector(".menu");if(m){m.remove();return}m=el("div","menu");
