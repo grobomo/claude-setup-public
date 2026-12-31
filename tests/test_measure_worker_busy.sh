@@ -150,13 +150,14 @@ printf '{"card":1,"when":1}' >"$P/P0"
 printf 'REPO=o/r\n' >"$P/board.env"
 printf '#!/bin/sh\nsleep 1\necho 2\necho 3\n' >"$P/gh"; chmod +x "$P/gh"
 python3 -I -c '
-import sys
+import sys, time
 n=int(sys.argv[2]); b=int(sys.argv[3]); out=[]
+f=lambda t: time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime(t))
 for k in range(n//2):
     c=k%300+10; t=b+k*6
-    out.append("%s\troute-%d\tstart\tx" % (sys.argv[4] % t if False else __import__("time").strftime("%Y-%m-%dT%H:%M:%S+0000",__import__("time").gmtime(t)), c))
-    out.append("%s\troute-%d\tend\trc=0" % (__import__("time").strftime("%Y-%m-%dT%H:%M:%S+0000",__import__("time").gmtime(t+3)), c))
-open(sys.argv[1],"w").write("\n".join(out)+"\n")' "$L" 5000 $((B+100)) x
+    out.append("%s\troute-%d\tstart\tx" % (f(t), c))
+    out.append("%s\troute-%d\tend\trc=0" % (f(t+3), c))
+open(sys.argv[1],"w").write("\n".join(out)+"\n")' "$L" 5000 $((B+100))
 printf 'local lc 1\n' >"$T/roster"
 pout=$(STATE_DIR=$P GH=$P/gh BOARD_CONFIG=$P/board.env BOARD_CARDS_CACHE=$P/none.json timeout 20 python3 -I "$M" --hours 10 2>&1)
 echo "$pout" | grep -q '^lc  *.*p0  *[0-9]*% ' && ok "5000 events, slow gh: under 20 s" || no "perf: $pout"
