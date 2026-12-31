@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0090",
+  "kind": "guard_refused",
+  "severity": 1,
+  "subject": "merge-sweep board verify",
+  "text": "chat-item gate refused the merge-sweep verify steps",
+  "evidence": "wiki/rca 0090: chat-item gate refused the merge-sweep verify steps"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

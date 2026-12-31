@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0092",
+  "kind": "past_due",
+  "severity": 2,
+  "subject": "tools/route-prs",
+  "text": "check stuck in_progress with a conclusion set stalled auto-review",
+  "evidence": "wiki/rca 0092: check stuck in_progress with a conclusion set stalled auto-review"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

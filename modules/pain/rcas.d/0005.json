@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "unchecked_push",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0005",
+  "kind": "unchecked_push",
+  "severity": 3,
+  "subject": "ship push",
+  "text": "ship pushed a tree it never checked",
+  "evidence": "wiki/rca 0005: ship pushed a tree it never checked"
+ },
+ "expect": {
+  "kind": "unchecked_push",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

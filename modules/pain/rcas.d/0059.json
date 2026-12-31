@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_crash",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0059",
+  "kind": "tool_crash",
+  "severity": 2,
+  "subject": "gsu exit",
+  "text": "gsu waited 59 s for its audit before it returned; no test timed the exit",
+  "evidence": "wiki/rca 0059: gsu waited 59 s for its audit before it returned; no test timed the exit"
+ },
+ "expect": {
+  "kind": "tool_crash",
+  "owner": "dispatcher",
+  "runbook": "diagnose-only"
+ },
+ "owner": "dispatcher"
+}

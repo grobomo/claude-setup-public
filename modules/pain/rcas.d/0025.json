@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "unread_attachment",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0025",
+  "kind": "unread_attachment",
+  "severity": 2,
+  "subject": "issue screenshots",
+  "text": "user screenshots never opened",
+  "evidence": "wiki/rca 0025: user screenshots never opened"
+ },
+ "expect": {
+  "kind": "unread_attachment",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

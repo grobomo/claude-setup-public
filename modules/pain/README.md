@@ -17,6 +17,8 @@ Nothing here is live yet. The dirs, drop-in and responder installers run as root
 ## Files
 
 - `catalog.json`: the one place that says what a pain `kind` means: `owner` (a role), `runbook`, `sensor` (null until step 4), `settle_s`, `deadline_min`, `severity` (1-3), `groupable`. The `rcas` table maps every wiki/rca page to a kind, with `fixes_cause` (y/n): "n" means the runbook would only hide the symptom, so that kind uses `diagnose-only`. A kind not in the catalog gets `unknown_kind` (owner manager, diagnose-only). `storm` holds the storm threshold (5 cases in 10 min).
+- `rcas.d/`: one `NNNN.json` per wiki/rca page: its catalog row, signal, expected case and owner (#4480). Add one file per RCA; never put the row back in `catalog.json`.
+- `rcas_loader.py`: merges `rcas.d/` into the old maps (`catalog_rcas`, `signals`, `owners`, `catalog`). Every reader uses it.
 - `runbooks/`: one script per runbook name (#1785), each a thin wrapper for `runbook.py`. All are idempotent (tests run each twice). They only add hub tasks with an Idempotency-Key, write flag files under `PAIN_CTL_DIR` (`merges.frozen`, `slots`, `resync/`, `handoff/`: Phase 5 wires the readers), or (`restart-unit`) write a request file `restart/UNIT.req` for a validated unit name. The responder never calls systemctl: its dynamic user has no user manager (#2156). `apply_restarts.py`, run by a user timer of the main user (drafts `pain-restarts.service.draft`, `pain-restarts.timer.draft`, not installed), does `systemctl --user try-restart` for each valid, newer request, with no root. `restore-handoff` copies the newest journal entry of type `handoff` back to a file (exit 4 if none). Nothing is in live settings.
 - `adapt_limit.py`: moves the limit of a noise kind only inside its `limit_bounds` row in `catalog.json` (#3150); one master-log line `adapt.limit` per move. A safety kind, a kind without bounds, a value past a bound, a `--from` past a bound, or `--from` equal to `--to` is refused (exit 2, nothing logged). Test: `python3 -I tests/pain/test_adapt_limit.py`.
 - `heldout/`: replays held-out scenarios against the sensors and prints only counts (#3182); see `heldout/README.md`. Test: `python3 -I tests/pain/test_replay_heldout.py`.
@@ -41,7 +43,7 @@ Checked against each RCA page's cause chain. Runbooks that would not fix the cau
 
 ## Adding an RCA
 
-A new wiki/rca page needs a row in `catalog.json` `rcas`, in tests/pain/rca-signals.json, and in the owner list of tests/pain/test_catalog.py, or the test fails.
+A new wiki/rca page needs one file `modules/pain/rcas.d/NNNN.json` with its catalog row (`catalog`), `signal`, `expect` and `owner`, or the test fails. `rcas_loader.py` merges the directory; the three old maps (catalog `rcas`, rca-signals.json, OWNERS) are gone, so RCA PRs no longer conflict (#4480). `tools/split-pain-rcas` made the move.
 
 Tests: `python3 -I tests/pain/test_catalog.py`, `python3 -I tests/pain/test_runbooks.py`.
 

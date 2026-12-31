@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0067",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "pin step",
+  "text": "pin step reported done though the run did not finish it",
+  "evidence": "wiki/rca 0067: pin step reported done though the run did not finish it"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

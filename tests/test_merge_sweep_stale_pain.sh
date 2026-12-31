@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2034,SC2119,SC2120  # eval strings; pr args
 # tools/route-merge-green-prs raises pain (#1990, rca-0030): a protected
 # PR whose .ok is for an older head calls PAIN_CMD once with the kind,
-# source and fingerprint of tests/pain/rca-signals.json 0030; a current
+# source and fingerprint of modules/pain/rcas.d 0030; a current
 # .ok or no .ok raises nothing. Harness copied from
 # tests/test_route_merge_green_prs.sh. M=path overrides the tool.
 # the same gates a worker's self-merge uses.
@@ -107,7 +107,7 @@ import json, sys
 d, log = sys.argv[1], sys.argv[2]
 sys.path.insert(0, d + "/modules/pain")
 import fingerprint
-sig = json.load(open(d + "/tests/pain/rca-signals.json"))["rcas"]["0030"]["signal"]
+sig = json.load(open(d + "/modules/pain/rcas.d/0030.json"))["signal"]
 calls = [json.loads(l) for l in open(log) if l.strip()]
 if len(calls) != 1:
     sys.exit("calls: %d" % len(calls))

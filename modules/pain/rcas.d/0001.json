@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "cursor_stuck",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0001",
+  "kind": "cursor_stuck",
+  "severity": 2,
+  "subject": "secretary collect mark",
+  "text": "collect read only comments newer than an old since mark; a reply was missed",
+  "evidence": "wiki/rca 0001: collect read only comments newer than an old since mark; a reply was missed"
+ },
+ "expect": {
+  "kind": "cursor_stuck",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

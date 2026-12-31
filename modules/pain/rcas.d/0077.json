@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0077",
+  "kind": "guard_refused",
+  "severity": 2,
+  "subject": "split overlap",
+  "text": "a split item was skipped for overlapping the PR it replaces; the hold read the key PR",
+  "evidence": "wiki/rca 0077: a split item was skipped for overlapping the PR it replaces; the hold read the key PR"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
