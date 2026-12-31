@@ -37,8 +37,9 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
 ## Template (copy to NNNN-short-name.md)
 
     # NNNN: short name
-    Correction: YYYY-MM-DD HH:MM CST    (only when the user corrected us)
-    Prevents: dl-xxxxxxxx               (the card or dl- key of the prevention)
+    Correction: YYYY-MM-DD HH:MM CST
+    Prevents: dl-xxxxxxxx
+    (both only when the user corrected us)
     Found: DATE CST, by WHO, issue #N. Fix: commit/ship.
     Auto-fix: ID      (only for an auto-fix; ID from the
                       queued item, e.g. cpu-load-20261215-0930)
@@ -62,8 +63,8 @@ a page here has BOTH lines, each on its own line:
 `Correction:` is the "when" printed in the hook message, character for
 character. `Prevents:` (or the same line) needs a dl- key or #N. The page
 counts from the working tree, origin/main or any open PR branch, so open
-the PR early. Check: `python3 modules/claude/continuous-work/user-corrections.py --facts`
-prints nothing when no case is open. Example: 0166-reddit-check-skipped.md.
+the PR early. Check: `user-corrections.py --facts` (in
+modules/claude/continuous-work) prints nothing when no case is open. Example: 0166-reddit-check-skipped.md.
 
 ## Pages
 - [0001: secretary "since" mark stuck](0001-secretary-since-mark-stuck.md)
