@@ -452,6 +452,19 @@ def grade(diff, body, files, show=None, title=None):
     return ok == len(checks), "\n".join(out), must
 
 
+PART_N = re.compile(r"\bpart [0-9]+(?: of [0-9]+)?\b", re.I)
+PART_OK = re.compile(r"\(part of #[0-9]+\)|\(PR [0-9]+ of [0-9]+\)", re.I)
+
+
+def part_n_loose(title, body):
+    """#4511: the "part N" phrase if the title (GRADE_TITLE) or the
+    ## Plan section names one and neither names an accepted form."""
+    m = re.search(r"(?ms)^## Plan\s*$(.*?)(?=^## |\Z)", body or "")
+    text = (title or "") + "\n" + (m.group(1) if m else "")
+    hit = PART_N.search(text)
+    return hit.group(0) if hit and not PART_OK.search(text) else None
+
+
 def main(a):
     title = os.environ.get("GRADE_TITLE")  # offline tests only
     if len(a) == 1 and a[0].isdigit():
@@ -488,6 +501,12 @@ def main(a):
             die("git diff failed: " + d.stderr.strip())
         good, text, must = grade(d.stdout, body, f.stdout.split(), git_show_head)
         print(text)
+        # #4511: "part N" in the title or Plan needs a form the sweep reads
+        pn = part_n_loose(title, body)
+        if pn:
+            print(f"part: '{pn}' names a part number without '(part of #N)'"
+                  " or '(PR n of m)'; add one of those two forms to the title")
+            must.append("part")
         # #3758: the CI job lint-live-check refuses a bad Live check line
         # (shell characters, not allowed); catch it here, before the push
         rlc = os.path.join(os.path.dirname(os.path.realpath(__file__)), "run-live-checks")
