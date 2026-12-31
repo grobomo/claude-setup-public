@@ -52,6 +52,7 @@ chk "(g) hub back: the wait is sent then" \
 for c in 21 22 23 24 25; do
   echo "{\"t\":4,\"card\":$c,\"kind\":\"flag\",\"text\":\"x\"}" >>"$T/flags"; done
 # no cards copy yet: all five wait
+# shellcheck disable=SC2034  # used in eval
 B=$(n)
 chk "(h) no cards copy: flag-21..25 all wait" \
   "run && [ \$((\$(n)-B)) = 5 ] && has manager_wait flag-21 && has manager_wait flag-22 && has manager_wait flag-23 && has manager_wait flag-24 && has manager_wait flag-25"
@@ -63,6 +64,7 @@ cat >"$T/st/cards-json-cache.json" <<'J'
  {"number":24,"state":"OPEN","status":"Queued","labels":["blocked"]},
  {"number":25,"state":"OPEN","status":"Queued","labels":[]}]
 J
+# shellcheck disable=SC2034  # used in eval
 B=$(n)
 chk "(i1) CLOSED card 21: manager_done flag-21" "run && has manager_done flag-21"
 chk "(i2) Verify card 22: manager_done flag-22" "has manager_done flag-22"
