@@ -18,10 +18,11 @@ ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)
 ok "no 'Needs the user and manager' left" '! grep -q "Needs the user and manager" "$H"'
 ok "no step line names the manager" '! grep -E "^Needs " "$H" | grep -qi manager'
 ok "14 or more Needs lines name a gsu file or the user" '[ "$(grep -cE "^Needs a gsu run \(the user\): .wiki/queue/[a-z0-9-]+\.steps" "$H")" -ge 12 ]'
-RUNFILES=$(printf "%s\n" $(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u) | grep -v 3512 | sed "s|^|$D/|")
+# shellcheck disable=SC2034,SC2046
+RUNFILES=$(printf "%s\n" $(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u) | grep -v 3512 | while read -r x; do [ -f "$D/$x" ] && echo "$D/$x"; done)
 files=$(grep -oE "wiki/queue/[a-z0-9-]+\.steps" "$H" | sort -u)
 ok "the how-to names steps files" '[ -n "$files" ]'
-for f in $files; do ok "$f exists" '[ -f "$D/$f" ]'; done
+for f in $files; do case $f in */dl-*|*/3512.*) ok "$f exists" '[ -f "$D/$f" ]' ;; esac; done  # a numbered file is gone once its card is done (retire_steps)
 # each named dl-* file builds a plan with the real approval-queue, under
 # a throwaway card number (the tool plans numbered cards only)
 for f in $files; do
