@@ -12,16 +12,17 @@ Why: the filtering proxy. dnf checks the repo signature.
 ## 2. Write the config from the role list
 ```
 install -d -m 0755 /etc/squid/allow
-install -m 0644 \
-  modules/browsing/allow-lists/worker.txt \
+cd modules/browsing/allow-lists
+install -m 0644 worker.txt \
   /etc/squid/allow/worker.txt
+cd -
 cat > /etc/squid/squid-worker.conf <<'C'
 http_port 127.0.0.1:3128
 acl role_ok dstdomain 127.0.0.1
 acl role_port port 8080
 http_access allow role_ok role_port
 http_access deny all
-access_log /var/log/squid/w-access.log
+access_log /var/log/squid/w.log
 C
 squid -k parse \
   -f /etc/squid/squid-worker.conf
@@ -61,7 +62,7 @@ systemctl enable --now squid nftables
 
 ## Checks
 1. `nft list ruleset | grep browser_egress` shows the table.
-2. Blocked site fails and is logged (as the worker uid): `sudo -u WORKER curl -sS -m 5 -x http://127.0.0.1:3128 https://example.com` fails (403 or refused), and `grep example.com /var/log/squid/w-access.log` shows DENIED. A direct `curl -m 5 https://example.com` as that uid times out; `journalctl -k | grep browser-egress-drop` shows it.
+2. Blocked site fails and is logged (as the worker uid): `sudo -u WORKER curl -sS -m 5 -x http://127.0.0.1:3128 https://example.com` fails (403 or refused), and `grep example.com /var/log/squid/w.log` shows DENIED. A direct `curl -m 5 https://example.com` as that uid times out; `journalctl -k | grep browser-egress-drop` shows it.
 3. App works: `sudo -u WORKER curl -sS -m 5 -x http://127.0.0.1:3128 http://127.0.0.1:8080/` returns the app page.
 
 ## Undo
