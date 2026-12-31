@@ -24,14 +24,14 @@ chk() { if [ "$1" = 0 ]; then echo "ok $2"; else echo "FAIL $2 (rc=$rc)"; fail=1
 B=$(podman ps -aq --filter name=qs-termux- | sort)
 
 timeout 560 "$T" >"$O" 2>&1; rc=$?
-[ $rc = 0 ] && grep -q '^== step 2: pkg install openssh' "$O" && grep -q 'Number of key(s) added: 1' "$O" && grep -q 'PRETTY_NAME=.*AlmaLinux 10' "$O"
-chk $? "real guide: exits 0, ran the step 2 Android box, key added, AlmaLinux 10"
+[ $rc = 0 ] && [ "$(grep '^== step 2:' "$O" | head -1)" = '== step 2: pkg upgrade -y' ] && grep -q '^== step 2: pkg install openssh' "$O" && grep -q 'Number of key(s) added: 1' "$O" && grep -q 'PRETTY_NAME=.*AlmaLinux 10' "$O"
+chk $? "real guide: exits 0, ran the step 2 upgrade box first, then the install box, key added, AlmaLinux 10"
 
 # A guide copy whose Android box is true: no ssh at all, so step 3 must fail.
 python3 -I - "$D/wiki/howto/customer-quickstart.md" "$M" <<'EOP'
 import sys
 t=open(sys.argv[1]).read()
-o="Android (Termux):\n<!-- ci-skip: runs only in Termux on Android -->\n```\npkg install openssh\n```"
+o="```\npkg install openssh\n```"
 n=t.count(o)
 open(sys.argv[2],'w').write(t.replace(o,o.replace("pkg install openssh","true")))
 sys.exit(0 if n==1 else 1)
@@ -39,6 +39,19 @@ EOP
 rc=$?; chk $rc "the guide copy got an Android box that is true"
 timeout 560 "$T" "$M" >"$O" 2>&1; rc=$?
 [ $rc = 1 ] && grep -q '^FAIL step 3' "$O"; chk $? "Android box true exits 1 with FAIL step 3"
+
+# A guide copy without the upgrade box (#4565): the old image cannot run ssh-keygen, so it must fail.
+python3 -I - "$D/wiki/howto/customer-quickstart.md" "$M" <<'EOP'
+import sys
+t=open(sys.argv[1]).read()
+o="```\npkg upgrade -y\n```\n"
+n=t.count(o)
+open(sys.argv[2],'w').write(t.replace(o,"",1))
+sys.exit(0 if n==1 else 1)
+EOP
+rc=$?; chk $rc "the guide copy lost the upgrade box"
+timeout 560 "$T" "$M" >"$O" 2>&1; rc=$?
+[ $rc = 1 ] && grep -q '^FAIL step' "$O" && ! grep -q '^== step 2: pkg upgrade' "$O"; chk $? "no upgrade box exits 1 with a FAIL step line"
 
 [ "$(podman ps -aq --filter name=qs-termux- | sort)" = "$B" ]; rc=$?; chk $rc "no container left behind"
 exit $fail

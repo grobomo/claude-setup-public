@@ -31,11 +31,11 @@ trap cleanup EXIT
 PW=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
 PP=pass$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
 
-# Boxes: the Android box of step 2 (the one under "Android (Termux):"), then steps 3 to 7.
+# Boxes: every box of step 2 under the Android heading, then steps 3 to 7.
 awk -v dir="$W" '
   /^### Step [0-9]+b?:/ { split($0, a, /[ :]+/); step=a[3]; ish=0; next }
-  step=="2" && /^Android \(Termux\):/ { ish=1; next }
-  /^```/ { if (!inb) { inb=1; if ((step=="2" && ish) || step ~ /^[3-7]$/) { n++; f=sprintf("%s/box.%02d.%s", dir, n, step) } else f=""; ish=0; next } else { inb=0; f=""; next } }
+  step=="2" && /^Android \(Termux\)/ { ish=1; next }
+  /^```/ { if (!inb) { inb=1; if ((step=="2" && ish) || step ~ /^[3-7]$/) { n++; f=sprintf("%s/box.%02d.%s", dir, n, step) } else f=""; next } else { inb=0; f=""; next } }
   inb && f!="" { print > f }
 ' "$MD"
 set -- "$W"/box.*.2
@@ -61,10 +61,6 @@ cp /qs/askpass "$PREFIX/tmp/qs-askpass" && chmod 700 "$PREFIX/tmp/qs-askpass" ||
 export SSH_ASKPASS=$PREFIX/tmp/qs-askpass SSH_ASKPASS_REQUIRE=force
 unset DISPLAY
 cd "$HOME" || { echo "setup: no HOME"; exit 2; }
-# Setup, not a guide box: the pinned image is older than the Termux repo, and
-# without an upgrade "pkg install openssh" gives an ssh-keygen that cannot link
-# (libcrypto.so.4 not found). A phone with an old Termux can meet the same.
-pkg upgrade -y < /qs/yes > "$PREFIX/tmp/qs-upgrade.log" 2>&1 || { tail -5 "$PREFIX/tmp/qs-upgrade.log"; echo "setup: pkg upgrade failed"; exit 2; }
 feed=
 for b in /qs/box.*; do
   step=${b##*.}
