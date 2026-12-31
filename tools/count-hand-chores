@@ -2,9 +2,15 @@
 """count-hand-chores (#4580, part of #1728): the manager's tool calls by
 chore, from the Claude Code transcripts.
 
-usage: count-hand-chores [--dir D] [--hours N] [--now ISO] [--by-day]
+usage: count-hand-chores [--dir D] [--project P | --all-projects]
+                         [--hours N] [--now ISO] [--by-day]
 
-Reads D/*/*.jsonl (default ~/.claude/projects), read-only. Method (see
+Reads D/P/*.jsonl (D default ~/.claude/projects), read-only. P defaults
+to the project dir of the current directory (Claude Code names it after
+the path, every non-alphanumeric char as '-'), so only the manager's own
+calls count when run from its clone (#4684: the old default D/*/ also
+counted the receptionist and auditor, 7182 vs 6449 calls). --all-projects
+reads D/*/*.jsonl as before. Method (see
 wiki/howto/count-manager-hand-chores.md): each assistant tool_use is one
 call; a line with no timestamp is skipped; a Bash command is matched
 against one regex per chore in CHORES order (first hit wins), Read/Grep/
@@ -92,9 +98,17 @@ def calls(path):
                         yield ts, chore
 
 
+def project_name(path):
+    """Claude Code's project dir name for a working directory."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="count-hand-chores")
     ap.add_argument("--dir", default=os.path.expanduser("~/.claude/projects"))
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--project", default=None)
+    g.add_argument("--all-projects", action="store_true")
     ap.add_argument("--hours", type=float, default=24)
     ap.add_argument("--now", default=None)
     ap.add_argument("--by-day", action="store_true")
@@ -108,7 +122,11 @@ def main(argv):
         return 2
     start = now - datetime.timedelta(hours=a.hours)
     allc = []
-    for p in sorted(glob.glob(os.path.join(a.dir, "*", "*.jsonl"))):
+    if a.all_projects:
+        sub = "*"
+    else:
+        sub = glob.escape(a.project or project_name(os.getcwd()))
+    for p in sorted(glob.glob(os.path.join(a.dir, sub, "*.jsonl"))):
         allc.extend(calls(p))
     allc.sort(key=lambda c: c[0])
     calls_n = collections.Counter()
