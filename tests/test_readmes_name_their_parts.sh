@@ -57,7 +57,7 @@ config/README.md	gall	config
 .githooks/README.md	gall	.githooks
 modules/failover/README.md	top	modules/failover
 modules/review-agent/README.md	top	modules/review-agent
-modules/pain/README.md	gall	modules/pain
+modules/pain/README.md	gtop	modules/pain
 modules/browsing/allow-lists/README.md	gbase	modules/browsing/allow-lists
 modules/agent-firewall/README.md	top	modules/agent-firewall
 modules/hooks/lib/README.md	top	modules/hooks/lib
