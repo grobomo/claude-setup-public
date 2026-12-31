@@ -320,7 +320,9 @@ RECEPTION_PROMPT = (
     "A question that starts with a line '> [AUTHOR, TIME] text' is about "
     "that quoted message: answer about what its author claimed. Do not "
     "apologize for a message you did not write (an update is from the "
-    "router or a worker, not from you). "
+    "router or a worker, not from you). A request to change a quoted "
+    "message goes to its author (an update -> the update writer, a worker "
+    "-> that worker), never to your own replies (#4524). "
     # dl-74404fc6 (#4522): act first, stay on the newest topic
     "Act first (#4522): a clear request is routed in this same reply and then "
     "reported (I sent it as ...), never offered: never write I can send that "
@@ -351,6 +353,7 @@ WEB_PROMPT = (
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route_tags  # noqa: E402  #4240
 import edit_cancel  # noqa: E402  #4248
+import quote_target  # noqa: E402  #4524
 ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
@@ -1723,6 +1726,21 @@ def chat(text, sid, pics=()):
         if lost:
             answer = "(earlier chat could not be restored, new chat started)\n" + answer
         routes = route_tags.parse_routes(d["result"])  # #4240: all of them
+        qwho = quote_target.misdirected(text, answer)
+        if qwho and d.get("session_id"):
+            try:  # #4524 (RCA 0143): quoted update/worker: send to its author
+                i = len(SCOPE_CMD) + 2
+                r4, d4 = run_turn(base_cmd[:i] + [quote_target.QUOTE_ASK.format(who=qwho)]
+                                  + base_cmd[i + 1:] + ["--resume", d["session_id"]])
+            except subprocess.TimeoutExpired:
+                d4 = None
+            if isinstance(d4, dict) and "result" in d4:
+                tags = ROUTE.findall(d4["result"])
+                answer = ROUTE.sub("", edit_cancel.strip(d4["result"])).strip()
+                routes = route_tags.parse_routes(d4["result"])
+            if quote_target.misdirected(text, answer):
+                print("comms-app: quote: answer still takes %s's message as its own" % qwho,
+                      file=sys.stderr)
         if route_tags.promise_unsent(answer, len(routes)) and d.get("session_id"):
             try:  # #4240: promised a later send: one retry, send now
                 i = len(SCOPE_CMD) + 2
