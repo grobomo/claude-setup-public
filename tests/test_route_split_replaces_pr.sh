@@ -45,13 +45,14 @@ go "$A, $B" "$PR55"
 chk "R1 both items file despite PR 55" '[[ $OUT == *"add Part A"* && $OUT == *"add Part B"* && $OUT != *skipped* ]]'
 chk "R2 PR 55 closed once" '[[ $(grep -c "^55 " "$T/closed.log") == 1 ]]'
 go "$C" '[{"number":66,"files":[{"path":"tools/busy-c"}]}]'
-chk "R3 other PR blocks, key in line" '[[ $OUT == *"skipped: Part C"*"[draft dl-k2]"* ]]'
+chk "R3 other PR: C waits, key in line" '[[ $OUT == *"filed after PR 66: Part C"*"[draft dl-k2]"* ]]'
 go "$A, $C" '[{"number":55,"title":"#9 old","files":[{"path":"tools/busy-a"}]},{"number":66,"files":[{"path":"tools/busy-c"}]}]'
-chk "R4 PR 66 still blocks C, A filed" '[[ $OUT == *"add Part A"* && $OUT == *"skipped: Part C"* ]]'
-chk "R5 nothing closed while an item is skipped" '[[ ! -s "$T/closed.log" ]]'
+chk "R4 C waits on PR 66, A filed" '[[ $OUT == *"add Part A"* && $OUT == *"filed after PR 66: Part C"* ]]'
+chk "R5 every item has a card: 55 closed (#4444)" '[[ $(grep -c "^55 " "$T/closed.log") == 1 ]]'
 X1='{\"title\": \"X1\", \"body\": \"Plan: x1\"}'
 X2='{\"title\": \"X2\", \"body\": \"Plan: x2\"}'
 X3='{\"title\": \"X3\", \"body\": \"Plan: x3\"}'
-go "$A, $X1, $X2, $X3, $B" "$PR55"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM splits WHERE made>0"); c.commit()' "$ROUTE_DB"  # #4444: cap 3 of 5
+ROUTE_CARD_CAP=3 go "$A, $X1, $X2, $X3, $B" "$PR55"
 chk "R6 cap cut the list: PR 55 not closed" '[[ $OUT == *"add X2"* && $OUT != *"add X3"* && ! -s "$T/closed.log" ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
