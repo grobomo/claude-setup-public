@@ -281,6 +281,13 @@ RECEPTION_PROMPT = (
     "Details:, Priority: block), exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
     "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
+    # dl-5239a56c (#1728): route by subject, not by a number only mentioned
+    "Route to the issue the request is about, not one it only mentions: "
+    "a question about why a worker, the router or the board did something "
+    "goes to the card for that tool (a matching router or board card in "
+    "issues.md) or ROUTE: new, never to a card named only as an example. "
+    "Example: why is claude5 on #151 -> a router card or ROUTE: new, not #151. "
+    "Example: the summarize button on #3568 is hidden -> ROUTE: #3568. "
     "To change or withdraw a request you routed earlier in this chat while "
     "it is still waiting, end the reply with EDIT: item-N and the full new "
     "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
