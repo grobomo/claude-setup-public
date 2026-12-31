@@ -1,5 +1,6 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # check-agent-processes (#4413): a normal list is clean, one extra
 # claude process under a wrong account gives exactly one finding, an
 # operator rule passes it, a failing host is a finding.
