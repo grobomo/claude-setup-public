@@ -51,8 +51,8 @@ run() { python3 -I tools/recheck-refused-done 2> "$T/err"; }
 row 1 100 "" > "$ROUTE_FLAGS"; run
 check "1 good evidence -> note, then verify with the kept output" \
   'grep -q "^note 1 .*x/y#100 ok.*tools/thing.py:2 ok" $ACT_LOG && grep -qx "verify 1 $T/routes/1.out" $ACT_LOG && grep -q "\"rechecked\"" $ROUTE_FLAGS'
-run; n=$(wc -l < "$ACT_LOG")
-check "1b handled row is not checked again" '[ "$n" = 2 ]'
+run
+check "1b handled row is not checked again" '[ "$(wc -l < $ACT_LOG)" = 2 ]'
 
 # 2 missing path: back to the worker once with the gate reason
 : > "$ACT_LOG"; row 2 100 "tools/nope.py:3" > "$ROUTE_FLAGS"; run
