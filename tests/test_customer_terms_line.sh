@@ -14,7 +14,7 @@ open=$(awk '/^## Opening text/{s=1} s&&/^```/{if(b)exit; b=1; next} s&&b{print}'
 line=$(grep -x -A1 -F "$LEAD" <<<"$open" | sed -n 2p)
 [ -n "$line" ] && ok "form: a line follows the lead-in" || bad "form: no line after the lead-in"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-out=$("$D/tools/record-terms-acceptance" --issue '#1' --log "$T/log" --line "$line" 2>&1); rc=$?
+out=$("$D/tools/record-terms-acceptance" --issue 'o/setup-a#1' --log "$T/log" --line "$line" 2>&1); rc=$?
 if [ "$rc" = 0 ] && grep -q recorded <<<"$out"; then ok "recorder takes the shown line"
 else bad "recorder refused the shown line (rc=$rc): $out"; fi
 grep -q -F "$LEAD" "$QS" && ok "quickstart names the lead-in" || bad "quickstart lacks the lead-in"

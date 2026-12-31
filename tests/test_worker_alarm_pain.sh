@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/worker-alarm raises pain (#1988): a printed OLD PR,
 # STUCK PR or ALL IDLE line calls PAIN_CMD once with the kind,
-# source, severity and fingerprint of tests/pain/rca-signals.json
+# source, severity and fingerprint of modules/pain/rcas.d
 # 0029, 0027, 0021; a quiet tick raises nothing.
 # S=path overrides the tool (mutations).
 # shellcheck disable=SC2016  # checks are eval strings
@@ -47,7 +47,7 @@ import json, sys
 d, log, n, key = sys.argv[1:5]
 sys.path.insert(0, d + "/modules/pain")
 import fingerprint
-sig = json.load(open(d + "/tests/pain/rca-signals.json"))["rcas"][n]["signal"]
+sig = json.load(open(d + "/modules/pain/rcas.d/" + n + ".json"))["signal"]
 calls = [json.loads(l) for l in open(log) if l.strip()]
 if len(calls) != 1:
     sys.exit("calls: %d" % len(calls))

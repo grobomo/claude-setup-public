@@ -132,6 +132,8 @@ python3 -I "$H/test_snap_live_app.py" || rc=1
 # #3415: chat jump button (browser part needs the fake-data app)
 python3 -I "$H/test_chat_jump_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_details_scroll_pinned.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_chat_scroll_pinned.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_overlay_locks_page.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3728: chat Stop x (starts its own app with a fake claude that sleeps)
 python3 -I "$H/test_chat_stop_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #4341: Assign pick flow, P0/Assign exclusive, two bars shot
@@ -144,6 +146,8 @@ python3 -I "$H/test_case_summarize_phone.py" "http://127.0.0.1:$TP" "$OUT" || rc
 python3 -I "$H/test_chat_enter_newline.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3796: chat box clear x (hidden while empty, one tap clears)
 python3 -I "$H/test_chat_clear_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+# #4502: iOS home-screen app: Open in Safari + Copy link
+python3 -I "$H/test_approval_safari_link.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_chat_search.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_chat_case_updates_toggle.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3431: browser-level mutants of the jump button; each must make

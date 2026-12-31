@@ -9,18 +9,23 @@
 #   --wrong-owner KIND  proof of the check: runs on a temp copy of modules/pain whose
 #                       catalog gives KIND the owner "nobody"; only that RCA must fail.
 # Env: PAIN_SCENARIOS_WANT (default: the number of RCAs in
-# tests/pain/rca-signals.json, #2037), PAIN_RCA_SIGNALS (catalog path), HARNESS_SCENARIOS_DIR
+# modules/pain/rcas.d, #2037), PAIN_RCA_SIGNALS (catalog path), HARNESS_SCENARIOS_DIR
 # (the test uses the last two).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 dir=${HARNESS_SCENARIOS_DIR:-$repo/tests/harness/scenarios}
 runner=${HARNESS_RUN_SCENARIO:-$repo/tests/harness/run-scenario}
-signals=${PAIN_RCA_SIGNALS:-$repo/tests/pain/rca-signals.json}
+signals=${PAIN_RCA_SIGNALS:-}
 want=${PAIN_SCENARIOS_WANT:-}
 if [ -z "$want" ]; then
-    want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["rcas"]))' "$signals" 2>/dev/null) \
-        || { echo "FAIL: cannot count the RCAs in $signals" >&2; exit 2; }
+    if [ -z "$signals" ]; then
+        want=$(ls "$repo"/modules/pain/rcas.d/[0-9][0-9][0-9][0-9].json 2>/dev/null | wc -l)
+        [ "$want" -gt 0 ] || { echo "FAIL: no RCA files in modules/pain/rcas.d" >&2; exit 2; }
+    else
+        want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["rcas"]))' "$signals" 2>/dev/null) \
+            || { echo "FAIL: cannot count the RCAs in $signals" >&2; exit 2; }
+    fi
 fi
 kind='' opts=()
 while [ $# -gt 0 ]; do

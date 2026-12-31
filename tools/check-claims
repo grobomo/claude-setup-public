@@ -56,7 +56,7 @@ claims, verbatim, outcome (allow|refuse|unchecked), unchecked, raw,
 poster (CHECK_CLAIMS_POSTER, when set; the planner sets it, #4119). `check-claims
 --counts [HOURS]` prints the outcome counts (default last 24 h).
 A refusal also raises one pain signal (#1975): kind bad_post, source
-rca.0016 (a reply that should not be posted; tests/pain/rca-signals.json),
+rca.0016 (a reply that should not be posted; modules/pain/rcas.d),
 through PAIN_CMD (default tools/pain-raise; failure ignored, exit code
 unchanged). Allow and unchecked raise nothing.
 Break-glass uses are logged by the B6 flag, not here.
@@ -611,8 +611,24 @@ def claim_line(quote, text):
     nq = norm(quote)
     for line in text.splitlines():
         if nq and nq in norm(line):
-            return line.strip()
+            return tagged_part(line, nq)
     return quote.strip()
+
+
+def tagged_part(line, nq):
+    """#4600: a line with 2+ evidence tags holds one fact per tag. Keep
+    the text after the previous tag up to the tag that follows the
+    quote, so a fact is judged on its own entry, never on a neighbour's
+    file. One tag or none: the whole line."""
+    ts = list(PRE_TAG.finditer(line))
+    if len(ts) < 2:
+        return line.strip()
+    start = 0
+    for t in ts:
+        if nq in norm(line[start:t.start()]):
+            return line[start:t.end()].strip()
+        start = t.end()
+    return line.strip()
 
 
 def evidence_entries(text):
@@ -630,9 +646,15 @@ def evidence_entries(text):
             continue  # blank lines keep a numbered list open
         listing = bool(m)
         if m:
-            for tok in re.split(r"[\s,;]+", m.group(1)):
+            rest = m.group(1)
+            # #4513: "Evidence: 1. a" opens a numbered list: drop the list
+            # number so a is entry 1 (later lines are 2, 3...), no dedupe
+            numbered = bool(re.match(r"\s*\d+[.)]\s", rest))
+            for tok in re.split(r"[\s,;]+", rest):
+                if numbered and re.fullmatch(r"\d+[.)]", tok):
+                    continue
                 tok = tok.strip("`*_()[]<>'\".")
-                if tok and tok not in out:
+                if tok and (numbered or tok not in out):
                     out.append(tok)
     return out
 

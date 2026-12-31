@@ -33,4 +33,10 @@ chk "no gh pr/issue/run call in tools/ lacks -R" '[ $? = 0 ] && [ -z "$OUT" ]'
 mkdir -p "$T/lt"; printf 'gh pr list --state open\n' >"$T/lt/x"
 OUT=$("$D/tools/lint-gh-needs-repo" "$T/lt")
 chk "lint flags a call without -R" '[[ "$OUT" == x:1:* ]]'
+printf 'x = gh("pr", "view", n, "--json", "a")\n' >"$T/lt/y"
+OUT=$("$D/tools/lint-gh-needs-repo" "$T/lt")
+chk "lint flags a helper-form pr view without a repo" '[[ "$OUT" == *y:1:* ]]'
+printf 'x = gh("pr", "view", n, "-R", r)\nz = gh("pr", "view", url, "--json")\n' >"$T/lt/y"
+OUT=$("$D/tools/lint-gh-needs-repo" "$T/lt")
+chk "lint passes helper form with -R or a URL" '[[ "$OUT" != *y:* ]]'
 echo "$P passed, $F failed"; [ "$F" = 0 ]

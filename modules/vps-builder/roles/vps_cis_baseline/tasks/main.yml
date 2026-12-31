@@ -19,7 +19,7 @@
   ansible.builtin.systemd_service:
     name: sshd
     state: reloaded
-  when: not ansible_check_mode and (cis_before.stdout | int) > 0
+  when: not ansible_check_mode and cis_fix_needed
 
 - name: Drop the SSH connection; next task logs in anew
   ansible.builtin.meta: reset_connection

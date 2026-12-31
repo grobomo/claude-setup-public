@@ -15,13 +15,20 @@ prints one JSON line per stuck comment, in comment order:
    "source": "OWNER/REPO#N", "card": CARD}
 A comment is a stuck comment when its first line starts with 'Stuck at step'.
 Without a step number ('Stuck at step N.' with N digits) it gets one skip line
-on stderr and no row. Other comments are ignored. An IPv4 address in WORDS and
-every line with 'PRIVATE KEY' print as [redacted]. The issue ref comes only from
+on stderr and no row. Other comments are ignored. In WORDS an IPv4 or IPv6
+address prints as [redacted] (a time such as 13:21:31 stays), and a private key
+block prints as one [redacted]: from a line with 'PRIVATE KEY' through the next
+such line, or to the end of the comment when no second one comes; a PuTTY block
+runs from 'PuTTY-User-Key-File-' through 'Private-MAC:' (or the end). The issue ref comes only from
 argument 1. Exit 0 (also with no stuck comment), 1 if gh fails, 2 on bad usage.
 """
 import json, os, re, shlex, subprocess, sys
 
 IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+_H = r"[0-9a-f]{1,4}"
+IPV6 = re.compile(
+    r"(?<![\w:])(?:(?:%s:){7}%s|(?:%s(?::%s){0,6})?::(?:%s(?::%s){0,6})?)(?![\w:])"
+    % ((_H,) * 6), re.I)
 STEP = re.compile(r"Stuck at step (\d+)\.")
 
 
@@ -34,8 +41,18 @@ def words_of(lines):
     else:
         lines = lines[1:]
     out = []
+    end = None  # the marker that closes the key block we are inside
     for ln in lines:
-        ln = "[redacted]" if "PRIVATE KEY" in ln else IPV4.sub("[redacted]", ln)
+        if end:
+            if end in ln:
+                end = None
+            continue
+        if "PRIVATE KEY" in ln:
+            end, ln = "PRIVATE KEY", "[redacted]"
+        elif ln.strip().startswith("PuTTY-User-Key-File-"):
+            end, ln = "Private-MAC:", "[redacted]"
+        else:
+            ln = IPV6.sub("[redacted]", IPV4.sub("[redacted]", ln))
         if ln.strip():
             out.append(ln.strip())
     return " ".join(out)

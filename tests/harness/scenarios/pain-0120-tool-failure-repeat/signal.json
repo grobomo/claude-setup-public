@@ -1,0 +1,8 @@
+{
+ "source": "rca.0120",
+ "kind": "tool_failure_repeat",
+ "severity": 2,
+ "subject": "worker alarm show no total time",
+ "text": "worker-alarm show can pass the office watchdog's 60 s cap: each call has its own timeout and a failed meter run is not cached",
+ "evidence": "wiki/rca 0120: worker-alarm show can pass the office watchdog's 60 s cap: each call has its own timeout and a failed meter run is not cached"
+}

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Generate tests/harness/scenarios/pain-NNNN-KIND from rca-signals.json (#1911).
+"""Generate tests/harness/scenarios/pain-NNNN-KIND from modules/pain/rcas.d (#1911).
 usage: python3 -I tests/pain/gen_scenarios.py [--check]
 --check writes nothing and exits 1 if a directory is missing, stale or extra."""
 import glob, json, os, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 SCN = os.path.join(ROOT, "tests", "harness", "scenarios")
-SIG = json.load(open(os.path.join(ROOT, "tests", "pain", "rca-signals.json")))["rcas"]
+sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
+import rcas_loader
+SIG = rcas_loader.signals()
 RUN = '#!/bin/bash\nexec python3 -I "$HARNESS_DIR/pain-scenario.py" "$(dirname "$0")"\n'
 
 

@@ -40,19 +40,23 @@ Version: 1
 
 Welcome. Follow the quickstart, one
 step at a time.
+Quickstart: QUICKSTART_LINK
 Before we start, read the terms and
 risks page.
+Terms: TERMS_LINK
 To accept, write one comment:
 I accept terms v1
 (use the number after "Version:")
 ```
 The first line is the one the customer needs in step 10 of the quickstart: they replace the word OWNER there with this name.
 
+Replace QUICKSTART_LINK and TERMS_LINK, as with OWNER, by links to `wiki/howto/customer-quickstart.md` and `wiki/legal/terms-and-risks.md` in the public repo at a fixed commit, never `main` (a link to main can change under the customer). Take the terms page at a commit whose `Version:` line matches the block. Open both links in a signed-out browser first: each must show the page (#4569).
+
 ## Accepting the terms
 The customer copies the line under `To accept, write one comment:` and posts it unchanged as one comment, `I accept terms vN` (N is the number after "Version:"). The quickstart tells them to copy it, never to build it (#4201); `tests/test_customer_terms_line.sh` feeds that line to the recorder. For an assisted run with a consent profile, the acceptance line is `I accept terms PROFILE vVERSION sha256:FIRST12` (inline, because it is longer than a phone box). PROFILE is the profile name, VERSION the version number and FIRST12 the first 12 characters of the file hash, all as the consent page shows them. The private log keeps the profile, the version and the full hash.
 
 ### Record the acceptance
-After the customer writes the line, you record it in the private log. LOG is a file outside the repo (never inside it, never a symlink); it is made with mode 0600, and an existing LOG that group or others can access is refused (fix it with `chmod 600`; #3934, #3948). ISSUE is the setup issue, as #N. A repeat adds nothing; a wrong line or a bad LOG exits 2.
+After the customer writes the line, you record it in the private log. LOG is a file outside the repo (never inside it, never a symlink); it is made with mode 0600, and an existing LOG that group or others can access is refused (fix it with `chmod 600`; #3934, #3948). ISSUE is the setup issue in the full form OWNER/setup-CUSTOMER#N (#4542): a bare #N is refused (exit 2), because two customers can both have an issue number 1 and their records must stay apart. A repeat adds nothing; a wrong line or a bad LOG exits 2.
 
 For the terms line `I accept terms vN`:
 ```
@@ -78,7 +82,7 @@ I saw this message, in my words:
 WORDS
 ```
 N is the step number, and WORDS describe the message in plain words. Do not paste keys, passwords or IP addresses in the comment. The `.pub` file is safe to share; the file without `.pub` never is. Each stuck point becomes one fix card.
-To list them, run `tools/list-customer-stuck-points OWNER/REPO#N --card CARD`: it prints one JSON row per stuck comment (a comment with no step number is skipped with one line on stderr; IP addresses and key lines print as [redacted]).
+To list them, run `tools/list-customer-stuck-points OWNER/REPO#N --card CARD`: it prints one JSON row per stuck comment (a comment with no step number is skipped with one line on stderr; IPv4 and IPv6 addresses print as [redacted], and a whole private key block (PEM from its first to its next PRIVATE KEY line, or to the end of the comment; PuTTY from its header to Private-MAC) becomes one [redacted]).
 
 ### Feed them to the planner (#4419)
 The planner reads every setup issue listed in one private file, `~/.config/claude-setup/customer-setup-issues.txt` (outside the repo, mode 0600, not a symlink; a symlink or a group- or world-writable file is refused). Add one line per customer when you open their issue:

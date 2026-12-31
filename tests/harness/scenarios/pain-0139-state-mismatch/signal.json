@@ -1,0 +1,8 @@
+{
+ "source": "rca.0139",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "claim gate judged a two-fact line whole",
+ "text": "A reply line with two facts tagged to two entries was judged against one entry with the whole line",
+ "evidence": "wiki/rca 0139: A reply line with two facts tagged to two entries was judged against one entry with the whole line"
+}

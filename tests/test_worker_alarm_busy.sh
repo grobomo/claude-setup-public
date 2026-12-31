@@ -125,5 +125,21 @@ export ROUTE_WORKER_TICKS=$T/none
 export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 
+# #4537: a slow meter ends inside the total time; a failed run is cached
+echo "== total time and failed meter (#4537)"
+printf '#!/bin/bash\necho x >>"%s/meter.n"\nsleep 10\n' "$T" >"$T/slow-meter"; chmod +x "$T/slow-meter"
+reset; rm -f "$STATE_DIR"/*.busy "$T/meter.n"; hb busy
+ST=$(date +%s)
+OUT=$(ALARM_NOW=$NOW ALARM_TOTAL_S=5 ALARM_BUSY_CMD="$T/slow-meter" python3 "$S" show 2>&1)
+EL=$(( $(date +%s) - ST ))
+chk "TT1 slow meter, total 5 s: show ends under 8 s" '[ "$EL" -lt 8 ]'
+chk "TT2 one meter run so far" '[ "$(wc -l <"$T/meter.n")" = 1 ]'
+NOW=$((NOW+60)); hb busy
+ALARM_TOTAL_S=5 ALARM_BUSY_CMD="$T/slow-meter" run show
+chk "TT3 second run inside TTL: no new meter run" '[ "$(wc -l <"$T/meter.n")" = 1 ]'
+chk "TT4 cache marked stale" 'grep -q "\"stale\": true" "$STATE_DIR"/*.busy'
+reset; rm -f "$STATE_DIR"/*.busy; hb busy
+ALARM_TOTAL_S=0.1 ALARM_PRS_CMD="sleep 3" run show
+chk "TT5 no time left: skipped call is named" 'has "out of time" && has sleep'
 
 finish

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0134",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "relabel hint ignores flag",
+ "text": "Session facts told the manager to relabel an assign card whose worker had flagged it cannot be done",
+ "evidence": "wiki/rca 0134: Session facts told the manager to relabel an assign card whose worker had flagged it cannot be done"
+}

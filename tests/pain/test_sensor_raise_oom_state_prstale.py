@@ -7,12 +7,13 @@ A stub PAIN_CMD records its argv. Bad input + PAIN_RAISE=1: one call,
 --subject, --severity, --evidence. PAIN_RAISE unset, or good input: no
 call. Exit codes: pain 1, good 0, either way.
 """
-import json, os, subprocess, tempfile, unittest
+import json, os, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SENSORS = os.path.join(ROOT, "modules", "pain", "sensors")
-with open(os.path.join(ROOT, "modules", "pain", "catalog.json")) as f:
-    CAT = json.load(f)
+sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
+import rcas_loader
+CAT = rcas_loader.catalog()
 
 
 def kind_of(source):

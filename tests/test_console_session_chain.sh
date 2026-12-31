@@ -51,11 +51,11 @@ tb "credential file mode 0600" "$(stat -c %a "$CRED" 2>/dev/null)" = 600
 
 # step 4: record the customer's consent line (private log outside the repo)
 CLOG=$T/consent.log
-"$D/tools/record-consent-acceptance" --profile no-billing --issue '#1' \
+"$D/tools/record-consent-acceptance" --profile no-billing --issue 'o/setup-a#1' \
   --log "$CLOG" --line "$CONSENT" >/dev/null 2>&1
 t "record-consent-acceptance exits 0" $?
 tb "consent log has one line" "$(wc -l <"$CLOG" 2>/dev/null)" = 1
-"$D/tools/record-consent-acceptance" --profile no-billing --issue '#1' \
+"$D/tools/record-consent-acceptance" --profile no-billing --issue 'o/setup-a#1' \
   --log "$CLOG" --line "$CONSENT" >/dev/null 2>&1
 t "record-consent-acceptance again exits 0" $?
 tb "same line again adds no line" "$(wc -l <"$CLOG" 2>/dev/null)" = 1

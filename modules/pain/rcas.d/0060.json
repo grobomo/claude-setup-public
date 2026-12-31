@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0060",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "PR body",
+  "text": "a lone stat fence in How to test made board verify refuse 4 PRs; the grader passed them",
+  "evidence": "wiki/rca 0060: a lone stat fence in How to test made board verify refuse 4 PRs; the grader passed them"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

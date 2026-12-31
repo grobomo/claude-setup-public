@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0114",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "p0 busy meter reads zero",
+  "text": "the P0-busy meter printed p0 0% for real P0 work when no test-only label command was set",
+  "evidence": "wiki/rca 0114: the P0-busy meter printed p0 0% for real P0 work when no test-only label command was set"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}

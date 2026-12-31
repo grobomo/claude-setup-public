@@ -168,7 +168,9 @@ v=$(cat "$T/state/blocked-core"); d=$(awk -v v="$v" -v n="$(date +%s)" 'BEGIN{pr
 check "GL34 failing rate_limit: REST blocked ~60 s, graphql runs" '[ "${out2%% *}" = 75 ] && [ "${out3%% *}" = 0 ] && [ "${d%.*}" -ge 55 ] && [ "${d%.*}" -le 61 ]'
 reset; rm -f "$T/calls"
 out=$(FAKE_PRIMARY=1 FAKE_CORE=100 FAKE_GQL=100 pr api repos/o/r/issues)
-check "GL35 primary answer but nothing spent (#792): old path sleeps and retries" '[ -s $T/sleeps ] && [ "$(pc)" = 3 ]'
+check "GL35 primary answer, nothing spent (#4577): graphql block only, no shared block, no sleep, no retry, hit says primary" '[ ! -e $T/sleeps ] && [ ! -e $T/state/blocked-until ] && [ -s $T/state/blocked-graphql ] && [ ! -e $T/state/blocked-core ] && [ "$(pc)" = 1 ] && tail -1 $T/state/hits.tsv | grep -q "primary$"'
+out=$(pr api repos/o/r/pulls); out2=$(pr issue view 1)
+check "GL35b after that: gh api PATH runs, graphql call rc 75" '[ "${out%% *}" = 0 ] && [ "${out2%% *}" = 75 ] && [ "$(pc)" = 2 ]'
 # #3609: gh run/workflow/cache are REST: a core block stops them
 for sc in run workflow cache; do
   reset; rm -f "$T/calls"; mkdir -p "$T/state"

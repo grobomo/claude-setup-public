@@ -5,12 +5,10 @@
                      [--fixes-cause y|n] [--subject S] [--issue N]
   tools/new-rca-page --check
 
-Writes, for the layout on main (catalog.json rcas, rca-signals.json,
-OWNERS in tests/pain/test_catalog.py, generated scenario dir):
+Writes, for the layout on main (one file per RCA, #4480, #4507):
   wiki/rca/NNNN-SLUG.md   page from the template, fill in the sections
-  modules/pain/catalog.json         rcas row (KIND must be an existing kind)
-  tests/pain/rca-signals.json       signal row (owner/runbook read from KIND)
-  tests/pain/test_catalog.py        OWNERS entry
+  modules/pain/rcas.d/NNNN.json   catalog row, signal, expect, owner (KIND
+                          must be an existing kind; owner/runbook from KIND)
   tests/pain/uncovered.d/NNNN       empty marker: no sensor covers it yet
   tests/harness/scenarios/pain-NNNN-KIND   via tests/pain/gen_scenarios.py
 Then it runs --check. NNNN defaults to tools/next-wiki-number wiki/rca.
@@ -23,9 +21,11 @@ import argparse, json, os, re, subprocess, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 P = lambda *a: os.path.join(ROOT, *a)
+sys.path.insert(0, P("modules", "pain"))
+import rcas_loader  # noqa: E402
 CHECKS = [["tests/pain/test_catalog.py"], ["tests/pain/gen_scenarios.py", "--check"],
           ["tests/pain/test_rca_cases.py"]]
-HINT = ("Fix: a wiki/rca page needs a catalog row, a signal row, an OWNERS entry and a "
+HINT = ("Fix: a wiki/rca page needs a modules/pain/rcas.d/NNNN.json file and a "
         "scenario dir. Make them with tools/new-rca-page SLUG KIND --text SYMPTOM "
         "(wiki/rca/README.md).")
 
@@ -43,19 +43,6 @@ def check():
     if bad:
         print(HINT, file=sys.stderr)
     return bad
-
-
-def add_row(path, anchor_re, row, what):
-    """Append one line before the closing of a one-row-per-line object."""
-    s = open(path, encoding="utf-8").read()
-    m = re.search(anchor_re, s)
-    if not m:
-        sys.exit("new-rca-page: cannot find %s in %s" % (what, path))
-    head, tail = s[:m.start()], s[m.start():]
-    head = head.rstrip("\n")
-    if not head.endswith(","):
-        head += ","
-    open(path, "w", encoding="utf-8").write(head + "\n" + row + tail)  # plain-write: edits a tracked file in a checkout, git has the old copy
 
 
 def main():
@@ -82,8 +69,8 @@ def main():
                                    capture_output=True, text=True).stdout.strip()
     if not re.fullmatch(r"\d{4}", n or ""):
         sys.exit("new-rca-page: no NNNN (run git fetch; or pass --number)")
-    if n in cat["rcas"]:
-        sys.exit("new-rca-page: %s already has a catalog row" % n)
+    if n in rcas_loader.rows():
+        sys.exit("new-rca-page: %s already has a rcas.d file" % n)
     row = cat["kinds"][o.kind]
     page = P("wiki", "rca", "%s-%s.md" % (n, o.slug))
     if os.path.exists(page):
@@ -99,17 +86,17 @@ def main():
     sig = {"signal": {"source": "rca." + n, "kind": o.kind, "severity": 2, "subject": subj,
                       "text": o.text, "evidence": ev},
            "expect": {"kind": o.kind, "owner": row["owner"], "runbook": row["runbook"]}}
-    add_row(P("modules", "pain", "catalog.json"), r"\n \}\n\}\s*$",
-            '  "%s": %s' % (n, json.dumps({"kind": o.kind, "fixes_cause": o.fixes_cause})), "rcas end")
-    add_row(P("tests", "pain", "rca-signals.json"), r"\n \}\n\}\s*$",
-            '  "%s": %s' % (n, json.dumps(sig)), "rcas end")
-    add_row(P("tests", "pain", "test_catalog.py"), r"\n\}\n\n\ndef rca_numbers",
-            '    "%s": "%s",' % (n, row["owner"]), "OWNERS end")
+    f = rcas_loader.DIR
+    os.makedirs(f, exist_ok=True)
+    doc = {"catalog": {"kind": o.kind, "fixes_cause": o.fixes_cause}, "signal": sig["signal"],
+           "expect": sig["expect"], "owner": row["owner"]}
+    open(os.path.join(f, n + ".json"), "w", encoding="ascii").write(  # plain-write: new file in a checkout
+        json.dumps(doc, indent=1) + "\n")
     # a new page has no sensor yet: tests/pain/test_sensor_coverage.py wants an empty marker (#1995)
     open(P("tests", "pain", "uncovered.d", n), "a").close()
     subprocess.run([sys.executable, "-I", P("tests", "pain", "gen_scenarios.py")], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
-    print("made wiki/rca/%s-%s.md (fill in the TODO sections) and its pain rows" % (n, o.slug))
+    print("made wiki/rca/%s-%s.md (fill in the TODO sections) and modules/pain/rcas.d/%s.json" % (n, o.slug, n))
     return check()
 
 

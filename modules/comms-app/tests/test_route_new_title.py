@@ -118,6 +118,13 @@ check("queued request holds Title:, Details:, Priority:",
 check("reply ends with one line naming the queued request",
       code == 200 and res.get("answer", "").splitlines()[-1] == "I sent it as request item 7.", res)
 
+# #4606: the logged row of a real turn carries the turn's topic key
+# (run_turn sits inside chat(), so topic is in scope there).
+row = json.loads(open(os.path.join(T, "st", "receptionist-chats.jsonl")).read().splitlines()[-1])
+check("logged row has the turn's topic", "dark" in str(row.get("topic") or ""), row.get("topic"))
+check("recent.md shows the Topics block",
+      "Topics (#4522" in open(os.path.join(T, "rec", "recent.md")).read())
+
 code, res, calls, q = turn("title")
 check("answer with Title: no follow-up call", len(calls) == 1, len(calls))
 check("answer with Title: queued", len(q) == 1, q)

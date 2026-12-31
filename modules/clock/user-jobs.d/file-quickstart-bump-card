@@ -1,6 +1,6 @@
 #!/bin/bash
 # Clock user job (#4412, of #1199): once a day, when the customer quickstart pin lags origin/main in the guide or builder files, file ONE card "Customer quickstart pin: bump to main" (label assign-of-N). Nothing is filed while an open card has that title. --dry-run prints the card and files nothing.
-# Env: QP_REPO (clone to read), QP_CARD (N, default 1199), QP_BOARD (card command: TITLE FILE LABEL), QP_LIST (command that lists open cards), QP_CHECK (the checker).
+# Env: QP_REPO (clone to read), QP_CARD (N, default 1199), QP_BOARD (card command: TITLE FILE LABEL), QP_LIST (command that lists open cards), QP_CHECK (the checker), QP_GH (gh for the CI rule).
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
@@ -17,6 +17,10 @@ QP_REPO=$repo timeout 30 "$check" >"$T/paths" 2>"$T/err"
 rc=$?
 if [ "$rc" = 0 ]; then exit 0; fi   # the pin is current
 if [ "$rc" != 1 ]; then echo "file-quickstart-bump-card: checker failed: $(head -c 300 "$T/err")" >&2; exit 1; fi
+# CI rule (#4473): offer only a version whose CI ended in success; else ask again tomorrow.
+if ! QP_REPO=$repo timeout 90 "$check" --ci origin/main >"$T/ci" 2>&1; then
+  echo "file-quickstart-bump-card: no card, $(head -c 300 "$T/ci")"; exit 0
+fi
 sha=$(git -C "$repo" rev-parse origin/main) || exit 1
 {
   echo "The quickstart pin (step 10, boxes V and W) lags main at $sha."

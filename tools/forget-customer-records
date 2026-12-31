@@ -34,6 +34,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# #4542: a full OWNER/REPO#N, so two customers with issue number 1 never share a key.
+ISSUE_RE = r"(?=.{1,80}$)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+"
+
+
 def refuse(msg):
     print("forget-customer-records: %s" % msg, file=sys.stderr)
     return 2
@@ -143,8 +147,8 @@ def main(argv):
     if p["find"] is not None:
         return find(p["find"], p["in"])
     issue, logs, dry = p["issue"], p["logs"], p["dry"]
-    if issue and not re.fullmatch(r"[A-Za-z0-9#._/-]{1,80}", issue):
-        return refuse("bad --issue")
+    if issue and not re.fullmatch(ISSUE_RE, issue):
+        return refuse("bad --issue: use the full form OWNER/REPO#N, e.g. acme/setup-acme#1 (#4542)")
     if p["sid"] and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", p["sid"]):
         return refuse("bad --server-id")
     for log in logs:

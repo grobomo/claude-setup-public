@@ -44,6 +44,20 @@ def save_effort(level):
         pass
 
 
+def p0_part():
+    """#4497: " | P0 KEY" (the open P0 support key) or " | P0 none" when a P0
+    signal is over its threshold; empty when calm or on any error."""
+    try:
+        import subprocess
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "..", "continuous-work", "p0-support.py")
+        k = subprocess.run([sys.executable, "-I", p, "--key"], capture_output=True,
+                           text=True, timeout=3).stdout.strip()
+        return " | P0 " + k[:40] if k else ""
+    except Exception:
+        return ""
+
+
 def main():
     try:
         d = json.load(sys.stdin)
@@ -56,7 +70,7 @@ def main():
     e = d.get("effort")
     eff = e.get("level") if isinstance(e, dict) else None
     eff_part = f" | {eff}" if isinstance(eff, str) and eff else ""
-    print(f"{model} | 5h {show(h5)} | week {show(wk)}{eff_part}")
+    print(f"{model} | 5h {show(h5)} | week {show(wk)}{eff_part}{p0_part()}")
     if isinstance(eff, str) and eff:
         save_effort(eff)
     if h5 is None and wk is None:

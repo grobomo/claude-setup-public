@@ -155,6 +155,15 @@ How to read it:
 - Channel: HTTP on the WireGuard address
 - Level does: none of its own
 
+### score-user-messages (clock job)
+- Does: scores new user messages pain, neutral or pleasure with claude -p, then writes the day and week rollups into the private state dir (#4446)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 60 tick(s)); a 10 s launcher that starts the work detached (setsid, flock)
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s, launcher only); a run still holding the lock skips the tick
+- Watched by: nothing on failure: the launcher always exits 0, so no job.failed line and no OnFailure= pain call; a scoring failure shows only in score-user-messages.log (#4576)
+- Reports to: private state files user-sentiment-day.txt and user-sentiment-week.txt (mode 600); errors to score-user-messages.log; nothing is pushed
+- Channel: none to the hub; the private log file only
+- Level does: no levels: a failure stays in the log file until someone reads it
+
 ### send-push-subs.service (unit)
 - Does: Copy push-subs.json to the VPS (decision 0171)
 - Starts: send-push-subs.path (a change to the file); also the send-push-subs clock job, hourly
@@ -660,6 +669,15 @@ How to read it:
 - Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### post-p0-action-log (clock job)
+- Does: posts the P0 action rows the manager logged (tools/log-p0-action) as one comment on the manager-only P0 log card (#4498)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-fast runs this launcher every 15 min; it starts a detached unit (60 s cap)
+- Restarts: not restarted: the next tick posts the rows still unposted
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the P0 log card (one comment per run with new rows)
+- Channel: board comment via tools/secretary say
+- Level does: none of its own
 
 ### pain-rca-check (clock job)
 - Does: hand each pain case fingerprint seen in the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card. Live (a board card) only ...

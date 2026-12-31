@@ -265,14 +265,14 @@ RECEPTION_PROMPT = (
     "Before you quote a decision (wiki/decisions), read wiki/decisions/superseded-by.md: if the record is listed, follow the chain and quote the newest one (#2091). "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
-    "chats with the user, what each Claude is doing now, and the latest "
+    "chats with the user, what each worker is doing now, and the latest "
     "comments on active cards; for how is X going, read it; its section Latest digest holds the newest "
     "digest posts: use it to summarize the digest). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, open your reply with a short "
     "acknowledgment in your own words (never in the middle or at the end), "
     "saying you are passing it on: say I sent it, never I filed (a card "
-    "number exists only once Claude files one, #3880). Then write the request yourself from the chat, do not ask the "
+    "number exists only once the manager files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
     "request makes no sense without it. Say I cannot only when the request "
@@ -281,6 +281,13 @@ RECEPTION_PROMPT = (
     "Details:, Priority: block), exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
     "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
+    # dl-5239a56c (#1728): route by subject, not by a number only mentioned
+    "Route to the issue the request is about, not one it only mentions: "
+    "a question about why a worker, the router or the board did something "
+    "goes to the card for that tool (a matching router or board card in "
+    "issues.md) or ROUTE: new, never to a card named only as an example. "
+    "Example: why is claude5 on #151 -> a router card or ROUTE: new, not #151. "
+    "Example: the summarize button on #3568 is hidden -> ROUTE: #3568. "
     "To change or withdraw a request you routed earlier in this chat while "
     "it is still waiting, end the reply with EDIT: item-N and the full new "
     "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
@@ -289,13 +296,14 @@ RECEPTION_PROMPT = (
     "say you cannot edit or cancel (#4248). "
     "Send every request in this reply: never promise to send one in a later "
     "reply (#4240). "
-    "The ROUTE line is how you reach the secretary: the server queues the "
-    "chat for Claude, who reads it and answers on GitHub. Use it for questions "
+    "The ROUTE line is how you reach the manager: the server queues the "
+    "chat for the manager, who reads it and answers on GitHub. "
+    "Name who handles a request as the manager, never as the secretary or the model (#4520). Use it for questions "
     "the files cannot answer too. Never tell the user you cannot reach the "
-    "secretary or file things; if you said so earlier in this chat, that was "
+    "manager or file things; if you said so earlier in this chat, that was "
     "wrong, routing works now. If the user answers a question from an "
     "issue or reports a test result (even a short ok, cool, works), ROUTE "
-    "it to that issue with why = answer: (their answer), so Claude "
+    "it to that issue with why = answer: (their answer), so the manager "
     "records it there without being asked (#80). For your own limits and "
     "how your behavior gets changed, read wiki/howto/receptionist.md (#117). "
     "You cannot open web links yourself; when the user sends one, the app "
@@ -312,7 +320,19 @@ RECEPTION_PROMPT = (
     "A question that starts with a line '> [AUTHOR, TIME] text' is about "
     "that quoted message: answer about what its author claimed. Do not "
     "apologize for a message you did not write (an update is from the "
-    "router or a worker, not from you). "
+    "router or a worker, not from you). A request to change a quoted "
+    "message goes to its author (an update -> the update writer, a worker "
+    "-> that worker), never to your own replies (#4524). "
+    # dl-74404fc6 (#4522): act first, stay on the newest topic
+    "Act first (#4522): a clear request is routed in this same reply and then "
+    "reported (I sent it as ...), never offered: never write I can send that "
+    "if you want or shall I. Stay on the newest topic: recent.md section "
+    "Topics gives the newest topic and its turns first, then a one-line "
+    "index of older topics. After a gap (30+ min) a new message is about its "
+    "own topic only: a screenshot and what do you think I want means the "
+    "screenshot, not the older topics. Mention an older topic only when the "
+    "user names it or the newest message needs it; then look it up in "
+    "the chat log lines of recent.md. "
     "Put the facts first. Then add light humor to normal replies: a "
     "short joke or playful line, a bit more than before, unless the "
     "message shows frustration. Frustration cues: a complaint, still "
@@ -333,6 +353,7 @@ WEB_PROMPT = (
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route_tags  # noqa: E402  #4240
 import edit_cancel  # noqa: E402  #4248
+import quote_target  # noqa: E402  #4524
 ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
@@ -798,7 +819,7 @@ def save_sketch(b64, note):
     return 200, url
 
 
-def refresh_reception(text="", sid=""):
+def refresh_reception(text="", sid="", topic=None):
     """Fresh copy of the wiki (*.md only) and the issue list for the
     receptionist. Its file tools cannot leave this folder (--restricted).
     #N named in `text` or this chat's last questions get their comments
@@ -823,7 +844,9 @@ def refresh_reception(text="", sid=""):
     with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
-                + "\n\nWho is doing what now (each Claude's status line, #270):\n"
+                + "\n\nTopics (#4522; newest topic first, then an index of older ones):\n"
+                + "\n".join(topic_lines(text, topic))
+                + "\n\nWho is doing what now (each worker's status line, #270):\n"
                 + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
                 + ("\n".join(recent_comments(lines)) or "(none)")
@@ -1072,6 +1095,37 @@ def recent_chats(n=RECENT_TURNS):
         pass
     return [f"- {d.get('at', '')}\n  user: {trim(d.get('q'))}\n  you: {trim(d.get('a'))}"
             for d in rows[-n:]]
+
+
+def topic_rows(n=300):
+    """Last n logged turns (all sessions) with epoch ts, oldest first."""
+    rows = []
+    try:
+        with open(os.path.join(STATE, "receptionist-chats.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and not d.get("web"):
+                    rows.append({"q": d.get("q", ""), "a": d.get("a", ""),
+                                 "at": d.get("at", ""), "ts": at_ts(d.get("at"))})
+    except OSError:
+        pass
+    return rows[-n:]
+
+
+def topic_of(text, rows=None, now=None):
+    """#4522: topic key for the turn being answered."""
+    rows = topic_rows() if rows is None else rows
+    return chat_topics.assign(text, [(t, k) for t, k in chat_topics.replay(rows) if t], now or time.time())
+
+
+def topic_lines(text, topic=None):
+    rows = topic_rows()
+    now = time.time()
+    key = topic or topic_of(text, rows, now)
+    return chat_topics.render(rows, key, now)
 
 
 NAMED_MAX = 5                           # issues named in a chat (#135)
@@ -1620,7 +1674,8 @@ def chat(text, sid, pics=()):
         saved = chat_save_pics(pics) if pics else []
         turn_pics = os.path.join(RECEPTION, "pics")
         shutil.rmtree(turn_pics, ignore_errors=True)  # a crashed turn's leftovers
-        refresh_reception(text, sid)
+        topic = topic_of(text)
+        refresh_reception(text, sid, topic)
         fresh = bool(UUID.fullmatch(sid)) and len(chat_history(sid)) >= CHAT_MAX_TURNS
         if fresh:  # cap context growth: start a new session
             sid = ""
@@ -1671,6 +1726,21 @@ def chat(text, sid, pics=()):
         if lost:
             answer = "(earlier chat could not be restored, new chat started)\n" + answer
         routes = route_tags.parse_routes(d["result"])  # #4240: all of them
+        qwho = quote_target.misdirected(text, answer)
+        if qwho and d.get("session_id"):
+            try:  # #4524 (RCA 0144): quoted update/worker: send to its author
+                i = len(SCOPE_CMD) + 2
+                r4, d4 = run_turn(base_cmd[:i] + [quote_target.QUOTE_ASK.format(who=qwho)]
+                                  + base_cmd[i + 1:] + ["--resume", d["session_id"]])
+            except subprocess.TimeoutExpired:
+                d4 = None
+            if isinstance(d4, dict) and "result" in d4:
+                tags = ROUTE.findall(d4["result"])
+                answer = ROUTE.sub("", edit_cancel.strip(d4["result"])).strip()
+                routes = route_tags.parse_routes(d4["result"])
+            if quote_target.misdirected(text, answer):
+                print("comms-app: quote: answer still takes %s's message as its own" % qwho,
+                      file=sys.stderr)
         if route_tags.promise_unsent(answer, len(routes)) and d.get("session_id"):
             try:  # #4240: promised a later send: one retry, send now
                 i = len(SCOPE_CMD) + 2
@@ -1707,7 +1777,7 @@ def chat(text, sid, pics=()):
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
-                                "q": text, "a": answer, "routed": routed, "tokens": tok,
+                                "q": text, "a": answer, "routed": routed, "tokens": tok, "topic": topic,
                                 "cost_usd": d.get("total_cost_usd"),
                                 "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
@@ -1756,6 +1826,7 @@ BOARD_TOOL = os.environ.get("BOARD_TOOL") or os.path.join(os.path.dirname(os.pat
 import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
+import chat_topics  # noqa: E402  #4522: topic key per chat turn
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import scores_view  # noqa: E402  #3239: Scores screen S1
@@ -5602,7 +5673,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 .deckv .decksum{white-space:pre-wrap;overflow-wrap:anywhere}.deckv .deckquick{display:block;width:100%;margin:.3em 0}.deckv .deckyes{background:var(--yes);color:var(--on-accent);border:0}.deckv .decktx{width:100%;box-sizing:border-box;font-size:1em}
 #approve button{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 /* #844: a waiting deploy is one tap: the bar floats at the top of the list page, right under title and links, max 30% of the screen (#280). It covers no control: the usage row and the search rows sit below it, moved down by the bar height --ah (margin and sticky tops, no body padding). */
-#approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow)}body.list.hasap #usage{margin-top:var(--ah,0px)}
+#approve a.yes{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;box-sizing:border-box;text-align:center;text-decoration:none;font-size:1em;background:var(--yes);color:var(--on-accent);border-radius:var(--r-s)}.aphelp{margin:.2em 0;font-size:var(--fs-s);color:var(--muted)}#approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow)}body.list.hasap #usage{margin-top:var(--ah,0px)}
 #usage{display:flex;align-items:center;gap:.6em;width:100%;text-align:left;font:inherit;font-size:var(--fs-s);opacity:.65;margin:0;color:inherit;text-decoration:none;background:none;border:0;padding:0;min-height:44px;cursor:pointer}#usage .ut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#usage .uc{flex:none;padding:0 .4em;border-radius:var(--r-s);font-weight:bold}#usage .uc.bad{background:var(--stop);color:var(--on-accent)}#usage .ua{flex:none}#ustats{display:inline-block;font-size:var(--fs-s);min-height:44px;line-height:44px}/* #956: usage, server and alarm lines, the status banner and the Scheduled tasks box fold into the #usage row; tap opens them. The scroll margin is on the two targets, not html: a scroll-padding on html made Playwright scroll the page to reach the sticky refresh button (#196). Searching hides the status block (#908). */body.list:not(.sopen) #sdet,body.list:not(.sopen) #cstat,body.list:not(.sopen) #schedsec{display:none}body.srch #sdet,body.srch #cstat{display:none}#cstat,#sdet{scroll-margin-top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--sh,0px))}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 #vstat{font-size:var(--fs-s);color:var(--muted);margin:0 0 .3em}
@@ -5665,7 +5736,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
-#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
+#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */body.chat{height:100vh;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}body.chat>*{flex:none}body.chat>#chatlog{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}/* #4525: only the conversation scrolls, send area pinned (same flex pattern as #3993) */#chatpanel{overscroll-behavior:contain}/* #4521: a swipe past the chat end never reaches the page */"""
 
 # #969: no color within 40 degrees of hue of the Stop all red (it means danger only).
 # #940: every worker gets a color without a code change per worker. The five
@@ -5684,6 +5755,11 @@ CSS += ("\nbody{" + "".join("--w-%s:%s;--w-%s-sh:%s;" % (n, lb, n, le) for n, lb
             for i in range(6, 61)))
 
 JS = r"""(function(){
+// #4521: one lock for every overlay; the page stays fixed while any is open
+if(!window.lockPage){var PL={k:{},n:0,y:0};
+window.lockPage=function(k){if(PL.k[k])return;if(!PL.n){PL.y=window.scrollY;document.body.style.top=-PL.y+"px";document.body.classList.add("lock")}PL.k[k]=1;PL.n++};
+window.unlockPage=function(k){if(!PL.k[k])return;delete PL.k[k];if(--PL.n)return;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,PL.y)}}
+var lockPage=window.lockPage,unlockPage=window.unlockPage;
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -5774,7 +5850,11 @@ function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){
 function apbar(){var A=$("approve"),h=A.children.length?A.offsetHeight:0;document.body.classList.toggle("hasap",h>0);document.documentElement.style.setProperty("--ah",h+"px")}
 window.addEventListener("resize",apbar);
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
- d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)});apbar()}).catch(function(){})}
+ if(navigator.standalone&&d.length)A.appendChild(el("p","aphelp","Approve in Safari, paste the copied link in Safari, or use the GitHub Mobile app."));
+ d.forEach(function(w){if(navigator.standalone){/* #4502: the home-screen app opens links in its own view, not logged in to GitHub: Safari link + copy */
+  var r=el("div","aprow"),a=el("a","yes","Open in Safari: "+w.name),c=el("button","yes","Copy link");a.href=w.url.replace(/^https:\/\//,"x-safari-https://");
+  c.onclick=function(){copyText(w.url,function(k){c.textContent=k?"copied":"copy failed"})}; /* #4517: copyText falls back to execCommand when the clipboard API refuses */r.appendChild(a);r.appendChild(c);A.appendChild(r);return}
+  var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)});apbar()}).catch(function(){})}
 function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
 // #133 v7: a refresh drops at once (the saved list, not after the
 // fetch); fresh data that differs is drawn (same data: no redraw,
@@ -5991,7 +6071,7 @@ function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;va
 function offMsg(e){return "Could not load from GitHub"+(/rate limit/i.test(e||"")?" (rate limit)":"")+". Retrying; View in GitHub works."}
 function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){JUMPN=0;SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur){LT=1e9;sumclear()}cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
- if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");hsync();
+ $("modal").hidden=false;lockPage("sheet");hsync();
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  // #1632: a failed read (502 {error}) is no issue: say so, never "undefined"
@@ -6043,11 +6123,12 @@ var EDIT=null;
 // #169: the Clipboard API works only on HTTPS (MDN writeText:
 // "secure context"); the app is plain http over the VPN, so
 // fall back to a selected textarea + execCommand("copy").
-function copyText(t){function ok(){$("msg").textContent="copied"}
+// #4517: s(ok) shows the result; default is the #msg line.
+function copyText(t,s){s=s||function(k){$("msg").textContent=k?"copied":"copy failed: long-press the text to select it"};function ok(){s(true)}
  function old(){var a=el("textarea"),r=false;a.value=t;a.setAttribute("readonly","");
   a.style.position="fixed";a.style.top="0";a.style.opacity="0";document.body.appendChild(a);
   a.focus();a.select();a.setSelectionRange(0,t.length);try{r=document.execCommand("copy")}catch(e){}
-  a.remove();$("msg").textContent=r?"copied":"copy failed: long-press the text to select it"}
+  a.remove();s(r)}
  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,old);else old()}
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
  var m=x.querySelector(".menu");if(m){m.remove();return}m=el("div","menu");
@@ -6255,9 +6336,9 @@ var CONV=localStorage.getItem("conv")!="0";$("convview").checked=CONV;
 function conv(){document.body.classList.toggle("conv",CONV);$("close").textContent=CONV?"<":"x";$("close").setAttribute("aria-label",CONV?"Back":"Close")}conv();
 $("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");conv()};
 $("back").onclick=function(){$("close").click()};
-$("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("setmodal").hidden=false}};
+$("gear").onclick=function(){if($("setmodal").hidden){lockPage("settings");$("setmodal").hidden=false}};
 if(/[?&]settings=1/.test(location.search)){history.replaceState(null,"",location.pathname);$("gear").click()}// #192
-$("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
+$("setclose").onclick=function(){$("setmodal").hidden=true;unlockPage("settings")};
 $("new").onclick=function(){openNewIssue("stay")};// #142: form in help.js
 addEventListener("issuecreated",function(){load()});addEventListener("newclosed",function(){load(1)});
 // #168: an issue link inside an issue pushes the one you were on,
@@ -6276,7 +6357,7 @@ function hsync(){if(POP||HPEND)return;var s=steps();
 addEventListener("popstate",function(e){var d=(e.state&&e.state.cd)||0;HD=d;if(HPEND){HPEND=false;hsync();return}
  POP=true;try{if(!$("modal").hidden){var p=null;while(BACK.length&&steps()>d)p=BACK.pop();if(steps()>d){HELD=false;closeSheet()}else if(p)open_(p[0],p[1])}
  if(steps()>d&&recon())recset(false)}finally{POP=false}});
-function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load();hsync()}
+function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;unlockPage("sheet");load();hsync()}
 $("close").onclick=function(){if(HELD){HELD=false;return}if(BACK.length){var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()};
 function hold(id){var b=$(id),t=null;function up(){if(t){clearTimeout(t);t=null}b.classList.remove("held")}
  b.addEventListener("pointerdown",function(){HELD=false;b.classList.add("held");t=setTimeout(function(){t=null;HELD=true;BACK=[];b.classList.remove("held");closeSheet()},1000)});
@@ -6341,6 +6422,11 @@ addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(win
 # #142: floating "?" on every page: open chat (panel) or submit
 # feedback (the shared new-issue form). wiki/plans/help-button.md
 HELP_JS = r"""(function(){
+// #4521: one lock for every overlay; the page stays fixed while any is open
+if(!window.lockPage){var PL={k:{},n:0,y:0};
+window.lockPage=function(k){if(PL.k[k])return;if(!PL.n){PL.y=window.scrollY;document.body.style.top=-PL.y+"px";document.body.classList.add("lock")}PL.k[k]=1;PL.n++};
+window.unlockPage=function(k){if(!PL.k[k])return;delete PL.k[k];if(--PL.n)return;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,PL.y)}}
+var lockPage=window.lockPage,unlockPage=window.unlockPage;
 var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
 // #503: the one picture resize loop for every page (reply box, new
 // issue, chat): scale to 2000 px, PNG, then JPEG shrinking until
@@ -6437,17 +6523,17 @@ window.chatAbout=function(n,t){chat();function put(){var w=fr.contentWindow;if(!
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
- pan.hidden=false;menu.hidden=true}
+ pan.hidden=false;lockPage("chat");menu.hidden=true}
 oc.onclick=chat;tab.onclick=function(){if(pan.hidden)chat();else pm.onclick()};
-pm.onclick=function(){pan.hidden=true};// text stays: the frame is kept
+pm.onclick=function(){pan.hidden=true;unlockPage("chat")};// text stays: the frame is kept
 addEventListener("message",function(e){if(fr&&e.source===fr.contentWindow&&e.data&&e.data.open)pm.onclick()});// #146
 q.onclick=function(){menu.hidden=!menu.hidden};
 document.addEventListener("click",function(e){if(!menu.hidden&&e.target!=q&&!menu.contains(e.target))menu.hidden=true});
-function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
+function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;unlockPage("new")}
 function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
  // #212: feedback keeps the page it came from + its text (no screenshot)
  PG=m=="close"?pgsnap():null;g("npagel").hidden=!PG;if(PG)g("npagen").textContent=PG.where;
- if(nm.hidden){Y=scrollY;B.style.top=-Y+"px";B.classList.add("lock");nm.hidden=false}
+ if(nm.hidden){lockPage("new");nm.hidden=false}
  g("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
  fetch("api/labels").then(function(r){return r.json()}).catch(function(e){if(!(e instanceof TypeError))throw e}).then(function(L){
  if(!L)return;var S=g("nproj");S.textContent="";L.forEach(function(l){S.appendChild(mk("option","",l))});
@@ -6517,7 +6603,7 @@ SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button id="undo">undo</button><button id="clear">clear</button>
 <button id="kpic" title="Draw on a picture (or paste one)">picture</button><input id="kpicf" type="file" accept="image/*" hidden></div>
 <canvas id="pad"></canvas><small>Two fingers: zoom and move.</small><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
-<button id="ksend">Send to Claude</button><p id="msg"></p>
+<button id="ksend">Send to the manager</button><p id="msg"></p>
 <script src="sketch.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 # Strokes are kept as data (page coordinates), so undo = redraw all but
@@ -6576,7 +6662,7 @@ $("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disab
  fetch("api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({png:png,note:$("note").value,token:T})}).then(function(r){
  return r.json().then(function(d){$("ksend").disabled=false;
- if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
+ if(r.ok){$("msg").textContent="sent; the manager will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
  else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("ksend").disabled=false;$("msg").textContent="failed: no connection"})};
 window.onresize=size;pick();size()})();"""
 

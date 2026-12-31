@@ -10,7 +10,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
-mkdir -p "$T/bin" "$T/g"
+mkdir -p "$T/bin" "$T/g" "$T/nogit"
 printf "REPO=o/r\nPUBLIC_REPO=o/p\n" >"$T/board.env"
 export BOARD_CONFIG=$T/board.env REVIEW_DIR=$T/out ROUTE_OWNER=owner
 export REFUSALS_LOG=$T/ref.jsonl ROUTE_OUT=$T/routes
@@ -28,7 +28,8 @@ head_of() { G add -A; G commit -qm "$1"; G rev-parse HEAD; }
 cat >"$T/bin/gh" <<EOT
 #!/bin/bash
 case "\$1 \$2" in
-  "pr view") if echo "\$*" | grep -q statusCheckRollup; then cat "$T/ci.json"; else cat "$T/pr.json"; fi ;;
+  "pr view") echo "\$*" | grep -q -- " -R o/p " || { echo "fatal: not a git repository" >&2; exit 1; }
+    if echo "\$*" | grep -q statusCheckRollup; then cat "$T/ci.json"; else cat "$T/pr.json"; fi ;;
   "pr diff") printf 'diff --git a/x b/x\n+line\n' ;;
   "issue view") echo '{"title":"Card","body":"Body","comments":[]}' ;;
   "api user") echo owner ;;
@@ -45,13 +46,15 @@ run() {
   printf '{"number":12,"title":"#133 x","body":"design","headRefName":"claude2/133-x","headRefOid":"%s","state":"OPEN","files":[{"path":"wiki/queue/9.steps"},{"path":"modules/a.sh"}],"comments":[]}\n' "$1" >"$T/pr.json"
   printf '{"headRefOid":"%s","statusCheckRollup":[{"name":"ci","conclusion":"%s"}]}\n' "$1" "${CI_RES:-SUCCESS}" >"$T/ci.json"
   rm -rf "$T/approve.args" "$T/claude.calls"
-  "$RV" 12 >"$T/o" 2>"$T/e"; rc=$?
+  (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); rc=$?
 }
+run_noci() { rm -f "$T/ci.json"; (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); rc=$?; }
 fx() { grep -h "" "$REVIEW_DIR"/pr-12-*.md 2>/dev/null; }
 
 steps "$SHA"; H=$(head_of good)
 run "$H"
 t "approve: ok verdict via approve-pr" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o" && grep -q "^12 --head ${H:0:12}" "$T/approve.args"'
+t "guarded run from outside a repo: verdict file at head" 'ls "$REVIEW_DIR"/pr-12-${H:0:12}-*.md >/dev/null'
 t "approve: CI result kept" '[ -e "$REVIEW_DIR/pr-12-${H:0:12}.tests.log" ]'
 
 touch "$REVIEW_DIR/pr-12-${H:0:12}.ok"
@@ -93,5 +96,9 @@ for f in tools/review-worker-pr tools/approve-pr wiki/howto/review-worker-prs.md
   t "self-guard $f: needs-main-review, no approve" 'grep -qx "verdict: needs-main-review" "$T/o" && [ ! -e "$T/approve.args" ] && [ ! -e "$T/claude.calls" ]'
 done
 
+# #4598: an exit 2 keeps its reason in a .retry line at the head
+echo r >"$T/g/r.txt"; steps "$SHA"; H=$(head_of retry)
+run "$H"; run_noci
+t "exit 2 writes pr-N-HEAD12.retry with the reason" '[ $rc = 2 ] && grep -q "gh failed" "$REVIEW_DIR/pr-12-${H:0:12}.retry"'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
