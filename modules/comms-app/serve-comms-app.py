@@ -275,7 +275,8 @@ RECEPTION_PROMPT = (
     "number exists only once the manager files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
-    "request makes no sense without it. Say I cannot only when the request "
+    "request makes no sense without it. Never end with an offer like If you want I can send, Tell me what you want next, or Want me to: send it now and say it was sent (#4550). "
+    "Say I cannot only when the request "
     "is truly not possible, and then say what can be done. End your answer with "
     "one ROUTE line per request (several are fine, each after its own Title:, "
     "Details:, Priority: block), exactly: "
@@ -291,7 +292,7 @@ RECEPTION_PROMPT = (
     "To change or withdraw a request you routed earlier in this chat while "
     "it is still waiting, end the reply with EDIT: item-N and the full new "
     "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
-    "from I sent it as request item N). The server refuses items the manager "
+    "from the server update Sent as request item N, or recent.md). The server refuses items the manager "
     "already has, closed ones and other chats' and tells the user why; never "
     "say you cannot edit or cancel (#4248). "
     "Send every request in this reply: never promise to send one in a later "
@@ -320,7 +321,9 @@ RECEPTION_PROMPT = (
     "A question that starts with a line '> [AUTHOR, TIME] text' is about "
     "that quoted message: answer about what its author claimed. Do not "
     "apologize for a message you did not write (an update is from the "
-    "router or a worker, not from you). "
+    "router or a worker, not from you). A request to change a quoted "
+    "message goes to its author (an update -> the update writer, a worker "
+    "-> that worker), never to your own replies (#4524). "
     # dl-74404fc6 (#4522): act first, stay on the newest topic
     "Act first (#4522): a clear request is routed in this same reply and then "
     "reported (I sent it as ...), never offered: never write I can send that "
@@ -351,13 +354,14 @@ WEB_PROMPT = (
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route_tags  # noqa: E402  #4240
 import edit_cancel  # noqa: E402  #4248
+import quote_target  # noqa: E402  #4524
 ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
 TITLE_ASK = ("Your last answer routed a new request but has no Title: line. "
              "Write the request now as three lines: Title: (short), Details: "
              "(what and why), Priority: P0-P4. Then the same ROUTE: new line again.")
-ROUTE_QUEUED = {"id": ""}  # #3880: request id of the last route_chat
+ROUTE_QUEUED = {"ids": []}  # #4495: every request id route_chat queued this turn, in order
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -1723,10 +1727,28 @@ def chat(text, sid, pics=()):
         if lost:
             answer = "(earlier chat could not be restored, new chat started)\n" + answer
         routes = route_tags.parse_routes(d["result"])  # #4240: all of them
-        if route_tags.promise_unsent(answer, len(routes)) and d.get("session_id"):
+        qwho = quote_target.misdirected(text, answer)
+        if qwho and d.get("session_id"):
+            try:  # #4524 (RCA 0144): quoted update/worker: send to its author
+                i = len(SCOPE_CMD) + 2
+                r4, d4 = run_turn(base_cmd[:i] + [quote_target.QUOTE_ASK.format(who=qwho)]
+                                  + base_cmd[i + 1:] + ["--resume", d["session_id"]])
+            except subprocess.TimeoutExpired:
+                d4 = None
+            if isinstance(d4, dict) and "result" in d4:
+                tags = ROUTE.findall(d4["result"])
+                answer = ROUTE.sub("", edit_cancel.strip(d4["result"])).strip()
+                routes = route_tags.parse_routes(d4["result"])
+            if quote_target.misdirected(text, answer):
+                print("comms-app: quote: answer still takes %s's message as its own" % qwho,
+                      file=sys.stderr)
+        ask = (route_tags.PROMISE_ASK if route_tags.promise_unsent(answer, len(routes))
+               else route_tags.OFFER_ASK if route_tags.offer_unsent(answer, len(routes))
+               else "")  # #4550: an offer at the end is the same miss
+        if ask and d.get("session_id"):
             try:  # #4240: promised a later send: one retry, send now
                 i = len(SCOPE_CMD) + 2
-                r3, d3 = run_turn(base_cmd[:i] + [route_tags.PROMISE_ASK] + base_cmd[i + 1:]
+                r3, d3 = run_turn(base_cmd[:i] + [ask] + base_cmd[i + 1:]
                                   + ["--resume", d["session_id"]])
             except subprocess.TimeoutExpired:
                 d3 = None
@@ -1764,18 +1786,25 @@ def chat(text, sid, pics=()):
                                 "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
+        done_ = []  # #4495: what the server did this turn
         for verb, iid, etext in edit_cancel.parse(d["result"]):  # #4248
             sid_ = d.get("session_id") or ""
             own = watch_load().get(sid_, {}).get("items", [])
-            answer += "\n" + edit_cancel.act(
+            res_ = edit_cancel.act(
                 SEC_DB, own, verb, iid, etext,
                 lambda t: agent_firewall.wrap("Edited request text:\n\n" + t, "receptionist"),
                 time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            answer += "\n" + res_
+            if res_.startswith(("I updated", "I cancelled")):  # #4495: named in the update
+                done_.append(("Updated" if verb == "EDIT" else "Cancelled") + f" item {iid}")
         if routed:
-            ROUTE_QUEUED["id"] = ""
+            ROUTE_QUEUED["ids"] = []
             routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
-            if routed and ROUTE_QUEUED["id"]:  # #3880: one line naming the request
-                answer += "\nI sent it as request " + ROUTE_QUEUED["id"] + "."
+            if ROUTE_QUEUED["ids"]:  # #4495: own server update, not the receptionist's words
+                done_.append(("Sent as request " if len(ROUTE_QUEUED["ids"]) == 1 else "Sent as requests ")
+                             + ", ".join(ROUTE_QUEUED["ids"][:-1]) + (" and " if len(ROUTE_QUEUED["ids"]) > 1 else "")
+                             + ROUTE_QUEUED["ids"][-1])
+        chat_update_add(d.get("session_id") or "", "; ".join(done_))
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
                      "routed": routed,
                      # #117: the turn cap, so the app can say it.
@@ -1917,7 +1946,7 @@ def route_chat(log, sid, target, why):
         tid = ""
         handoff_log(sid, target, "add-local (replies not new)")
     if tid:
-        ROUTE_QUEUED["id"] = "hub " + tid
+        ROUTE_QUEUED["ids"].append("hub " + tid)
         if sid:
             watch_add(sid, 0, 0, hub=tid)  # #3888: listed in recent.md
         return target
@@ -1925,7 +1954,7 @@ def route_chat(log, sid, target, why):
                        capture_output=True, text=True, timeout=30)
     m = re.search(r"queued: item (\d+)", q.stdout)
     if q.returncode == 0 and m:
-        ROUTE_QUEUED["id"] = "item " + m.group(1)
+        ROUTE_QUEUED["ids"].append("item " + m.group(1))
     if q.returncode == 0 and m and sid:
         watch_add(sid, int(m.group(1)), int(target[1:]) if target[1:].isdigit() else 0)
     return target if q.returncode == 0 else ""
@@ -1968,6 +1997,20 @@ def watch_add(sid, item, issue, hub=""):
             e["items"].append(item)
         if issue and issue not in e["issues"]:
             e["issues"].append(issue)
+        watch_save(w)
+
+
+def chat_update_add(sid, text):
+    """#4495: one server update in the chat (the app shows it like the
+    secretary's progress notes), not part of the receptionist's reply."""
+    if not sid or not text:
+        return
+    now = int(time.time())
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.setdefault(sid, {"items": [], "issues": [], "last": {}, "events": [], "told": 0})
+        e["events"].append({"at": when(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))),
+                            "ts": now, "text": text})
         watch_save(w)
 
 
@@ -3825,33 +3868,73 @@ def alarm_env():
     return e
 
 
-def worker_alarm():
-    """#504: the worker alarm row, from `tools/worker-alarm show` (its
-    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
-    {"state": ok|alarm|off|error, "lines": [...]}. off = router not
-    enabled (the tool is silent then, so empty output is not OK)."""
-    now = time.time()
-    if ALARM_CACHE and now - ALARM_CACHE["t"] < float(os.environ.get("WORKER_ALARM_TTL", "30")):
-        return ALARM_CACHE["v"]
-    e = alarm_env()
+_ALARM_LOCK = threading.Lock()
+_ALARM_BUSY = []  # #4622: non-empty while the one refresh thread runs
+_ALARM_STALE_MAX = 300  # #4636: a failing check may hide behind an old copy this long (s)
+_ALARM_NEXT = [0.0]  # #4622: no new try before this time (after a failure)
+
+
+def _run_alarm(argv, e):
+    """#504: one `tools/worker-alarm show` run -> (ok, value). ok is
+    False when the check itself failed (exit, timeout, no binary)."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as x:
+        return False, {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
+    if r.returncode:
+        return False, {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
+    out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
+    return True, {"state": "alarm" if out else "ok", "lines": out[:10]}
+
+
+def _alarm_refresh_bg(e=None):
+    """#4622: at most one worker-alarm run in flight, in a daemon thread
+    (the shape of _sched_refresh_bg). A failed run keeps the old copy
+    (one slow or failed run must not flip the row) and waits 15 s to
+    retry. The error is stored when there is no copy, or the copy is
+    older than _ALARM_STALE_MAX: an old OK must not hide a broken
+    check for good (#504)."""
+    with _ALARM_LOCK:
+        if _ALARM_BUSY or time.time() < _ALARM_NEXT[0]:
+            return
+        _ALARM_BUSY.append(1)
+    e = e or alarm_env()
     cmd = e.get("WORKER_ALARM_CMD", "")
     argv = shlex.split(cmd) if cmd else [os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "worker-alarm"), "show"]
-    if e.get("ROUTE_ENABLED") != "1":
-        v = {"state": "off", "lines": ["Router is off"],
-             "hint": "ROUTE_ENABLED is not 1 in the router settings"}
-    else:
+
+    def run():
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e)
-            out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
-            if r.returncode:
-                v = {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
-            else:
-                v = {"state": "alarm" if out else "ok", "lines": out[:10]}
-        except (OSError, subprocess.TimeoutExpired) as x:
-            v = {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
-    ALARM_CACHE.update(t=now, v=v)
-    return v
+            ok, v = _run_alarm(argv, e)
+            c = ALARM_CACHE.copy()
+            if ok or not c or time.time() - c["t"] >= _ALARM_STALE_MAX:
+                ALARM_CACHE.update(t=time.time(), v=v)
+            if not ok:
+                print(f"comms-app: worker alarm refresh failed: {v['lines'][0]}",
+                      file=sys.stderr, flush=True)
+                _ALARM_NEXT[0] = time.time() + 15
+        finally:
+            _ALARM_BUSY.clear()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def worker_alarm():
+    """#504: the worker alarm row, from `tools/worker-alarm show` (its
+    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
+    {"state": ok|alarm|off|error|checking, "lines": [...]}. off = router
+    not enabled (the tool is silent then, so empty output is not OK).
+    #4622: never runs the tool inline: a copy older than WORKER_ALARM_TTL
+    is returned at once and refreshed in ONE background thread; with no
+    copy yet the answer is "checking" (the page counts it as no alarm)."""
+    e = alarm_env()
+    if e.get("ROUTE_ENABLED") != "1":
+        return {"state": "off", "lines": ["Router is off"],
+                "hint": "ROUTE_ENABLED is not 1 in the router settings"}
+    c = ALARM_CACHE.copy()
+    if not c or time.time() - c["t"] >= float(os.environ.get("WORKER_ALARM_TTL", "30")):
+        _alarm_refresh_bg(e)
+    return c["v"] if c else {"state": "checking", "lines": []}
 
 
 def pending_steps():
@@ -3876,6 +3959,15 @@ def pending_steps():
         else:
             out.append(f"deploy {rr} run {rid} {last or '?'}{card}")
     return out
+
+
+def card_block(n):
+    """#4540: the busy status block of the worker whose task is card N
+    (tools/doing "#N phrase"), or None. Same dict the main page draws."""
+    for b in status_blocks():
+        if not b["idle"] and re.match(rf"#{int(n)}\b", b.get("task") or ""):
+            return b
+    return None
 
 
 def status_lines(blocks=None):
@@ -4012,7 +4104,19 @@ def p0_view():
         d["pending"] = isinstance(w, dict) and w.get("card") == d["card"]
     except (OSError, ValueError):
         d["pending"] = False
+    d["log"] = p0_log_card()  # #4498: the manager-only P0 action log card
     return d
+
+
+def p0_log_card():
+    """#4498 (decision 0319): number in config/p0-log-card, 0 if unreadable."""
+    try:
+        with open(os.environ.get("P0_LOG_CARD_FILE", os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "..", "..", "config",
+                "p0-log-card")), encoding="utf-8") as f:
+            return int("".join(c for c in f.read() if c.isdigit()) or 0)
+    except (OSError, ValueError):
+        return 0
 
 
 def p0_clear_releases():
@@ -4415,7 +4519,8 @@ def warm_caches():
     page after a deploy has no cold wait. Errors are logged, never fatal."""
     def run():
         for name, f in (("schedule", _sched_refresh_bg), ("lists", warm_lists),
-                        ("approvals", _approvals_refresh_bg)):
+                        ("approvals", _approvals_refresh_bg),
+                        ("alarm", worker_alarm)):
             try:
                 f()
             except Exception as e:  # noqa: BLE001
@@ -4714,6 +4819,10 @@ def issue_list(fresh=False, done=False):
                      "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", "")) if s == "Now" else "",  # #265, #650
+                     "mg": s == "Now" and (  # #4499: manager card
+                         "manager" in [l.get("name") for l in i.get("labels", [])]
+                         or (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", ""))
+                         in (manager_name(), "claude")),
                      "z": p0_chip(i, p0c, s, who.get(i["number"], ""), assigns),  # #544, #3949
                      "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
@@ -4746,7 +4855,7 @@ def issue_list(fresh=False, done=False):
                   "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
                   "new": False, "pin": False, "w": "", "z": "", "y": "", "q": False, "b": (i.get("body") or "")[:LIST_BODY]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
-    return [{k: r.get(k, "") for k in ("n", "ref", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q")} for r in rows]
+    return [{k: r.get(k, "") for k in ("n", "ref", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q", "mg")} for r in rows]
 
 
 MGR_CACHE = {"t": 0, "d": []}
@@ -5623,7 +5732,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, theme=False) + """<nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a>""" + LIST_THEME + """</nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
-<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="scr"><div id="comments"></div></div><div id="ask"></div>
+<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="scr"><div id="mwork"></div><div id="comments"></div></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div><button id="jump" type="button" hidden aria-label="Jump to newest message"><i></i><b id="jumpn" hidden></b></button></div><button id="lbanner" type="button" role="status" hidden></button><button id="lbanner" type="button" role="status" hidden></button><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="push.js"></script><script src="top.js"></script></body></html>"""
@@ -5663,9 +5772,9 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#stopbar .alarm{flex:1 1 10em;min-width:0;font-size:var(--fs-m);color:var(--muted);cursor:pointer}#stopbar .alarm.on{color:var(--fg);font-weight:bold}#stopbar .alarm .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stopbar .alarm.open .cr{white-space:normal;overflow-wrap:break-word}#stopbar.on .alarm{flex-basis:100%}#stopbar span:empty{display:none}#stopbar>button:first-of-type{margin-left:auto}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkr{float:right;margin-left:.5em;color:var(--fg)}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #asgbars{flex:1 0 100%;display:flex;flex-direction:column;gap:.3em}#asgbars .abar{display:flex;flex-wrap:wrap;align-items:center;gap:.4em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#asgbars .abar button{font-size:var(--fs-xs)}#asgb{background:none;border:2px solid var(--stop);color:var(--fg)}#asgdlg{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--bg);color:var(--fg);border-top:2px solid var(--stop);padding:.6em;display:flex;flex-direction:column;gap:.4em;max-height:70vh;overflow-y:auto}#asgdlg[hidden]{display:none}#asgdlg button,#asgdlg label{font-size:var(--fs-m);padding:.4em}#asgdlg input,#asgdlg select{font-size:var(--fs-m)}
 #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a,body.stats>a:first-of-type,#ustats{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}body.stats>a:first-of-type{margin-left:-.5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.jf summary{min-height:44px;line-height:44px;cursor:pointer}.jf .jfbad{color:var(--danger-fg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#flow ul{padding-left:1.2em;margin:.2em 0 1em}#flow h2{font-size:1em;margin:.8em 0 .2em}#scores{max-width:100%;overflow-wrap:anywhere}#scores .card{margin:.5em 0;padding:.5em;border:1px solid var(--line)}#scores h2{font-size:1em;margin:0}#scores ul{margin:.2em 0 0;padding-left:1.2em}#scores .prev,#scores .note{opacity:.6}#scores .note{margin:.2em 0}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-[data-w=claude2]{--wbg:var(--w-gold);--wsh:var(--w-gold-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
+[data-w=claude2]{--wbg:var(--w-gold);--wsh:var(--w-gold-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w],#mwork .cb[data-w]{padding:.1em .4em}#mwork .cr{white-space:normal;overflow-wrap:anywhere}#mwork:empty{display:none}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
 #schedsec{margin:.3em 0;padding:.2em .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card)}#schedsec h2{font-size:var(--fs-s);margin:.2em 0;color:var(--muted)}#schedl{list-style:none;margin:0;padding:0;font-size:var(--fs-s);line-height:1.4em;max-height:calc(8 * 1.4em);overflow-y:auto}#schedl li{display:block;padding:0;border:0;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}/* #1119: one line a row, at most 8 rows, the rest scrolls in the box */#schedf{margin:0;font-size:var(--fs-s);color:var(--muted)}#schedl li.bad{color:var(--danger-fg)}#schedl li.sjr{display:flow-root}#schedl .sjt{float:right;min-width:44px;min-height:44px;margin:0 0 0 .3em;padding:0;border:1px solid var(--line);border-radius:var(--r-s);background:none;color:inherit;font:inherit;font-weight:bold}#schedl .sjl{clear:both;padding-left:1em;color:var(--fg)}#schedl .sjl[hidden]{display:none}#schedl .sjl .bad{color:var(--danger-fg)}#schede{margin:.2em 0;color:var(--muted)}#schedsec p[hidden]{display:none}#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.1em;padding:0 .1em}#chattab[hidden]{display:none}#chattab svg{width:.8em;height:.8em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.2em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}
-.hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;white-space:pre-line;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}
+.hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;white-space:pre-line;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}#nowl .nowdiv{border-top:1px solid var(--muted);margin:.4em 0;opacity:.6}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 /* #963: a long unbroken word in a title must wrap, not push the pin off the right edge */#nowl li>span:not([class]),#pins li>span:not([class]),#list li>span:not([class]){min-width:0;overflow-wrap:anywhere}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
@@ -5785,13 +5894,11 @@ function attach(){var S=$("cstat"),N=$("nowl");[].slice.call(N.querySelectorAll(
   if(li){c.classList.remove("nocard");var q=c.querySelector(".nc");if(q)q.remove();N.insertBefore(c,li)}else if(NOWD){c.classList.add("nocard");if(!c.querySelector(".nc"))c.querySelector(".cr").appendChild(el("span","nc"," - no Now card"));var al=S.querySelector(".cb.alarm");S.insertBefore(c,al?al.nextSibling:S.firstChild)}})}
 var NOWD=false,CRT=0;
 // #621: every block of the last status is in the page (the list render or an early return must not lose one)
-function cmiss(){return LASTB.some(function(n){return !document.querySelector('.cb[data-w="'+n+'"]')})}
+function cmiss(){return LASTB.some(function(n){return !document.querySelector('#cstat .cb[data-w="'+n+'"],#nowl .cb[data-w="'+n+'"]')})}
 var LASTB=[];
+ function cblock(b,d,T){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;if(b.effort)nm+=" "+b.effort;c.dataset.w=b.name;if(b.tag)nm+=" ("+b.tag+")";function r(t){c.appendChild(el("div","cr",t))} var one=(d.stop&&d.stop.one||{})[b.name]; if(one){r(nm+": stopped "+(one.by?"by "+one.by+" ":"")+"at "+(one.when||one.since)+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)} else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";return c}
 var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");LASTB=B.map(function(b){return b.name});ALR=A||null;STP=!!(d.stop&&d.stop.on);urow();if(k==CSK&&!cmiss())return;CSK=k;WK=B.map(function(b){return b.name}).filter(function(x){return x!="claude"});p0ui();[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);else if(ac){var ab=el("div","","");ab.id="stopbar";ab.appendChild(ac);SS.appendChild(ab)}
- B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;if(b.effort)nm+=" "+b.effort;c.dataset.w=b.name;if(b.tag)nm+=" ("+b.tag+")";function r(t){c.appendChild(el("div","cr",t))}
- var one=(d.stop&&d.stop.one||{})[b.name];
- if(one){r(nm+": stopped "+(one.by?"by "+one.by+" ":"")+"at "+(one.when||one.since)+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
- else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
+ B.forEach(function(b){S.appendChild(cblock(b,d,T))});
  if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();if(LRF)chint();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){
  cretry()})}
@@ -5815,14 +5922,14 @@ $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.k
 var CEXP=localStorage.getItem("cexp")!="0";function cexp(){var S=$("cstat");S.classList.toggle("open",CEXP);$("nowl").classList.toggle("open",CEXP);if(S.querySelector(".cb"))S.setAttribute("aria-expanded",CEXP);ALO=CEXP;var a=document.querySelector("#stopbar .alarm");if(a){a.classList.toggle("open",CEXP);a.setAttribute("aria-expanded",CEXP)}}cexp();
 // #641: the alarm state is a chip at the left of the Stop all row
 // (was the first block in #cstat). Tap folds/unfolds its lines.
-var ALO=CEXP;function alarmchip(A){var ac=el("div","alarm"+(A.state=="ok"||A.state=="off"?"":" on")+(ALO?" open":""));(A.state=="ok"?["OK"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr",(A.state=="off"?"":"Alarm: ")+x))});if(A.hint)ac.title=A.hint;
+var ALO=CEXP;function alarmchip(A){var q=A.state=="ok"||A.state=="off"||A.state=="checking";var ac=el("div","alarm"+(q?"":" on")+(ALO?" open":""));(A.state=="ok"?["OK"]:A.state=="checking"?["checking"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr",(A.state=="off"?"":"Alarm: ")+x))});if(A.hint)ac.title=A.hint;
  ac.setAttribute("role","button");ac.tabIndex=0;ac.setAttribute("aria-expanded",ALO);ac.onclick=function(){ALO=ac.classList.toggle("open");ac.setAttribute("aria-expanded",ALO)};ac.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();ac.onclick()}};return ac}
 $("cexp").checked=CEXP;$("cexp").onchange=function(){CEXP=this.checked;localStorage.setItem("cexp",CEXP?"1":"0");cexp()};
 // #956: the one status row: usage text, an alarm/stopped chip, an open/closed arrow. Tap opens #sdet (server rows, Stop all, alarm lines).
 var UT="",ALR=null,STP=false,SOP=localStorage.getItem("sopen")=="1";
-function urow(){var U=$("usage"),n=ALR&&ALR.state!="ok"&&ALR.state!="off"?(ALR.lines||[]).length||1:0;U.textContent="";U.setAttribute("aria-expanded",SOP);document.body.classList.toggle("sopen",SOP);
+function urow(){var U=$("usage"),n=ALR&&ALR.state!="ok"&&ALR.state!="off"&&ALR.state!="checking"?(ALR.lines||[]).length||1:0;U.textContent="";U.setAttribute("aria-expanded",SOP);document.body.classList.toggle("sopen",SOP);
  if(!UT&&!ALR&&!STP)return;U.appendChild(el("span","ut",UT));
- if(STP)U.appendChild(el("span","uc bad","Stopped"));if(n)U.appendChild(el("span","uc bad","Alarm "+n));else if(ALR)U.appendChild(el("span","uc","Alarm OK"));
+ if(STP)U.appendChild(el("span","uc bad","Stopped"));if(n)U.appendChild(el("span","uc bad","Alarm "+n));else if(ALR)U.appendChild(el("span","uc",ALR.state=="checking"?"Alarm checking":"Alarm OK"));
  U.appendChild(el("span","ua",SOP?"\u25b4":"\u25be"))}
 $("usage").onclick=function(){SOP=!SOP;localStorage.setItem("sopen",SOP?"1":"0");urow();if(SOP){var d=$("sdet"),r=d.getBoundingClientRect(),m=parseFloat(getComputedStyle(d).scrollMarginTop)||0;if(d.offsetParent&&(r.top<m-1||r.top>innerHeight-44))d.scrollIntoView({block:"start"})}}; /* #1157: opened while scrolled down: bring the lines into view; closing never scrolls */
 function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){return r.json()}).then(function(d){return d.text||""}).catch(function(){return ""}).then(function(t){UT=t;urow()});fetch("api/statrows").then(function(r){return r.json()}).then(function(d){var b=$("vstat");b.textContent="";(d.rows||[]).forEach(function(x){var e=document.createElement("div");e.textContent=x.k+": "+x.v;b.appendChild(e)})}).catch(function(){})}
@@ -5900,7 +6007,11 @@ function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
  d.forEach(function(i){var pin=i.pin&&i.status!="Done";
  var h=i.grp||i.status||"Queued";if(h!=g){g=h;L.appendChild(grp(h))}if(pin)row(i,Pn,0);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
- var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
+ var nw=i.status=="Now";if(nw){if(!Nw.children.length){Nw.appendChild(grp("Now"));nowband(d,Nw)}}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
+// #4499: Now = manager cards, a thin divider, then worker cards (each group keeps its order); no divider unless both groups exist
+function nowband(d,Nw){var n=d.filter(function(i){return i.status=="Now"}),m=n.filter(function(i){return i.mg}),o=n.filter(function(i){return !i.mg});
+ function add(i){if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}
+ m.forEach(add);if(m.length&&o.length){var dv=el("div","nowdiv");dv.setAttribute("role","separator");Nw.appendChild(dv)}o.forEach(add)}
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
 function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z.indexOf("assign:")==0){var a=z.slice(7).split("@");p.after(el("span","asg","assigned to #"+a[0]+(a[1]?" until "+a[1]:"")));return}if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
@@ -5955,7 +6066,7 @@ function p0cnt(){var on={};NOWR.forEach(function(i){if(i.w&&/^\d+$/.test(i.z||""
 function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
 function p0n(){var s=P0&&P0.card||0;if(P0W&&(P0W.n==s||Date.now()-P0W.t>60000))P0W=null;return P0W?P0W.n:s}
 function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.toggle("p0pick",PICK||!!AP);R.textContent="";R.hidden=!(n||PICK);
- if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));
+ if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));if(n&&P0&&P0.log){var lk=el("button","","P0 log");lk.id="p0log";lk.title="What the manager did during P0";lk.onclick=function(){open_(P0.log)};R.appendChild(lk)}
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
 // #832: "Scheduled tasks" at the top: one row per run, frequent jobs as one summary line (GET api/sched-runs).
 // #1119: oldest at the top, newest at the bottom; the list stays scrolled to the newest run unless the user scrolled up in it (SCHUP); a reload keeps their place (st, #1187).
@@ -6058,7 +6169,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  // #1632: a failed read (502 {error}) is no issue: say so, never "undefined"
  if(d.url)$("gh").href=d.url;if(!d.title||!Array.isArray(d.comments)){$("comments").textContent=offMsg(d.error);if($("title").textContent.indexOf("#"+n+" ")!=0)$("title").textContent="#"+n;return}
- $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
+ $("gh").href=d.url;var MW=$("mwork");MW.textContent="";if(d.block)MW.appendChild(cblock(d.block,{},0));var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
  PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  if(d.stale)C.appendChild(el("p","stale","GitHub not reachable, showing copy from "+tm(d.stale.at)+". Retrying."));
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
@@ -7268,6 +7379,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     record_watching(int(m.group(1)))
                 record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
                 q = [untag(e["body"]) for e in comment_queue.pending(STATE, int(m.group(1)))]
+                d = dict(d, block=card_block(int(m.group(1))))  # #4540
                 return self.out(200, json.dumps(dict(d, queued=q) if q else d))  # #1656
             if p == "/api/recent":  # #234: ?page=K, 10 a page
                 k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)

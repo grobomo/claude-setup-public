@@ -26,6 +26,18 @@ Needs a gsu run (the user): `wiki/queue/3512.steps`. Why: root, only in a gsu wi
 Check: `getent passwd console-runner` shows `/usr/sbin/nologin`; `/var/lib/console-runner` is `drwx------`.
 Undo: `sh uninstall-console-runner.sh` in a gsu window (`--dry-run` lists what it removes).
 
+### 2b. Install the provider profile
+
+```
+sh gsu-console-step.sh provider
+```
+
+It asks the profile name (not `fake-console`) and the absolute path of the checked private profile file (wiki/howto/console-provider-profile.md). It refuses a symlink or a file that is not a regular file, runs `check-console-provider` on a copy, and only then installs it root-owned, mode 0644, as `providers/NAME.json` under `/usr/local/lib/console-runner`.
+
+Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-1.steps` (first command line).
+Check: it prints `provider installed: NAME`; `ls -l /usr/local/lib/console-runner/providers/NAME.json` shows `-rw-r--r-- root root`.
+Undo: `rm /usr/local/lib/console-runner/providers/NAME.json` in a gsu window.
+
 ### 3. Take the credential
 
 ```
@@ -82,7 +94,6 @@ start-console-session.sh survey \
   --accepted '<consent line>' \
   --server-id <ID> --ip <IP> \
   --hostname <HOST> --base <URL> \
-  --render-consent <path> \
   --credential <tmpfs-dir>/cred \
   --sign-in-user <login>
 ```
@@ -271,7 +282,7 @@ Undo: none for a stopped run; start the survey or change again (steps 5 and 8 gi
 ## Who runs what, and what each run prints (#4315)
 
 - claude6 (a worker) plans the run and reads the output. It never runs a root step, never types a value and never holds the credential.
-- The user runs each gsu steps file in a gsu window (wiki/howto/approval-queue-gsu.md), in this order, with the customer waits between them: file 1 (steps 3 and 5, after the customer's consent line came back), wait for the customer; file 2 (step 6), wait for the survey ok line and the change approval; file 3 (steps 8 and 9); the user's own fetch (step 10, first block); file 4 (steps 10 to 12); the vps-builder run (step 13, user's terminal); file 5 (steps 14 and 15). File 6 (step 16) only when a session must be stopped.
+- The user runs each gsu steps file in a gsu window (wiki/howto/approval-queue-gsu.md), in this order, with the customer waits between them: file 1 (steps 2b, 3 and 5, after the customer's consent line came back), wait for the customer; file 2 (step 6), wait for the survey ok line and the change approval; file 3 (steps 8 and 9); the user's own fetch (step 10, first block); file 4 (steps 10 to 12); the vps-builder run (step 13, user's terminal); file 5 (steps 14 and 15). File 6 (step 16) only when a session must be stopped.
 - Every file runs `modules/console-runner/gsu-console-step.sh MODE`. The target address, hostname, base URL, customer lines, key file path and login are typed at the root terminal when it asks, checked against a strict pattern and passed on as one argument each. They are never in a steps file or the repo. The credential is typed hidden by `credential_intake.py` (step 3) and never read or printed by the wrapper.
 - What a run prints: the called script's own pass/fail lines (`session dir ...`, `survey ok ID HASH12`, `change done ID HASH12`, `export ok SHA256`, `ok survey` ... or `FAIL PART: why`) and nothing typed back: no credential, no value you typed, no page text. gsu keeps that output in the run log; the queue result goes on the card (`QUEUE-RESULT N ok` or `FAILED` with the failing output). claude6 reads the card note, copies the lines it needs for the next step (the session dir name, the ok line) into the next message to the user, and plans from them. A step that prints `FAIL` is fixed before the next file is run.
 

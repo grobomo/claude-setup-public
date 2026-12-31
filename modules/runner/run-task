@@ -44,20 +44,11 @@ sys.path.insert(0, HERE)
 import brief  # noqa: E402
 import heartbeat  # noqa: E402
 import outcome  # noqa: E402
+from handoff_schema import HANDOFF_SCHEMA  # noqa: E402,F401  (#4519)
 
 # Oldest Claude CLI the runner starts (#3015). Decision 0144: the hook
 # "onFailure": "block" needs 2.1.295+; an older CLI lets a crashed hook allow.
 MIN_CLI = (2, 1, 295)
-HANDOFF_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "status": {"type": "string", "enum": ["done", "continue", "blocked"]},
-        "summary": {"type": "string"},
-        "pain": {"type": "string"},
-        "questions": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["status", "summary"],
-}
 POLL = 0.1
 MASTER_LOG = os.environ.get("RUN_TASK_MASTER_LOG") or os.path.join(
     HERE, "..", "..", "tools", "master-log")

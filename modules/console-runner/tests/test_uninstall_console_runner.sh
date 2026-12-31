@@ -13,21 +13,25 @@ inst() { CR_ROOT=$1 sh "$I" >/dev/null 2>&1; }
 unin() { CR_ROOT=$1 sh "$S" "${@:2}" >"$T/out" 2>"$T/err"; }
 
 mkdir "$T/a"; inst "$T/a"
+mkdir -p "$T/a/dev/shm/cred-console-runner"; echo s > "$T/a/dev/shm/cred-console-runner/cred"
 if unin "$T/a" && [ -z "$(find "$T/a" -type f)" ] &&
   [ ! -e "$T/a/var/lib/console-runner" ] && [ ! -e "$T/a/etc/console-runner" ] &&
-  [ ! -e "$T/a/usr/local/lib/console-runner" ]
-then ok "uninstall removes every file and the three dirs"
-else bad "uninstall removes every file and the three dirs"; fi
+  [ ! -e "$T/a/usr/local/lib/console-runner" ] && [ ! -e "$T/a/dev/shm/cred-console-runner" ]
+then ok "uninstall removes every file and the four dirs"
+else bad "uninstall removes every file and the four dirs"; fi
 
 if unin "$T/a"; then ok "second uninstall exits 0"
 else bad "second uninstall exits 0"; fi
 
 mkdir "$T/b"; inst "$T/b"
+mkdir -p "$T/b/dev/shm/cred-console-runner"; echo s > "$T/b/dev/shm/cred-console-runner/cred"
 before=$(find "$T/b" | sort | sha256sum)
 if unin "$T/b" --dry-run && [ "$before" = "$(find "$T/b" | sort | sha256sum)" ] &&
   grep -q "would remove $T/b/var/lib/console-runner\$" "$T/out" &&
   grep -q "would remove $T/b/etc/console-runner\$" "$T/out" &&
-  grep -q "would remove $T/b/usr/local/lib/console-runner\$" "$T/out"
+  grep -q "would remove $T/b/usr/local/lib/console-runner\$" "$T/out" &&
+  grep -q "would remove $T/b/dev/shm/cred-console-runner\$" "$T/out" &&
+  [ -f "$T/b/dev/shm/cred-console-runner/cred" ]
 then ok "dry run removes nothing and names each path"
 else bad "dry run removes nothing and names each path"; fi
 
@@ -42,6 +46,13 @@ else bad "symlinked etc/console-runner: refused, victim and other paths kept"; f
 if ! unin "$T/c" && [ -f "$T/victim/f" ]
 then ok "symlinked parent: refused, victim kept"
 else bad "symlinked parent: refused, victim kept"; fi
+
+mkdir -p "$T/e/dev/shm" "$T/e/etc/console-runner"
+ln -s "$T/victim" "$T/e/dev/shm/cred-console-runner"
+if ! unin "$T/e" && grep -q "refusing symlink" "$T/err" &&
+  [ -f "$T/victim/f" ] && [ -d "$T/e/etc/console-runner" ]
+then ok "symlinked dev/shm/cred-console-runner: refused, target and other paths kept"
+else bad "symlinked dev/shm/cred-console-runner: refused, target and other paths kept"; fi
 
 # Session check (#3962): fake runuser drops "-u USER --" and runs the rest.
 printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$T/runuser"; chmod +x "$T/runuser"

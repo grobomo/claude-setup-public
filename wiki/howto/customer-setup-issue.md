@@ -36,7 +36,7 @@ gh api -X DELETE \
 Paste this as the first post of the issue:
 ```
 GitHub owner: OWNER
-Version: 1
+Version: 2
 
 Welcome. Follow the quickstart, one
 step at a time.
@@ -45,7 +45,7 @@ Before we start, read the terms and
 risks page.
 Terms: TERMS_LINK
 To accept, write one comment:
-I accept terms v1
+I accept terms v2
 (use the number after "Version:")
 ```
 The first line is the one the customer needs in step 10 of the quickstart: they replace the word OWNER there with this name.

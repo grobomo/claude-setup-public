@@ -95,6 +95,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `claude-unattended`: old path, forwards to modules/claude/lock/claude-unattended
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
+- `count-hand-chores`: the manager's tool calls by chore, calls and minutes (#4580)
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
@@ -104,6 +105,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log), `--check` flags a P0 day with no row (job check-p0-log); callers answer-flag, route-act, board, delegate (decision 0319, #4498, #4627)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
 - `draft-shadow-reply`: one draft reply for the replies shadow
@@ -121,6 +123,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `follow-up`: check an announced fix after a delay (#3522)
 - `journal-flag-waits`: journal worker FLAGs as manager_wait / manager_done hub rows (#4378)
+- `journal-secretary-waits`: journal open secretary items as manager_wait / manager_done hub rows, read-only (#4579)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
@@ -202,6 +205,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `phase5-measure`: Phase 5 targets and clean days, read-only
 - `phase5-ready`: go/no-go checks before a Phase 5 shadow flip
 - `phase5-preflight`: read-only, one BLOCK line per thing that blocks the Phase 5 shadow start (#2634)
+- `pick-peer-verify`: pick a P0 Verify card for an idle worker to check; pass or fail it (#4515)
 - `plan_files.py`: the repo file paths named in a card's plan
 - `plan-missing-files`: list plan step files that are absent at a git ref
 - `planner-filed`: what the planner filed (wrapper for modules/phase5/planner_inputs.py)
@@ -306,12 +310,14 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
 - `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
 - `split-pain-rcas`: one-shot: split the old pain RCA maps into one file each in modules/pain/rcas.d (#4480)
+- `split_followups.py`: a merged PR's split list -> delegate, once
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server
 - `summarize-cpu-load`: load against Claude sessions and test runs
 - `swap-live-tree`: replace the live tree by a clone of main
 - `sync-worker-rules`: check a worker has the same global rules file as the manager; the clock job `sync-worker-rules` (hourly) runs it with `--fix` for each local worker that differs (#2654)
 - `tail_error.py`: the useful part of a failed command's output
+- `takeover-job-text`: the job text for a fix-cap takeover of PR N, built from its newest auto-review so no open fix is dropped (#4654, RCA 0159)
 - `unblock-cards`: lift blocked from cards whose blockers are done
 - `update-pr-branch-if-stale`: merge main into a red PR's branch before a fix run
 - `usage-pace`: how hard the manager may work, given the weekly usage limit

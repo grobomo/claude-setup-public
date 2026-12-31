@@ -1,0 +1,8 @@
+{
+ "source": "rca.0148",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "delegate done card",
+ "text": "Retiring a delegate key left its open planner card live, so a worker started a job that was given up",
+ "evidence": "wiki/rca 0148: Retiring a delegate key left its open planner card live, so a worker started a job that was given up"
+}

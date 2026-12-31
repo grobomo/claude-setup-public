@@ -1,0 +1,8 @@
+{
+ "source": "rca.0154",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "p0 key band",
+ "text": "A P0 delegate key with no p0-support tag sat in the rest band for 5 h",
+ "evidence": "wiki/rca 0154: a P0 delegate key with no tag sat unclaimed in the rest band"
+}

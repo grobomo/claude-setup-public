@@ -650,9 +650,14 @@ SUPPLY_WORDS = ("p0-support:", "follow-up of #4434", "start-planner-run",
                 "check-claims", "claim_gate.py", "claim gate")
 
 
+# dl-4a66fb44, decision 0326: a text that names a P0 card by its facts is
+# supply too, with no hand-typed p0-support: tag.
+P0_FACT = re.compile(r"\bp0-of-[0-9]+|\bp0 (?:of|card) #[0-9]+", re.I)
+
+
 def supply_key(r):
     t = str(r.get("fact", "")).lower()
-    return any(w in t for w in SUPPLY_WORDS)
+    return any(w in t for w in SUPPLY_WORDS) or bool(P0_FACT.search(t))
 
 
 def feed_rank(r):

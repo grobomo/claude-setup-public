@@ -96,16 +96,20 @@ echo "$un" | grep '^Stays: ' | grep -qF "root's \`.ssh\` folder" || bad "uninsta
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
-grep -qx 'Version: v1 (draft)' "$T" || bad "version not v1 (draft)"
+grep -qx 'Version: v2 (draft)' "$T" || bad "version not v2 (draft)"
 # #3596: a "What we keep" part, one line per kind of data
 grep -qx '## What we keep' "$T" || bad "no What we keep part"
 keep=$(awk '/^## /{k=($0=="## What we keep");next} k' "$T")
-for w in 'Setup issue' 'Acceptance record' 'Action log' 'Masked screenshots' 'Server IPs'; do
+for w in 'Setup issue' 'Acceptance record' 'Action log' 'Page-text files' 'Server IPs'; do
   echo "$keep" | grep -q "^- \*\*$w\*\*: .*kept" || bad "What we keep: no line for $w"
 done
-for w in 'Action log' 'Masked screenshots'; do
+for w in 'Action log' 'Page-text files'; do
   echo "$keep" | grep "^- \*\*$w\*\*" | grep -q 'retention_days' || bad "What we keep: $w lacks retention_days"
 done
+# #4652: What we keep says no screenshot (no image is kept); step 10 names the linger task
+echo "$keep" | grep -qi 'screenshot' && bad "What we keep says screenshot"
+root10=$(awk '/^## /{k=($0=="## What step 10 changes as root");next} k' "$T")
+echo "$root10" | grep '\[vps_claude_code\]$' | grep -qi 'linger' || bad "step 10 vps_claude_code line lacks linger"
 # #4404: the terms page names every role of the first play of site.yml (read from it, no hand list), says the run as root is the customer's paste, and has the Risks lines
 SY=${3:-$D/modules/vps-builder/site.yml}
 roles=$(awk '/^- name:/{n++} n==1 && /role: /{sub(/.*role: /,""); sub(/[ ,}].*/,""); print}' "$SY")

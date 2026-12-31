@@ -38,3 +38,12 @@ multi-byte characters (up to 4 bytes per char).
 ## Lesson
 Never cut user text silently: refuse with a clear
 message and keep the input. Test at the limits.
+
+## Update 2026-12-31 (#4539): the router relay cut with a raw slice
+clean() in tools/route-cards-to-workers ended with `res[:limit]`, so a
+worker message on a PR or card was cut mid-word with no sign. Why it
+stayed: the cap was a size guard written for links and mentions, and
+no test fed clean() a message over the cap. Fix: cut_text() cuts at
+the last line end, else sentence end, else space, and (limit 300 or
+more) adds `[cut: N more chars; full text in the run log]` inside the
+cap. A marked cut beats a bigger cap. Test: tests/test_route_clean_cut.sh.

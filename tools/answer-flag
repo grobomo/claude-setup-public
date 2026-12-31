@@ -89,6 +89,9 @@ if [ -z "$ref" ]; then
   exit 2
 fi
 "$SEC" say "$ref" "$@" || exit
+# #4498: a manager P0 action; the logger skips workers and the router
+"$H/log-p0-action" "a worker's FLAG on #$n" "answer-flag${done_why:+ --done}${keep:+ }" \
+  "answered the flag (kind ${kind:-none})" "#$n" 2>/dev/null || true
 # #2179: mark the answer in the flag log (resets the same-flag count)
 python3 -I - "$F" "$n" <<'PY2' || echo "answer-flag: flag log not updated" >&2
 import json, sys, time
