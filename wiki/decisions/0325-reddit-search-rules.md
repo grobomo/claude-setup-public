@@ -18,3 +18,36 @@ Option 1, set in modules/agent-firewall/summarize-reddit-quarantined, not in the
 
 ## Why
 Relevance puts the query match first; year keeps advice current. The reader already keeps the 10 s gap, so 1 search plus 3 thread reads stays at 4 requests. Depth 2 and 25 comments keep each thread inside its share of the 60000 chars (RAW_MAX) so no thread crowds out the others. Option 4 is left for later: it adds a second outside source, and the broker is meant to stay one quarantined path.
+
+## Research
+What was checked, and what it showed (2026-12-31, #4601):
+
+- Reddit via the broker, sort new (PR 4105,
+  router run, query "best way to search
+  Reddit ... sort relevance or top"): the 3
+  threads read were Windows 2016 upgrades,
+  Chrome history sync and an AI rant, all
+  off-topic. Listing scores did not track
+  relevance (top item 656 points, off-topic).
+  This is the evidence for relevance over new
+  and against top: popularity is not match.
+- The same run: thread 1 had 91 comments,
+  thread 3 had 25. The summary used mostly
+  the first replies and their scores, so the
+  top 25 top-level comments hold the signal.
+  Depth 2 keeps the answer to a comment and
+  its direct replies. Arithmetic: 60000 chars
+  / (listing + 3 threads) is about 15000
+  chars a thread, which 25 comments at depth
+  2 fill without crowding out the others.
+- Stack Exchange (api.stackexchange.com) and
+  the Reddit API docs (reddit.com/dev/api) were
+  not reachable from the worker host, so
+  Reddit's own text on sort=relevance and
+  depth is NOT quoted here. A GitHub issue
+  search for reddit search sort relevance top
+  found 5 hits, none with a sort comparison.
+- Not proven: that 25 comments and depth 2 are
+  the best numbers. They are budget choices.
+  The first live run after merge, which prints
+  the "Search rules:" line, is the check.
