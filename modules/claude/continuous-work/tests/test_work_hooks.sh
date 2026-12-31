@@ -63,7 +63,7 @@ check "5d4 while you wait (a claim) -> blocked (#355)" '[[ "$out" == *"claims wo
 sleep 1
 check "5e allowed WAITING: no board title update (user: one card per task)" '! grep -qs "^now|" "$T/board.log"'
 check "5f blocked replies: no board update" '[ "$(cat "$T/board.log" 2>/dev/null | grep -c "^now|")" -le 3 ]'
-mkdir -p "$STATE_DIR"; printf '#9 [Now] other\n#13 [Queued] Logging window\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"
+mkdir -p "$STATE_DIR"; printf '#9 [Now] other\n#13 [Queued] Logging window {manager}\n#15 [Next] Reboot test {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 out=$(stop "$(js $'done x\nWAITING: CI run')"); rc=$?
 check "5s WAITING while Queued has cards: blocked, top card named" '[[ "$out" == *"\"block\""* && "$out" == *"#13"* && "$out" == *"Waiting on user"* && "$out" == *"tools/doing"* && "$out" != *"move N Now"* ]]'
 echo $(( $(date +%s) + 3600 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
@@ -91,7 +91,7 @@ check "5s11 old ship: block says do not edit the repo (#185)" '[[ "$out" == *"ST
 fakeship "$ME" 1740 python3 -I /x/tools/ship msg; out=$(stop "$(js $'done x\nWAITING: ship CI')")
 check "5s10 ship 29 min old: still waits (#185)" '[[ "$out" != *"block"* ]]'
 rm -rf "$T/proc/4242"
-printf '#9 [Now] other\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'done x\nWAITING: CI run')")
+printf '#9 [Now] other\n#15 [Next] Reboot test {manager}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'done x\nWAITING: CI run')")
 check "5s4 legacy [Next] snapshot still blocks (#141)" '[[ "$out" == *"\"block\""* && "$out" == *"#15"* ]]'
 mv "$STATE_DIR/board-snapshot.txt" "$T/snap.bak"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u no board snapshot: fail open (allowed)" '[[ "$out" != *"block"* ]]'
@@ -99,38 +99,38 @@ printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'
 check "5t Queued empty: allowed" '[[ "$out" != *"block"* ]]'
 # #307: worker-ok cards are for workers, not the manager
 printf '#9 [Now] other\n#20 [Queued] w1 {worker-ok}\n#21 [Queued] w2 {worker-ok}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
-check "5w1 only worker-ok queued: allowed, logged (#307)" '[[ "$out" != *"block"* ]] && grep -qs "allow: 2 card(s) wait for workers; priority 2 is more workers" "$T/.cache/claude-setup/work-hooks.log"'
-printf '#20 [Queued] w1 {worker-ok}\n#22 [Queued] mine\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
-check "5w2 mixed: blocks, lists only manager card (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) wait for workers"* ]]'
+check "5w1 only worker-ok queued: allowed, logged (#307)" '[[ "$out" != *"block"* ]] && grep -qs "allow: 2 card(s) are worker cards, not yours to start" "$T/.cache/claude-setup/work-hooks.log"'
+printf '#20 [Queued] w1 {worker-ok}\n#22 [Queued] mine {manager}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5w2 mixed: blocks, lists only manager card (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) are worker cards"* ]]'
 printf '#20 [Queued] w1\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
-check "5w3 old snapshot, no tags: blocks as before (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#20"* ]]'
-printf '#20 [Queued] w1 {claude2} {worker-ok}\n#22 [Queued] mine {claude3}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
-check "5w4 owner tag before worker-ok: still a worker card (#297)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) wait for workers"* ]]'
+check "5w3 old snapshot, no {manager} tag: nothing to start, allowed (#4649)" '[[ "$out" != *"block"* ]]'
+printf '#20 [Queued] w1 {claude2} {worker-ok}\n#22 [Queued] mine {manager}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5w4 owner tag before worker-ok: still a worker card (#297)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) are worker cards"* ]]'
 R=$(cd "$(dirname "$0")/../stop-rules" && pwd)
 check "5w5 rules 02+06 read the {NAME} owner tag, not the reply (#297)" 'grep -q "owner tag {NAME}" "$R/02-unblocked-work-left.yaml" && grep -q "owner tag {NAME}" "$R/06-board-matches-work.yaml" && ! grep -q "reply says another Claude" "$R"/0[26]-*.yaml'
 check "5w6 rule 06 exempts the {p0-active} card, the tag tools/board writes (#589)" 'grep -q "four cases" "$R/06-board-matches-work.yaml" && grep -q "(4) the card.s snapshot line has the tag {p0-active}" "$R/06-board-matches-work.yaml" && grep -q "^P0_TAG = \"{p0-active}\"" "$R/../../../../tools/board"'
 # #358: blocked cards truly wait: they do not block WAITING
-printf '#30 [Queued] waits PR {blocked}\n#31 [Queued] waits card {blocked}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+printf '#30 [Queued] waits PR {blocked} {manager}\n#31 [Queued] waits card {blocked} {manager}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b1 only blocked queued: allowed, logged (#358)" '[[ "$out" != *"block"* ]] && grep -qs "allow: blocked: 2" "$T/.cache/claude-setup/work-hooks.log"'
-printf '#30 [Queued] waits PR {blocked}\n#32 [Queued] free card\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+printf '#30 [Queued] waits PR {blocked} {manager}\n#32 [Queued] free card {manager}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b2 blocked + unlabelled: blocks, lists only unlabelled, counts blocked (#358)" '[[ "$out" == *"\"block\""* && "$out" == *"#32"* && "$out" != *"#30"* && "$out" == *"blocked: 1"* && "$out" == *"tools/board block N"* ]]'
-printf '#33 [Queued] mine {claude3} {blocked}\n#34 [Queued] w {claude2} {worker-ok}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+printf '#33 [Queued] mine {claude3} {blocked} {manager}\n#34 [Queued] w {claude2} {worker-ok}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b3 owner tag before blocked, plus worker card: allowed (#358)" '[[ "$out" != *"block"* ]]'
-printf '#35 [Queued] says {blocked} in title\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+printf '#35 [Queued] says {blocked} in title {manager}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b4 {blocked} mid-title is not a tag: blocks (#358)" '[[ "$out" == *"\"block\""* && "$out" == *"#35"* ]]'
 # #385: while STATE/P0 is set, only card N and {p0-of-N} cards block
-printf '#40 [Queued] other work\n#41 [Queued] the P0 card\n#42 [Queued] sub {p0-of-41}\n#43 [Queued] old sub {p0-of-9}\n' > "$STATE_DIR/board-snapshot.txt"
+printf '#40 [Queued] other work {manager}\n#41 [Queued] the P0 card {manager}\n#42 [Queued] sub {p0-of-41} {manager}\n#43 [Queued] old sub {p0-of-9} {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 printf '{"card": 41, "old": "P2", "who": "u", "when": 1}' > "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5p1 P0 set: blocks, names card N and its sub-issue only (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#41"* && "$out" == *"#42"* && "$out" != *"#40"* && "$out" != *"#43"* ]]'
 check "5p2 P0 set: logs the waiting cards (#385)" 'grep -qs "P0 #41: 2 other Queued" "$T/.cache/claude-setup/work-hooks.log"'
-printf '#40 [Queued] other work\n#43 [Queued] old sub {p0-of-9}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+printf '#40 [Queued] other work {manager}\n#43 [Queued] old sub {p0-of-9} {manager}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5p3 P0 set, only other cards queued: allowed (#385)" '[[ "$out" != *"block"* ]]'
 printf 'not json' > "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5p4 garbage P0 file: as before, blocks on every card (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#40"* ]]'
 rm -f "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5p5 no P0 file: as before (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#40"* ]]'
 # #1580: the running P0 (card N with open p0-of-N cards) is in progress when the reply names it
-printf '#40 [Queued] other work\n#41 [Queued] the P0 card\n#42 [Queued] sub {p0-of-41}\n' > "$STATE_DIR/board-snapshot.txt"
+printf '#40 [Queued] other work {manager}\n#41 [Queued] the P0 card {manager}\n#42 [Queued] sub {p0-of-41} {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 printf '{"card": 41, "old": "P2", "who": "u", "when": 1}' > "$STATE_DIR/P0"
 out=$(stop "$(js $'reviewing for #41\nWAITING: CI run')")
 check "5p6 reply names the P0 card: allowed (#1580)" '[[ "$out" != *"block"* ]]'
@@ -140,7 +140,7 @@ out=$(stop "$(js $'sub-card #42 is open\nWAITING: CI run')")
 check "5p8 reply names a sub-card: allowed (#1580)" '[[ "$out" != *"block"* ]]'
 out=$(stop "$(js $'#410 is fine\nWAITING: CI run')")
 check "5p9 reply names neither (#410 is not #41): still blocks (#1580)" '[[ "$out" == *"\"block\""* && "$out" == *"#41"* ]]'
-printf '#41 [Queued] the P0 card\n' > "$STATE_DIR/board-snapshot.txt"
+printf '#41 [Queued] the P0 card {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 out=$(stop "$(js $'working on #41\nWAITING: CI run')")
 check "5p10 no open sub-card: naming N does not excuse it (#1580)" '[[ "$out" == *"\"block\""* ]]'
 rm -f "$STATE_DIR/P0"
@@ -569,19 +569,19 @@ check "23f #586 no transcript: no block (fail open)" '[[ "$out" != *"DOING LINE"
 jsid() { python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"stop_hook_active":False,"last_assistant_message":sys.argv[2]}))' "$1" "$2"; }
 W=$'done\nWAITING: CI run'
 rm -f "$STATE_DIR/usage-pause-until" "$STATE_DIR/P0" "$STATE_DIR"/stop-repeat-*
-printf '#13 [Queued] Logging window\n' > "$STATE_DIR/board-snapshot.txt"
+printf '#13 [Queued] Logging window {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 o1=$(stop "$(jsid rep00001 "$W")"); o2=$(stop "$(jsid rep00001 "$W")"); o3=$(stop "$(jsid rep00001 "$W")")
 check "24a #579 stops 1-2: no REPEAT prefix" '[[ "$o1" != *REPEAT* && "$o2" != *REPEAT* && "$o1" == *"\"block\""* ]]'
 check "24b #579 3rd identical stop: prefix, still a block" '[[ "$o3" == *"REPEAT 3 in 10 min, same cards."* && "$o3" == *"\"decision\": \"block\""* && "$o3" == *"#13"* ]]'
 check "24c #579 log has block: repeat 3" 'grep -q "rep00001 block: repeat 3 WAITING with" $(find "$T" -name "*.log" | head -20)'
 o4=$(stop "$(jsid rep00001 "$W")")
 check "24d #579 4th stop: REPEAT 4" '[[ "$o4" == *"REPEAT 4 in 10 min"* ]]'
-printf '#13 [Queued] Logging window\n#14 [Queued] New card\n' > "$STATE_DIR/board-snapshot.txt"
+printf '#13 [Queued] Logging window {manager}\n#14 [Queued] New card {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 o5=$(stop "$(jsid rep00001 "$W")")
 check "24e #579 changed card list resets the count" '[[ "$o5" != *REPEAT* && "$o5" == *"#14"* ]]'
 o6=$(stop "$(jsid rep00002 "$W")")
 check "24f #579 other session: own count" '[[ "$o6" != *REPEAT* ]]'
-printf '#14 [Queued] New card\n' > "$STATE_DIR/board-snapshot.txt"
+printf '#14 [Queued] New card {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 printf '{"kind":"WAITING with","hash":"x","times":[1,2,3]}' > "$STATE_DIR/stop-repeat-rep00003.json"
 o7=$(stop "$(jsid rep00003 "$W")")
 check "24g #579 old/other-hash state: count restarts" '[[ "$o7" != *REPEAT* ]]'
@@ -592,7 +592,7 @@ check "24h #579 corrupt state file: still a block, no crash" '[[ "$o8" == *"\"bl
 # #783: usage pace "triage" (weekly cap near): stop allowed once the
 # secretary, FLAG and review queues are empty; no "keep working" push.
 rm -f "$HB" "$STATE_DIR/board-snapshot.txt" "$STATE_DIR"/stop-repeat-* "$IDLE"
-printf '#14 [Queued] New card\n' > "$STATE_DIR/board-snapshot.txt"
+printf '#14 [Queued] New card {manager}\n' > "$STATE_DIR/board-snapshot.txt"
 echo "triage weekly=96% elapsed=97%" > "$T/pace-out"
 out=$(stop "$(jsid tri00001 'Done with step 1. Next I will test it.')")
 check "25a #783 triage: plain reply allowed (no keep-working push)" '[ -z "$out" ] && [ -s "$IDLE" ]'

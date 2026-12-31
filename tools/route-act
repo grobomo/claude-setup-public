@@ -310,6 +310,8 @@ sys.stdout.write(mod.test_section(sys.stdin.read()) or "")' "$H" >"$SF" || exit 
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} issue edit "$n" -R "$R" --remove-label manager \
       --add-label worker-ok >/dev/null || exit $?
-    "$H/log-p0-action" "card #$n with the manager label" "route-act relabel: back to workers" "manager off, worker-ok on" "#$n" 2>/dev/null || true ;;  # #4498: log only after the edit worked
+    "$H/log-p0-action" "card #$n with the manager label" "route-act relabel: back to workers" "manager off, worker-ok on" "#$n" 2>/dev/null || true  # #4498: log only after the edit worked
+    "$H/log-card-label-change" "$n" removed manager "route-act relabel" 2>/dev/null || true  # #4668
+    "$H/log-card-label-change" "$n" added worker-ok "route-act relabel" 2>/dev/null || true ;;
   *) usage ;;
 esac

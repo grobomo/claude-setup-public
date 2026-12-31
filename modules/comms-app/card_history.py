@@ -14,10 +14,13 @@ with a bot tag like "[L4 router]"; one with an "<!-- ask:" marker is an
 open question and stays in full.
 """
 import re
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-TZ = ZoneInfo("America/Chicago")
+try:
+    TZ = ZoneInfo("America/Chicago")
+except ZoneInfoNotFoundError:  # no tzdata: fixed CST, no DST
+    TZ = timezone(timedelta(hours=-6), "CST")
 KINDS = {
     "carded": "carded", "started": "started", "pr_opened": "PR opened",
     "ci_red": "CI red", "ci_green": "CI green", "sent_back": "sent back",

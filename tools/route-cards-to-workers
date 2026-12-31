@@ -2023,7 +2023,36 @@ def clean(res, limit=500, keep=()):
     res = re.sub(LINK_RX, link, res)
     res = res.replace("@", "")  # no mentions
     res = re.sub(r"<!--|-->", "", res)  # no hidden markers
-    return res[:limit]
+    return cut_text(res, limit)
+
+
+CUT_MARK_MIN = 300  # #4539: a limit this big gets a "[cut: ...]" marker
+
+
+def cut_text(res, limit):
+    """#4539 (RCA 0013): res within limit chars, never cut in a word.
+    Over the limit it ends at the last line end, else sentence end, else
+    space before the cut. A limit of CUT_MARK_MIN or more adds a marker
+    '[cut: N more chars; full text in the run log]' inside the limit."""
+    if len(res) <= limit:
+        return res
+    room = limit
+    if limit >= CUT_MARK_MIN:
+        room -= len("\n[cut:  more chars; full text in the run log]") + len(str(len(res)))
+    head = res[:room]
+    whole = res[room:room + 1].isspace()  # the cut falls between words
+    cut = head.rfind("\n")
+    if cut < room // 2:
+        m = list(re.finditer(r"[.!?](?=\s)", head))
+        cut = m[-1].end() if m else -1
+    if cut < room // 2:
+        cut = len(head) if whole else max(head.rfind(" "), cut)
+    if cut < 1:
+        cut = len(head)  # one long word: nothing better
+    head = head[:cut].rstrip()
+    if limit < CUT_MARK_MIN:
+        return head
+    return f"{head}\n[cut: {len(res) - len(head)} more chars; full text in the run log]"
 
 
 def threads_read(ans):
