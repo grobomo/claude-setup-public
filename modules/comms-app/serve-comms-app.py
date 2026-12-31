@@ -3846,8 +3846,8 @@ def _run_alarm(argv, e):
 
 def _alarm_refresh_bg(e=None):
     """#4622: at most one worker-alarm run in flight, in a daemon thread
-    (the shape of _sched_refresh_bg). A failed run keeps the old copy
-    (only a first-ever failure is stored) and waits 15 s to retry."""
+    (the shape of _sched_refresh_bg). A failed run is stored too (an
+    old OK must never hide a broken check, #504) and waits 15 s to retry."""
     with _ALARM_LOCK:
         if _ALARM_BUSY or time.time() < _ALARM_NEXT[0]:
             return
@@ -3860,8 +3860,7 @@ def _alarm_refresh_bg(e=None):
     def run():
         try:
             ok, v = _run_alarm(argv, e)
-            if ok or not ALARM_CACHE:
-                ALARM_CACHE.update(t=time.time(), v=v)
+            ALARM_CACHE.update(t=time.time(), v=v)
             if not ok:
                 print(f"comms-app: worker alarm refresh failed: {v['lines'][0]}",
                       file=sys.stderr, flush=True)

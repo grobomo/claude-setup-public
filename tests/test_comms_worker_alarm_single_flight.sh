@@ -3,7 +3,7 @@
 # Tests #4622: worker_alarm() never runs worker-alarm inline. On an
 # old cache, 4 parallel calls each return at once (<1 s) with the old
 # copy while ONE background run of a 5 s stub is in flight; a cold
-# cache answers "checking"; a failed run keeps the old copy.
+# cache answers "checking"; a failed run is stored as error.
 # Usage: bash tests/test_comms_worker_alarm_single_flight.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,11 +56,11 @@ t0 = time.time(); v = m.worker_alarm()
 check(v["state"] == "checking" and time.time() - t0 < 1,
       "cold cache: %s at once" % v["state"])
 time.sleep(2)
-# 3: failed run keeps the old copy and backs off
+# 3: failed run is stored (no false OK, #504) and backs off
 cnt = stub("c", 0, 3)
 m.ALARM_CACHE.update(t=time.time() - 999, v=old)
 m.worker_alarm(); time.sleep(1)
-check(m.ALARM_CACHE["v"] == old, "failed run kept the old copy")
+check(m.ALARM_CACHE["v"]["state"] == "error", "failed run replaced the old OK with error")
 m.worker_alarm(); time.sleep(1)
 check(runs(cnt) == 1, "no retry within 15 s (%d run)" % runs(cnt))
 sys.exit(1 if fails else 0)
