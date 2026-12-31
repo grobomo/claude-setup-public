@@ -30,12 +30,17 @@ X
 cat > "$T/gh" <<'X'
 #!/bin/bash
 # api repos/O/R/issues/N --silent | pr view N -R O/R [--json state -q .state]
-if [ "$1" = api ]; then case $2 in */issues/999) exit 1;; *) exit 0;; esac; fi
+if [ "$1" = api ]; then
+  case $2 in
+    */pulls/999) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+    */pulls/500) echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1 ;;
+    *) exit 0 ;;
+  esac
+fi
 n=$3
 case $n in
   100) echo MERGED ;;
   101) echo OPEN ;;
-  999) exit 1 ;;
   *) exit 1 ;;
 esac
 X
@@ -91,4 +96,14 @@ printf '#!/bin/bash\nexit 1\n' > "$T/act"
 for _ in 1 2 3; do run; done
 check "8 act crash -> no handled row until the 3rd tick, then recheck-skip" \
   'grep -c recheck-skip $ROUTE_FLAGS | grep -qx 1 && ! grep -q rechecked $ROUTE_FLAGS'
+
+# 9 gh fails on a PR token (outage, not a 404): not verified, retried, no act
+: > "$ACT_LOG"; row 1 500 "" > "$ROUTE_FLAGS"; printf '#!/bin/bash\necho "$*" >> "$ACT_LOG"\n' > "$T/act"
+run
+check "9 gh error on a PR token -> no verify, no relabel, no handled row" \
+  '[ ! -s $ACT_LOG ] && ! grep -q rechecked $ROUTE_FLAGS && grep -q "gh could not check" $T/err'
+
+# 10 a real issue number (404 on pulls) still passes the PR check
+: > "$ACT_LOG"; row 1 999 "" > "$ROUTE_FLAGS"; run
+check "10 issue ref (404) is not an error" 'grep -qx "verify 1 $T/routes/1.out" $ACT_LOG'
 exit $fail

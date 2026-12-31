@@ -111,6 +111,15 @@ def run(args, cwd=None):
         return 99, ""
 
 
+def run_err(args):
+    """Like run(), but returns (rc, stdout + stderr) so a 404 can be told from an outage."""
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=30)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return 99, str(e)
+
+
 def root():
     return os.environ.get("CLAIM_GATE_GIT_DIR") or os.path.dirname(HERE)
 
@@ -125,9 +134,15 @@ def problem(tok):
         repo, n = tok.split("#")
         rc, state = run(cmd("RECHECK_GH", "gh") + ["pr", "view", n, "-R", repo,
                                                   "--json", "state", "-q", ".state"])
-        if rc == 0 and state and state != "MERGED":
-            return f"{tok}: the PR is {state}, not merged"
-        return None  # merged, or an issue (no PR with that number)
+        if rc == 0:
+            if state != "MERGED":
+                return f"{tok}: the PR is {state or 'in an unknown state'}, not merged"
+            return None
+        # pr view failed: an issue number (the API says 404 for a PR) or a gh error?
+        arc, out = run_err(cmd("RECHECK_GH", "gh") + ["api", f"repos/{repo}/pulls/{n}", "--silent"])
+        if arc != 0 and "404" in out:
+            return None  # an issue, no PR with that number
+        raise RuntimeError(f"gh could not check {tok} (pr view rc={rc}, api rc={arc}): {out[-120:]}")
     if SHA_RX.fullmatch(tok):
         ref = os.environ.get("RECHECK_MAIN_REF", "origin/main")
         rc, _ = run(["git", "merge-base", "--is-ancestor", tok, ref], cwd=root())
