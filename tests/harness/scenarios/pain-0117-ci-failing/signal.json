@@ -1,8 +1,8 @@
 {
- "source": "rca.0115",
+ "source": "rca.0117",
  "kind": "ci_failing",
  "severity": 2,
  "subject": "steps note repeats hourly",
  "text": "gsu success note repeated every hour on a card whose run had already passed",
- "evidence": "wiki/rca 0115: gsu success note repeated every hour on a card whose run had already passed"
+ "evidence": "wiki/rca 0117: gsu success note repeated every hour on a card whose run had already passed"
 }
