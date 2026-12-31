@@ -349,6 +349,11 @@ run_steps() {
           [ "$want" = fail ] && want=fails
           say "" "step $i not needed (it runs only if the check $want)"; lim=600; own=""; continue
         fi ;;
+      gsu-ask|gsu-ask-check) if ! ask_wanted "$1" "$i" "$kind" "$cmd"; then
+          # #4658: Enter alone = skipped on purpose, not a failure
+          [ "$kind" = gsu-ask-check ] && ck=skip
+          lim=600; own=""; continue
+        fi ;;
     esac
     case "$kind" in
       gsu-pause)
@@ -362,13 +367,6 @@ run_steps() {
       gsu-run-private) box "STEP $i (output NOT saved):" "$cmd"
         echo "== step $i (private, output not saved): $cmd" >> "$1/run.log"
         run_one "$1" yes "$cmd" ;;
-      gsu-ask|gsu-ask-check) if ! ask_wanted "$1" "$i" "$kind" "$cmd"; then
-          # #4658: Enter alone = skipped on purpose, not a failure
-          [ "$kind" = gsu-ask-check ] && ck=skip
-          lim=600; own=""; continue
-        fi ;;
-    esac
-    case "$kind" in
       gsu-ask) box "STEP $i ASKS YOU QUESTIONS:" "$cmd" "Type the answers here."
         # #231: an ask is short; 5 min unless gsu-limit said more.
         [ -n "$own" ] || lim=300
