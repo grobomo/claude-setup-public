@@ -2,7 +2,8 @@
 # #3518: wiki/howto/assisted-console-run.md keeps its shape: an Index
 # line, 16 numbered steps in run order, each with one command block
 # (<= 38 columns), a Check: and an Undo: line; a step that needs root
-# or a real credential says "Needs the user and manager"; every
+# or a real credential says "Needs a gsu run (the user)" and names its
+# gsu steps file, never the manager (decision 0294); every
 # --flag in a block exists in the script it names; an Open part; the
 # steps 4, 6, 7, 11 have Send:, a quote block and Where: (#3708); the
 # the step 16 Undo names the survey and change step numbers (#3784); the
@@ -13,6 +14,8 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 M=$D/modules/console-runner
 PAGE_DEFAULT=$D/wiki/howto/assisted-console-run.md
 fails=0
+# a root step names its gsu steps file and is run by the user (decision 0294)
+GSU='^Needs a gsu run \(the user\): `wiki/queue/[A-Za-z0-9._-]+\.steps`'
 # shellcheck disable=SC2016
 FENCE='/^```$/,/^```$/p'
 ok() { echo "ok   $1"; }
@@ -57,18 +60,18 @@ check_page() {
     fi
     # root / credential steps
     if grep -qE 'start-console-session\.sh|credential_intake\.py|^sh install-console-runner\.sh$' "$step" &&
-       ! grep -q 'Needs the user and manager' "$step"; then
-      echo "FAIL step $n: needs root or a credential but lacks 'Needs the user and manager'"; rc=1
+       ! grep -qE "$GSU" "$step"; then
+      echo "FAIL step $n: needs root or a credential but does not name its gsu steps file"; rc=1
     fi
     # an ansible-playbook step needs the key and the inventory (#3630)
     if grep -q '^ansible-playbook ' "$step" &&
-       ! grep -q 'Needs the user and manager' "$step"; then
-      echo "FAIL step $n: runs ansible-playbook but lacks 'Needs the user and manager'"; rc=1
+       ! grep -q '^Needs the user (no root, no gsu)' "$step"; then
+      echo "FAIL step $n: runs ansible-playbook but lacks 'Needs the user (no root, no gsu)'"; rc=1
     fi
     # steps that read the 0700 session dir need root (#3595)
     if grep -qE '^python3 -I (survey_summary|change_summary|log_sender|export_session|check_run_done)\.py' "$step" &&
-       ! grep -q 'Needs the user and manager' "$step"; then
-      echo "FAIL step $n: reads the session dir but lacks 'Needs the user and manager'"; rc=1
+       ! grep -qE "$GSU" "$step"; then
+      echo "FAIL step $n: reads the session dir but does not name its gsu steps file"; rc=1
     fi
     # flags: each --flag must be named in the script the block runs
     local script flags fl
@@ -197,11 +200,11 @@ if [ -z "${PAGE:-}" ]; then
   neg "39-column command line" '0,/^CR_ROOT=/s/$/                                   /'
   neg "no step 14" '/^### 14\./,/^## Open/{/^## Open/!d}'
   neg "no step 13" '/^### 13\./,/^### 14\./{/^### 14\./!d}'
-  neg "export step without Needs line" '/^### 11\./,/^### 12\./s/^Needs the user and manager/Needs a person/'
+  neg "export step without Needs line" '/^### 11\./,/^### 12\./s/^Needs a gsu run (the user)/Needs a person/'
   neg "no vps-builder step" '/^### 13\./,/^### 14\./{/^### 14\./!d}'
-  neg "vps-builder step without Needs line" '/^### 13\./,/^### 14\./s/^Needs the user and manager/Needs a person/'
+  neg "vps-builder step without Needs line" '/^### 13\./,/^### 14\./s/^Needs the user (no root/Needs a person (no root/'
   neg "no change summary step" '/^### 9\./,/^### 10\./{/^### 10\./!d}'
-  neg "no Needs line on survey summary" '/^### 6\./,/^### 7\./s/^Needs the user and manager/Needs a person/'
+  neg "no Needs line on survey summary" '/^### 6\./,/^### 7\./s/^Needs a gsu run (the user)/Needs a person/'
   neg "no Send: line in step 6" '/^### 6\./,/^### 7\./s/^Send: /Note: /'
   neg "no Send: line in step 11" '/^### 11\./,/^### 12\./s/^Send: /Note: /'
   neg "step 11 quote without the undo page" '/^### 11\./,/^### 12\./s/customer-undo-assisted-session.md/x.md/'
@@ -220,10 +223,10 @@ if [ -z "${PAGE:-}" ]; then
   neg "no check_run_done step" '/^### 14\./,/^### 15\./{/^### 15\./!d}'
   neg "check_run_done flag the script lacks" 's/--credential <tmpfs/--bogus-flag <tmpfs/'
   neg "check_run_done without --received" '/^python3 -I check_run_done/,/^```$/{/--received/d}'
-  neg "check_run_done step without Needs line" '/^### 14\./,/^### 15\./s/^Needs the user and manager/Needs a person/'
+  neg "check_run_done step without Needs line" '/^### 14\./,/^### 15\./s/^Needs a gsu run (the user)/Needs a person/'
   neg "check_run_done step without Undo" '/^### 14\./,/^### 15\./s/^Undo: /Redo: /'
   neg "step 13 recap not kept in the --recap file" 's#site.yml | tee <dir>/recap.txt#site.yml#'
-  neg "no Needs line on a root step" '0,/^Needs the user and manager: root, only/s/Needs the user and manager/Needs a person/'
+  neg "no Needs line on a root step" '0,/^Needs a gsu run (the user): .wiki.queue.3512/s/Needs a gsu run (the user)/Needs a person/'
 fi
 echo "failures: $fails"
 [ "$fails" = 0 ]
