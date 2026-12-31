@@ -78,7 +78,7 @@ I saw this message, in my words:
 WORDS
 ```
 N is the step number, and WORDS describe the message in plain words. Do not paste keys, passwords or IP addresses in the comment. The `.pub` file is safe to share; the file without `.pub` never is. Each stuck point becomes one fix card.
-To list them, run `tools/list-customer-stuck-points OWNER/REPO#N --card CARD`: it prints one JSON row per stuck comment (a comment with no step number is skipped with one line on stderr; IP addresses and key lines print as [redacted]).
+To list them, run `tools/list-customer-stuck-points OWNER/REPO#N --card CARD`: it prints one JSON row per stuck comment (a comment with no step number is skipped with one line on stderr; IPv4 and IPv6 addresses print as [redacted], and a whole private key block (PEM from its first to its next PRIVATE KEY line, or to the end of the comment; PuTTY from its header to Private-MAC) becomes one [redacted]).
 
 ### Feed them to the planner (#4419)
 The planner reads every setup issue listed in one private file, `~/.config/claude-setup/customer-setup-issues.txt` (outside the repo, mode 0600, not a symlink; a symlink or a group- or world-writable file is refused). Add one line per customer when you open their issue:
