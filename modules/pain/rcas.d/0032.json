@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0032",
+  "kind": "past_due",
+  "severity": 2,
+  "subject": "PR 1057",
+  "text": "worker PR open 28.3 h, limit 4 h",
+  "evidence": "wiki/rca 0032: worker PR open 28.3 h, limit 4 h"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

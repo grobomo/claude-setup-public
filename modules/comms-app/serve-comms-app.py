@@ -281,6 +281,13 @@ RECEPTION_PROMPT = (
     "Details:, Priority: block), exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
     "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
+    # dl-5239a56c (#1728): route by subject, not by a number only mentioned
+    "Route to the issue the request is about, not one it only mentions: "
+    "a question about why a worker, the router or the board did something "
+    "goes to the card for that tool (a matching router or board card in "
+    "issues.md) or ROUTE: new, never to a card named only as an example. "
+    "Example: why is claude5 on #151 -> a router card or ROUTE: new, not #151. "
+    "Example: the summarize button on #3568 is hidden -> ROUTE: #3568. "
     "To change or withdraw a request you routed earlier in this chat while "
     "it is still waiting, end the reply with EDIT: item-N and the full new "
     "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
@@ -5602,7 +5609,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 .deckv .decksum{white-space:pre-wrap;overflow-wrap:anywhere}.deckv .deckquick{display:block;width:100%;margin:.3em 0}.deckv .deckyes{background:var(--yes);color:var(--on-accent);border:0}.deckv .decktx{width:100%;box-sizing:border-box;font-size:1em}
 #approve button{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 /* #844: a waiting deploy is one tap: the bar floats at the top of the list page, right under title and links, max 30% of the screen (#280). It covers no control: the usage row and the search rows sit below it, moved down by the bar height --ah (margin and sticky tops, no body padding). */
-#approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow)}body.list.hasap #usage{margin-top:var(--ah,0px)}
+#approve a.yes{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;box-sizing:border-box;text-align:center;text-decoration:none;font-size:1em;background:var(--yes);color:var(--on-accent);border-radius:var(--r-s)}.aphelp{margin:.2em 0;font-size:var(--fs-s);color:var(--muted)}#approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow)}body.list.hasap #usage{margin-top:var(--ah,0px)}
 #usage{display:flex;align-items:center;gap:.6em;width:100%;text-align:left;font:inherit;font-size:var(--fs-s);opacity:.65;margin:0;color:inherit;text-decoration:none;background:none;border:0;padding:0;min-height:44px;cursor:pointer}#usage .ut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#usage .uc{flex:none;padding:0 .4em;border-radius:var(--r-s);font-weight:bold}#usage .uc.bad{background:var(--stop);color:var(--on-accent)}#usage .ua{flex:none}#ustats{display:inline-block;font-size:var(--fs-s);min-height:44px;line-height:44px}/* #956: usage, server and alarm lines, the status banner and the Scheduled tasks box fold into the #usage row; tap opens them. The scroll margin is on the two targets, not html: a scroll-padding on html made Playwright scroll the page to reach the sticky refresh button (#196). Searching hides the status block (#908). */body.list:not(.sopen) #sdet,body.list:not(.sopen) #cstat,body.list:not(.sopen) #schedsec{display:none}body.srch #sdet,body.srch #cstat{display:none}#cstat,#sdet{scroll-margin-top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--sh,0px))}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 #vstat{font-size:var(--fs-s);color:var(--muted);margin:0 0 .3em}
@@ -5774,7 +5781,11 @@ function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){
 function apbar(){var A=$("approve"),h=A.children.length?A.offsetHeight:0;document.body.classList.toggle("hasap",h>0);document.documentElement.style.setProperty("--ah",h+"px")}
 window.addEventListener("resize",apbar);
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
- d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)});apbar()}).catch(function(){})}
+ if(navigator.standalone&&d.length)A.appendChild(el("p","aphelp","Approve in Safari, paste the copied link in Safari, or use the GitHub Mobile app."));
+ d.forEach(function(w){if(navigator.standalone){/* #4502: the home-screen app opens links in its own view, not logged in to GitHub: Safari link + copy */
+  var r=el("div","aprow"),a=el("a","yes","Open in Safari: "+w.name),c=el("button","yes","Copy link");a.href=w.url.replace(/^https:\/\//,"x-safari-https://");
+  c.onclick=function(){var d=function(){c.textContent="copied"};if(navigator.clipboard)navigator.clipboard.writeText(w.url).then(d,function(){});else d()};r.appendChild(a);r.appendChild(c);A.appendChild(r);return}
+  var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)});apbar()}).catch(function(){})}
 function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
 // #133 v7: a refresh drops at once (the saved list, not after the
 // fetch); fresh data that differs is drawn (same data: no redraw,

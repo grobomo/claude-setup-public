@@ -8,6 +8,8 @@ Default: the generated directories are current, plus one scenario and a mutation
 import glob, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
+import rcas_loader
 RUN = os.path.join(ROOT, "tests", "harness", "run-scenario")
 ALL = os.path.join(ROOT, "tests", "harness", "run-all-scenarios")
 E2E = os.environ.get("PAIN_E2E") == "1"
@@ -54,7 +56,7 @@ class RcaCases(unittest.TestCase):
     def test_wrong_owner_fails_that_rca_only(self):
         # handoff_missing is only RCA 0009's kind: with a wrong owner 0009 is red, the rest stay green
         env = self.mutated_copy("handoff_missing", "nobody")
-        names = [scenario(n) for n in sorted(json.load(open(os.path.join(ROOT, "tests", "pain", "rca-signals.json")))["rcas"])]
+        names = [scenario(n) for n in sorted(rcas_loader.signals())]
         if not E2E:
             names = [scenario("0009"), scenario("0014")]
         red = [n for n in names if run(n, env).returncode != 0]
@@ -70,8 +72,7 @@ class RcaCases(unittest.TestCase):
         r = subprocess.run([ALL, "--only", "pain-*", *opts], env=ENV, capture_output=True, text=True, timeout=600)
         self.assertEqual(r.returncode, 0, r.stdout[-2000:])
         # count from the RCA list, not by hand (PR 3644 missed a copy)
-        with open(os.path.join(ROOT, "tests", "pain", "rca-signals.json")) as f:
-            n = len(json.load(f)["rcas"])
+        n = len(rcas_loader.signals())
         self.assertIn(f"{n} scenarios: {n} pass", r.stdout)
 
 

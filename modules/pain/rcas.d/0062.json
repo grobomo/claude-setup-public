@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0062",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "job run-local-tests",
+  "text": "retire PR left an allow-list line for a deleted test",
+  "evidence": "wiki/rca 0062: retire PR left an allow-list line for a deleted test"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

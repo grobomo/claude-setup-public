@@ -24,6 +24,12 @@ if mk >"$T/o1" 2>&1; then ok "scaffold: page, rows, scenario pass the checks"
 else bad "scaffold: $(tail -8 "$T/o1")"; fi
 if [ -f "$T/c/wiki/rca/9990-demo-page.md" ] && [ -d "$T/c/tests/harness/scenarios/pain-9990-ci-failing" ]
 then ok "page and scenario dir exist"; else bad "page or scenario dir missing"; fi
+if [ -f "$T/c/modules/pain/rcas.d/9990.json" ]; then ok "rcas.d/9990.json written"; else bad "no rcas.d/9990.json"; fi
+if cmp -s "$R/modules/pain/catalog.json" "$T/c/modules/pain/catalog.json" &&
+   cmp -s "$R/tests/pain/test_catalog.py" "$T/c/tests/pain/test_catalog.py" &&
+   { cmp -s "$R/tests/pain/rca-signals.json" "$T/c/tests/pain/rca-signals.json" 2>/dev/null ||
+     [ ! -e "$R/tests/pain/rca-signals.json" ]; }; then ok "catalog.json and test_catalog.py unchanged"
+else bad "scaffold edited a retired shared file"; fi
 if grep -q '^<!-- Index: ' "$T/c/wiki/rca/9990-demo-page.md"; then ok "page has the Index line"; else bad "no Index line"; fi
 
 # unknown kind: refused, nothing written
@@ -41,12 +47,10 @@ elif grep -q 'tools/new-rca-page SLUG KIND' "$T/o3"; then ok "bare page fails --
 else bad "bare page failed without hint: $(tail -5 "$T/o3")"; fi
 
 # each missing piece alone fails --check
-for piece in catalog signals owners scenario; do
+for piece in rcasd scenario; do
   fresh; mk >/dev/null 2>&1
   case $piece in
-    catalog) sed -i '/"9990": {"kind"/d; s/\("0109": {"kind": "bad_post", "fixes_cause": "n"}\),\?$/\1/' "$T/c/modules/pain/catalog.json" ;;
-    signals) sed -i '/"9990": {"signal"/d' "$T/c/tests/pain/rca-signals.json" ;;
-    owners) sed -i '/"9990": "tests",/d' "$T/c/tests/pain/test_catalog.py" ;;
+    rcasd) rm -f "$T/c/modules/pain/rcas.d/9990.json" ;;
     scenario) rm -rf "$T/c/tests/harness/scenarios/pain-9990-ci-failing" ;;
   esac
   if (cd "$T/c" && python3 tools/new-rca-page --check) >"$T/o4" 2>&1; then bad "no $piece: --check passed"

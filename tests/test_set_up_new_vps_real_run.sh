@@ -51,6 +51,7 @@ case ${s:-} in running|degraded) ;; *) skip "systemd did not come up in the box"
 sx dnf -y -q install sudo libselinux-utils openssh-server openssh-clients >/dev/null 2>&1 \
   || skip "box cannot reach the package mirror"
 sx useradd -m -G wheel cust
+CU=$(sx id -u cust):$(sx id -g cust)  # numeric: -u cust gave "unable to find user cust" in CI 5b output (#4491, #4505)
 sx sh -c 'echo "cust ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/cust'
 # a throwaway key pair for cust: public half in authorized_keys
 sx su - cust -c 'mkdir -m 700 .ssh && ssh-keygen -q -t ed25519 -N "" -f .ssh/id_ed25519 && cp .ssh/id_ed25519.pub .ssh/authorized_keys && chmod 600 .ssh/authorized_keys' \
@@ -64,11 +65,11 @@ for m in vps-builder hardening; do
   podman cp "$D/modules/$m" "$N:/home/cust/vb/x/modules/$m" >/dev/null
 done
 sx chown -R cust: /home/cust/vb
-run() { podman exec -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$1"; }
-runp() { printf '\n' | podman exec -i -u cust -e HOME=/home/cust -w /home/cust "$N" bash -c "$1" 2>&1; }
+run() { podman exec -u "$CU" -e HOME=/home/cust -w /home/cust "$N" bash -c "$1"; }
+runp() { printf '\n' | podman exec -i -u "$CU" -e HOME=/home/cust -w /home/cust "$N" bash -c "$1" 2>&1; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$1" | grep -B3 -A8 -E "ERROR|fatal:" | head -40; exit 1; }
 recap() { printf '%s\n' "$1" | grep -A1 'PLAY RECAP' | tail -1; }
-run "$B5" >/dev/null 2>&1 || fail "5b box"
+b5o=$(run "$B5" 2>&1) || { echo "FAIL 5b box"; printf "%s\n" "$b5o" | tail -40 | sed "s/^/out: /"; exit 1; }
 
 out=$(runp "$B5D"); rc=$?
 case $(recap "$out") in *"failed=0 "*) [ $rc = 0 ] || fail "5d real run rc=$rc" "$out";;

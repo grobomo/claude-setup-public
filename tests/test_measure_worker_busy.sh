@@ -42,6 +42,21 @@ printf '{"card":1,"when":1}' >"$T/P0"
 printf '#!/bin/bash\n[ "$1" = 2 ] && echo p0-of-1 || echo worker-ok\n' >"$T/labels"; chmod +x "$T/labels"
 pout=$(STATE_DIR=$T MEASURE_LABELS_CMD="$T/labels" python3 -I "$M" --hours 10 2>&1)
 echo "$pout" | grep -q '^lc  *25% p0  *15% ' && ok "P0-busy counts only P0 cards" || no "p0busy: $pout"
+# #4508: MEASURE_LABELS_CMD unset: labels come from the board's cards copy
+printf '{"v":2,"status":[],"items":[{"number":2,"labels":["p0-of-1"]},{"number":3,"labels":["worker-ok"]}]}' >"$T/cards.json"
+pout=$(STATE_DIR=$T BOARD_CARDS_CACHE=$T/cards.json BOARD_CONFIG=/nonexistent python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *25% p0  *15% ' && ok "default lookup: copy gives p0 > 0" || no "copy p0: $pout"
+pout=$(STATE_DIR=$T BOARD_CARDS_CACHE=$T/none.json BOARD_CONFIG=/nonexistent python3 -I "$M" --hours 10 2>&1)
+echo "$pout" | grep -q '^lc  *25% p0 *? gap' && ok "no copy: p0 ?" || no "no copy: $pout"
+[ -z "$(echo "$pout" | awk 'length>38')" ] && ok "p0 ? within 38 columns" || no "p0 ? width"
+STATE_DIR=$T BOARD_CARDS_CACHE=$T/none.json BOARD_CONFIG=/nonexistent python3 -I "$M" --hours 10 --json \
+  | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert d[0]["p0busy"] is None and d[0]["busy"]==25' \
+  && ok "--json p0busy null" || no "json null"
+# the readers of --json take null: no P0 line, no crash
+echo '[{"worker":"lc","busy":25,"p0busy":null}]' >"$T/null.json"
+fo=$(python3 -I "$D/modules/claude/continuous-work/fleet-busy-fact.py" "$T/null.json" 2>&1)
+echo "$fo" | grep -q 'Fleet busy 3h' && ! echo "$fo" | grep -q 'P0 busy' \
+  && ok "fleet-busy-fact reads p0 null" || no "fleet-busy-fact null: $fo"
 rm -f "$T/P0"
 echo "$out" | grep -q '^h2.example: unreadable$' && ! echo "$out" | grep -q 'r2 .*%' \
   && ok "unreadable host, not 0%" || no "unreadable"

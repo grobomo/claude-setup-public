@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0014",
+  "kind": "state_mismatch",
+  "severity": 1,
+  "subject": "now column",
+  "text": "Now column drifted from the status line",
+  "evidence": "wiki/rca 0014: Now column drifted from the status line"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}

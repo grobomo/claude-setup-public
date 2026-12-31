@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "stuck_pr",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0027",
+  "kind": "stuck_pr",
+  "severity": 2,
+  "subject": "PR review",
+  "text": "refused auto-review left a PR stuck",
+  "evidence": "wiki/rca 0027: refused auto-review left a PR stuck"
+ },
+ "expect": {
+  "kind": "stuck_pr",
+  "owner": "merger",
+  "runbook": "requeue-review"
+ },
+ "owner": "merger"
+}

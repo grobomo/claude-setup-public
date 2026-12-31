@@ -144,6 +144,8 @@ python3 -I "$H/test_case_summarize_phone.py" "http://127.0.0.1:$TP" "$OUT" || rc
 python3 -I "$H/test_chat_enter_newline.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3796: chat box clear x (hidden while empty, one tap clears)
 python3 -I "$H/test_chat_clear_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+# #4502: iOS home-screen app: Open in Safari + Copy link
+python3 -I "$H/test_approval_safari_link.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_chat_search.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_chat_case_updates_toggle.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3431: browser-level mutants of the jump button; each must make

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_crash",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0018",
+  "kind": "tool_crash",
+  "severity": 2,
+  "subject": "tools/route-prs",
+  "text": "router stopped: rc 126, argument list too long",
+  "evidence": "wiki/rca 0018: router stopped: rc 126, argument list too long"
+ },
+ "expect": {
+  "kind": "tool_crash",
+  "owner": "dispatcher",
+  "runbook": "diagnose-only"
+ },
+ "owner": "dispatcher"
+}

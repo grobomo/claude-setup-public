@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/secretary raises pain (#1989): a stale since-mark in `next`
 # (rca-0001 cursor_stuck) and a locked db (rca-0010 store_locked) each
-# call PAIN_CMD once, matching tests/pain/rca-signals.json; a fresh
+# call PAIN_CMD once, matching modules/pain/rcas.d; a fresh
 # mark raises nothing. S=path overrides the tool (mutations).
 # shellcheck disable=SC2016,SC2034  # eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,7 +20,7 @@ import json, sys
 d, log, rca = sys.argv[1:4]
 sys.path.insert(0, d + "/modules/pain")
 import fingerprint
-sig = json.load(open(d + "/tests/pain/rca-signals.json"))["rcas"][rca]["signal"]
+sig = json.load(open(d + "/modules/pain/rcas.d/" + rca + ".json"))["signal"]
 calls = [json.loads(l) for l in open(log) if l.strip()]
 if len(calls) != 1:
     sys.exit("calls: %d" % len(calls))
