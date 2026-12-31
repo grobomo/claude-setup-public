@@ -11,13 +11,11 @@ P0 work is done by workers and the planner. The manager's job (0123) is to suppl
 ## Choice
 The manager watches these P0 signals and, when one is over its threshold, delegates the missing supply (workers, a faster planner, a quicker approval path, an unblocked PR) with `tools/delegate "p0-support:SIGNAL ..."`.
 
-| Signal | Threshold | Manager action | Checked by |
-|---|---|---|---|
-| fleet-busy | avg under 60% and top idle cause p0-standby or none-startable | delegate cards or workers for P0 | p0-support.py |
-| planner-gap | no planner tick for 30 min | delegate a planner fix | p0-support.py |
-| approval-age | Pending approval card untouched 12 h | delegate a quicker path | p0-support.py |
-| P0 card supply low | stays in #4441 (dl-a3996ce7) | n/a here | not here |
-| stuck P0 PRs | alarms in #4443 | n/a here | not here |
+- fleet-busy: average under 60% and top idle cause p0-standby or none-startable. Action: delegate cards or workers for P0. Checked by p0-support.py.
+- planner-gap: no planner tick for 30 min. Action: delegate a planner fix. Checked by p0-support.py.
+- approval-age: a Pending approval card untouched for 12 h. Action: delegate a quicker path. Checked by p0-support.py.
+- P0 card supply low: stays in #4441 (dl-a3996ce7), not here.
+- stuck P0 PRs: alarms in #4443, not here.
 
 Needs only the user can give (spending, a new VPS, access) go as one silent Pending approval card, never a chat ask (0069).
 
