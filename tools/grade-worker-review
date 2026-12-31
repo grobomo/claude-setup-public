@@ -4,6 +4,7 @@
   grade-worker-review --file TRUST record agree|missed:LINK|wrong:LINK [--now EPOCH]
   grade-worker-review --file TRUST rate
   grade-worker-review --file TRUST due --runs-since N [--now EPOCH]
+  grade-worker-review --file TRUST signals
 
 TRUST: one line per grade: EPOCH<TAB>GRADE (GRADE as given to record).
 rate: the manager checks 1 run in N. N = 1 with no grade yet (the
@@ -12,6 +13,9 @@ miss; 2 from 3 agrees in a row; 4 from 6. Any missed/wrong grade starts
 the count again, so the next run is checked.
 due: exit 0 when the manager should check now: runs since the last
 check >= N, or the last grade is a week old (never under one a week).
+signals: the grader's pain signals (decision 0316), one per line, none
+when clean: miss-found (the last grade is missed:), trend-falling (2 or
+more non-agree grades in the last 5).
 """
 import sys, time
 
@@ -62,6 +66,12 @@ def main(a):
             fh.write(f"{now}\t{x}\n")
         return 0
     g = grades(f)
+    if rest[0] == "signals":
+        if g and g[-1][1].startswith("missed:"):
+            print("miss-found")
+        if sum(1 for _, x in g[-5:] if x != "agree") >= 2:
+            print("trend-falling")
+        return 0
     if rest[0] == "rate":
         print(rate(g)); return 0
     if rest[0] == "due" and opt.get("--runs-since", "").isdigit():
