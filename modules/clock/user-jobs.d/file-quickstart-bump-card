@@ -16,7 +16,7 @@ git -C "$repo" fetch -q origin main 2>/dev/null || :
 QP_REPO=$repo timeout 30 "$check" >"$T/paths" 2>"$T/err"
 rc=$?
 if [ "$rc" = 0 ]; then exit 0; fi   # the pin is current
-if [ "$rc" != 1 ]; then echo "file-quickstart-pin-card: checker failed: $(head -c 300 "$T/err")" >&2; exit 1; fi
+if [ "$rc" != 1 ]; then echo "file-quickstart-bump-card: checker failed: $(head -c 300 "$T/err")" >&2; exit 1; fi
 sha=$(git -C "$repo" rev-parse origin/main) || exit 1
 {
   echo "The quickstart pin (step 10, boxes V and W) lags main at $sha."

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# #4412: file-quickstart-pin-card files one card when the pin lags main, none when current or when an open card exists.
+# #4412: file-quickstart-bump-card files one card when the pin lags main, none when current or when an open card exists.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
-J=$D/modules/clock/user-jobs.d/file-quickstart-pin-card
+J=$D/modules/clock/user-jobs.d/file-quickstart-bump-card
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 f=0
 bad() { echo "FAIL $1"; f=1; }
@@ -34,5 +34,5 @@ grep -q "set-up-new-vps.md" "$T/dry" || bad "dry-run lacks the path"
 run; [ "$(n)" = 1 ] || bad "lagging pin did not file one card"
 grep -q "|assign-of-1199" "$T/filed" || bad "label missing"
 run; [ "$(n)" = 1 ] || bad "second run filed again"
-[ $f = 0 ] && echo "ok file-quickstart-pin-card"
+[ $f = 0 ] && echo "ok file-quickstart-bump-card"
 exit $f
