@@ -45,7 +45,10 @@ if [ "${1:-}" = "--post" ]; then
     tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" |
       awk -F'\t' '{printf "| %s | %s | %s | %s | %s |\n",$1,$2,$3,$4,$5}'
     echo; echo "Evidence:"
-    repo=${P0_LOG_REPO:-grobomo/claude-comms}
+    # No owner name in code (leak scan): take it from the origin remote.
+    own=$(git -C "$here" remote get-url origin 2>/dev/null |
+      sed -E 's#.*[:/]([^/]+)/[^/]+$#\1#')
+    repo=${P0_LOG_REPO:-${own:-OWNER}/claude-comms}
     { echo "$card"
       tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" | cut -f2-5 |
         grep -o '#[0-9]\+' | tr -d '#'; } | sort -un | sed "s|^|- $repo#|"

@@ -29,10 +29,11 @@ import sys; sys.path.insert(0, sys.argv[1]); import claim_gate
 p = claim_gate.check(open(sys.argv[2]).read(), "secretary say")
 print("\n".join(p)); sys.exit(1 if p else 0)' "$R/tools" "$1"; }
 rm -f "$STATE_DIR/p0-actions.posted"; : > "$T/posts"
+export P0_LOG_REPO=acme/claude-comms
 "$L" "saw 3 failures" "did fix #77" "why d" "dl-x"
 POST_CMD="$T/ok" "$L" --post
 gate "$T/posts" || f "real body refused by the gate"
-grep -q '^- grobomo/claude-comms#77$' "$T/posts" || f "row ref not in Evidence"
+grep -q '^- acme/claude-comms#77$' "$T/posts" || f "row ref not in Evidence"
 grep -v '^Evidence:' "$T/posts" | sed '/^- /d' > "$T/old"   # old body: no Evidence part
 gate "$T/old" >/dev/null && f "old body passed the gate"
 # #4664: N refused posts in a row raise one pain signal; a good post resets
