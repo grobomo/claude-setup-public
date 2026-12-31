@@ -27,8 +27,8 @@ then ok "page and scenario dir exist"; else bad "page or scenario dir missing"; 
 if [ -f "$T/c/modules/pain/rcas.d/9990.json" ]; then ok "rcas.d/9990.json written"; else bad "no rcas.d/9990.json"; fi
 if cmp -s "$R/modules/pain/catalog.json" "$T/c/modules/pain/catalog.json" &&
    cmp -s "$R/tests/pain/test_catalog.py" "$T/c/tests/pain/test_catalog.py" &&
-   cmp -s "$R/tests/pain/rca-signals.json" "$T/c/tests/pain/rca-signals.json" 2>/dev/null ||
-   [ ! -e "$R/tests/pain/rca-signals.json" ]; then ok "catalog.json and test_catalog.py unchanged"
+   { cmp -s "$R/tests/pain/rca-signals.json" "$T/c/tests/pain/rca-signals.json" 2>/dev/null ||
+     [ ! -e "$R/tests/pain/rca-signals.json" ]; }; then ok "catalog.json and test_catalog.py unchanged"
 else bad "scaffold edited a retired shared file"; fi
 if grep -q '^<!-- Index: ' "$T/c/wiki/rca/9990-demo-page.md"; then ok "page has the Index line"; else bad "no Index line"; fi
 
