@@ -136,9 +136,9 @@ elif p.startswith("repos/o/r/issues/8/comments"):
     cs = [{"id": 8000 + i, "created_at": "2026-01-01T00:00:00Z",
            "body": ("[claude] m%d" if i % 10 == 6 else "m%d") % i} for i in range(150)]
     print(json.dumps(cs[(pg - 1) * 100:pg * 100]))
-elif p in ("repos/o/r/issues/5", "repos/o/r/issues/6", "repos/o/r/issues/7"):  # #101
+elif p in ("repos/o/r/issues/1", "repos/o/r/issues/5", "repos/o/r/issues/6", "repos/o/r/issues/7"):  # #101
     print(json.dumps({"title": "two qs", "html_url": "https://github.com/o/r/issues/5", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
-elif p.split("?")[0] in ("repos/o/r/issues/5/comments", "repos/o/r/issues/6/comments", "repos/o/r/issues/7/comments"):
+elif p.split("?")[0] in ("repos/o/r/issues/1/comments", "repos/o/r/issues/5/comments", "repos/o/r/issues/6/comments", "repos/o/r/issues/7/comments"):
     n = int(p.split("/")[4])
     cs = [{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] two qs\n1. which?\n<!-- ask: a|b -->\n2. ok?\n<!-- ask: yes|no -->"}]
     cs += [{"created_at": "2026-01-01T0%d:00:00Z" % (2 + i), "body": "ans%d" % i} for i in range(n - 5)]
