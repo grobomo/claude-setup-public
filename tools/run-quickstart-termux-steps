@@ -111,12 +111,12 @@ until podman exec "$P-sshd" timeout 3 bash -c 'read -r l < /dev/tcp/127.0.0.1/22
 done
 
 # The image sets up its passwd file when it starts: exec as "system" too early
-# fails with "unable to find user system" (seen in CI, #4565). Wait until the
-# passwd file has the entry: podman reads that file, while `id system` always
-# answers (bionic knows the Android name "system" without a passwd line).
+# fails with "unable to find user system" (seen in CI, #4565). A grep of
+# /etc/passwd or `id system` is not the same check as podman's own lookup (CI
+# passed the grep and still failed), so wait on the exec itself.
 n=0
-until podman exec --user 0 "$P-tx" grep -q '^system:' /etc/passwd >/dev/null 2>&1; do
-  n=$((n+1)); [ $n -gt 60 ] && { echo "the Termux container has no user system" >&2; exit 2; }
+until podman exec --user system "$P-tx" true >/dev/null 2>&1; do
+  n=$((n+1)); [ $n -gt 60 ] && { echo "the Termux container has no user system" >&2; podman exec --user system "$P-tx" true 2>&1 | tail -2 >&2; exit 2; }
   sleep 1
 done
 
