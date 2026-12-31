@@ -1,5 +1,5 @@
-# 0316: the Android (Termux) test client is the Termux project's own image, pinned by digest (#4463)
-<!-- Index: 0316 Termux client image for the quickstart Android test, pinned by digest (#4463) || accepted -->
+# 0317: the Android (Termux) test client is the Termux project's own image, pinned by digest (#4463)
+<!-- Index: 0317 Termux client image for the quickstart Android test, pinned by digest (#4463) || accepted -->
 
 Topics: testing
 Status: accepted 2026-12-30
