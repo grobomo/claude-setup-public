@@ -77,7 +77,9 @@ so the router hands it to a worker and the manager is not the path.
 Never two cards for a key: a card whose title names the key (open or
 closed; P0_STEP_TITLES_CMD, default gh issue list), a main commit, a
 feed row or CLAIMS.carded (JSON {key: t}, written after the card) skips
-it. Titles unreadable: nothing is filed this time.
+it. #4514: so does a card body naming the key (one gh body search per
+key, P0_STEP_BODY_CMD in tests; the key is then written to carded and
+leaves the #4293 hold). Titles or search failed: nothing is filed.
 No free key: prints nothing, exit 0. Bad usage: exit 2. Stdlib only.
 Defaults come from env P0_STEP_FEED, P0_STEP_CLAIMS, P0_STEP_TICKS.
 """
@@ -270,8 +272,13 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
                           if isinstance(n, int) and k in keys}
         except (OSError, ValueError):
             pass
+        carded = read_json(claims + ".carded")
         free = []
         for k in keys:
+            # #4514: a carded user key (filed, or named by a card body)
+            # leaves the #4293 hold: no user-flag row
+            if k in pri and k in carded and counts.get(k, 0) >= max_claims:
+                continue
             if (k in taken or k in posted or k in others or k in log):
                 continue
             if counts.get(k, 0) >= max_claims:
@@ -378,6 +385,45 @@ def titles_text():
     return text
 
 
+def body_hit(key):
+    """#4514: True when a card body (open or closed, any repo of
+    title_repos) names KEY, False when none does, None when a search
+    failed (the caller files nothing: fail closed). Env
+    P0_STEP_BODY_CMD: a command that gets KEY as its last argument and
+    prints one line per hit."""
+    cmd = os.environ.get("P0_STEP_BODY_CMD")
+    if cmd:
+        cmds = [shlex.split(cmd) + [key]]
+    else:
+        gh = os.environ.get("GH") or "gh"
+        cmds = [[gh, "issue", "list", "-R", r, "--state", "all",
+                 "--limit", "1", "--search", '"%s" in:body' % key,
+                 "--json", "number", "--jq", ".[].number"]
+                for r in title_repos()]
+        if not cmds:
+            return None
+    hit = False
+    for c in cmds:
+        try:
+            r = subprocess.run(c, capture_output=True, text=True,
+                               timeout=60, stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        hit = hit or bool(r.stdout.strip())
+    return hit
+
+
+def mark_carded(claims, key, now):
+    with open(claims + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        c = read_json(claims + ".carded")
+        c[key] = int(now)
+        write_json(claims + ".carded", c)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
     """#4447: [(key, request)] of user keys at the claim limit or older
     than P0_STEP_USER_AGE_H with no card, commit, other feed row or
@@ -426,6 +472,13 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
     done = []
     for k, req in cardless_user_keys(feed, claims, main_log, now, titles,
                                      max_claims):
+        # #4514: a card body that names the key is its card too
+        hit = body_hit(k)
+        if hit is None:
+            break
+        if hit:
+            mark_carded(claims, k, now)
+            continue
         title = ("%s: %s" % (k, req))[:100].rstrip()
         body = ("A user request held out of supply with no card (#4447, "
                 "part of #1728). Build it: %s\n\nWhy: planner draft %s\n"
@@ -445,12 +498,7 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
         if r.returncode != 0:
             print("p0_step: card for %s failed" % k, file=sys.stderr)
             continue
-        with open(claims + ".lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            c = read_json(claims + ".carded")
-            c[k] = int(now)
-            write_json(claims + ".carded", c)
-            fcntl.flock(lock, fcntl.LOCK_UN)
+        mark_carded(claims, k, now)
         print("p0_step: %s card filed" % k, file=sys.stderr)
         done.append(k)
     return done

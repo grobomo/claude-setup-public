@@ -28,7 +28,7 @@ def check(name, ok):
     fails += 0 if ok else 1
 
 
-def run(titles="", log="", built=True, reset=True):
+def run(titles="", log="", built=True, reset=True, carded=()):
     t = tempfile.mkdtemp()
     with open(t + "/p0-step-claims.jsonl.retired", "w") as f:
         for k in KEYS.values():
@@ -41,6 +41,9 @@ def run(titles="", log="", built=True, reset=True):
     if built:
         with open(t + "/built-keys.txt", "w") as f:
             f.write(KEYS["built"] + " title|why|main\n")
+    if carded:  # #4514: keys a card body names (written by the filer)
+        json.dump({k: 1 for k in carded},
+                  open(t + "/p0-step-claims.jsonl.carded", "w"))
     open(t + "/titles", "w").write(titles)
     open(t + "/log", "w").write(log)
     os.environ.update(PLANNER_STATE_DIR=t,
@@ -63,4 +66,7 @@ check("without built-keys.txt the built key counts again",
 out = run(titles="", log="", built=True)
 check("no card, no main: stuck + carded + main count (3)",
       "RETIRED-KEY: 3 " in out)
+out = run(carded=[KEYS["stuck"]])
+check("a key a card body names (carded) leaves the alarm: " + out,
+      KEYS["stuck"] not in out)
 sys.exit(1 if fails else 0)
