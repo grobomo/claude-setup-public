@@ -276,7 +276,13 @@ LISTS = ((re.compile(r"(START FAILS:)(?: #\d+)+"), r"\1"),
          (re.compile(r"(SLOW-DISPATCH:).*"), r"\1"),
          (re.compile(r"(HOST-BUSY \S+) \d+m.*"), r"\1"),
          (re.compile(r"(NO CARDS:) \d+ startable.*"), r"\1"),
-         (re.compile(r"(MERGE STALLED: PR \d+) .*"), r"\1"))
+         (re.compile(r"(MERGE STALLED: PR \d+) .*"), r"\1"),
+         # #2665: 44 "worker" alarms in a day, 320 min longest: these lines
+         # change text while the fault lasts (cause moves, ESCALATE joins,
+         # % grows, retired-key list shifts); each change was a new alarm
+         (re.compile(r"(OLD PR: .*?\(limit \d+\)) reason .*"), r"\1"),
+         (re.compile(r"(DISK:) root disk \d+%.*"), r"\1"),
+         (re.compile(r"(RETIRED-KEY:).*"), r"\1"))
 
 
 def norm(key):
