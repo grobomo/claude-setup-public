@@ -22,3 +22,9 @@ Reddit: not asked (internal state). A: keep re-offering (status quo, silent). B:
 - p0_step.py: a user key at the claim limit is not offered; one "user-flag" row is written (deduped by key and kind) and a stderr line printed. `free` stays read-only.
 - It rejoins supply when a card, commit or post names it, or after `reset`.
 - Test: tests/runner/test_p0_step_user_key_flag.py; the mutant that skips the hold fails it.
+
+## Update #4447: why C left the outcome open, and option D
+Why C left it open: C ended the loop (the key stops being offered) but named no actor. The only reader of the "user-flag" row was the RETIRED-KEY alarm, and the manager wake treated an alarm line as information, not as a task with a card to move: no card meant nothing on the board to pick up, so nothing happened (dl-62d53d29 got its first live claim 31 h after delegation, only after a hand release; dl-4a22fefc, dl-db25571b, dl-74404fc6 had no card either). This is RCA 0082 again: a row is not an action.
+
+Option D (chosen, built in #4447): the picker files the card. `p0_step.py pick`, once the claims lock is released, runs `tools/board add Queued "KEY: request"` for each user key that is at the claim limit or older than 12 h with no card, so the router hands it to a worker and the manager is not the path. One card per key: a card title naming the key (open or closed), a main commit, or CLAIMS.carded skips it; unreadable titles file nothing. Proof signal: the scorecard line "user keys older than 12 h with no card" (target 0). No push to the user.
+Reddit: not asked (internal state). Test: tests/runner/test_p0_step_user_key_card.py; mutants (drop the carded check, drop the user filter) fail it.
