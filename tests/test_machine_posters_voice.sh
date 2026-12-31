@@ -4,7 +4,7 @@
 # them (#1607). Static check of the call lines. MUTATE_DIR: dir to read.
 D=${MUTATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)}
 fail=0
-for f in tools/post-major-digest tools/approval-queue tools/finish-deploy-requests; do
+for f in tools/post-major-digest tools/approval-queue tools/finish-deploy-requests tools/post-p0-card-events; do
   # every line that calls say (not --as claude, not a comment) needs the voice
   bad=$(grep -nE '(secretary"?\)?|SECRETARY),? *"say"|SECRETARY, "say"' "$D/$f" \
         | grep -v 'L4 service' | grep -v -- '"--as", "claude"')
