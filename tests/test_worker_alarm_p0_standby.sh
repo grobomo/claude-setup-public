@@ -55,4 +55,12 @@ reset; ticks 16 in-review; ALARM_VERIFY_CMD="echo VERIFY-BACKLOG 7" run
 chk "P5 the line shows the Verify backlog from the picker" 'has "P0-STANDBY w6" && has "Verify backlog 7"'
 reset; ticks 16 in-review; ALARM_VERIFY_CMD="false" run
 chk "P6 picker failure: line stays, no backlog text" 'has "P0-STANDBY w6" && ! has "Verify backlog"'
+reset; ticks 16 in-review; grep -v '"w": "w5"' "$ROUTE_WORKER_TICKS" >"$T/t2"; mv "$T/t2" "$ROUTE_WORKER_TICKS"; python3 - "$ROUTE_WORKER_TICKS" "$NOW" <<'PY'
+import json, sys
+with open(sys.argv[1], "a") as f:
+    for t in range(int(sys.argv[2]) - 16 * 60, int(sys.argv[2]) + 1, 60):
+        f.write(json.dumps({"t": t, "w": "w5", "state": "p0-standby", "why": "G", "sub": "in-review", "queued_ok": 5}) + "\n")
+PY
+: >"$T/calls"; ALARM_VERIFY_CMD="bash -c 'echo x >>$T/calls; echo VERIFY-BACKLOG 7'" run
+chk "P7 two standby workers: both lines, picker called once" 'has "P0-STANDBY w5" && has "P0-STANDBY w6" && [ "$(wc -l <"$T/calls")" = 1 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -1057,6 +1057,8 @@ def p0_standby(now, workers, rows):
     problem to fix; the router no longer lends it a normal card. Names
     the cause from the tick's sub. Related: dl-aa70087f (#4434, 0310)."""
     out, lim = {}, mins("ALARM_P0_STANDBY_MIN", 15)
+    vb = None  # one picker call per alarm run, asked on the first standby worker
+    asked = False
     for w in workers:
         mine = [r for r in rows if r["w"] == w and str(r.get("why")) != "lock-held"]
         first = last = None
@@ -1068,7 +1070,8 @@ def p0_standby(now, workers, rows):
         if not last or now - int(first["t"]) > 600 or now - int(last["t"]) <= lim:
             continue
         cause = P0_STANDBY_CAUSE.get(str(first.get("sub")), "no P0 card for it: check sub-cards, gsu queue, Verify, planner split")
-        vb = verify_backlog()
+        if not asked:
+            vb, asked = verify_backlog(), True
         tail = "" if vb is None else f"; Verify backlog {vb}"
         out[f"{w}:p0standby"] = (0, f"P0-STANDBY {w} {(now - int(last['t'])) // 60}m: {cause}{tail}")
     return out

@@ -17,6 +17,6 @@
 
 ## Open
 - Done in #4637: --pass/--fail refuse the builder (exit 3); --count; the P0-STANDBY alarm line ends with "Verify backlog N".
-- Still open (follow-up card): a router start path that gives a p0-standby worker a peer-verify run (route-start --peer-verify CARD, a prompt that runs the card's test steps, tools/run-app-flow for a UI card and keeps the run dir), and LOW-SUPPLY counting Verify. Deferred: route-start and the router are large and need their own tests; this PR stays reviewable.
+- Fixed in #4637: `route-start WORKER --peer-verify` (prompt: pick, run the card's test steps, `--pass` or `--fail`) and the router start for a p0-standby worker while `pick-peer-verify --count` is above 0 (table peer_verifies, 10 min gap, ROUTE_PEER_VERIFY=off stops it). Still open: LOW-SUPPLY counting Verify; a remote worker gets no peer-verify run.
 - Aligns with dl-7aa371f1 point 6 (future cards get a peer run before merge); this only drains the backlog.
 - The tools/README.md bullet stays: tests/test_tools_readme.sh fails without it (every tools/ file is listed once).
