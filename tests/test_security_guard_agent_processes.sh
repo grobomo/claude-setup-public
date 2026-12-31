@@ -31,6 +31,7 @@ out=$(AGENT_RULES=$T/r2.json $C --ps-file "$T/bad"); rc=$?
 check "rule without reason or ref does not pass" '[ $rc = 1 ]'
 printf 'h1 x 1\n' > "$T/ro"; printf '#!/bin/sh\nexit 255\n' > "$T/ssh"; chmod +x "$T/ssh"
 out=$(ROUTE_ROSTER=$T/ro ROUTE_SSH=$T/ssh $C --hosts); rc=$?
+: "$rc"  # read in the eval below (SC2034)
 check "unreachable host is a finding" '[ $rc = 1 ] && [[ $out == *h1:unreadable* ]]'
 out=$(python3 -I "$D/modules/monitoring/security-guard/check-security-drift.py" verify-log)
 check "log chain still verifies" '[[ $out == *ok* ]] || [ -z "$out" ]'
