@@ -160,8 +160,13 @@ Paste this **[customer box]**:
 
     sudo systemctl reboot
 
-Then log in again (quickstart step 7) type `cd`, then start
-Claude with `claude -c`.
+Then log in again (quickstart step 7). The reboot ended the
+`setup` session, so paste this box to start it again (the later
+boxes of part 5 then run inside it, as in quickstart step 10):
+
+    tmux new -s setup
+
+In it type `cd`, then start Claude with `claude -c`.
 
 If the notice is the SELinux one and the quickstart step 7 login
 fails, wait a few minutes (the box relabels its files) and repeat

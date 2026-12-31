@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """List the guide and builder files that differ from the pin (#4307, #1199).
 
-Usage: check-quickstart-pin [--bump] [TARGET]
+Usage: check-quickstart-pin [--bump | --ci] [TARGET]
 Reads the one-line V= and W= boxes of quickstart step 10 (V+W is the pinned
 commit) and runs git diff --name-only from it to TARGET (default origin/main)
 over PATHS. Exit 1: one differing path per line. Exit 0: prints the pin.
@@ -10,9 +10,18 @@ Exit 2: a problem (no boxes, unknown commit, refused bump).
 has no "## 5. Claude on the VPS itself" heading; then rewrites only the V and
 W boxes. Without --bump nothing is written. Env QP_REPO: the repo to use
 (default: the one holding this tool).
+CI rule (#4473): a customer only gets a guide and builder version whose CI ended
+in success. --bump also refuses (exit 2, nothing written) when the newest commit
+at or before TARGET that changed a PATHS file (git log -1 TARGET -- PATHS) has no
+run, or any run that is not completed with conclusion success; the message names
+the commit and the first such run. The runs come from "gh run list --commit SHA
+--json name,status,conclusion", run in the QP_REPO clone through env QP_GH
+(default gh). --ci [TARGET]: only this rule; prints the verdict, writes nothing.
 """
 import os
+import json
 import re
+import shlex
 import subprocess
 import sys
 
@@ -37,11 +46,36 @@ def die(msg):
     sys.exit(2)
 
 
+def ci_refusal(tsha):
+    """None when the newest PATHS commit at or before tsha has only green runs, else why not."""
+    rc, out, err = git("log", "-1", "--format=%H", tsha, "--", *PATHS)
+    sha = out.strip()
+    if rc or not sha:
+        return "no guide or builder commit at or before " + tsha
+    cmd = shlex.split(os.environ.get("QP_GH") or "gh") + [
+        "run", "list", "--commit", sha, "--limit", "100", "--json", "name,status,conclusion"]
+    try:
+        r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=60)
+        runs = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        runs = None
+    if not isinstance(runs, list):
+        return "cannot list the CI runs of %s" % sha
+    if not runs:
+        return "refused: commit %s has no CI run" % sha
+    for run in runs:
+        if run.get("status") != "completed" or run.get("conclusion") != "success":
+            return "refused: commit %s has a run that is not a success: %s (%s/%s)" % (
+                sha, run.get("name"), run.get("status"), run.get("conclusion") or "none")
+    return None
+
+
 def main(argv):
     bump = "--bump" in argv
-    rest = [a for a in argv if a != "--bump"]
-    if len(rest) > 1 or any(a.startswith("-") for a in rest):
-        die("usage: check-quickstart-pin [--bump] [TARGET]")
+    ci = "--ci" in argv
+    rest = [a for a in argv if a not in ("--bump", "--ci")]
+    if len(rest) > 1 or any(a.startswith("-") for a in rest) or (bump and ci):
+        die("usage: check-quickstart-pin [--bump | --ci] [TARGET]")
     target = rest[0] if rest else "origin/main"
     qpath = os.path.join(REPO, QUICKSTART)
     with open(qpath) as f:
@@ -61,12 +95,21 @@ def main(argv):
     tsha = out.strip()
     if git("cat-file", "-e", pin + "^{commit}")[0]:
         die("pinned commit %s is not in this clone" % pin)
+    if ci:
+        why = ci_refusal(tsha)
+        if why:
+            die(why)
+        print("ci ok for the builder commit " + git("log", "-1", "--format=%H", tsha, "--", *PATHS)[1].strip())
+        return 0
     if bump:
         if git("merge-base", "--is-ancestor", tsha, "origin/main")[0]:
             die("refused: %s is not on origin/main" % tsha)
         rc, guide, err = git("show", "%s:%s" % (tsha, GUIDE))
         if rc or PART5 not in guide.splitlines():
             die("refused: the guide at %s has no '%s' heading" % (tsha, PART5))
+        why = ci_refusal(tsha)
+        if why:
+            die(why)
         new = text
         for k, v in (("V", tsha[:20]), ("W", tsha[20:])):
             new = re.sub(r"^%s=[0-9a-f]+$" % k, k + "=" + v, new, count=1, flags=re.M)

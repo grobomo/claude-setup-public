@@ -30,6 +30,12 @@ r=$(echo "$part" | grep -n '^    sudo systemctl reboot$' | head -1 | cut -d: -f1
 [ -n "$r" ] || bad "no reboot box in 5d"
 [ -n "$s" ] && [ -n "$r" ] && [ "$r" -gt "$s" ] || bad "reboot box not after status box"
 echo "$part" | grep -B3 '^    sudo systemctl reboot$' | grep -qF '[customer box]' || bad "reboot box not marked customer box"
+# #4482: the reboot ended the tmux session: a `tmux new -s setup` box
+# comes after the reboot box and before the next `claude -c`.
+t=$(echo "$part" | grep -n '^    tmux new -s setup$' | head -1 | cut -d: -f1)
+c=$(echo "$part" | grep -n 'claude -c' | awk -F: -v r="${r:-0}" '$1>r{print $1; exit}')
+[ -n "$t" ] && [ -n "${r:-}" ] && [ "$t" -gt "$r" ] || bad "no tmux new -s setup box after reboot box"
+[ -n "$t" ] && [ -n "$c" ] && [ "$t" -lt "$c" ] || bad "tmux new -s setup box not before claude -c"
 echo "$part" | grep -qF 'claude -c' || bad "no claude -c after reboot"
 [ $f = 0 ] && echo ok
 exit $f
