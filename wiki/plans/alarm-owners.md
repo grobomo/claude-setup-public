@@ -66,7 +66,18 @@ The app reads a new JSON from `tools/alarm-owners --json`; `worker_alarm()` in s
 
 ## Research (rule 7)
 
-Official and vendor docs (not Reddit; Reddit is not reachable from here and was not checked):
+Community opinion (Reddit, via the router broker; opinion, not official docs). Neither thread answers the question directly: no thread covers alert ownership, a 30 min unclaimed rule, or phone alert display, so these are only indirect support, and the 30 min rule stays our own design:
+
+- Ownership gap: alerts often belong to one team but land on whoever is on call ([r/sysadmin escalation thread](https://reddit.com/r/sysadmin/comments/1yvpqjz/rant_anyone_else_work_somewhere_with_idiotic/), OP only). Supports a named owner per alarm key.
+- Make non-response visible: record who did not answer and escalate (1 commenter). Supports filing a card with the age and the missing owner, not a silent default.
+- Decline misrouted work and send it back (1 commenter); write runbooks so the front line can resolve repeatable issues (1 commenter). Supports the runbook link on each block.
+- Buffer alert storms with a queue and page a human only for serious issues ([r/devops alert thread](https://reddit.com/r/devops/comments/1yau4mc/sre_agent_alert_ai_investigation_humanreviewed/), 1 commenter each). Supports grouping and our no-push rule.
+- Deterministic control flow with labels as the state machine (about 4 commenters), and ignore events from the bot user to avoid self-trigger loops (OP). Supports a fixed state set (new, being worked, resolved) and a resolver that skips its own filed cards.
+- Use "Related to #", not "Closes #", so an issue is not closed before verification (OP). Our unowned-alarm card should reference the alarm, not close it.
+- Alert on absolute figures for the specific item, not percentages (1 reply, a cost thread). Weak fit: noted, not adopted.
+- Gaps: comment scores were mostly not shown; nothing on mobile alert UI. The phone block design rests on the docs below and wiki/ux-principles.md, not on Reddit.
+
+Official and vendor docs:
 
 - Every alert needs an owner (a team that maintains it and responds); alerts without ownership are ignored ([Grafana: owner and what it covers](https://grafana.com/docs/learning-hub/design-actionable-alerts/03-dimensions-and-ownership/12-owner-and-what-it-covers/), [Grafana best practices](https://grafana.com/docs/grafana/v13.1/alerting/guides/best-practices.md)).
 - A named owner per alert event, with a runbook ([AWS Well-Architected OPS10-BP02](https://docs.aws.amazon.com/wellarchitected/latest/framework/ops_event_response_process_per_alert.html)).
@@ -75,7 +86,7 @@ Official and vendor docs (not Reddit; Reddit is not reachable from here and was 
 - Group by service or owner, not by too few labels (grouping on too little hides separate incidents in one message); inhibition keeps lower alerts quiet while a larger one fires ([Prometheus Alertmanager](https://prometheus.io/docs/alerting/alertmanager/), [Grafana inhibition](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/inhibition-rules/)). Our "held for P0" is an inhibition: owner = the P0.
 - GitLab grouped alerts by service to cut pager fatigue ([GitLab](https://about.gitlab.com/blog/2022/07/19/reducing-pager-fatigue-and-improving-on-call-life)).
 
-GitHub search (rule 7, second search): no ready project fits (Alertmanager and Grafana OnCall are paging stacks; we have no pager by design). Not adopted; the idea is borrowed, no code, so no rule 6 review needed. Reddit: asked via broker (see the PR body).
+GitHub search (rule 7, second search): no ready project fits (Alertmanager and Grafana OnCall are paging stacks; we have no pager by design). Not adopted; the idea is borrowed, no code, so no rule 6 review needed. Reddit: answered, see the community opinion list above.
 
 ## Build cards (each one PR; none touches route-cards-to-workers, worker-alarm, note_case_watch.py or modules/pain/catalog.json)
 
