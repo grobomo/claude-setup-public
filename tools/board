@@ -440,10 +440,11 @@ def routed_worker(n):
 
 def running_routes():
     """#1424 (S2 of 0124): {"N": WORKER} for every routes.db row in state
-    running, when ASSIGNMENT_SOURCE=routes; else {} (default tasklines).
+    running. Default is routes (S2 on, #4493); ASSIGNMENT_SOURCE=tasklines
+    gives {} (the rollback).
     Read-only; a missing or unreadable db gives {} (the task lines still
     decide, so a broken db never empties Now)."""
-    if os.environ.get("ASSIGNMENT_SOURCE", "tasklines") != "routes":
+    if os.environ.get("ASSIGNMENT_SOURCE", "routes") != "routes":
         return {}
     import sqlite3
     path = os.environ.get("ROUTE_DB") or os.path.expanduser(
