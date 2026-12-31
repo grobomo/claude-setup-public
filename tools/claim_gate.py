@@ -353,6 +353,7 @@ def check(text, poster):
     if poster in PLANNER_POSTERS:  # #4356: before split and the hook
         text = drop_planner_plan_lines(text)
     body, entries = split(text)
+    tail = text[len(body):]  # the Evidence/Sources part and what follows it
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
     body = PLAN.sub(plan_residue, body)  # #4084/#4124: keep Plan results
@@ -374,7 +375,10 @@ def check(text, poster):
     hook = os.environ.get("CLAIM_GATE_HOOK") or os.path.join(HERE, "check-claims")  # B10b hook point
     if os.access(hook, os.X_OK):
         with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
-            f.write(text)
+            # #4462: the hook judges the same stripped body as the rules above
+            # (not the raw post), then the Evidence part. The strips never run
+            # on the raw post: HOWTO would cut an Evidence part after the steps.
+            f.write(body + tail)
             f.flush()
             r = subprocess.run([hook, f.name], capture_output=True, text=True)
         if r.returncode:
