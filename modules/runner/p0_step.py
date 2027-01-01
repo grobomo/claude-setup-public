@@ -430,10 +430,11 @@ def body_hit(key):
 
 
 def mark_carded(claims, key, now):
+    """CLAIMS.carded[key] = seconds, or a text ("twin of KEY", #4741)."""
     with open(claims + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         c = read_json(claims + ".carded")
-        c[key] = int(now)
+        c[key] = now if isinstance(now, str) else int(now)
         write_json(claims + ".carded", c)
         fcntl.flock(lock, fcntl.LOCK_UN)
 
@@ -475,6 +476,62 @@ def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
             continue
         out.append((k, req[k]))
     return out
+
+
+def cardless_retired_keys(feed, claims, main_log, titles, max_claims):
+    """#4741: ([(key, request)] to file, [(key, twin)] to skip) for
+    retired non-user keys (a CLAIMS.retired row of kind "retired") with
+    no card title, card body (checked by the caller), commit, built-keys
+    row or CLAIMS.carded entry naming them. A key whose request text
+    equals that of an already carded key is a twin: skipped."""
+    rows = read_jsonl(feed)
+    req = {}
+    for r in rows:
+        k = r.get("key")
+        if r.get("kind") == "delegate" and k and k not in req:
+            req[k] = " ".join(str(r.get(x) or "").strip()
+                              for x in ("title", "fact")).strip()
+    others = [(r.get("key"), str(r.get("title", "")) + " " +
+               str(r.get("fact", "")))
+              for r in rows if r.get("kind") not in ("delegate", "user-flag")]
+    try:
+        with open(main_log, encoding="utf-8", errors="replace") as f:
+            log_text = f.read()
+    except OSError:
+        log_text = ""
+    built = ""
+    try:
+        with open(os.environ.get("P0_STEP_BUILT") or os.path.join(
+                os.path.dirname(claims), "built-keys.txt"),
+                encoding="utf-8", errors="replace") as f:
+            built = f.read()
+    except OSError:
+        pass
+    counts = read_json(claims + ".counts")
+    carded = read_json(claims + ".carded")
+    retired, seen = [], set()
+    for r in read_jsonl(claims + ".retired"):
+        k = r.get("key")
+        if (r.get("kind") == "retired" and k and r.get("priority") != "user"
+                and k not in seen):
+            seen.add(k)
+            retired.append(k)
+    todo, twins = [], []
+    for k in retired:
+        n = counts.get(k)
+        if not (isinstance(n, int) and n >= max_claims) or k not in req:
+            continue
+        if k in carded or k in titles or k in log_text or k in built:
+            continue
+        if any(k in txt for rk, txt in others if rk != k):
+            continue
+        twin = next((j for j in list(carded) + [x for x, _ in todo]
+                     if j != k and req.get(j) and req[j] == req[k]), None)
+        if twin:
+            twins.append((k, twin))
+        else:
+            todo.append((k, req[k]))
+    return todo, twins
 
 
 def flog(msg):
@@ -558,6 +615,13 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
     todo = cardless_user_keys(feed, claims, main_log, now, titles,
                               max_claims)
     flog("file-cards: %d cardless user keys" % len(todo))
+    # #4741: retired non-user keys get a card too; a twin is marked
+    rtodo, twins = cardless_retired_keys(feed, claims, main_log, titles,
+                                         max_claims)
+    for k, twin in twins:
+        mark_carded(claims, k, "twin of %s" % twin)
+        flog("%s skipped: twin of carded %s" % (k, twin))
+    todo = todo + rtodo
     for k, req in todo:
         # #4514: a card body that names the key is its card too
         hit = body_hit(k)
