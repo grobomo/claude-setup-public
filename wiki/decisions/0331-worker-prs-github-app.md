@@ -33,7 +33,11 @@ Facts from the GitHub docs (read before the build cards; re-check each when buil
 
 ## Review and research
 - Rule 6 (review of any part used): the App is first-party GitHub. The minter is our own code (no third-party library is pulled in for signing beyond what the host already has); it gets the normal PR review and an entry in wiki/inventory/dependencies.md when it lands. Nothing third-party is adopted by this record.
-- Rule 7 (Reddit, Stack Exchange): opinion, not evidence. Reddit queries are asked through the broker from the PR that adds this record; the summary is read by the fix run and any finding is added here with its link, labelled opinion. Until then nothing in the Choice rests on them.
+- Rule 7 (Reddit, Stack Exchange): opinion, not evidence. Nothing in the Choice rests on it. The r/devops query "GitHub App installation token vs machine user account for CI bots" found no thread that compares the two directly; these are the related findings (opinion, from a broker summary):
+  - Short-lived, narrowly scoped credentials beat stored ones: the top advice in the OIDC thread is to prefer OIDC over stored keys and to narrow the trust policy to one branch or Environment, not the whole repo. This matches our one-repo, three-permission, 1-hour-token design. Source: https://reddit.com/r/devops/comments/1w7lsrc/a_quick_guide_and_gotchas_for_github_oidc_and/
+  - Traceability: one commenter advises naming each session after the job and run id. Worth copying when the minter logs a mint (build card 3): log the App id, run id and time, never the token.
+  - Hijacked member accounts (about 4,800 in one reported campaign) could rewrite cloud trust policies and delete their own run logs. This supports not using a machine user with a long-lived token. The same thread says to audit GitHub Apps as well as PATs, to restrict the default GITHUB_TOKEN permissions and to rotate the underlying credential, because rotating one secret may not remove a new persistence path. Build card 6 should include an audit of installed Apps and deploy keys. The reports do not say how the accounts were taken. Source: https://reddit.com/r/devops/comments/1xvx8t2/wfxloot_what_the_stealer_leaves_behind_after_you/
+  - Not relevant: a thread on Windows runners and one comment disputing thumbprint pinning (an AWS OIDC detail, not used here).
 
 ## Build cards (each needs the one before it)
 1. This record (#4706).
