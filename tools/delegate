@@ -44,6 +44,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import delegate_steps  # noqa: E402  (#4774)
+import rca_system  # noqa: E402  (#4782)
 
 
 # #4005, decision 0276: RCA gate of decision 0038 (was in tools/ship).
@@ -63,6 +64,9 @@ def rca_problem(text):
         return "" if len((m.group(2) or "").split()) >= 3 else '"RCA: none" needs a reason (3+ words)'
     if not os.path.isfile(os.path.join(ROOT, m.group(1))):
         return "RCA file %s does not exist" % m.group(1)
+    why = rca_system.file_problem(os.path.join(ROOT, m.group(1)))  # #4782
+    if why:
+        return "RCA file %s lacks the part: %s" % (m.group(1), why)
     return ""
 
 
