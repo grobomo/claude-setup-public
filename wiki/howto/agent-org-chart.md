@@ -1361,6 +1361,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 
+### check-delegate-late (clock job)
+- Does: raises one pain signal (kind delegate_pending_late) for a delegate pending over 60 min, logs a daily summary (#4863)
+- Starts: the fast clock lane (clock-user-fast) runs this every 15 min (timeout 10 s)
+- Restarts: not restarted: the next tick tries again
+- Watched by: the clock fast lane failure log; check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (key per delegate, so a repeat stores once)
+- Channel: pain signal to the hub, level 2
+- Level does: level 2 adds a pain signal; none at level 0
+
 ### write-hand-chores-fact (clock job)
 - Does: saves the manager's daily hand-work count as one line for the session facts (#4688, RCA 0165)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 06:00 (timeout 120 s)
