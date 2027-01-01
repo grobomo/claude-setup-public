@@ -155,9 +155,11 @@ def held_keys(claims):
             if isinstance(v, list) and v}
 
 
-def hold(claims, open_cards, holds):
+def hold(claims, open_cards, holds, p0_cards=None):
     """#4247: under the claims lock, drop holds with no open card, then
-    for each (key, cards) with an open card: count - 1, hold the key."""
+    for each (key, cards) with an open card: count - 1, hold the key.
+    #4784: p0_cards (a set while a P0 is on) keeps only cards that are
+    part of the P0: P0 supply never waits on non-P0 work."""
     with open(claims + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         cur = {k: [c for c in v if isinstance(c, int)]
@@ -168,6 +170,11 @@ def hold(claims, open_cards, holds):
         out = []
         for k, cards in holds:
             cards = [c for c in cards if c in open_cards]
+            if p0_cards is not None:
+                for c in cards:
+                    if c not in p0_cards:
+                        flog("%s not held: card %d is not P0" % (k, c))
+                cards = [c for c in cards if c in p0_cards]
             if not cards:
                 continue
             if isinstance(counts.get(k), int) and counts[k] > 0:
@@ -665,6 +672,7 @@ def main(argv):
                                      "file-cards", "named"])
     ap.add_argument("--open", default="")
     ap.add_argument("--hold", action="append", default=[])
+    ap.add_argument("--p0", default=None)
     ap.add_argument("--titles", default="")
     ap.add_argument("--workers", default="")
     ap.add_argument("--feed", default=os.environ.get("P0_STEP_FEED"))
@@ -688,14 +696,17 @@ def main(argv):
     if a.cmd == "hold":
         try:
             opn = {int(x) for x in a.open.split(",") if x}
+            p0 = (None if a.p0 is None else
+                  {int(x) for x in a.p0.split(",") if x})
             hs = []
             for h in a.hold:
                 k, _, cs = h.partition(":")
                 hs.append((k, [int(x) for x in cs.split(",") if x]))
         except ValueError:
-            print("hold: --open N,M and --hold KEY:N,M", file=sys.stderr)
+            print("hold: --open N,M, --p0 N,M and --hold KEY:N,M",
+                  file=sys.stderr)
             return 2
-        for k in hold(a.claims, opn, hs):
+        for k in hold(a.claims, opn, hs, p0):
             print("held", k)
         return 0
     if a.cmd == "reset":
