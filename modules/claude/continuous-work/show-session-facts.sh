@@ -103,6 +103,15 @@ case "$src" in
     STATE_DIR="$ST" python3 -I "$(dirname "$0")/record-claude-status.py" --session-start 2>/dev/null || : ;;
   compact) echo $(( $(cat "$ST/compactions" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions" ;;
 esac
+# #4745: compactions per session-hour (token monitor, dl-dad06338).
+# session-start = epoch of the last startup/clear; no line before one exists.
+[ "$src" = startup ] || [ "$src" = clear ] && date +%s > "$ST/session-start"
+if [ -s "$ST/session-start" ]; then
+  sh_=$(( $(date +%s) - $(cat "$ST/session-start") ))
+  cn=$(cat "$ST/compactions" 2>/dev/null || echo 0)
+  echo "- Compactions per session-hour: $(awk -v c="$cn" -v s="$sh_" 'BEGIN { printf "%.1f", (s < 360 ? c / 0.1 : c * 3600 / s) }') ($cn in $(( sh_ / 60 )) min)"
+fi
+[ -e "$ST/restart-wanted" ] && echo "- Restart wanted: $(head -c 120 "$ST/restart-wanted")"
 # Assign cards waiting on the manager (#4210, RCA 0072): an open card
 # labelled assign-of-N (or the retired worker label) AND manager was unlabelled by the router and
 # nothing else shows it. First idle-worker block. Reads the board's
