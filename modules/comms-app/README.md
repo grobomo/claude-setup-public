@@ -301,6 +301,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `chat_memory.py`: shared search over live and rotated chat files (#4259). Test: `tests/test_chat_memory.py`.
 - `chat_topics.py`: topic key per chat turn, newest topic first in recent.md (#4522, decision 0323). Test: `tests/test_chat_topics.sh`.
 - `assign_view.py`: Assign button data: check, apply, view of assignments per card (#4322). Test: `tests/test_comms_app_assign.py`.
+- `request_notes.py`: routed chat requests as sticky notes, history modal, closed dropdown (#4866). Test: `tests/test_comms_app_request_notes.py`.
 - `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
 - `card_history.py`: card history view: milestone lines, people comments in full, bot notes folded (#4666). Test: `tests/test_card_history.py`.
