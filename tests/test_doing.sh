@@ -14,7 +14,7 @@ chmod +x "$T/board"
 export BOARD_CMD=$T/board
 # #1379: fake gh (never the real one); GHOUT is its output, GHRC its rc
 mkdir "$T/bin"
-printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\nprintf "%%s" "${GHOUT-}"\n' > "$T/bin/gh"
+printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\ncase "$*" in *"issue view"*) case "${GHOUT-}" in label:*) printf "%%s" "$GHOUT" ;; *) echo label:manager ;; esac ;; *) printf "%%s" "${GHOUT-}" ;; esac\n' > "$T/bin/gh"
 chmod +x "$T/bin/gh"
 export PATH=$T/bin:$PATH
 pass=0; fail=0
