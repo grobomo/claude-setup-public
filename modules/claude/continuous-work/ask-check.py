@@ -27,7 +27,9 @@ ADDRESS = re.compile(r"\b(you|your)\b|^\W*(should|shall|may|can) i\b|"
                      r"^\W*(want me to|ok to|okay to)\b", re.I)
 ALLOWED = re.compile(r"\b(goals?|vision|priorit\w*|realign\w*|log ?in|login|"
                      r"sign ?in|auth\w*|credentials?)\b", re.I)
-HEADING = re.compile(r"^\W*(open )?questions?\b.*:?\s*$", re.I)
+# A heading only: "Questions", "## Open questions", "Questions:" -- the
+# words alone, optional # or ** marks, optional colon (review nit, #4783).
+HEADING = re.compile(r"^(#+\s*|\*\*)?(open )?questions?(\*\*)?\s*:?(\*\*)?\s*$", re.I)
 NUMBERED = re.compile(r"^\s*\d+[.)]\s+\S")
 REASON = ("ASK GATE (#4783): your reply asks the user: \"{}\". The user's rule "
           "(2026-12-30): ask only for goal realignment or a login they must do. "

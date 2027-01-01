@@ -25,9 +25,11 @@ passes "8 blockquote question" $'Report:\n> Do you want me to merge it?\nRCA fil
 passes "9 code block question" $'```\necho "Should I?"\n```\nDone.'
 passes "10 rhetorical, not to the user" "Why did it break? The lock was stale. Fixed."
 passes "11 plain report" "Merged PR 12. Next: card 40."
+passes "11b not a heading" $'Questions answered: all.\n1. Kept the old timer.\n2. Dropped the flag.'
+blocked "11c markdown heading" $'## Questions\n1. Keep the old timer.'
 out=$(printf 'not json' | python3 -I "$D/ask-check.py"); rc=$?
 check "12 bad input fails open" '[ $rc -eq 0 ] && [ -z "$out" ]'
-check "13 jsonl has one line per block (4)" '[ "$(wc -l < "$STATE_DIR/ask-gate-blocks.jsonl")" -eq 4 ]'
+check "13 jsonl has one line per block (5)" '[ "$(wc -l < "$STATE_DIR/ask-gate-blocks.jsonl")" -eq 5 ]'
 check "14 jsonl line names the question" 'grep -q "Should I drop the rest" "$STATE_DIR/ask-gate-blocks.jsonl"'
 # through the real hook
 printf '#!/bin/bash\npython3 -I "%s"\n' "$D/keep-working-on-stop.py" > "$T/claude"; chmod +x "$T/claude"
@@ -37,6 +39,6 @@ out=$(printf '%s' "$pl" | "$T/claude" "Fresh session")
 check "15 hook blocks with the ask reason" '[[ "$out" == *"\"decision\": \"block\""* && "$out" == *"ASK GATE"* ]]'
 check "16 hook log names it" 'grep -q "ak123456 block: ask gate" "$HOME/.cache/claude-setup/work-hooks.log"'
 out=$(printf '' | STATE_DIR=$STATE_DIR bash "$D/show-session-facts.sh" 2>/dev/null)
-check "17 session facts show the 24 h count" '[[ "$out" == *"Ask gate blocks (24 h): 5"* ]]'
+check "17 session facts show the 24 h count" '[[ "$out" == *"Ask gate blocks (24 h): 6"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
