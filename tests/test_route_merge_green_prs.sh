@@ -110,7 +110,7 @@ hb() { echo '{"time":1,"routes":'"$1"'}' >"$T/st/router-heartbeat.json"; }
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":324,"worker":"claude3","state":"running","pr":""}]'; go
 t "conflict, routed: old message, no alert" 'grep -q "its worker rebases it" <<<"$out" && says 0'
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":999,"worker":"claude3","state":"running","pr":""}]'; go
-t "conflict, no route: log line" '! merged && grep -q "conflict, no route: manager must unhold the card or close" <<<"$out" && ! grep -q "its worker rebases" <<<"$out"'
+t "conflict, no route: log line" '! merged && grep -q "conflict, no route: card has no route row: move it to Queued or close the PR" <<<"$out" && ! grep -q "its worker rebases" <<<"$out"'
 t "conflict, no route: one alert" 'says 1 && grep -q "add-local alert PR 12: conflict, no route" "$T/say.log"'
 go
 t "conflict, same head again: no second alert" 'says 1 && grep -q "already alerted" <<<"$out"'
