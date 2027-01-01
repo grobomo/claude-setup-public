@@ -36,4 +36,5 @@ chk "PreCompact survives bad input" 'echo '"'"'garbage'"'"' | STATE_DIR=$T/s2 py
 mkdir -p "$T/f"; echo 3 > "$T/f/compactions"; echo $(( $(date +%s) - 3600 )) > "$T/f/session-start"
 out=$(STATE_DIR=$T/f CLAUDE_WORK_SESSION=1 BOARD_CMD='' PACE_CMD='' MEMHOGS_CMD='' FLEET_BUSY_CMD='' GROUP_STATUS_CMD='' AFTER_DEPLOY_CMD='' SECRETARY_CMD='' P0_SUPPORT_CMD='' PLANNER_FACTS='' BOARD_TOOL='' HOME=$T/h sh "$W/show-session-facts.sh" < /dev/null 2>/dev/null)
 chk "facts line" 'echo "$out" | grep -q '"'"'Compactions per session-hour: 3.0'"'"''
+chk "wake tick calls the monitor (#4766)" 'grep -q "python3 -I \"\$WST\"" "$W/wake-idle-claude.sh"'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
