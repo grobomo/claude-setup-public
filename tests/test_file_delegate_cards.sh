@@ -4,7 +4,7 @@
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export STATE_DIR=$T DELEGATE_BOARD=$T/board DELEGATE_FIND_ANY=$T/find
+export STATE_DIR=$T DELEGATE_BOARD=$T/board DELEGATE_FIND_ANY=$T/find DELEGATE_CARDS_CMD=$T/cards
 fail=0
 ok() { echo "ok - $1"; }
 no() { echo "FAIL - $1"; fail=1; }
@@ -24,20 +24,21 @@ cat > "$T/find" <<'F'
 [ -e "$STATE_DIR/findfail" ] && { echo down >&2; exit 1; }
 cat "$STATE_DIR/found" 2>/dev/null; exit 0
 F
-chmod +x "$T/board" "$T/find"
+printf '#!/bin/sh\ncat "$STATE_DIR/cards.json" 2>/dev/null || echo "[]"\n' > "$T/cards"
+chmod +x "$T/board" "$T/find" "$T/cards"
 F=$R/tools/file-delegate-cards
 row() { printf '{"key":"%s","t":1000,"text":"%s"}\n' "$1" "$2" >> "$T/delegate.jsonl"; }
 row dl-0000000a "Plan: build A now. Steps: 1. a"
 row dl-0000000b "a note, not a full spec"
 echo ok > "$T/mode"
-out=$("$F" --now 2000)
+out=$("$F" --now 2000 | grep -v "^run:")
 [ "$out" = "dl-0000000a carded #42" ] && ok "adds one card" || no "add: $out"
 grep -q -- 'add Queued build A now\. -F .* --key dl-0000000a' "$T/calls" && ok "title and key" || no "call: $(cat "$T/calls")"
 "$F" --now 2100 >/dev/null
 [ "$(wc -l < "$T/calls")" = 1 ] && ok "second run adds nothing" || no "idempotent"
 row dl-0000000c "Job: build C. Done when: x"
 echo 77 > "$T/found"
-out=$("$F" --now 2200)
+out=$("$F" --now 2200 | grep -v "^run:")
 [ "$out" = "dl-0000000c carded #77 (found)" ] && [ "$(wc -l < "$T/calls")" = 1 ] && ok "board lookup prevents twin" || no "found: $out"
 rm "$T/found"; row dl-0000000d "Job: build D. Done when: x"
 touch "$T/findfail"

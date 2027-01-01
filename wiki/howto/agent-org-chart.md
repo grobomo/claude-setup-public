@@ -1138,6 +1138,15 @@ How to read it:
 - Channel: board cards in Queued
 - Level does: no level; it only files cards
 
+### file-delegate-cards (clock job)
+- Does: files each pending full-spec delegate as one Queued card by running tools/file-delegate-cards --clock: at most 5 adds, 60 s, keys under 24 h, one board read per run (#4864, decision 0343)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher that starts its own transient unit (flock -n, 200 s cap)
+- Restarts: not restarted: the next due tick runs it again; a run still holding the lock skips the tick
+- Watched by: the delegate ledger's 60 min alarm (fresh keys only); a failed lookup exits 1 and adds nothing (fail closed)
+- Reports to: its run line "run: added A found F folded D old O capped C waits W"; new cards on the board; dead keys in the delegate ledger
+- Channel: none to the hub; the log and the board
+- Level does: no levels: a key older than 24 h is counted and left to the planner
+
 ## Parts
 
 ### hub (part)

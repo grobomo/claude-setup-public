@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""file-delegate-cards [--dry-run] [--now EPOCH] | --requeue KEY (#4834):
+"""file-delegate-cards [--dry-run] [--now EPOCH] [--clock] [--budget S]
+[--max-adds N] [--max-age-h H] | --requeue KEY (#4834, #4864):
 turn each pending full-spec delegate (text starts "Plan:" or "Job:" and
 has "Steps" or "Done when") into one Queued card titled
 "dl-KEY: first sentence" through `board add Queued TITLE -F BODY --key KEY`.
@@ -15,6 +16,15 @@ key goes to dead "retries exhausted". --requeue KEY clears dead and the
 tries. Env: DELEGATE_BOARD (board tool), DELEGATE_FIND_ANY (a command
 that gets KEY and prints card numbers; non-zero exit = lookup failed),
 FILE_BASE_S (60), FILE_CAP_S (3600), FILE_MAX_TRIES (5).
+The board is read once per run (`board cards-json`, env DELEGATE_CARDS_CMD,
+titles only): a key with a "KEY:" title there is carded with no lookup. A
+failed read is not fatal: each add still does its own lookup first.
+Bounds (#4864): --budget S stops the run after S s; --max-adds N stops
+after N adds; --max-age-h H leaves keys older than H hours to the
+planner (counted, never filed); newest first when any bound is set.
+--clock = --budget 60 --max-adds 5 --max-age-h 24 (the 5 min job).
+A key named by a later "supersedes KEY" row is folded, not filed.
+Last line: "run: added A found F folded D old O capped C waits W".
 Prints one line per key acted on. Exit 0, 1 on a failed lookup, 2 usage.
 """
 import argparse
@@ -72,6 +82,23 @@ def find_any(key):
         or (" dl-key: %s " % key) in str(x.get("body", "")))]
 
 
+def board_titles():
+    """{key: card number} from one board read, or {} when it fails."""
+    cmd = os.environ.get("DELEGATE_CARDS_CMD") or os.path.join(HERE, "board")
+    try:
+        r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
+                           timeout=90)
+        got = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for c in got if isinstance(got, list) else []:
+        m = re.match(r"(dl-[0-9a-f]{8}):", str((c or {}).get("title") or ""))
+        if m and c.get("number") is not None:
+            out.setdefault(m.group(1), str(c["number"]))
+    return out
+
+
 def wait_s(tries):
     base = float(os.environ.get("FILE_BASE_S", "60"))
     cap = float(os.environ.get("FILE_CAP_S", "3600"))
@@ -106,6 +133,10 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--now", type=float)
     ap.add_argument("--requeue", metavar="KEY")
+    ap.add_argument("--clock", action="store_true")
+    ap.add_argument("--budget", type=float)
+    ap.add_argument("--max-adds", type=int)
+    ap.add_argument("--max-age-h", type=float)
     a = ap.parse_args(argv)
     now = a.now or time.time()
     led = dl.ledger()
@@ -116,31 +147,59 @@ def main(argv=None):
         dl.log(a.requeue, "requeue", now)
         print("%s re-queued" % a.requeue)
         return 0
+    if a.clock:
+        a.budget = a.budget or 60
+        a.max_adds = a.max_adds or 5
+        a.max_age_h = a.max_age_h or 24
     mx = int(os.environ.get("FILE_MAX_TRIES", "5"))
-    for key, e in led.items():
-        if e["state"] not in ("pending",) and not e["state"].startswith("pending retry"):
+    start = time.monotonic()
+    cnt = dict(added=0, found=0, folded=0, old=0, capped=0, waits=0)
+    todo = [(k, e) for k, e in led.items()
+            if e["state"] == "pending" or e["state"].startswith("pending retry")]
+    cnt["folded"] = sum(1 for e in led.values() if e["state"].startswith("folded by"))
+    if a.budget or a.max_adds or a.max_age_h:
+        todo.sort(key=lambda x: -x[1]["t"])
+    titles = board_titles()
+    rc = 0
+    for key, e in todo:
+        if a.max_age_h and now - e["t"] > a.max_age_h * 3600:
+            cnt["old"] += 1
+            continue
+        if a.budget and time.monotonic() - start > a.budget:
+            print("budget of %d s used up; the rest waits for the next run" % a.budget)
+            break
+        if a.max_adds and cnt["added"] >= a.max_adds:
+            cnt["capped"] += 1
             continue
         if e["tries"]:
             due = e["last"] + wait_s(e["tries"]) * (1 + random.random() * 0.2)
             if now < due:
                 print("%s waits %d s (try %d)" % (key, due - now, e["tries"] + 1))
+                cnt["waits"] += 1
                 continue
-        try:
-            found = find_any(key)
-        except LookupFailed as x:
-            print("file-delegate-cards: board lookup failed, nothing added: %s" % x,
-                  file=sys.stderr)
-            return 1
+        if key in titles:
+            found = [titles[key]]
+        else:
+            try:
+                found = find_any(key)
+            except LookupFailed as x:
+                print("file-delegate-cards: board lookup failed, nothing added: %s" % x,
+                      file=sys.stderr)
+                rc = 1
+                break
         if found:
             if not a.dry_run:
                 dl.log(key, "carded", now, card=found[0])
+            cnt["found"] += 1
             print("%s carded #%s (found)" % (key, found[0]))
             continue
         if a.dry_run:
+            cnt["added"] += 1
             print("%s would add: %s" % (key, dl.title_of(e["text"])))
             continue
         ok, card, why, perm = add(key, e["text"])
         if ok:
+            cnt["added"] += 1
             dl.log(key, "carded", now, card=card)
             print("%s carded #%s" % (key, card))
         elif perm:
@@ -152,7 +211,8 @@ def main(argv=None):
         else:
             dl.log(key, "retry", now, reason=why)
             print("%s retry %d: %s" % (key, e["tries"] + 1, why))
-    return 0
+    print("run: " + " ".join("%s %d" % kv for kv in cnt.items()))
+    return rc
 
 
 if __name__ == "__main__":
