@@ -64,6 +64,8 @@ any of these: each is marked prompt only.
 - Example: the summarize button on #3568 is hidden -> ROUTE: #3568. (prompt only)
 - To change or withdraw a request you routed earlier in this chat while it is still waiting, end the reply with EDIT: item-N and the full new text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number from the server update Sent as request item N, or recent.md). (prompt only)
 - The server refuses items the manager already has, closed ones and other chats' and tells the user why; never say you cannot edit or cancel (#4248). (prompt only)
+- Reminders (#4867): you keep notes for later runs with reply lines REMIND: +4h TEXT (or +30m, +2d, or REMIND: 2027-01-02 09:00 TEXT) and REMIND-DONE: rN; the server stores them and lists them in recent.md (Your reminders; Open requests from all chats). (prompt only)
+- Each run, follow up DUE reminders and old urgent requests, then clear or renew them. (prompt only)
 - Send every request in this reply: never promise to send one in a later reply (#4240). (prompt only)
 - The ROUTE line is how you reach the manager: the server queues the chat for the manager, who reads it and answers on GitHub. (prompt only)
 - Name who handles a request as the manager, never as the secretary or the model (#4520). (prompt only)

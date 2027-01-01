@@ -295,6 +295,11 @@ RECEPTION_PROMPT = (
     "from the server update Sent as request item N, or recent.md). The server refuses items the manager "
     "already has, closed ones and other chats' and tells the user why; never "
     "say you cannot edit or cancel (#4248). "
+    "Reminders (#4867): you keep notes for later runs with reply lines "
+    "REMIND: +4h TEXT (or +30m, +2d, or REMIND: 2027-01-02 09:00 TEXT) and "
+    "REMIND-DONE: rN; the server stores them and lists them in recent.md "
+    "(Your reminders; Open requests from all chats). Each run, follow up DUE "
+    "reminders and old urgent requests, then clear or renew them. "
     "Send every request in this reply: never promise to send one in a later "
     "reply (#4240). "
     "The ROUTE line is how you reach the manager: the server queues the "
@@ -359,6 +364,7 @@ WEB_PROMPT = (
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route_tags  # noqa: E402  #4240
 import edit_cancel  # noqa: E402  #4248
+import reminders  # noqa: E402  #4867
 import quote_target  # noqa: E402  #4524
 import chat_memory  # noqa: E402  #4868: one search over all saved chats
 ROUTE = route_tags.ROUTE
@@ -886,7 +892,11 @@ def refresh_reception(text="", sid="", topic=None):
                 + "\n\nEarlier chats (chat memory, all saved chats, key words of this question, #4868):\n"
                 + ("\n".join(memory_lines(text)) or "(none)")
                 + "\n\nRequests routed from this chat and their state (#3888):\n"
-                + ("\n".join(chat_requests(sid)) or "(none)") + "\n")
+                + ("\n".join(chat_requests(sid)) or "(none)")
+                + "\n\nYour reminders (#4867; DUE ones first, follow them up now):\n"
+                + "\n".join(reminders.lines(STATE))
+                + "\n\nOpen requests from all chats, oldest first (#4867):\n"
+                + ("\n".join(pending_requests()) or "(none)") + "\n")
 
 
 def request_state(status, note):
@@ -922,6 +932,36 @@ def chat_requests(sid):
         out.append(f"- item {i}" + (" " + trim(title, 120) if title else "") + ": " + request_state(r[0], r[1]))
     for t in e.get("hub", []):
         out.append(f"- hub {t}: waiting (hub state not read here)")
+    return out
+
+
+def pending_requests(now=None):
+    """#4867: every request from every chat (chat-watch.json) still
+    waiting or being worked on, oldest first, with its age. Read-only like chat_requests."""
+    now = time.time() if now is None else now
+    rows = []
+    for sid, e in watch_load().items():
+        if not isinstance(e, dict):
+            continue
+        for l in chat_requests(sid):
+            if not l.startswith("- item ") or not l.endswith((": waiting", ": being worked on")):
+                continue                # closed, filed as a card, or hub
+            rows.append((sid, l))
+    ages = {}
+    try:
+        db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
+        for _, l in rows:
+            i = int(l.split()[2].rstrip(":"))
+            r = db.execute("SELECT created FROM items WHERE id=?", (i,)).fetchone()
+            ages[i] = notes_chain._ts(r[0]) if r and r[0] else 0
+        db.close()
+    except (sqlite3.Error, ValueError, IndexError):
+        pass
+    out = []
+    for sid, l in sorted(rows, key=lambda x: ages.get(int(x[1].split()[2].rstrip(":")), 0)):
+        t = ages.get(int(l.split()[2].rstrip(":")), 0)
+        age = f"{int((now - t) // 3600)} h old" if t else "age unknown"
+        out.append(f"{l} ({age}, chat {sid[:8]})")
     return out
 
 
@@ -1800,6 +1840,7 @@ def chat(text, sid, pics=()):
                         d["usage"][k] = int(d["usage"].get(k) or 0) + v
             if not TITLE_LINE.search(answer):
                 print("comms-app: route: new without Title (queued anyway)", file=sys.stderr)
+        answer = reminders.strip(answer)  # #4867: the server acts on them below
         chat_check()  # #4212: last chance, before anything is logged or routed
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
@@ -1824,6 +1865,8 @@ def chat(text, sid, pics=()):
             answer += "\n" + res_
             if res_.startswith(("I updated", "I cancelled")):  # #4495: named in the update
                 done_.append(("Updated" if verb == "EDIT" else "Cancelled") + f" item {iid}")
+        for l_ in reminders.act(STATE, d["result"], d.get("session_id") or ""):
+            answer += "\n" + l_  # #4867: REMIND lines, stored in the notes chain
         if routed:
             ROUTE_QUEUED["ids"] = []
             routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
