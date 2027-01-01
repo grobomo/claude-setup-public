@@ -324,6 +324,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
 import giveback  # noqa: E402  #4775: the give-back comment marker
+from atomic_write import write_atomic  # noqa: E402  #1102
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -4441,8 +4442,7 @@ class Router:
     @staticmethod
     def save_deferred(path, seen):
         try:
-            with open(path, "w") as f:
-                json.dump(seen, f)
+            write_atomic(path, json.dumps(seen))
         except OSError:
             pass
 
