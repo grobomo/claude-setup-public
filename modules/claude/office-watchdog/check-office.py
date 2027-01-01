@@ -996,7 +996,7 @@ def escalate(now, problems, streaks, caps):
                 event(now, event="owned", key=k, owner=cv[1], by=cv[0])
                 continue
             if cv:
-                text = text[:-1] + f"; owner {cv[1]} has no card (a supply failure, not a PR fault)."
+                text = text[:-1] + f"; owner {cv[1]} (a supply failure, not a PR fault)."
             kn = known_lines(k, problems[k])
             rc, out = send(["add-local", "alert", f"watchdog: {k}"[:200], text + ("\n" + kn if kn else "")])
         elif a == "comment":
@@ -1043,9 +1043,10 @@ def urgent_tier(now, on, problems, streaks, caps, today):
             urg[k] = today
             continue
         kn = known_lines(k, problems[k])
+        own = f" Owner {cv[1]} (a supply failure, not a PR fault)." if cv else ""
         rc, out = send(["add-local", "alert", f"watchdog urgent: {k}"[:200],
                         f"Office watchdog: {problems[k]} (key {k}, seen {streaks[k]['n']} runs "
-                        "in a row). See wiki/howto/alarm-runbook.md."
+                        "in a row)." + own + " See wiki/howto/alarm-runbook.md."
                         + ("\n" + kn if kn else "")])
         event(now, event="escalated" if rc == 0 else "escalate_failed", key=k, action="urgent",
               **({} if rc == 0 else {"rc": rc, "out": out}))

@@ -66,5 +66,31 @@ P
 rm -f "$T/s.db"; dl dl-ddddddd4 $((NOW-100)) "PR 4300"; card dl-ddddddd4 OPEN Queued
 OUT=$(es); chk "escalate: owned PR alert files no item" '[ "${OUT%% *}" = 0 ]'
 dl dl-eeeeeee5 $((NOW-9000)) "PR 4300 old"; card dl-ddddddd4 CLOSED Done
-OUT=$(es); chk "escalate: uncarded owner still files, worded" '[ "${OUT%% *}" = 1 ] && grep -q "owner dl-[0-9a-f]* after [0-9]* h has no card\|has no card" <<<"$OUT"'
+OUT=$(es); chk "escalate: uncarded owner still files, worded" '[ "${OUT%% *}" = 1 ] && grep -q "owner dl-eeeeeee5 has no card after 2 h" <<<"$OUT" && ! grep -q "has no card after 2 h has no card" <<<"$OUT"'
+# urgent_tier(): uncarded owner -> worded urgent item (#4802)
+ug() { python3 -I - "$S" <<'P'
+import importlib.util as u, sys
+sp = u.spec_from_file_location("co", sys.argv[1]); m = u.module_from_spec(sp); sp.loader.exec_module(m)
+got = []
+m.send = lambda a: (got.append(a) or (0, ""))
+k, pr = "worker:OLD PR: #4210 PR 4300", "OLD PR: #4210 PR 4300 open 5 h (limit 4)"
+m.urgent_tier(1800000000, True, {k: pr}, {k: {"n": 99}}, {}, "d1")
+print(len(got), " ".join(a[3] for a in got))
+P
+}
+OUT=$(ug); chk "urgent: uncarded owner worded" '[ "${OUT%% *}" = 1 ] && grep -q "Owner dl-eeeeeee5 has no card after 2 h" <<<"$OUT"'
+# replay: 24 h of repeat alerts (every 10 min) file one item per key
+rp() { python3 -I - "$S" <<'P'
+import importlib.util as u, sys
+sp = u.spec_from_file_location("co", sys.argv[1]); m = u.module_from_spec(sp); sp.loader.exec_module(m)
+got = []
+m.send = lambda a: (got.append(a) or (0, ""))
+k, pr = "worker:OLD PR: #4210 PR 4300", "OLD PR: #4210 PR 4300 open 5 h (limit 4)"
+for i in range(144):
+    m.escalate(1800000000 + i * 600, {k: pr}, {k: {"n": 2 + i}}, {})
+print(len(got))
+P
+}
+rm -f "$T/state/delegate.jsonl" "$T/s.db"; dl dl-fffffff6 $((NOW-100)) "PR 4300"; card dl-fffffff6 OPEN Queued
+OUT=$(rp); chk "replay 24 h, owned: 0 items" '[ "$OUT" = 0 ]'
 exit $F
