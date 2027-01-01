@@ -22,6 +22,8 @@ Parts:
 - `tests/`: tests for it (`test_check_office.sh`).
 - An alert item (level 2 and urgent) ends with "Known:" lines (#4573): up to 3 wiki/rca pages and 3 open cards naming the alarm word (RETIRED-KEY -> rca 0069), then a ready `tools/delegate "ALARM: ..." --evidence FILE` line. No match, no lines. Test: tests/test_known_lines.sh.
 
+- PR alerts owned (#4802): an alert item is not filed while a defer note names an open delegate with a card (or under 60 min old), or while an open delegate's text holds the alert's PR or card number; a deferral under 60 min old also holds. An owner with no card after 60 min lets the alert through, worded "owner dl-X has no card after N h". `--facts` adds "PR alerts owned: N by dl-X". Test: tests/test_pr_owner.sh, RCA 0194.
+
 ## First run
 
     cd modules/claude/office-watchdog
