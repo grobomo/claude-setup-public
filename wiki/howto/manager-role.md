@@ -14,7 +14,7 @@ Allowed: reading signals, logs and the wiki; drafts under the temp dir; memory; 
 
 No bypass. If the reviewer or a worker is down, that is a pain card: file it with `tools/delegate` (what is wrong, numbers, the decision) and wait.
 
-Install (manager account only): `sh modules/claude/manager-hand-work-guard/install-manager-hand-work-guard.sh`. Remove: same with `remove`.
+Install (manager account only): `sh modules/claude/manager-hand-work-guard/install-manager-hand-work-guard.sh`. Remove: same with `remove`. Deploy keeps it installed (decision 0327): `tools/ensure-manager-hand-work-guard` runs after every deploy and re-adds a missing hook.
 
 Shared RCA: written by the auto-reviewer card (#4369); it will be linked here when merged. Related: [lesson](../lessons/4380-guard-hand-work-with-a-hook.md).
 

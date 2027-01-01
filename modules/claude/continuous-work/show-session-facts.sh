@@ -123,6 +123,15 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
         else:
             print("- assign card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "${ROUTE_FLAGS:-$ST/worker-flags.jsonl}" 2>/dev/null | head -n 10
+# #4685: refused DONE ALREADY rows nobody answered for 30+ min (every one, not
+# only the new ones: a restarted session lost the one-time Stop-hook list).
+ROUTE_FLAGS=${ROUTE_FLAGS:-$ST/worker-flags.jsonl} STATE_DIR="$ST" timeout 5 python3 -I -c '
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("kw", sys.argv[1])
+m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+for r in m.stale_refused_done(None)[:10]:
+    print("- refused DONE ALREADY on #%s unanswered: tools/recheck-refused-done, or tools/answer-flag %s --done REASON --test FILE" % ((r.get("card"),) * 2))
+' "$(dirname "$0")/keep-working-on-stop.py" 2>/dev/null
 # #4292: a card a worker is assigned to (STATE_DIR/ASSIGN/WORKER) that still
 # has the manager label (assign-worker removes it; a later writer may add it).
 [ -f "$PCC" ] && [ -d "$ST/ASSIGN" ] && timeout 5 python3 -I -c '

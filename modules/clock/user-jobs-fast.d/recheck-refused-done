@@ -1,0 +1,8 @@
+#!/bin/bash
+# Clock user job (#4685): check the evidence of a refused DONE ALREADY; close it or send it back.
+here=$(cd "$(dirname "$0")" && pwd)
+# No argument: start detached (#3144); --run does the work.
+if [ "${1:-}" != "--run" ]; then
+  exec "$here/../start-detached-job" recheck-refused-done 600 /bin/bash "$here/recheck-refused-done" --run
+fi
+exec python3 -I "$here/../../../tools/recheck-refused-done"

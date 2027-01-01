@@ -87,6 +87,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-wiki-numbers`: fail when two records share a number prefix
 - `check-workflow-images`: fail if a CI workflow pulls an image from Docker Hub
 - `check-workflow-push-triggers`: fail if a workflow runs twice for one PR push
+- `chore-playbooks-stop-hook`: Stop hook wrapper: blocks once if a chore kind has no playbook page (#4692)
 - `ci-only-tests.txt`: test files that run in CI only
 - `ci-pick-jobs`: pick the test-modules jobs for a CI run
 - `ci_state.py`: one shared reader of gh's statusCheckRollup: the newest run of a check name wins (#3942)
@@ -117,6 +118,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `enable-pre-push-hook`: point this clone's git hooks at the tracked .githooks
 - `error-tick-report`: name the causes of worker error ticks
 - `emit-stuck-card-lines`: write one master-log card.stuck line per card in Now for over 12 h with no card or PR change (state file; run by the clock job modules/clock/user-jobs-fast.d/emit-stuck-card-lines hourly; #2936)
+- `ensure-manager-hand-work-guard`: re-install the manager hand-work guard hook if settings.json lost it; deploy-main runs it (#4682)
 - `fail-loud-pain-raise`: test stand-in for pain-raise that leaves a file
 - `file-manager-reminders`: file a manager card when a reminder is due
 - `file-standing-card`: file the first due standing job as a card
@@ -254,6 +256,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `rerun-network-flakes`: rerun CI runs that failed only on network errors
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
+- `recheck-refused-done`: check the evidence of a refused DONE ALREADY by machine; close it or send it back once (#4685)
 - `review-coverage`: which part to review next, changed parts first (#4466)
 - `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
@@ -329,6 +332,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `worker-alarm`: alarm when a worker sits idle or stuck
 - `worker_card.py`: checks on a card before a worker takes it
 - `write-browser-tar-env`: print the browser pin file check-comms-app-browser reads
+- `write-chore-playbooks`: one wiki page per manager chore kind; --missing for the Stop hook (#4686)
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
