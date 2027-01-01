@@ -93,4 +93,11 @@ P
 }
 rm -f "$T/state/delegate.jsonl" "$T/s.db"; dl dl-fffffff6 $((NOW-100)) "PR 4300"; card dl-fffffff6 OPEN Queued
 OUT=$(rp); chk "replay 24 h, owned: 0 items" '[ "$OUT" = 0 ]'
+# #4877: a bare "#4287" (a board card) is not PR 4287; the key naming the PR wins
+rm -f "$T/state/delegate.jsonl" "$T/s.db"
+dl dl-11111111 $((NOW-41*3600)) "fix board card #4287 closed"
+dl dl-22222222 $((NOW-100)) "(part of #4814) PR 4287"; card dl-22222222 OPEN Queued
+OUT=$(cv "worker:X" "OLD PR: #4814 PR 4287 open 41 h (limit 4)"); chk "card-number clash: PR key owns" 'grep -q "owner.*dl-22222222" <<<"$OUT"'
+rm -f "$T/state/delegate.jsonl"; dl dl-11111111 $((NOW-41*3600)) "fix board card #4287 closed"
+OUT=$(cv "worker:X" "OLD PR: #4814 PR 4287 open 41 h (limit 4)"); chk "bare #4287 alone is no owner" '[ "$OUT" = None ]'
 exit $F
