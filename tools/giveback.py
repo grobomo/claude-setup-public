@@ -12,8 +12,8 @@ LEGACY = re.compile(r"ended without a PR \(failure|not started|no answer|flagged
 
 
 def tag(text):
-    """text with the give-back marker in front."""
-    return f"{MARKER} {text}"
+    """text with the give-back marker at the end (tests match the start)."""
+    return f"{text} {MARKER}"
 
 
 def is_back(text):

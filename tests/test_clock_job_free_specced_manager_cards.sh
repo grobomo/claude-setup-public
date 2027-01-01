@@ -16,10 +16,10 @@ cat >"$T/board.json" <<'J'
  {"number":4,"title":"spec in comment","body":"x","comments":[{"body":"Plan: a"}]},
  {"number":5,"title":"given back","body":"Plan: a","comments":[{"body":"w ended without a PR (failure 2 of 2)"}]},
  {"number":6,"title":"Manager step: x","body":"Plan: a","comments":[]},
- {"number":7,"title":"done already","body":"Plan: a","comments":[{"body":"[handed back] w: DONE ALREADY: x (claim gate refused: y)"}]},
- {"number":8,"title":"flagged","body":"Plan: a","comments":[{"body":"[handed back] w flagged (flag): z"}]},
- {"number":9,"title":"new plan after back","body":"x","comments":[{"body":"[handed back] w flagged (flag): z"},{"body":"Plan: b"}]},
- {"number":10,"title":"merged pr","body":"Plan: a","comments":[{"body":"[handed back] not started: PR 5 is merged"}]}]
+ {"number":7,"title":"done already","body":"Plan: a","comments":[{"body":"w: DONE ALREADY: x (claim gate refused: y) [handed back]"}]},
+ {"number":8,"title":"flagged","body":"Plan: a","comments":[{"body":"w flagged (flag): z [handed back]"}]},
+ {"number":9,"title":"new plan after back","body":"x","comments":[{"body":"w flagged (flag): z [handed back]"},{"body":"Plan: b"}]},
+ {"number":10,"title":"merged pr","body":"Plan: a","comments":[{"body":"not started: PR 5 is merged [handed back]"}]}]
 J
 printf '#!/bin/bash\ncat %s/board.json\n' "$T" >"$T/gh"
 printf '#!/bin/bash\necho "$@" >>%s/acts\n' "$T" >"$T/act"

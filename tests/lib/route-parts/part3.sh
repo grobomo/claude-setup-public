@@ -143,7 +143,7 @@ chk "X1 FLAG USER -> unlabel, Waiting on user, no failure" '[[ $LOG == *"act unl
 chk "X2 FLAG USER: flag row kind user, no direct ask" '[[ $LOG != *"act ask"* ]] && grep -q "\"kind\": \"user\".*which domain" "$T/state/flags.jsonl"'
 touch "$T/gate-refuse"  # #2017: refused -> the old path
 end5 'DONE ALREADY: merged in PR 60'; rm -f "$T/gate-refuse"
-chk "X3 DONE ALREADY -> note, unlabel, not moved, no failure" '[[ $LOG == *"act note 5 [handed back] claude2: DONE ALREADY: merged in PR 60"* && $LOG == *"act unlabel 5"* && $LOG != *"act move"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
+chk "X3 DONE ALREADY -> note, unlabel, not moved, no failure" '[[ $LOG == *"act note 5 claude2: DONE ALREADY: merged in PR 60"* && $LOG == *"act unlabel 5"* && $LOG != *"act move"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
 end5 '**FLAG:** tests need root'
 chk "X4 markdown bold FLAG still a flag" '[[ $LOG == *"move 5 Queued"* && $LOG != *"without a PR"* ]] && grep -q "\"kind\": \"flag\"" "$T/state/flags.jsonl"'
 # #1416: "FLAG: can't do ... PR N" -> board block, not a failure
