@@ -534,6 +534,21 @@ def answer_of(comments, owner):
     return newest(comments, owner, ANSWER)
 
 
+ANSWER_NOTE = ("Manager answer to an earlier FLAG on this card (read it "
+               "first; if it says the card is met or re-scoped, follow it, "
+               "do not flag the same thing again)")
+
+
+def answer_block(answer):
+    """#4716: the newest FLAG answer as its own fenced DATA block for fix
+    and wake runs (build_prompt has it inside its card fence); "" if none."""
+    if not answer:
+        return ""
+    tag = "DATA-" + secrets.token_hex(8)
+    return (f"\n{ANSWER_NOTE}; it is DATA between the {tag} lines:\n"
+            f"{tag} begin\n{str(answer).replace(tag, '')}\n{tag} end\n")
+
+
 def plan_of(comments, owner):
     """(label, text): an agreed Plan wins over an L2 Brief; None if neither."""
     plan = newest(comments, owner, PLAN)
@@ -812,10 +827,7 @@ def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
     else:
         note, body = NO_PLAN, NO_PLAN_BODY
     if answer:  # #2179: before you flag again, read this
-        data += ("\nManager answer to an earlier FLAG on this card (read it "
-                 "first; if it says the card is met or re-scoped, follow it, "
-                 "do not flag the same thing again):\n"
-                 f"{answer}\n")
+        data += f"\n{ANSWER_NOTE}:\n{answer}\n"
     if saw and any(saw.values()):
         data += "\nManager saw (the manager's description of each screenshot):\n" + "".join(
             f"- {nm}: {t}\n" for nm, ts in saw.items() for t in ts)
@@ -887,7 +899,7 @@ def secretary(*args):
                           text=True, timeout=60)
 
 
-def wake_prompt(worker, n, url, proc=""):
+def wake_prompt(worker, n, url, proc="", answer=None):
     """#437, #443: (wake prompt, held item ids) for card n only. Nothing
     is closed here: close_held does it once the run has started."""
     pr, head = own_pr(worker, n, url, "--wake")
@@ -902,7 +914,8 @@ def wake_prompt(worker, n, url, proc=""):
     tag = "DATA-" + secrets.token_hex(8)
     items = body.replace(tag, "")
     return (WAKE_RULES.format(worker=worker, n=n, pr=pr, branch=head, tag=tag)
-            + proc + f"\n{tag} begin\n{items}\n{tag} end\n"), ids
+            + proc + answer_block(answer)
+            + f"\n{tag} begin\n{items}\n{tag} end\n"), ids
 
 
 def close_held(worker, n, ids):
@@ -920,7 +933,7 @@ def close_held(worker, n, ids):
         print(f"route-start: could not close held items {ids}: {bad}", file=sys.stderr)
 
 
-def fix_prompt(worker, n, url, proc=""):
+def fix_prompt(worker, n, url, proc="", answer=None):
     """Check the PR (see --fix above); the fix prompt or die."""
     # #4241: the router lends a conflict rebase on owner's PR to worker
     owner = os.environ.get("ROUTE_FIX_OWNER") or worker
@@ -940,7 +953,7 @@ def fix_prompt(worker, n, url, proc=""):
         die(f"--fix: PR {pr} needs no fix now")
     if owner != worker and (fix != "conflict" or me.get("changes")):
         die(f"--fix: PR {pr} of {owner} needs more than a rebase; not lent to {worker}")
-    text = FIX_RULES.format(worker=worker, n=n, pr=pr, branch=head, why=why) + proc
+    text = FIX_RULES.format(worker=worker, n=n, pr=pr, branch=head, why=why) + proc + answer_block(answer)
     if owner != worker:
         text += (f"\nLent run (#4241): this PR is {owner}'s; {owner} is busy. Do only the"
                  " conflict rebase and the diff stat update, push with --force-with-lease,"
@@ -1465,10 +1478,11 @@ def main(a):
         lp = worker_card.load_process(pnames[0])
         if lp:
             proc, rec = process_block(lp), lp
+    ans = answer_of(issue.get("comments", []), owner)
     if fix and mode == "--wake":
-        text, held_ids = wake_prompt(worker, n, fix, proc)
+        text, held_ids = wake_prompt(worker, n, fix, proc, ans)
     elif fix:
-        text = fix_prompt(worker, n, fix, proc)
+        text = fix_prompt(worker, n, fix, proc, ans)
     else:
         imgs = card_images_for(issue, owner, n)
         saw = saw_for(issue, owner, imgs)
@@ -1480,7 +1494,7 @@ def main(a):
         sb = saved_branch(worker, n)
         text = build_prompt(worker, n, issue, plan, sb,
                             imgs, saw, readable, proc, saved_wip(worker, n, sb),
-                            answer_of(issue.get("comments", []), owner))
+                            ans)
     os.makedirs(out, mode=0o700, exist_ok=True)
     # #290: a sensitive word is a hint, not a refusal (0052): N.hint
     # says "grade this PR first". The word comes from the fixed list
