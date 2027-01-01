@@ -22,3 +22,7 @@ The worker could not read the delegate feed (outside the clone), so each verdict
 ## Fix
 - Now: the per-key commands in PR "Needs the manager" (reset or --done).
 - Long term (follow-up card): a skip that names no open card should not count as a claim, and the retired-key filer should also cover keys retired before #4741.
+
+## System that prevents it
+Enforced by: tools/worker-alarm (RETIRED-KEY holds until a card, commit or reset clears the key) and modules/runner/p0_step.py file-cards (#4741, one card per retired key)
+Proof signal: retired keys with no card or reset after 24 h, RETIRED-KEY count: 0
