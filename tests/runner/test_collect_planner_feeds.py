@@ -309,6 +309,24 @@ class T(unittest.TestCase):
             self.assertEqual([r for r in rows
                               if r["kind"] == "feed-dropped"], [])
 
+    def test_split_skip_reader_takes_short_iso_lines_4687(self):
+        # journalctl -o short-iso puts a timestamp and host before the
+        # message; the overlap reader must still see key and PR number.
+        self.dl_rows({"key": "dl-aaaa0012", "text": "x"})
+        old = int(time.time() - 7200)
+        self.ticks(*({"t": old, "result": "posted",
+                      "keys": ["dl-aaaa0012"]},) * 2)
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
+            "2026-12-31T10:00:00+0000 host u[1]: split #5 claude3: "
+            "overlap with an open PR, skipped: Title x: a.py (PR 78) "
+            "[draft dl-aaaa0012]")
+        self.env["PLANNER_FEED_PRSTATE_CMD"] = "sh " + self.write(
+            "ST2", "echo '%s'\n" % json.dumps({"state": "OPEN"}))
+        rows = self.feed()
+        self.assertNotIn("dl-aaaa0012", [r["key"] for r in rows])
+        self.assertEqual([r for r in rows
+                          if r["kind"] == "feed-dropped"], [])
+
     def test_posts_of_failed_splits_do_not_count_4687(self):
         now = time.time()
         self.dl_rows({"key": "dl-aaaa0010", "text": "x"})
