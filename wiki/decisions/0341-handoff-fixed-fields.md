@@ -20,3 +20,10 @@ Mechanical fields cannot be forgotten and cannot be invented. A refused handoff 
 
 ## Research (rule 7)
 No Reddit or web access from a worker run; Reddit was asked via the broker (see the PR). Claude Code hook docs (code.claude.com/docs/en/hooks, PreCompact and SessionStart) give the hook input and that SessionStart stdout is added to context.
+
+Reddit (r/ClaudeCode, one thread, 21 comments; the author's own numbers, small samples, so signals and not proof):
+- A hook is more reliable than an instruction in CLAUDE.md: the author reports a CLAUDE.md-only note worked 1/6 times against 8/8 and 16/16 with hooks. This supports option 3 (mechanical, in a hook).
+- Commenters ask for a save on PreCompact and SessionEnd as well as Stop. We use PreCompact, which also covers the case where a Stop hook is in cooldown when compaction hits. SessionEnd is not used yet.
+- Restore at SessionStart scoped to compact or clear, so a plain "hi" prints nothing. Our block is shown by SESSION FACTS on every start and carries its write time; scoping it is an open idea.
+- Stamp the note with the commit (`git rev-list STAMP..HEAD | wc -l` tells a stale note from a fresh one). Not done; our write time is the weaker substitute.
+- Warning: one open next step per project lets parallel sessions overwrite each other. Our file is per session state directory; not tested with two sessions at once.
