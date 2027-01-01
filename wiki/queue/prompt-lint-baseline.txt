@@ -1,0 +1,13 @@
+# Steps files the prompt lint (tools/check-gsu-steps-no-prompt, #4732)
+# skips: old cards whose scripts prompt or lack a summary. One per line,
+# then the reason. Convert each (marker or inventory), then delete its line.
+3382.steps needs-input, no summary yet
+3998.steps apply-system-updates.sh asks a yes/no
+4137.steps claude-sudo-window.sh is the gsu machinery itself
+4144.steps apply-system-updates.sh asks a yes/no
+dl-e1d9a3f2-1.steps gsu-console-step.sh asks for console values
+dl-e1d9a3f2-2.steps same
+dl-e1d9a3f2-3.steps same
+dl-e1d9a3f2-4.steps same
+dl-e1d9a3f2-5.steps same
+dl-e1d9a3f2-6.steps same

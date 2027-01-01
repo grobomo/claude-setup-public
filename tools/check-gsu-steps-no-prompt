@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""check-gsu-steps-no-prompt [--root DIR] [STEPS...]  (#4732, part of #1728)
+
+A gsu run must not ask the user for a system value (a host, a path):
+the sysadmin agent supplies those (decision 'sysadmin picks the VPS').
+For each wiki/queue/*.steps, scan the file itself and every gsu-file
+script it pins for a prompt: a shell `read`, a printf whose text ends
+in a colon, a python input(). A prompt passes only with a marker
+`gsu-prompt: secret` or `gsu-prompt: login` in a comment on the same
+line or up to 8 lines above. A steps file with a '# needs-input:' line
+must also have 1-3 '# summary:' lines (plain words: what it changes,
+why, what the user types, what happens after). Reads text only.
+With no STEPS: every file except those listed in
+wiki/queue/prompt-lint-baseline.txt (old cards not yet converted).
+Exit 0 all pass, 1 any fail, 2 usage.
+"""
+import os, re, sys
+
+# shell: a read from the terminal (not from a file: "< FILE") or a
+# printf whose text ends in a colon; python: input()
+SHELL = [
+    re.compile(r"(?:^|[;&|]\s*|\bdo\s+|\bthen\s+)(?:IFS=\S*\s+)?read\s+(?:-\w+\s+)*[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*\s*(?:\|\||;|$|<&)"),
+    re.compile(r"printf\s+['\"][^'\"]*:\s*['\"]"),
+]
+PYTHON = [re.compile(r"\binput\s*\(")]
+PROMPT = SHELL
+MARK = re.compile(r"gsu-prompt:\s*(secret|login)\b")
+
+
+def prompts(path):
+    """Unmarked prompt lines of a text file: [(lineno, text)]."""
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return []
+    bad = []
+    first = lines[0] if lines else ""
+    pats = PYTHON if "python" in first else SHELL if "sh" in first else []
+    for i, x in enumerate(lines):
+        code = x.lstrip()
+        if code.startswith("#") or code.startswith("echo "):
+            continue
+        if any(p.search(x) for p in pats):
+            near = lines[max(0, i - 8):i + 1]
+            if not any(MARK.search(y) for y in near):
+                bad.append((i + 1, x.strip()))
+    return bad
+
+
+def check(steps, root):
+    out = []
+    text = open(steps, encoding="utf-8").read().splitlines()
+    files = [steps]
+    for line in text:
+        w = line.split()
+        if len(w) >= 3 and w[0] == "gsu-file":
+            files.append(os.path.join(root, w[1]))
+    for f in files:
+        if f == steps:  # the steps file: its non-comment lines only
+            continue
+        for n, t in prompts(f):
+            out.append(f"{os.path.relpath(f, root)}:{n}: prompt without "
+                       f"'gsu-prompt: secret|login' marker: {t}")
+    if any(x.startswith("# needs-input:") for x in text):
+        k = sum(1 for x in text if x.startswith("# summary:"))
+        if not 1 <= k <= 3:
+            out.append(f"{os.path.relpath(steps, root)}: needs-input "
+                       f"card needs 1-3 '# summary:' lines (has {k})")
+    for x in text:
+        if not x.startswith("#") and SHELL[0].search(x):
+            out.append(f"{os.path.relpath(steps, root)}: prompt in a step: {x}")
+    return out
+
+
+def main(argv):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    args = argv[1:]
+    if args[:1] == ["--root"]:
+        if len(args) < 2:
+            print(__doc__); return 2
+        root, args = args[1], args[2:]
+    if any(a.startswith("-") for a in args):
+        print(__doc__); return 2
+    if not args:
+        d = os.path.join(root, "wiki", "queue")
+        try:
+            skip = {x.split()[0] for x in open(os.path.join(d, "prompt-lint-baseline.txt"))
+                    if x.strip() and not x.startswith("#")}
+        except OSError:
+            skip = set()
+        args = sorted(os.path.join(d, f) for f in os.listdir(d)
+                      if f.endswith(".steps") and f not in skip)
+    bad = []
+    for s in args:
+        bad += check(s, root)
+    for b in bad:
+        print("FAIL:", b)
+    if not bad:
+        print(f"ok: {len(args)} steps file(s), no unmarked prompt")
+    return 1 if bad else 0
+
+
+sys.exit(main(sys.argv))

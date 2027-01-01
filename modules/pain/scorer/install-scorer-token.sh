@@ -21,6 +21,7 @@ for p in "$R/etc" "$DC" "$TK" "$TK.tmp"; do
   if [ -L "$p" ]; then echo "refused: $p is a symlink" >&2; exit 1; fi
 done
 if [ -t 0 ]; then
+# gsu-prompt: secret (the scorer token, hidden; never a system value)
   printf 'Paste the token (hidden), then Enter: ' >&2
   trap 'stty echo' EXIT INT TERM
   stty -echo

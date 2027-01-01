@@ -13,6 +13,7 @@ cfg() { sed -n "s/^$1=//p" "$conf" 2>/dev/null | head -n 1; }
 host=${1:-${DEADMAN_HOST:-$(cfg DEADMAN_HOST)}}
 [ -n "$host" ] || die "no target: give USERVPS or set DEADMAN_HOST"
 case $host in -*) die "bad target" ;; esac
+# gsu-prompt: secret (the GitHub token, hidden; never a system value)
 if [ -t 0 ]; then
   printf 'GitHub token (hidden): ' >&2
   IFS= read -rs token

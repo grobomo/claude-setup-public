@@ -1,21 +1,25 @@
 #!/bin/bash
-# write-deadman-config (#3791, part of #1728): write the VPS target and
-# repo path to a root-owned private file, so the later gsu steps (which
-# run under env -i) can read them. Nothing here is in a public file.
+# write-deadman-config (#3791, #4732, part of #1728): copy the VPS
+# target and repo path from the sysadmin inventory to the root-owned
+# private file the later gsu steps read (they run under env -i).
+# Nothing here is in a public file, and nothing is asked: the target is
+# a system value the sysadmin agent picks (decision record
+# sysadmin-picks-vps), not something the user types.
 #
 #   write-deadman-config
-# Reads two lines from the terminal (or stdin): USER@VPS, then the repo
-# path on the VPS. File: $DEADMAN_CONF, default /etc/claude-deadman.conf,
-# mode 0600, keys DEADMAN_HOST and DEADMAN_VPS_REPO. Exit 2 on bad input
-# (file untouched).
+# Reads $DEADMAN_INVENTORY (default /etc/claude-sysadmin-inventory),
+# lines VPS_TARGET=USER@HOST and VPS_REPO=/abs/path. Writes
+# $DEADMAN_CONF (default /etc/claude-deadman.conf, mode 0600, keys
+# DEADMAN_HOST and DEADMAN_VPS_REPO). Exit 2 on a missing or bad
+# inventory (file untouched).
 die() { echo "write-deadman-config: $*" >&2; exit 2; }
 conf=${DEADMAN_CONF:-/etc/claude-deadman.conf}
-if [ -t 0 ]; then printf 'VPS target USER@HOST: ' >&2; fi
-IFS= read -r host
-if [ -t 0 ]; then printf 'Repo path on the VPS: ' >&2; fi
-IFS= read -r repo
-[[ $host =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || die "target must look like USER@HOST"
-[[ $repo =~ ^/[A-Za-z0-9_./-]+$ ]] || die "repo must be an absolute path of safe characters"
+inv=${DEADMAN_INVENTORY:-/etc/claude-sysadmin-inventory}
+[ -f "$inv" ] && [ ! -L "$inv" ] || die "no inventory file $inv (the sysadmin agent fills it)"
+host=$(sed -n 's/^VPS_TARGET=//p' "$inv" | head -n 1)
+repo=$(sed -n 's/^VPS_REPO=//p' "$inv" | head -n 1)
+[[ $host =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || die "VPS_TARGET in $inv must look like USER@HOST"
+[[ $repo =~ ^/[A-Za-z0-9_./-]+$ ]] || die "VPS_REPO in $inv must be an absolute path of safe characters"
 [ -L "$conf" ] && die "$conf is a symlink"
 umask 077
 printf 'DEADMAN_HOST=%s\nDEADMAN_VPS_REPO=%s\n' "$host" "$repo" >"$conf.new" || die "cannot write $conf.new"

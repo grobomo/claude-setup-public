@@ -120,6 +120,11 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
   installed window script (/usr/local/sbin/claude-sudo-window; tests:
   GSU_WINDOW_BIN) has that kind, the card is held: "Held: #N until gsu
   update" (unreadable script: held too, fail closed).
+- A steps file may hold up to 3 lines "# summary: TEXT" (#4732): plain
+  words on what it changes, why, what the user types (only a password,
+  secret or login) and what happens after. The plan shows them as
+  "Summary: TEXT" lines under the card heading. A needs-input card must
+  have them (tools/check-gsu-steps-no-prompt).
 - A steps file may hold a line "# not-before: ISO-UTC" (#3504, e.g.
   2030-01-01T00:00:00Z). Until then the card is left out of the plan,
   and the plan gets a line "Held: #N until ..." that the ask shows in
@@ -568,6 +573,18 @@ def needs_input_of(n):
     return None
 
 
+def summary_of(n):
+    """#4732: the '# summary: TEXT' lines (plain words: what it changes,
+    why, what the user types, what happens after), first 3, shown right
+    under the card heading in the plan."""
+    out = []
+    for x in (from_ref(f"wiki/queue/{n}.steps") or "").splitlines():
+        m = re.match(r"# summary:\s*(.*)$", x.rstrip())
+        if m and m.group(1):
+            out.append("Summary: " + m.group(1))
+    return out[:3]
+
+
 def not_before_of(n):
     """#3504: None (no '# not-before:' line), else (ok, datetime or
     None): ok is False for a bad or empty date (the card stays held)."""
@@ -758,7 +775,7 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
             print(f"#{n} skipped: every step denied in the app",
                   file=sys.stderr)
             continue
-        sec = [f"## #{n} {title}"]
+        sec = [f"## #{n} {title}", *summary_of(n)]
         if left:  # shown on the gsu screen; `after` keeps the card open
             sec.append(NOT_RUN + ", ".join(map(str, left)))
         # #2483: a needed card must have printed its ok earlier in this

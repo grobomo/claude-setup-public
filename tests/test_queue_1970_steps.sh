@@ -36,6 +36,7 @@ for f in $G $I $W $C; do
   ok "$f pinned at its own hash" 'grep -q "^gsu-file $f .* $h$" "$D/$S"'
   ok "$f in the plan" 'printf "%s\n" "$out" | grep -q "/opt/claude-setup/$f"'
 done
+ok "plan starts with a Summary, asks for no host" 'printf "%s\n" "$out" | grep -q "^Summary: " && ! printf "%s\n" "$out" | grep -qi "USER@HOST"'
 run=$(grep -n '^/opt' "$D/$S" | sed 's/^\([0-9]*\):\/opt\/claude-setup\/modules\/deadman\/\([a-z-]*\).*/\2/' | tr '\n' ' ')
 ok "run order: config, key, token, signing key" '[ "$run" = "write-deadman-config install-deadman-ping-key write-deadman-github-token copy-push-signing-key " ]'
 ok "needs-input line for the token" 'grep -q "^# needs-input: .*token" "$D/$S"'

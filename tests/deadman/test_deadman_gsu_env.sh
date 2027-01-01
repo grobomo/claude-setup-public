@@ -19,11 +19,15 @@ printf 'USER=boss\nPLANUSER=app\n' > "$T/sudo.conf"
 # gsu step shape: env -i with only these (plus test-only paths)
 step() { env -i PATH="$T/bin:/usr/bin:/bin" HOME=/root LANG=C.UTF-8 \
   DEADMAN_CONF="$T/dm.conf" CLAUDE_SUDO_CONF="$T/sudo.conf" "$@"; }
-printf 'ops@vps.example.invalid\n/srv/repo\n' | step "$D/write-deadman-config" >/dev/null
+printf 'VPS_TARGET=ops@vps.example.invalid\nVPS_REPO=/srv/repo\n' > "$T/inv"
+step DEADMAN_INVENTORY="$T/inv" "$D/write-deadman-config" </dev/null >/dev/null
 ok "config file mode 600" '[ "$(stat -c %a "$T/dm.conf")" = 600 ]'
 ok "config holds host and repo" 'grep -qx "DEADMAN_HOST=ops@vps.example.invalid" "$T/dm.conf" && grep -qx "DEADMAN_VPS_REPO=/srv/repo" "$T/dm.conf"'
-printf 'x\n/srv/repo\n' | step "$D/write-deadman-config" >/dev/null 2>&1
+printf 'VPS_TARGET=x\nVPS_REPO=/srv/repo\n' > "$T/inv2"
+step DEADMAN_INVENTORY="$T/inv2" "$D/write-deadman-config" </dev/null >/dev/null 2>&1
 ok "bad target refused (rc 2)" '[ $? = 2 ]'
+step DEADMAN_INVENTORY="$T/none" "$D/write-deadman-config" </dev/null >/dev/null 2>&1
+ok "no inventory refused (rc 2), no prompt" '[ $? = 2 ]'
 ssh-keygen -q -t ed25519 -N '' -f "$T/hk" 2>/dev/null; cp "$T/hk.pub" "$T/ping.pub"
 step DEADMAN_PING_PUB="$T/ping.pub" "$D/install-deadman-ping-key" >/dev/null 2>&1; rc=$?
 ok "ping-key step reaches ssh with the file host (rc $rc)" 'grep -q "ops@vps.example.invalid" "$T/ssh.args" && grep -q "/srv/repo/modules/deadman/deadman-record" "$T/ssh.in"'
