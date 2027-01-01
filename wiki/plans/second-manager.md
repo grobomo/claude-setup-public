@@ -36,7 +36,8 @@ A second manager is worth it "if it is clear who is doing what". Wanted: a clone
 - **Failover.** When the manager's lease (one row, renewed each tick) is expired, claude2 also takes the manager lane; when it renews, claude2 hands back at the next item. Shares the lease code of [cross-host-recovery.md](cross-host-recovery.md) step 5.
 - **Clone.** A second-claude-user module step installs the same hooks (repo scripts) and reads the memory source of step 2.
 
-## Steps (each is its own card; this PR is step 1)
+## Phases
+Each is its own card; this PR is step 1.
 1. **Plan and decision record** (this PR). Rule 7 research asked on Reddit and read by a fresh subagent. Done when: this page and record 0330 are merged.
 2. **Prerequisites.** dl-415d177e merged; memory and the global CLAUDE.md in one git-tracked source, scrubbed of personal data; check whether claude2 shares the Claude plan. Done when: both managers read the same files and a scan finds no personal data.
 3. **Claim with lease** in tools/secretary and tools/delegate. Files: tools/secretary, tools/delegate, tests/. Done when: a test with two callers (two OS users, different umasks) claiming the same 20 items acts on each item once; an expired lease is refused on the answer write and on the side effect (epoch check); a holder killed mid-action frees its item.
@@ -48,4 +49,6 @@ A second manager is worth it "if it is clear who is doing what". Wanted: a clone
 Undo: set lanes.json to "all manager"; the claim layer stays harmless with one caller.
 
 ## Community view (opinion, not docs)
-Reddit answers are requested in the PR (rule 7) and come back as a comment. The planner brief already found 5 threads: one claim record per task (the design above), stale handoffs, "fine" watchers hiding dead work; nobody reported cloned managers, so this is new ground and the first step is small.
+Reddit answers (rule 7, read 2026-12-31; opinion, untrusted):
+- r/ClaudeCode (manager and deputy on one inbox): nobody describes a true claim with a lease. The common way is to avoid shared state: one owner per item, a separate git worktree per writing agent, a folder lock for writers (readers share; waiters time out and report), explicit-path commits, and a merge-time check. One person says a lease has to be built on top, with an expiry and a record of who holds each item. This matches the design above (claim record with expiry and holder) and risk of a paused holder (epoch check).
+- r/sysadmin (two admins, one ticket queue): no answer; the threads were off topic (redundancy and downtime, email continuity, compliance load). The nearest advice is general: each added failure point adds downtime risk, document the risk and get a stated sign-off, and untested backups go unused in real incidents. So the failover test in step 5 must really run, and one lane owner stays the default. No change to the plan.
