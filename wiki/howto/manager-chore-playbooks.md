@@ -9,6 +9,6 @@ Method: a Bash command matching a kind regex is one call; calls under 10 min apa
 
 Stop hook command (#4692): `tools/chore-playbooks-stop-hook --dir D` reads the hook JSON, blocks once with the --missing output, and does nothing when stop_hook_active is true.
 
-Not done (split, no card filed yet: a worker token cannot create board cards, so the manager files these four): (1) a daily PR job on the manager host; (2) the hook command in the manager's private settings; (3) regenerating the 5 seed pages with real counts from the manager transcript (not readable from a worker clone, so the seed pages show no counts yet); (4) episode text capture (the manager's own "why" between calls) with sanitizing. Card numbers go here when filed.
+Not done (split; filed as delegates, so each has a key and a card titled "dl-KEY: ..."): (1) a daily PR job on the manager host; (2) the hook command in the manager's private settings; (3) regenerating the 5 seed pages with real counts from the manager transcript (not readable from a worker clone, so the seed pages show no counts yet); (4) episode text capture (the manager's own "why" between calls) with sanitizing. Keys: (1)+(3) dl-3410f6f3 (the daily job on the manager host also rebuilds the seed pages, so it is one task); (2) dl-83f45505; (4) dl-3105ad86.
 
 Test: `tests/test_write_chore_playbooks.sh`.
