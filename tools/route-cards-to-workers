@@ -409,7 +409,7 @@ def twin_key(title):
 
 def twin_base(title):
     """#4764: a draft title without its "(part of #N)" / "(assign-of-N)" tag."""
-    return twin_key(re.sub(r"\s*\((?:part of #|assign-of-|pin-of-)\d+\)\s*$", "", str(title or "")))
+    return twin_key(re.sub(r"\s*\((?:part of #|assign-of-|pin-of-)\d+\)\s*$", "", str(title or "")))  # retired-ok
 
 
 TWIN_MAX_AGE = 48 * 3600  # #3550: a kept twin row older than this is dropped

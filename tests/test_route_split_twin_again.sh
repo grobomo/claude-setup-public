@@ -27,7 +27,7 @@ run_split() {  # $1 = state of card 42
   printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
   echo '{"claude3": 1}' >"$STATE_DIR/p0-standby-seen.json"
   python3 -I "$S" >>"$T/run.log" 2>&1; rm -rf "$T/proc"/*
-  printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Foo (pin-of-3)\\", \\"body\\": \\"Plan: x\\"}]}\\n```"}' >"$T/out/split-9.out"
+  printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Foo (assign-of-3)\\", \\"body\\": \\"Plan: x\\"}]}\\n```"}' >"$T/out/split-9.out"
   python3 -I "$S" >>"$T/run.log" 2>&1; python3 -I "$S" >>"$T/run.log" 2>&1
 }
 # a row from an earlier refusal (other head), title with a different tag
