@@ -45,6 +45,11 @@ exits 2 with a .retry reason ("CI wait: ..."). The router already
 retries an rc 2 review later (#4598) and posts nothing, so no fix
 run starts. A failed check is still a changes verdict.
 
+## System that prevents it
+
+Enforced by: tests/test_review_worker_pr_ci_wait.sh (a pending or missing CI result must exit 2 with no review file; a failed check stays a changes verdict)
+Proof signal: auto-review changes verdicts with "CI not finished" per week: 0
+
 ## Left open (need their own cards)
 
 - The SECRET false positive on "token:" / "token =~" (PR 4225, and
