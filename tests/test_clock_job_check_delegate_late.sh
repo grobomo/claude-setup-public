@@ -3,7 +3,7 @@
 # #4863: the check-delegate-late clock job: one pain
 # per late key, one measure line a day.
 R=$(cd "$(dirname "$0")/.." && pwd)
-J=$R/modules/clock/user-jobs.d/check-delegate-late
+J=$R/modules/clock/user-jobs-fast.d/check-delegate-late
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0; ok() { echo "ok - $1"; }; no() { echo "FAIL - $1"; fail=1; }
 printf '#!/bin/bash\necho "$@" >> $T/pain.log\n' > $T/pain; chmod +x $T/pain
