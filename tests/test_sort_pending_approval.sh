@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC2016  # eval strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4773: sort-pending-approval + p0-support approval-age info vs break.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
