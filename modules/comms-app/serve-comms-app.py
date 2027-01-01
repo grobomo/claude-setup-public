@@ -313,6 +313,11 @@ RECEPTION_PROMPT = (
     "Before answering a question, Grep all files here (wiki/, issues.md, "
     "recent.md) for the issue number and key words, and answer from what you "
     "find; recent.md also has the comments of issues named in this chat. "
+    "Chat memory (#4868): recent.md section Earlier chats holds saved "
+    "chats from every session (also old rotated ones) that match this "
+    "question. When the user refers to an earlier chat (a past topic, we "
+    "said, remember) and before you answer that you cannot tell, read it "
+    "and quote the earlier turn with its time. "
     "Never say you have not checked something: check it. If nothing is "
     "found, say what you searched, then ROUTE it (#135). "
     "For case #N read cases/N.md if it exists (title, column, labels, body, "
@@ -355,6 +360,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route_tags  # noqa: E402  #4240
 import edit_cancel  # noqa: E402  #4248
 import quote_target  # noqa: E402  #4524
+import chat_memory  # noqa: E402  #4868: one search over all saved chats
 ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
@@ -820,6 +826,25 @@ def save_sketch(b64, note):
     return 200, url
 
 
+MEMORY_STOP = set("about after again also back been before could does from have just know last like make more need remember said should that their them then there they this told want were what when where which while will with would your".split())
+
+
+def memory_lines(text, limit=10):
+    """#4868: saved chats (all sessions, rotated files too) that share a
+    key word with text, newest first, via chat_memory.search."""
+    words = [w for w in re.findall(r"[a-z0-9#-]{4,}", str(text or "").lower()) if w not in MEMORY_STOP]
+    seen, out = set(), []
+    for w in dict.fromkeys(words):
+        for h in chat_memory.search(STATE, w, limit):
+            k = (h["time"], h["q"])
+            if k not in seen:
+                seen.add(k)
+                out.append(h)
+    out.sort(key=lambda h: h["time"], reverse=True)
+    return [f"[{h['time']}] user: {' '.join(h['q'].split())[:300]} | you: {' '.join(h['a'].split())[:300]}"
+            for h in out[:limit]]
+
+
 def refresh_reception(text="", sid="", topic=None):
     """Fresh copy of the wiki (*.md only) and the issue list for the
     receptionist. Its file tools cannot leave this folder (--restricted).
@@ -858,6 +883,8 @@ def refresh_reception(text="", sid="", topic=None):
                 + "\n\nComments on issues named in this chat (#135):\n"
                 + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
                    or "(none)")
+                + "\n\nEarlier chats (chat memory, all saved chats, key words of this question, #4868):\n"
+                + ("\n".join(memory_lines(text)) or "(none)")
                 + "\n\nRequests routed from this chat and their state (#3888):\n"
                 + ("\n".join(chat_requests(sid)) or "(none)") + "\n")
 
@@ -5838,7 +5865,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:9003;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
-#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
+#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csold{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto;border-bottom:1px solid var(--line)}#csold[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */body.chat{height:100vh;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}body.chat>*{flex:none}body.chat>#chatlog{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}/* #4525: only the conversation scrolls, send area pinned (same flex pattern as #3993) */#chatpanel{overscroll-behavior:contain}/* #4521: a swipe past the chat end never reaches the page */"""
@@ -6921,7 +6948,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@""" + page_header("Receptionist", icons=CHAT_ICONS, wrap="chathdr", after=CHAT_HDR_AFTER) + """<a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="showupd"> Show case updates in chat</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
 <div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p></div></div>
-<div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
+<div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="csold" hidden></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
@@ -7021,8 +7048,12 @@ function csrun(keep){csclear();var q=$("csq").value.toLowerCase(),n=$("csn");if(
 function csshow(go){var n=$("csn");HITS.forEach(function(m,i){m.classList.toggle("cur",i==CUR)});
  n.textContent=HITS.length?(CUR+1)+" of "+HITS.length:"0 of 0";if(go&&HITS.length)HITS[CUR].scrollIntoView({block:"center"})}
 function csstep(d){if(!HITS.length)return;CUR=(CUR+d+HITS.length)%HITS.length;csshow(true)}
-$("csearch").onclick=function(){var b=$("csbar"),o=b.hidden;b.hidden=!o;this.setAttribute("aria-expanded",o?"true":"false");if(o)$("csq").focus();else{$("csq").value="";csclear();$("csn").textContent=""}};
-$("csq").oninput=function(){csrun(false)};$("csp").onclick=function(){csstep(-1)};$("csnx").onclick=function(){csstep(1)};
+$("csearch").onclick=function(){var b=$("csbar"),o=b.hidden;b.hidden=!o;this.setAttribute("aria-expanded",o?"true":"false");if(o)$("csq").focus();else{$("csq").value="";csclear();csold();$("csn").textContent=""}};
+// #4868: the same box also searches all saved chats (older sessions, rotated files) on the server
+var CST=0;function csold(){var q=$("csq").value.trim(),o=$("csold");clearTimeout(CST);if(!q){o.hidden=true;o.textContent="";return}
+ CST=setTimeout(function(){fetch("api/chat/search?q="+encodeURIComponent(q)).then(function(r){return r.json()}).then(function(d){if($("csq").value.trim()!=q)return;o.textContent="";var h=d.hits||[],t=document.createElement("b");t.textContent="Older chats: "+h.length;o.appendChild(t);
+  h.forEach(function(x){var e=document.createElement("div");e.className="c";e.textContent="["+x.time+"] "+x.q+"\n-> "+x.a.slice(0,300);o.appendChild(e)});o.hidden=false}).catch(function(){})},300)}
+$("csq").oninput=function(){csrun(false);csold()};$("csp").onclick=function(){csstep(-1)};$("csnx").onclick=function(){csstep(1)};
 $("csq").onkeydown=function(e){if(e.key=="Enter"){e.preventDefault();csstep(e.shiftKey?-1:1)}};
 $("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";MN=0;$("msg").textContent="new conversation"};
 function fh(){document.body.style.setProperty("--fh",$("cfoot").offsetHeight+"px")}fh();addEventListener("resize",fh);if(window.ResizeObserver)new ResizeObserver(fh).observe($("cfoot"));// #153
@@ -7334,6 +7365,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps({"notes": [  # #3900: status, answer, case, follows
                     {k: n[k] for k in ("id", "ask", "waits", "last", "status", "answer",
                                        "answered_at", "case", "follows")} for n in ns]}))
+            if p == "/api/chat/search":  # #4868: same search as the receptionist
+                cq = urllib.parse.parse_qs(self.path.partition("?")[2]).get("q", [""])[0][:200]
+                return self.out(200, json.dumps({"hits": chat_memory.search(STATE, cq, 20)}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
