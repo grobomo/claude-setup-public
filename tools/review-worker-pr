@@ -85,6 +85,11 @@ SELF_GUARD = re.compile(r"^(tools/(review-worker-pr|approve-pr)$|wiki/howto/revi
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
                     r"|/home/|/root/|/Users/", re.I)
+# #4772: a pinned SOURCE file is code: "password = ..." is a variable and
+# /home/runner a container user. Only hard secret shapes and real homes.
+SRC_SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
+                        r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN"
+                        r"|/home/(?!runner\b)|/root/|/Users/", re.I)
 SCHEMA = {"type": "object", "additionalProperties": False,
           "required": ["verdict", "fixes"],
           "properties": {"verdict": {"type": "string", "enum": list(VERDICTS)},
@@ -229,11 +234,11 @@ def root_findings(n, head, files):
         git("fetch", "-q", "origin", f"pull/{n}/head")
     out = []
 
-    def scan(path, data):
+    def scan(path, data, rx=SECRET):
         t = data.decode("utf-8", "replace")
         if any(not DOC_IP.match(i) for i in IPV4.findall(t)):
             out.append(f"{path}: contains an IP address; use a documentation IP")
-        if SECRET.search(t):
+        if rx.search(t):
             out.append(f"{path}: has a secret or home-path shape")
 
     for sp in steps:
@@ -256,7 +261,7 @@ def root_findings(n, head, files):
             elif hashlib.sha256(s[1]).hexdigest() != want:
                 out.append(f"{sp}: sha256 of {src} at head is not the pinned hash; re-pin")
             else:
-                scan(src, s[1])
+                scan(src, s[1], SRC_SECRET)
     return out[:MAX_FIXES]
 
 
