@@ -361,7 +361,7 @@ def si_session(factory):
     fd = os.open(cp, os.O_WRONLY | os.O_CREAT, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(FAKE_PW + "\n")
-    c = FakeConsole(pw=FAKE_PW, require_login=True)
+    c = FakeConsole(password=FAKE_PW, require_login=True)
     host = []
     drv = factory(c)
     log = AuditLog(sess, SyslogSink(host.append))
