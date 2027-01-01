@@ -7,4 +7,4 @@ Task: in under 15 lines, say what changed since the last report, and name waste:
 
 Output: a short file, plus one SESSION FACTS line (the TOKENS line of the script, plus the flag names). A secretary item only when action is needed, under 600 chars. Last line: this report's own token cost and its share of the day (target under 2 percent).
 
-Schedule and model are a first pick (dl-f7fa9056): 4 h matches the compaction-loop time scale; a spike run catches faster ones. Reddit: asked via broker.
+Schedule and model are a first pick (dl-f7fa9056): 4 h matches the compaction-loop time scale; a spike run catches faster ones. Rule 7 research is not done: Reddit was never asked (#4227 got no broker reply), so both stay a first pick until it is.
