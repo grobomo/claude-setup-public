@@ -823,6 +823,15 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### summarize-held-card-topics (clock job)
+- Does: every 30 min posts a short topic summary of the manager's new transcript lines on the card its task line names (#4656)
+- Starts: the fast lane (clock-user-fast) launches it every 30 min as a transient unit (120 s cap)
+- Restarts: not restarted: the next run reads from the saved mark
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts
+- Reports to: tools/secretary say (voice L4 service); nothing new -> no post
+- Channel: card comment on GitHub
+- Level does: level 2 posts the summary; none at level 0
+
 ### sweep-needs-you (clock job)
 - Does: the needs-you sweep, every tick = every 15 min (#1442, was hourly). Replaces sweep-needs-you.timer. Loads the comms-app.env values (e.g. COMMS_REPO) ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
