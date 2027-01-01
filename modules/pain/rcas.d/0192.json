@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "producer_stale",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0192",
+  "kind": "producer_stale",
+  "severity": 2,
+  "subject": "qa watch asked hand notes",
+  "text": "session facts asked for QA notes that write-qa-notes posts by itself (card 4777)",
+  "evidence": "wiki/rca 0192: session facts asked for QA notes that write-qa-notes posts by itself (card 4777)"
+ },
+ "expect": {
+  "kind": "producer_stale",
+  "owner": "runner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "runner"
+}

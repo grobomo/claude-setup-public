@@ -1,0 +1,8 @@
+{
+ "source": "rca.0185",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "short board read",
+ "text": "A short board read stopped six running routes and re-adopted 150 cards",
+ "evidence": "wiki/rca 0185: A short board read stopped six running routes and re-adopted 150 cards"
+}
