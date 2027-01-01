@@ -4,7 +4,7 @@
   "fixes_cause": "n"
  },
  "signal": {
-  "source": "rca.0211",
+  "source": "p0-log",
   "kind": "bad_post",
   "severity": 2,
   "subject": "P0 log post killed at its limit",
