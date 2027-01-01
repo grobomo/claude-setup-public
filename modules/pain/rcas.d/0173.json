@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0173",
+  "kind": "guard_refused",
+  "severity": 2,
+  "subject": "manager ran chore item by hand",
+  "text": "the manager ran item 10416 by hand: a recurring chore arrives as an item with steps and no gate refuses manager hand work on it",
+  "evidence": "wiki/rca 0173: the manager ran item 10416 by hand: a recurring chore arrives as an item with steps and no gate refuses manager hand work on it"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
