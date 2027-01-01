@@ -76,6 +76,7 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 sys.path.insert(0, HERE)
 import delegate_spec  # noqa: E402  #4759: the full-spec rule
+import delegate_ledger  # noqa: E402  #4865: dead-letter a lane key
 from atomic_write import write_atomic  # noqa: E402
 import worker_card  # noqa: E402  #2709: the router's parent rule
 import claim_gate  # noqa: E402  #2758: kept-output dir
@@ -955,6 +956,101 @@ def lane_draft(p0, state_dir, cards, rows, cap):
     return items
 
 
+LANE_MAX_FAILS = 2  # #4865: failed drafts of one key, then dead letter
+LANE_KEY_MIN_S = 60  # #4865: least time budget of one key's draft
+LANE_ZERO_RUNS = 3  # #4865: runs with 0 lane cards before a pain signal
+
+
+def _jload(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def dead_keys(state_dir=None):
+    """#4865: keys whose last ledger row is dead (not requeued): the lane
+    leaves them alone."""
+    dead = set()
+    for r in delegate_ledger.rows("delegate-cards.jsonl"):
+        if r.get("state") == "dead":
+            dead.add(r.get("key"))
+        elif r.get("state") in ("requeue", "carded"):
+            dead.discard(r.get("key"))
+    return dead
+
+
+def error_detail(e, cap):
+    """#4865: the whole failure: exception type, time budget, stderr
+    tail (the old log cut it at 120 chars and lost the cause)."""
+    msg = str(e)
+    if isinstance(e, subprocess.TimeoutExpired):
+        err = e.stderr.decode("utf-8", "replace") \
+            if isinstance(e.stderr, bytes) else (e.stderr or "")
+        msg = f"timeout after {cap}s; " + "\n".join(
+            err.strip().splitlines()[-15:])
+    return f"{type(e).__name__} (budget {cap}s): {msg}"[:1500]
+
+
+def draft_lane_keys(p0, state_dir, cards, rest, cap, now, dry=False):
+    """#4865: one small draft per key, each with its own time budget, so
+    one slow key cannot sink the others. A key whose draft fails
+    LANE_MAX_FAILS times in a row is dead-lettered in the ledger
+    (decision 0340) and the lane takes the next key."""
+    items = []
+    per = max(LANE_KEY_MIN_S, cap // max(1, len(rest)))
+    fpath = os.path.join(state_dir, "planner-lane-fails.json")
+    fails = _jload(fpath)
+    for r in rest:
+        k = r["key"]
+        try:
+            for it in lane_draft(p0, state_dir, cards, [r], per):
+                if str(it.get("step")) == k:
+                    it["bleed"] = True
+                    items.append(it)
+            fails.pop(k, None)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            detail = error_detail(e, per)
+            fails[k] = int(fails.get(k, 0)) + 1
+            print(f"lane draft failed: {k} (fail {fails[k]}): {detail}")
+            with open(os.path.join(state_dir, "planner-lane-errors.jsonl"),
+                      "a", encoding="utf-8") as f:  # plain-write: append-only
+                f.write(json.dumps({"t": int(now), "key": k,
+                                    "fails": fails[k], "error": detail})
+                        + "\n")
+            if fails[k] >= LANE_MAX_FAILS and not dry:
+                delegate_ledger.log(
+                    k, "dead", now,
+                    reason=f"lane draft failed {fails[k]}x: {detail}"[:300])
+                fails.pop(k)
+                print(f"lane: {k} dead-lettered after "
+                      f"{LANE_MAX_FAILS} failed drafts")
+    os.makedirs(state_dir, exist_ok=True)
+    if not dry:
+        write_atomic(fpath, json.dumps(fails))
+    return items
+
+
+def lane_zero_check(state_dir, has_lane, has_items, now, dry=False):
+    """#4865: a pain signal when the lane had keys but posted no card in
+    LANE_ZERO_RUNS runs in a row (every 3rd run after, not every run)."""
+    path = os.path.join(state_dir, "planner-lane-zero.json")
+    n = int(_jload(path).get("n", 0))
+    n = n + 1 if has_lane and not has_items else 0
+    if not dry:
+        os.makedirs(state_dir, exist_ok=True)
+        write_atomic(path, json.dumps({"n": n}))
+    if n and n % LANE_ZERO_RUNS == 0 and not dry:
+        with open(os.path.join(state_dir, "planner-pains.jsonl"), "a",
+                  encoding="utf-8") as f:  # plain-write: append-only log
+            f.write(json.dumps({
+                "t": int(now), "key": "user-lane-zero",
+                "pain": f"user lane posted 0 cards in {n} runs in a row"})
+                + "\n")
+
+
 def spec_items(rows, n, held=()):
     """dl-aa70087f: up to n spec items from delegate rows, not a held
     key. #4797: user-priority rows first (oldest first), then the rest
@@ -1382,7 +1478,8 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     feed = os.path.join(state_dir, "planner-feed.md")
     feed_cards = write_feed(feed, cards, p0, now,
                             **({"comments": False} if lane_only else {}))
-    held = recent_posted(state_dir, now) | set(last_posted_keys(state_dir))
+    held = (recent_posted(state_dir, now) | set(last_posted_keys(state_dir))
+            | dead_keys())  # #4865: dead-lettered keys stay out
     # #4797: the user-priority lane: open user keys with no card, and no
     # standby worker to take them, are filed even at or above the floor
     lane = lane_rows(FEED_ROWS, standby, held)
@@ -1392,7 +1489,9 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     # #3555: no new input since the last empty draft: no new draft (a
     # lane full spec is posted as is: it costs no draft, so it is new)
     res["input"] = input_key(feed)
-    blocked = (not chain and not lane_spec
+    retry = bool(lane_keys & set(_jload(os.path.join(
+        state_dir, "planner-lane-fails.json"))))  # #4865: 2nd try due
+    blocked = (not chain and not lane_spec and not retry
                and last_empty_input(state_dir) == res["input"])
     if lane_only and (not lane or blocked):
         res.update(result="not-starved", why=lane_only[0])
@@ -1414,17 +1513,11 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
         rest = [r for r in lane if not spec_item(r["key"], r.get("fact"))]
         if rest:
             d0 = time.monotonic()
-            try:
-                drafted = lane_draft(p0, state_dir, cards, rest,
-                                     min(draft_s or DRAFT_TIMEOUT_S,
-                                         LANE_DRAFT_S))
-                for it in drafted:  # only the rows it was asked about
-                    if str(it.get("step")) in {r["key"] for r in rest}:
-                        it["bleed"] = True
-                        lane_items.append(it)
-            except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-                print(f"lane draft failed: {str(e)[:120]}")
+            lane_items += draft_lane_keys(p0, state_dir, cards, rest,
+                                          min(draft_s or DRAFT_TIMEOUT_S,
+                                              LANE_DRAFT_S), now, dry)
             lane_s = time.monotonic() - d0
+    lane_zero_check(state_dir, bool(lane), bool(lane_items), now, dry)
     starving = routed is None or len(ok) < floor(standby, workers)
     n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + sum(assigns.values()))
