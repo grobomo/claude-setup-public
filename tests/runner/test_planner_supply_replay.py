@@ -115,16 +115,23 @@ class Replay(unittest.TestCase):
         self.assertIn("Step 2: build the fix.", it["approach"])
 
     def test_real_rows_fixture(self):
-        """#4759: rows in the real delegate format (text cut), not the
-        synthetic SPEC: the rule must accept some and reject the
-        old-format ones that starved the fast path (0 of 108)."""
+        """#4759: real delegate.jsonl rows (key, text; paths set to
+        /home/USER), mapped as collect-planner-feeds does (text ->
+        fact, done rows drop the key). All are old-format: the rule
+        must reject each one, and accept a
+        real Plan row once its parts are added."""
         with open(os.path.join(HERE, "fixtures", "delegate-rows.jsonl")) as f:
-            rows = [json.loads(x) for x in f if x.strip()]
-        ok = [r["key"] for r in rows
-              if self.m.spec_item(r["key"], r["fact"])]
-        print(f"fixture: {len(ok)} of {len(rows)} rows parse")
-        self.assertGreater(len(ok), 0, "0 real rows parse: fast path idle")
-        self.assertEqual(ok, ["dl-00000004", "dl-00000005", "dl-00000007"])
+            raw = [json.loads(x) for x in f if x.strip()]
+        self.assertEqual(len(raw), 7)
+        rows = [{"key": r["key"], "kind": "delegate", "fact": r["text"]}
+                for r in raw if "text" in r]
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(self.m.spec_items(rows, 10), [])
+        for r in rows:
+            self.assertIsNone(self.m.spec_item(r["key"], r["fact"]), r["key"])
+        fixed = rows[0]["fact"] + (" Step 1: do it. Files: a.py."
+                                   " Done when: a test passes.")
+        self.assertIsNotNone(self.m.spec_item("dl-85d5f43f", fixed))
 
     def test_not_a_spec(self):
         for fact in ("fix the thing", "[L4] Plan: x. Files: a.py. "
