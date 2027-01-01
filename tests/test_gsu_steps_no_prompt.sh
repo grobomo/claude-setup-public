@@ -19,6 +19,7 @@ if [ -t 0 ]; then printf 'VPS target USER@HOST: ' >&2; fi
 IFS= read -r host
 EOS
 printf '# t\n# summary: a\ngsu-file modules/deadman/old /opt/x/old abc\n' > "$T/r/wiki/queue/9.steps"
+# shellcheck disable=SC2034
 out=$(python3 -I "$L" --root "$T/r" "$T/r/wiki/queue/9.steps"); rc=$?  # out used in eval below
 ok "old prompting script fails (rc $rc)" '[ $rc = 1 ] && grep -q "old:2" <<< "$out" && grep -q "old:3" <<< "$out"'
 sed -i '2i # gsu-prompt: secret (test)' "$T/r/modules/deadman/old"
