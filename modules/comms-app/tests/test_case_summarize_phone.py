@@ -24,8 +24,8 @@ def check(name, ok, got=None):
 
 check("header has no height cap that can clip the button row",
       re.search(r"#box>#head\{[^}]*max-height", src) is None)
-check("only the title is capped and scrolls",
-      "#box>#head h2{max-height:30vh;overflow-y:auto}" in src)
+check("only the title is capped (clamp, scrolls when open)",
+      "#box>#head h2.open{display:block;max-height:30vh;overflow-y:auto}" in src and "-webkit-line-clamp:2" in src)
 
 
 def done():

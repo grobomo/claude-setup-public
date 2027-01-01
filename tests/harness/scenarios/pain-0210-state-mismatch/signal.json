@@ -1,8 +1,8 @@
 {
- "source": "rca.0209",
+ "source": "rca.0210",
  "kind": "state_mismatch",
  "severity": 2,
  "subject": "card text squeezed on phone",
  "text": "The card details text area was 0 px tall at 375x667 with a long title and 4 answer buttons, because three capped siblings added up to more than the screen",
- "evidence": "wiki/rca 0209: The card details text area was 0 px tall at 375x667 with a long title and 4 answer buttons, because three capped siblings added up to more than the screen"
+ "evidence": "wiki/rca 0210: The card details text area was 0 px tall at 375x667 with a long title and 4 answer buttons, because three capped siblings added up to more than the screen"
 }
