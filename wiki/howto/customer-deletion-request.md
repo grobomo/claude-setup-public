@@ -30,3 +30,4 @@ When a customer asks us to delete their data, work through every item the terms 
 ## Notes
 - The tool edits the setup issue list and the two acceptance logs, and removes the console session dirs; the other items are removed by hand and checked as above.
 - Logs and DIR must be outside the repo and not symlinks; the tool refuses (exit 2) otherwise and changes nothing.
+- `--find` also reads inside `.gz` and `.tar.gz` files (found by their first bytes, up to `FIND_GZIP_MAX` bytes, default 256 MiB); a listed archive is removed by hand. A file shown as `(cannot check: WHY)` could not be read in full and counts as found: fix the cause or check it by hand, then run again (#4749).
