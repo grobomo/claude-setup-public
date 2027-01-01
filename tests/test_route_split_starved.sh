@@ -70,7 +70,7 @@ c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state, mad
 c.commit()
 PY
   rm -rf "$T/proc"/*; : >"$T/log"; fi
-  OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+  OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); export LOG; }
 t 60
 chk "A1 P0 1 min old, no standby -> wait" '[[ $OUT == *"no worker in p0-standby; wait"* && $LOG != *"--split"* ]]'
 t 4000
