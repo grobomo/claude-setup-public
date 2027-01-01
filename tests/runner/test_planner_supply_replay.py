@@ -115,22 +115,26 @@ class Replay(unittest.TestCase):
         self.assertIn("Step 2: build the fix.", it["approach"])
 
     def test_real_rows_fixture(self):
-        """#4759: real delegate.jsonl rows (key, text; paths set to
+        """#4759, #4842: delegate.jsonl rows (key, text; paths set to
         /home/USER), mapped as collect-planner-feeds does (text ->
-        fact, done rows drop the key). All are old-format: the rule
-        must reject each one, and accept a
-        real Plan row once its parts are added."""
+        fact, done rows drop the key). Six are old-format and must be
+        rejected; one is a full spec and must parse. The test fails
+        when 0 rows parse (the bug state: the fast path never posts)."""
         with open(os.path.join(HERE, "fixtures", "delegate-rows.jsonl")) as f:
             raw = [json.loads(x) for x in f if x.strip()]
-        self.assertEqual(len(raw), 7)
+        self.assertEqual(len(raw), 8)
         rows = [{"key": r["key"], "kind": "delegate", "fact": r["text"]}
                 for r in raw if "text" in r]
-        self.assertEqual(len(rows), 6)
-        self.assertEqual(self.m.spec_items(rows, 10), [])
-        for r in rows:
+        self.assertEqual(len(rows), 7)
+        got = self.m.spec_items(rows, 10)
+        self.assertGreaterEqual(len(got), 1, "0 fixture rows parse")
+        self.assertEqual([it["step"] for it in got], ["dl-00fu11sp"])
+        old = [r for r in rows if r["key"] != "dl-00fu11sp"]
+        self.assertEqual(len(old), 6)
+        for r in old:
             self.assertIsNone(self.m.spec_item(r["key"], r["fact"]), r["key"])
-        fixed = rows[0]["fact"] + (" Step 1: do it. Files: a.py."
-                                   " Done when: a test passes.")
+        fixed = old[0]["fact"] + (" Step 1: do it. Files: a.py."
+                                  " Done when: a test passes.")
         self.assertIsNotNone(self.m.spec_item("dl-85d5f43f", fixed))
 
     def test_not_a_spec(self):
