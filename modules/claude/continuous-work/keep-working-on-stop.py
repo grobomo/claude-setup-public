@@ -842,6 +842,18 @@ def p0_support_gap():
         return ""
 
 
+def skeptic_reason(data):
+    """#4709: block reason of skeptic-check.py (be skeptical, prove with
+    evidence); '' when fine or on any error (fail open)."""
+    try:
+        import subprocess
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "skeptic-check.py")],
+                           input=json.dumps(data), capture_output=True, text=True, timeout=10)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+
 def block(sid, kind, cards, reason):
     """#579: print a block. From the 3rd identical block in 10 min the
     reason gets a prefix that forces a decision. Still a block, never an
@@ -863,6 +875,11 @@ def main():
             return 0
         msg = data.get("last_assistant_message") or ""
         sid = str(data.get("session_id", "?"))[:8]
+        sk = skeptic_reason(data)
+        if sk:  # #4709: agreement without a check; research without Checked:/Dissent:
+            log(f"{sid} block: skeptic check ({sk[26:90]})")
+            print(json.dumps({"decision": "block", "reason": sk}))
+            return 0
         # #2105: a flag waiting > FLAG_MAX_WAIT_S goes before the secretary
         # queue, so a steady stream of items cannot hide it for hours
         pend = new_flags(peek=True)

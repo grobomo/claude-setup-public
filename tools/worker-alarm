@@ -77,6 +77,8 @@ what already exists and prints one actionable line per problem:
                "manager PR", #2027) created over OLDPR_HOURS ago (4 h,
                as the scorecard's SCORE_PR_HOURS in
                score-manager.py; age from createdAt, #1067)
+               under a P0 a plain non-P0 PR is skipped (#1838), not one that
+               touches a protected path or that a P0 After: line names (#4717)
   MERGE STALLED  the merge-queue head (oldest approved PR, CI green)
                waits with no PR merged for ALARM_QUEUE_STALL_MIN (90)
                min (#1425). Approved PRs waiting their turn are a
@@ -538,6 +540,64 @@ def card_in_p0(n, p0):
     return r.returncode != 0 or f"p0-of-{p0}" in r.stdout.split()
 
 
+def pr_needs_manager(n):
+    """#4717: the PR touches a protected path (tools/check-protected-paths
+    exit 1 tier S or 4 tier P), so its next step is the manager's OK, which
+    a P0 does not hold. ALARM_PR_FILES_CMD (CMD N prints the paths) or gh.
+    Unknown (lookup fails, checker error): True, so a failure never hides
+    an alert."""
+    cmd = shlex.split(env("ALARM_PR_FILES_CMD", "gh pr view")) + [str(n)]
+    if not os.environ.get("ALARM_PR_FILES_CMD"):
+        cmd += ["--json", "files", "-q", ".files[].path"]
+        if os.environ.get("PUBLIC_REPO"):
+            cmd += ["-R", os.environ["PUBLIC_REPO"]]
+    try:
+        r = trun(cmd, capture_output=True, text=True, timeout=20,
+                 stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+        if r.returncode != 0:
+            return True
+        c = trun([os.path.join(REPO_ROOT, "tools", "check-protected-paths")],
+                 capture_output=True, text=True, timeout=20, input=r.stdout,
+                 cwd=REPO_ROOT)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return c.returncode != 0
+
+
+def p0_after_prs(p0):
+    """#4717: PR numbers named in an "After:" line of the P0 card or an
+    open p0-of-P0 card. ALARM_P0_AFTER_CMD (CMD P0 prints the card bodies)
+    or gh. None when unknown (lookup fails): the caller alerts."""
+    try:
+        if os.environ.get("ALARM_P0_AFTER_CMD"):
+            r = trun(shlex.split(os.environ["ALARM_P0_AFTER_CMD"]) + [str(p0)],
+                     capture_output=True, text=True, timeout=20,
+                     stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+            rs = [r]
+        else:
+            repo = _board_repo()
+            if not repo:
+                return None
+            rs = [trun(c, capture_output=True, text=True, timeout=20,
+                       stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+                  for c in (
+                      ["gh", "issue", "list", "-R", repo, "--state", "open",
+                       "--limit", "200", "--label", f"p0-of-{p0}",
+                       "--json", "body", "-q", ".[].body"],
+                      ["gh", "issue", "view", str(p0), "-R", repo,
+                       "--json", "body", "-q", ".body"])]
+        if any(r.returncode != 0 for r in rs):
+            return None
+        text = "\n".join(r.stdout for r in rs)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = set()
+    for line in text.splitlines():
+        if re.search(r"\bAfter:", line):
+            out.update(int(x) for x in re.findall(r"\bPR #?(\d+)", line))
+    return out
+
+
 def old_prs(now):
     """{key: (0, line)}: faults of open PRs, worker and manager (#2027; a
     branch that is not claudeN/NNN is the manager's) (#1425, #1420 design 4).
@@ -553,6 +613,7 @@ def old_prs(now):
     lim = int(env("ALARM_OLDPR_HOURS", "4") or 4) * 3600
     prs, stale = open_prs(now)
     p0 = read_p0_card()
+    after = None  # #4717: P0 After: PRs, read once when first needed
     if stale is not None:
         out["oldpr:check"] = (0, "OLD PR check failing: gh error "
                                  f"(cache {stale // 60} min old)")
@@ -580,10 +641,17 @@ def old_prs(now):
                     continue
             if age > lim:
                 # #1838: the router holds this card's fix until the P0
-                # ends (#555): not the worker's fault, no alert
+                # ends (#555): not the worker's fault, no alert. Except
+                # (#4717) a PR that waits on the manager's OK (protected
+                # path) or that a P0 card's After: line names: the P0
+                # does not hold those steps.
                 if (p0 is not None and m and not ok
                         and not card_in_p0(int(m.group(2)), p0)):
-                    continue
+                    if after is None:
+                        after = p0_after_prs(p0)
+                    if (after is not None and p["number"] not in after
+                            and not pr_needs_manager(p["number"])):
+                        continue
                 why = oldpr_reason(p, ok)
                 esc = " ESCALATE (over 3x limit)" if age > 3 * lim else ""
                 who = f"#{m.group(2)} PR" if m else "manager PR"  # #2027

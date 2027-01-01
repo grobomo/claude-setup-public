@@ -167,6 +167,7 @@ Scripts and data:
 - `show-session-facts.sh`: SessionStart; facts that change between sessions (also follow-ups waiting for a deploy, #3945, and the oldest open manager wait, #4067).
 - `start-claude-work.sh`: the watchdog start of the manager session.
 - `start-work`: starts the manager by hand.
+- `skeptic-check.py`: run first by the Stop hook (#4709, decision 0335): blocks a reply that opens by agreeing with the user's claim when no check (Bash, Read, Grep, Glob, WebSearch, WebFetch, Agent) ran after that chat, unless the reply says it is unchecked; blocks a `tools/delegate` that repeats "the user said X" with no check before it; blocks a recommendation after web or Reddit research that lacks a "Checked:" line and a "Dissent:" line. Fails open. Test: `tests/test_skeptic_check.sh`.
 - `stop-message.txt`: the text the Stop hook sends.
 - `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
 - `user-corrections.py`: library + CLI; a user correction needs an RCA page (`--facts`, `--open`), #4370.

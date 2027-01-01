@@ -165,7 +165,7 @@ DEFAULTS = {
     "ASSIGNMENTS": os.path.join(REPO, "tools/assignment"),
     "CI": "gh run list --branch main --limit 50"
           " --json headSha,conclusion,workflowName,databaseId,createdAt",
-    "SPLITLOG": "journalctl --user --since -48h -o cat --no-pager",
+    "SPLITLOG": "journalctl --user --since -48h -o short-iso --no-pager",
     "PRSTATE": "gh pr view --json state",
     "MAINLOG": "git log origin/main -n 300 --format=%s",
     "TITLES": "gh issue list --state all --limit 200"
@@ -580,11 +580,48 @@ def pains_built():
     return out
 
 
+# #4687: a split run that made no cards (these router lines) cannot have
+# turned the post into a card, so that post must not count toward the 2x drop.
+SPLIT_FAIL_RX = re.compile(
+    r"split #\d+\b.*(?:no usable JSON block|empty result|, no cards"
+    r"|no cards this run)")
+FAIL_WINDOW_S = 1800   # a failed split this soon after a post voids the post
+# One-time re-offer: posts before this epoch (2026-12-31 22:50Z) count 0,
+# so every key feed-dropped since 20:31Z is offered again.
+COUNT_FROM = 1798757400
+
+
+def failed_split_times():
+    """Epoch seconds of the failed split lines of the router journal
+    (journalctl -o short-iso lines). No log or a bad line: skipped."""
+    try:
+        text = run("SPLITLOG", cap=UNITLOG_S)
+    except Exception as e:
+        print("splitlog: skipped (%s)" % e, file=sys.stderr)
+        return []
+    out = []
+    for line in text.splitlines():
+        if SPLIT_FAIL_RX.search(line):
+            try:
+                out.append(datetime.datetime.strptime(
+                    line.split()[0], "%Y-%m-%dT%H:%M:%S%z").timestamp())
+            except (ValueError, IndexError):
+                pass
+    return out
+
+
 def posted_keys():
     """{key: [count, newest t]} of the posted rows of planner-ticks.jsonl,
-    read from PLANNER_STATE_DIR (default ~/.local/state/planner-run)."""
+    read from PLANNER_STATE_DIR (default ~/.local/state/planner-run).
+    A post before COUNT_FROM, or one followed within FAIL_WINDOW_S by a
+    failed split, is not counted (#4687)."""
     out = {}
     now = time.time()
+    try:
+        cut = float(os.environ.get("PLANNER_FEED_COUNT_FROM", COUNT_FROM))
+    except ValueError:
+        cut = COUNT_FROM
+    fails = None
     pdir = planner_dir()
     try:
         with open(os.path.join(pdir, "planner-ticks.jsonl"),
@@ -598,6 +635,12 @@ def posted_keys():
                         and isinstance(r.get("keys"), list):
                     t = r.get("t")
                     t = t if isinstance(t, (int, float)) else now
+                    if t < cut:
+                        continue
+                    if fails is None:
+                        fails = failed_split_times()
+                    if any(0 <= f - t <= FAIL_WINDOW_S for f in fails):
+                        continue
                     for k in {str(k) for k in r["keys"]}:
                         c = out.setdefault(k, [0, t])
                         c[0] += 1

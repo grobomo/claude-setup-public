@@ -120,6 +120,8 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `error-tick-report`: name the causes of worker error ticks
 - `emit-stuck-card-lines`: write one master-log card.stuck line per card in Now for over 12 h with no card or PR change (state file; run by the clock job modules/clock/user-jobs-fast.d/emit-stuck-card-lines hourly; #2936)
 - `ensure-manager-hand-work-guard`: re-install the manager hand-work guard hook if settings.json lost it; deploy-main runs it (#4682)
+- `extract-transcript-topics`: short topic summary of new transcript lines, no model call; run by the clock job summarize-held-card-topics (#4656)
+- `feeling-causes.conf`: closed list of cause words for feeling records; feeds the scorer prompt and its check (#4707)
 - `fail-loud-pain-raise`: test stand-in for pain-raise that leaves a file
 - `file-manager-reminders`: file a manager card when a reminder is due
 - `file-standing-card`: file the first due standing job as a card
