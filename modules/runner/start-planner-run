@@ -1637,10 +1637,26 @@ def post_parts(p0, items, starved_line, feed, state_dir, res, n=1):
             if not (code == 2 and m):
                 break
         res["why"] += (f"item {title_of(items[0])[:40]!r}: "
-                       f"cannot fit the claim limit; ")
+                       f"cannot fit the claim limit: {last_reason(err)}; ")
         return 0
-    res["why"] += f"part of {len(items)} not posted; "
+    # #4758: name each part and its own refusal; the tick row kept
+    # only the last part's stderr before
+    res["why"] += (f"part {part_keys(items)} not posted: "
+                   f"{last_reason(err)}; ")
     return 0
+
+
+def part_keys(items):
+    """#4758: the step keys of a part, for the tick row."""
+    return ",".join(str(it.get("step") or it.get("title"))[:20]
+                    for it in items)
+
+
+def last_reason(err):
+    """#4758: the last gate line of a refusal, short."""
+    lines = [ln.strip(" -") for ln in err.strip().splitlines()
+             if ln.strip(" -")]
+    return (lines[-1] if lines else "no reason")[:100]
 
 
 def post_file(p0, path, reserve=0):

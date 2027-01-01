@@ -4,6 +4,18 @@
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
+# #4758: a run-mutation copy is its own repo without origin/main, so
+# drop_false_quotes (#4481) cut the (d) quote there. Give it a
+# one-file origin/main holding tools/check-claims (git plumbing).
+if ! git -C "$D" rev-parse -q --verify origin/main >/dev/null; then
+  b=$(git -C "$D" hash-object -w tools/check-claims)
+  t=$(printf '100644 blob %s\tcheck-claims\n' "$b" \
+    | git -C "$D" mktree)
+  t=$(printf '040000 tree %s\ttools\n' "$t" | git -C "$D" mktree)
+  c=$(git -C "$D" -c user.name=t -c user.email=t@t commit-tree \
+    "$t" -m t)
+  git -C "$D" update-ref refs/remotes/origin/main "$c"
+fi
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 cat > "$T/cards.json" <<'J'
@@ -114,6 +126,28 @@ env MODE=fit PLANNER_CHAIN=0 CLAIM_GATE_HOOK=/nonexistent \
   python3 -I "$D/modules/runner/start-planner-run" --state-dir "$T/ps" >/dev/null 2>&1
 grep -q 'cannot fit the claim limit' "$T/ps/planner-ticks.jsonl" \
   && ok "(e) cannot fit -> said in the tick row" || no "(e) tick row"
+# #4758: each refused part names its keys and its own reason
+cp "$T/items4.json" "$T/items.json"
+cat > "$T/say" <<EOF2
+#!/bin/sh
+c=\$(grep -c '^Files:' "\$5")
+if [ "\$c" -gt 2 ]; then
+  printf 'refused by the evidence gate (#1607):\n  - refused: 23 claims, the limit is 15: split the reply\n' >&2
+  exit 2
+fi
+if grep -q 'Files: tools/a' "\$5"; then
+  printf 'refused by the evidence gate (#1607):\n  - no evidence entry for "alpha"\n' >&2
+  exit 2
+fi
+printf 'refused by the evidence gate (#1607):\n  - no evidence entry for "omega"\n' >&2
+exit 2
+EOF2
+chmod +x "$T/say"
+go x
+row=$(tail -1 "$T/ps/planner-ticks.jsonl")
+echo "$row" | grep -q 'part B1,B2 not posted: no evidence entry for \\"alpha' \
+  && echo "$row" | grep -q 'part B3,B4 not posted: no evidence entry for \\"omega' \
+  && ok "(f) row names both parts and reasons" || no "(f) row: $row"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
   r=$("$M" modules/runner/start-planner-run \
@@ -132,5 +166,10 @@ if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
     env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: no parts caught" \
     || no "mutation: no parts caught"
+  r=$("$M" modules/runner/start-planner-run \
+    'f"{last_reason(err)}; ")' 'f"")' -- \
+    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no part reason caught" \
+    || no "mutation: no part reason caught"
 fi
 exit $fail
