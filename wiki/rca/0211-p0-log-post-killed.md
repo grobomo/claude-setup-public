@@ -19,8 +19,16 @@ Reddit: not asked (internal state). A: TERM trap (no help on SIGKILL, OOM, reboo
 
 ## Fix
 - Count raised before POST_CMD, cleared only after a good post. The third run in a row that starts with two unfinished ones raises one pain call (before the slow call, so a kill cannot skip it).
-- RuntimeMaxSec 60 -> 120. Not measured with a timed post (no access here); the step caps in run-secretary.sh are the basis. The daily run should time one post and tighten it.
+- RuntimeMaxSec 60 -> 120, from the step caps; not measured (see Timing).
 - tests/clock/test_user_jobs_budget.py counts the launcher timeout (10 s), not the unit's RuntimeMaxSec, so the lane budget is unchanged (test run in the PR).
+
+## Timing (fix 2 of the review)
+- No timed post exists: a worker has no board access and no past run of this unit left a duration (no log line in the state dir). So 120 s is the worst case from the step caps, not a measurement: one 60 s step plus one retry of 60 s.
+- Open step, listed under "Needs the manager" in the PR body: the main Claude runs `time tools/secretary say` once on the P0 log card and records each step's seconds here. Then RuntimeMaxSec becomes measured need plus headroom.
+
+## Accepted trade-off: when the pain call fires
+- The call is raised at the start of the third run, before that run's post result is known. A third run that would post well still raises one pain call, and a reboot during the second run counts as an unfinished run. Accepted.
+- Why: a killed run (SIGKILL, OOM, reboot) cannot raise anything afterwards, so the only place that survives every stop is before the slow call. Raising only after the count reaches the limit would miss exactly the killed runs this RCA is about. The cost is at most one extra pain signal (severity 2, one per streak); a reboot is also a real unfinished post, so its count is true.
 
 ## Proof signal
 p0-actions.failed exists after a killed run; one bad_post pain signal after three.
