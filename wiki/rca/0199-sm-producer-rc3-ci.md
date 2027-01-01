@@ -19,3 +19,7 @@ PR-side and already resolved: #4236 merged with the test fixed (fake `cards-json
 
 ## Prevention
 A default-tool change in a producer must change the test's fake tree in the same commit. The test already checks each default tool is missing -> exit 3, so it catches this; no new check needed.
+
+## System that prevents it
+Enforced by: tests/test_pain_producers_default_sources.sh (fails when a default tool is missing from the fake tree) and run-local-tests on the merged tree
+Proof signal: sm default-source test failures on main per week: 0
