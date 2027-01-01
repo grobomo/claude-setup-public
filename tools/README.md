@@ -173,6 +173,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
+- `cards-json-cached`: `board cards-json` that reads the shared copy (under 300 s old) first and makes no gh call on a hit (#4746, RCA 0177)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)

@@ -8,7 +8,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/wake-idle-claude.sh}
 T=$(mktemp -d)
-export STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
+export SYNC_GATE=0 && export STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
 # #1878: the switch tool reads a private state dir from the first case on (not the host's), so no case depends on the real switch.
 export CUTOVER_CMD=$HERE/../../../tools/cutover CUTOVER_STATE=$T/cut
 # #1553: no merge timer unless a test makes one (not the host's file)

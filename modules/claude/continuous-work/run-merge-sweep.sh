@@ -57,11 +57,16 @@ job_watchdog() {
     "office-watchdog.timer is enabled but watchdog.json is stale ($wa, limit $WM min). Check: systemctl --user status office-watchdog.timer office-watchdog.service" >/dev/null 2>&1 \
     || log "watchdog alert: secretary add-local failed"
 }
+# #4746: sync-now only when its inputs changed (sync_now_gate.py); SYNC_GATE=0 = always (tests)
+sync_now() {
+  if [ "${SYNC_GATE:-1}" = 0 ]; then timeout -k 5 20 "$B" sync-now >/dev/null 2>&1
+  else python3 -I "$P/modules/claude/continuous-work/sync_now_gate.py" "$B" 20 >/dev/null 2>&1; fi
+}
 job_snapshot() {
   [ -n "$B" ] && [ -x "$B" ] || return 0
   M=${SNAP_MAX_MIN:-15}; SF=$ST/board-snapshot.full
   if [ -s "$ST/board-snapshot.txt" ] && [ -n "$(find "$SF" -mmin "-$M" 2>/dev/null)" ]; then return 0; fi
-  if timeout -k 5 20 "$B" sync-now >/dev/null 2>&1 &&
+  if sync_now &&
      timeout -k 5 20 "$B" list Now Next "Waiting on user" "Pending approval" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
     TAG=' \{[^{} ]+\}$'
     if grep -Eq "$TAG" "$ST/board-snapshot.txt" 2>/dev/null &&
