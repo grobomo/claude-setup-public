@@ -31,6 +31,14 @@ MemoryMax=160M
 # Sources: systemd.resource-control(5), systemd.exec(5).
 MemoryMin=60M
 OOMScoreAdjust=-500
+# #4946: the user-facing app wins the CPU and disk over the
+# workers and router on this 2-CPU host (load was 7x CPUs, feed
+# calls took 96 s on average). Weights are relative shares, the
+# default is 100 (CPU) and 100 (IO); they bite only under
+# contention. Negative Nice needs root, so weights are used.
+# Source: systemd.resource-control(5) CPUWeight=, IOWeight=.
+CPUWeight=800
+IOWeight=800
 
 [Install]
 WantedBy=default.target
