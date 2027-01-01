@@ -255,6 +255,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `report-pr-workflow-times`: minutes per workflow over the last 50 PR runs
 - `report-reflection-cost`: daily reflection cost against its caps
 - `report-subagent-models`: which model each subagent really ran on
+- `report-token-usage`: per project tokens, turns, minutes and flags (compaction loops, idle spin) from transcripts; no AI; read-only (#4736)
 - `report-worker-signals`: the weekly signals line per worker
 - `rerun-network-flakes`: rerun CI runs that failed only on network errors
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged

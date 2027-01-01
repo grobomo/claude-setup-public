@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Layer 1 of the token usage report (#4736, dl-f7fa9056). No AI.
+
+Reads Claude Code transcripts (DIR/PROJECT/*.jsonl, .jsonl.gz) and prints a
+short summary: per project (manager, each worker, claude -p jobs, subagents
+live in their own project dirs) tokens in/out, cache reads, turns, minutes,
+compactions, sessions (restarts), top tools, plus flags. Units: tokens,
+turns, minutes. No dollars. Layer 2 (modules/claude/continuous-work/
+token-usage-agent.md) reads only this output.
+
+Usage: report-token-usage [--dir DIR] [--day YYYY-MM-DD] [--loop-min N]
+                          [--runaway-share F] [--facts]
+"""
+import argparse, collections, datetime, glob, gzip, json, os, sys
+
+
+def opener(p):
+    return gzip.open(p, "rt", errors="replace") if p.endswith(".gz") else open(p, errors="replace")
+
+
+def ts(s):
+    try:
+        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def scan(path, day):
+    r = dict(inp=0, out=0, cache=0, turns=0, compact=0, tools=collections.Counter(), t0=None, t1=None)
+    with opener(path) as f:
+        for line in f:
+            try:
+                o = json.loads(line)
+            except Exception:
+                continue
+            t = ts(o.get("timestamp", "")) if isinstance(o, dict) else None
+            if not isinstance(o, dict) or (day and (t is None or t.date().isoformat() != day)):
+                continue
+            if t:
+                r["t0"] = min(r["t0"], t) if r["t0"] else t
+                r["t1"] = max(r["t1"], t) if r["t1"] else t
+            if o.get("isCompactSummary") or o.get("subtype") == "compact_boundary":
+                r["compact"] += 1
+            m = o.get("message")
+            if not isinstance(m, dict) or m.get("role") != "assistant":
+                continue
+            u = m.get("usage") or {}
+            r["turns"] += 1
+            r["inp"] += (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+            r["cache"] += u.get("cache_read_input_tokens") or 0
+            r["out"] += u.get("output_tokens") or 0
+            for c in m.get("content") or []:
+                if isinstance(c, dict) and c.get("type") == "tool_use":
+                    r["tools"][c.get("name", "?")] += 1
+    return r
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--dir", default=os.path.expanduser("~/.claude/projects"))
+    a.add_argument("--day")
+    a.add_argument("--loop-min", type=int, default=3)
+    a.add_argument("--runaway-share", type=float, default=0.5)
+    a.add_argument("--facts", action="store_true")
+    a = a.parse_args()
+    P = {}
+    for d in sorted(glob.glob(os.path.join(a.dir, "*"))):
+        if not os.path.isdir(d):
+            continue
+        p = dict(inp=0, out=0, cache=0, turns=0, compact=0, sessions=0, mins=0.0,
+                 tools=collections.Counter(), maxloop=0)
+        for f in sorted(glob.glob(d + "/*.jsonl") + glob.glob(d + "/*.jsonl.gz")):
+            r = scan(f, a.day)
+            if not r["turns"] and not r["compact"]:
+                continue
+            p["sessions"] += 1
+            for k in ("inp", "out", "cache", "turns", "compact"):
+                p[k] += r[k]
+            p["maxloop"] = max(p["maxloop"], r["compact"])
+            p["tools"].update(r["tools"])
+            if r["t0"] and r["t1"]:
+                p["mins"] += (r["t1"] - r["t0"]).total_seconds() / 60
+        if p["sessions"]:
+            P[os.path.basename(d)] = p
+    tot = sum(p["inp"] + p["out"] for p in P.values())
+    flags = []
+    for n, p in P.items():
+        use = p["inp"] + p["out"]
+        if p["maxloop"] >= a.loop_min:
+            flags.append(f"COMPACTION LOOP: {n}: {p['maxloop']} compactions in one session")
+        if len(P) > 1 and tot and use / tot >= a.runaway_share:
+            top = ", ".join(f"{k}={v}" for k, v in p["tools"].most_common(2)) or "none"
+            flags.append(f"RUNAWAY: {n}: {100 * use // tot}% of all tokens; top tools {top}")
+    facts = f"TOKENS day={a.day or 'all'} total={tot} projects={len(P)} flags={len(flags)}"
+    if a.facts:
+        print(facts)
+        return
+    print(f"Token usage {a.day or 'all days'} (tokens, turns, minutes)")
+    for n, p in sorted(P.items(), key=lambda x: -(x[1]["inp"] + x[1]["out"])):
+        top = ",".join(f"{k}={v}" for k, v in p["tools"].most_common(3))
+        print(f"{n}: in={p['inp']} out={p['out']} cache_read={p['cache']} turns={p['turns']} "
+              f"min={p['mins']:.0f} compactions={p['compact']} sessions={p['sessions']} tools[{top}]")
+    for f in flags or ["no flags"]:
+        print(f)
+    print(facts)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
