@@ -1,0 +1,8 @@
+{
+ "source": "rca.0198",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "retired keys never reoffered",
+ "text": "14 retired delegate keys never re-offered or closed: claims spent on splits that never ran (card 4818)",
+ "evidence": "wiki/rca 0198: 14 retired delegate keys never re-offered or closed: claims spent on splits that never ran (card 4818)"
+}
