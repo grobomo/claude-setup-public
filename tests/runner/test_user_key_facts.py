@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """#4797: session facts name a user key with no card after 60 min.
 Run: python3 -I tests/runner/test_user_key_facts.py"""
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "..", "modules", "claude",
                       "continuous-work", "user-key-facts.py")
 d = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, d, True)
 now = time.time()
 feed = os.path.join(d, "feed.jsonl")
 with open(feed, "w") as f:
