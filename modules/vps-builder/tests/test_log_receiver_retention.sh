@@ -28,5 +28,31 @@ echo "$out"
 check "1 default equals smallest profile retention_days" 'echo "$out" | grep -qx DEFAULT_OK'
 check "2 rule runs daily" 'echo "$out" | grep -qx DAILY_OK'
 check "3 rule deletes console-runner files older than the default" 'echo "$out" | grep -qx JOB_OK'
+# Rotation stanza (#4752): static keys, then a real logrotate -f run.
+T=$R/templates/vps-log-remote.j2
+check "4 stanza has daily, dateext, rotate and maxage from the retention var" \
+  'for k in daily dateext missingok notifempty "rotate {{ vps_log_retention_days }}" "maxage {{ vps_log_retention_days }}" "systemctl kill -s HUP rsyslog.service" "/var/log/remote/\*/console-runner\*.log"; do grep -qF -- "$k" "$T" || grep -qE -- "$k" "$T" || exit 1; done'
+check "5 task installs it to /etc/logrotate.d/vps-log-remote, root, 0644, behind the switch" \
+  'python3 -I -c "
+import sys, yaml
+t = yaml.safe_load(open(sys.argv[1]))
+x = [y for y in t if \"ansible.builtin.template\" in y]
+m = x[0][\"ansible.builtin.template\"] if x else {}
+ok = (m.get(\"dest\") == \"/etc/logrotate.d/vps-log-remote\" and m.get(\"owner\") == \"root\" and m.get(\"mode\") == \"0644\" and \"vps_log_retention_cron\" in x[0].get(\"when\", \"\") and \"ansible_check_mode\" in x[0][\"when\"])
+sys.exit(0 if ok else 1)" "$R/tasks/main.yml"'
+if command -v logrotate >/dev/null 2>&1; then
+  W=$(mktemp -d); mkdir -p "$W/remote/host1"
+  sed -e "s#/var/log/remote#$W/remote#" -e 's#{{ vps_log_retention_days }}#30#' \
+      -e '/systemctl kill/d' -e '/postrotate/d' -e '/endscript/d' "$T" > "$W/conf"
+  chmod 0644 "$W/conf"
+  echo "old line" > "$W/remote/host1/console-runner.log"
+  logrotate -f -s "$W/state" "$W/conf" >"$W/out" 2>&1
+  n=$(ls "$W/remote/host1" | grep -c '^console-runner\.log-[0-9]\{8\}$')
+  check "6 logrotate -f leaves one dated file and an empty live file" \
+    '[ "$n" = 1 ] && [ ! -s "$W/remote/host1/console-runner.log" ] && [ "$(cat "$W"/remote/host1/console-runner.log-*)" = "old line" ]'
+  rm -rf "$W"
+else
+  echo "SKIP  6 logrotate is not installed"
+fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
