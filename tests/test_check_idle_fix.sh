@@ -15,16 +15,16 @@ printf '#!/bin/sh\ncat %s/cards\n' "$T" >"$T/cardscmd"
 cat >"$T/pr" <<EOF2
 #!/bin/sh
 case \$1 in
- 1|2) echo '{"mergedAt":$M,"body":"## Plan\\nFix p0-standby/none-startable.\\n## Design\\nx"}';;
- 3) echo '{"mergedAt":$M,"body":"## Plan\\nNothing.\\n"}';;
- 5) echo '{"mergedAt":$M,"body":"## Plan\\nx\\n## Design\\np0-standby/none-startable"}';;
+ 1|2) printf '%s\n' '{"mergedAt":$M,"body":"## Plan\\nFix p0-standby/none-startable.\\n## Design\\nx"}';;
+ 3) printf '%s\n' '{"mergedAt":$M,"body":"## Plan\\nNothing.\\n"}';;
+ 5) printf '%s\n' '{"mergedAt":$M,"body":"## Plan\\nx\\n## Design\\np0-standby/none-startable"}';;
 esac
 EOF2
 # meter: MEASURE_NOW before merge -> 197; after -> per card file
 cat >"$T/meter" <<EOF2
 #!/bin/sh
 if [ "\$MEASURE_NOW" -le $M ]; then v=\$(cat $T/before); else v=\$(cat $T/after); fi
-echo '[{"worker":"a","causes":{"p0-standby/none-startable":'\$v'}},{"worker":"b","causes":{}}]'
+printf '%s\n' '[{"worker":"a","causes":{"p0-standby/none-startable":'\$v'}},{"worker":"b","causes":{}}]'
 EOF2
 printf '#!/bin/sh\ncat >>%s/comments; echo "@@ $1" >>%s/comments\n' "$T" "$T" >"$T/comment"
 printf '#!/bin/sh\necho "$@" >>%s/moves\n' "$T" >"$T/move"
