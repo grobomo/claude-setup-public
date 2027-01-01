@@ -16,3 +16,7 @@ Before filing an item (and the urgent item), `cover()` asks: does the deferred n
 
 ## Not done
 The same cover is not applied to the comment and ALERT-file tiers (they are capped per key and per day already).
+
+## System that prevents it
+Enforced by: modules/claude/office-watchdog/tests/test_pr_owner.sh (pre-push and CI) and cover() in modules/claude/office-watchdog/check-office.py
+Proof signal: watchdog PR alert items per PR per 24 h: at most 1 (was 28-30)

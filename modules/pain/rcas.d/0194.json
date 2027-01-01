@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0194",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "watchdog PR alert refile",
+  "text": "watchdog PR alerts re-file to the manager after a defer, one item per PR, even when a delegate owns the PR",
+  "evidence": "wiki/rca 0194: watchdog PR alerts re-file to the manager after a defer, one item per PR, even when a delegate owns the PR"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}
