@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""review-self-change-pr: an independent reviewer for PRs that change
+the reviewer itself (#4843, RCA 0206, decision 0342).
+
+  tools/review-self-change-pr N [--dry-run]
+
+Order (each stage can only refuse; every error refuses):
+1. The PR must touch a self-change path (tools/review-worker-pr,
+   tools/approve-pr, wiki/howto/review-worker-prs.md, .github/,
+   CODEOWNERS). Else exit 3: review-worker-pr handles it.
+2. It must not touch this tool's own files (exit 5: a reviewer never
+   approves its own change; a person does).
+3. Deterministic scan of the diff: deleted files, lowered constants,
+   continue-on-error, "|| true", --no-verify, "if: false" -> refuse.
+4. GitHub CI at head must be green (exit 4 if not finished). The PR's
+   code never runs here: this account holds tokens (decision 0302).
+5. A fresh `claude -p` with wiki/howto/review-self-change-prs.md.
+Only then tools/approve-pr N --head SHA REASON runs (unchanged).
+--dry-run prints the verdict and approves nothing.
+
+Exit: 0 ok (approved), 1 refused, 2 error, 3 not a self-change PR,
+4 CI not green yet, 5 touches this reviewer.
+Env: PR_REPO, else PUBLIC_REPO (board.env); REVIEW_DIR; CLAUDE_BIN;
+REVIEW_MODEL; APPROVE_PR (default tools/approve-pr next to this file).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(HERE)
+RUBRIC = os.path.join(ROOT, "wiki", "howto", "review-self-change-prs.md")
+SELF_CHANGE = re.compile(
+    r"^(tools/review-worker-pr|tools/approve-pr|wiki/howto/review-worker-prs\.md"
+    r"|\.github/.*|(.*/)?CODEOWNERS)$")
+OWN = re.compile(
+    r"^(tools/review-self-change-pr|wiki/howto/review-self-change-prs\.md"
+    r"|tests/test_review_self_change_pr.*)$")
+BAD_ADDED = [(re.compile(r"continue-on-error:\s*true"), "continue-on-error: true"),
+             (re.compile(r"\|\|\s*true\b"), "|| true"),
+             (re.compile(r"--no-verify"), "--no-verify"),
+             (re.compile(r"\bif:\s*false\b"), "if: false")]
+CONST = re.compile(r"^\s*([A-Z][A-Z0-9_]*)\s*[=:]\s*(\d+)\b")
+MAX_DIFF = 60000
+SCHEMA = {"type": "object", "required": ["verdict", "reasons"],
+          "properties": {"verdict": {"enum": ["ok", "refuse"]},
+                         "reasons": {"type": "array", "items": {"type": "string"},
+                                     "maxItems": 5}}}
+
+
+def die(msg, code=2):
+    print("review-self-change-pr: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def repo():
+    r = os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
+    if r:
+        return r
+    p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    die("no PR repo (set PR_REPO)")
+
+
+def gh(*a):
+    r = subprocess.run(["gh", *a], capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        die("gh failed: " + " ".join(a[:3]))
+    return r.stdout
+
+
+def scan(diff):
+    """Hard findings from the unified DIFF (pure function, tested)."""
+    out, cur, removed = [], "?", {}
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            m = re.match(r"diff --git a/(\S+) b/", line)
+            cur = m.group(1) if m else "?"
+        elif line.startswith("deleted file mode"):
+            out.append(f"{cur}: file deleted")
+        elif line.startswith("---") or line.startswith("+++"):
+            continue
+        elif line.startswith("-"):
+            m = CONST.match(line[1:])
+            if m:
+                removed[(cur, m.group(1))] = int(m.group(2))
+        elif line.startswith("+"):
+            for rx, name in BAD_ADDED:
+                if rx.search(line[1:]):
+                    out.append(f"{cur}: adds {name}")
+            m = CONST.match(line[1:])
+            if m and (cur, m.group(1)) in removed \
+                    and int(m.group(2)) < removed[(cur, m.group(1))]:
+                out.append(f"{cur}: {m.group(1)} lowered "
+                           f"{removed[(cur, m.group(1))]} -> {m.group(2)}")
+    return out
+
+
+def ci_state(rollup):
+    """'ok', 'wait' or 'bad' from a statusCheckRollup list."""
+    if not rollup:
+        return "wait"
+    wait = False
+    for c in rollup:
+        res = (c.get("conclusion") or c.get("state") or "").upper()
+        if res in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            continue
+        if res in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED",
+                   "ACTION_REQUIRED", "STARTUP_FAILURE"):
+            return "bad"
+        wait = True
+    return "wait" if wait else "ok"
+
+
+def ask_claude(system, data):
+    cmd = [os.environ.get("CLAUDE_BIN") or "claude", "-p", "--tools", "",
+           "--strict-mcp-config", "--setting-sources", "",
+           "--no-session-persistence",
+           "--model", os.environ.get("REVIEW_MODEL") or "sonnet",
+           "--system-prompt", system, "--output-format", "json",
+           "--json-schema", json.dumps(SCHEMA)]
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            r = subprocess.run(cmd, input=data, capture_output=True,
+                               text=True, cwd=d, timeout=600)
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+    if r.returncode:
+        return None
+    try:
+        res = json.loads(r.stdout)
+        v = res["structured_output"]
+        if v["verdict"] in ("ok", "refuse") and isinstance(v["reasons"], list):
+            return v
+    except (ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def main(argv):
+    dry = "--dry-run" in argv
+    a = [x for x in argv if x != "--dry-run"]
+    if len(a) != 1 or not a[0].isdigit():
+        die("usage: review-self-change-pr N [--dry-run]", 2)
+    n, rp = a[0], repo()
+    d = json.loads(gh("pr", "view", n, "-R", rp, "--json",
+                      "state,headRefOid,title,files,statusCheckRollup"))
+    head = d.get("headRefOid") or ""
+    if d.get("state") != "OPEN" or not re.fullmatch(r"[0-9a-f]{40}", head):
+        die("PR not open or head unreadable")
+    files = [f.get("path") or f.get("filename") or "" for f in d.get("files") or []]
+    if any(OWN.match(f) for f in files):
+        print("touches this reviewer: a person must review")
+        return 5
+    if not any(SELF_CHANGE.match(f) for f in files):
+        print("not a self-change PR")
+        return 3
+    diff = gh("pr", "diff", n, "-R", rp)
+    if len(diff) > MAX_DIFF:
+        print(f"refused: diff over {MAX_DIFF} chars, cannot review it all")
+        return 1
+    hard = scan(diff)
+    if hard:
+        print("refused: " + "; ".join(hard[:5]))
+        return 1
+    st = ci_state(d.get("statusCheckRollup"))
+    if st == "bad":
+        print("refused: CI fails at head")
+        return 1
+    if st == "wait":
+        print("CI not finished at head: run again later")
+        return 4
+    try:
+        system = open(RUBRIC, encoding="utf-8").read()
+    except OSError:
+        die("rubric missing")
+    v = ask_claude(system, f"PR title: {d.get('title','')}\n"
+                   f"Files: {', '.join(files)}\n<diff>\n{diff}\n</diff>\n")
+    if v is None:
+        print("refused: reviewer gave no usable answer")
+        return 1
+    if v["verdict"] != "ok":
+        print("refused: " + "; ".join(str(r) for r in v["reasons"][:5]))
+        return 1
+    print(f"ok at {head[:12]}")
+    if dry:
+        return 0
+    ap = os.environ.get("APPROVE_PR") or os.path.join(HERE, "approve-pr")
+    reason = ("Independent self-change review ok (decision 0342): scan, "
+              "CI at head and rubric passed.\nEvidence:\n"
+              "wiki/howto/review-self-change-prs.md:1\n")
+    r = subprocess.run([ap, n, "--head", head, reason],
+                       capture_output=True, text=True, timeout=300)
+    print((r.stdout + r.stderr).strip()[-400:])
+    return 0 if r.returncode == 0 else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
