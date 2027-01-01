@@ -228,3 +228,8 @@ Undo keeps the jobs folded into weekly-report (now `claude-usage-report`) and th
 
 ## Env file comments (#1413)
 `claude-wake.env` is read by systemd `EnvironmentFile=`, which only treats a whole line starting with `#` or `;` as a comment. `A=1  # note` sets A to `1  # note`. Put comments on their own line. `tools/lint-env-files` finds the env files from the units and flags such lines; the wake tick logs them as `env lint:` and the installer runs it at the end.
+
+## Token monitor (#4745, part of #1728)
+- `watch-session-tokens.py` (plain script, no AI; run it from the wake timer): reads the newest transcript and writes `restart-wanted` in the state dir when 2+ compactions fall in the last 60 min or the context is near 150k tokens. One row per mark in `restart-wanted.log`.
+- `precompact-save-state.py` (PreCompact hook): saves `precompact-state.md` and sets the same mark. Not yet registered in settings; the Stop-hook side that reads the mark waits for the card that edits `keep-working-on-stop.py` (dl-f7a31747).
+- `show-session-facts.sh` prints "Compactions per session-hour" and the mark. Test: `bash tests/test_watch_session_tokens.sh`.
