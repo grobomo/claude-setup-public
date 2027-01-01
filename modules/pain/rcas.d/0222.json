@@ -4,12 +4,12 @@
   "fixes_cause": "y"
  },
  "signal": {
-  "source": "rca.0219",
+  "source": "rca.0222",
   "kind": "state_mismatch",
   "severity": 2,
   "subject": "watchdog owner first uncarded key",
   "text": "Office watchdog named an uncarded delegate as PR owner though a later key had an open card: the lookup returned at the first key. Fix: check every key, owner wins.",
-  "evidence": "wiki/rca 0219: Office watchdog named an uncarded delegate as PR owner though a later key had an open card: the lookup returned at the first key. Fix: check every key, owner wins."
+  "evidence": "wiki/rca 0222: Office watchdog named an uncarded delegate as PR owner though a later key had an open card: the lookup returned at the first key. Fix: check every key, owner wins."
  },
  "expect": {
   "kind": "state_mismatch",
