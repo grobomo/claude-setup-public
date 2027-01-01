@@ -1,5 +1,5 @@
-# 0331: Console box: how the image is built and pinned (#4702, part of #1199)
-<!-- Index: 0331 Console box build and pin || option b: build once, pin the saved tar by sha256 -->
+# 0332: Console box: how the image is built and pinned (#4702, part of #1199)
+<!-- Index: 0332 Console box build and pin || option b: build once, pin the saved tar by sha256 -->
 Topics: security deploy-and-services
 
 Status: proposed. Needs the manager's or user's "ok" before the build cards start. Plan: [console-box-image](../plans/console-box-image.md) (#4663).
