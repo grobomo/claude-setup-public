@@ -4880,6 +4880,33 @@ class Router:
                 self.making = None
                 if not self.dry:
                     self.c.execute("UPDATE splits SET state='done' WHERE id=?", (id_,))
+            if not self.dry:
+                self.split_zero_streak()
+
+    def split_zero_streak(self):
+        """#4681 (RCA 0164): N ended split runs in a row that filed 0
+        cards (ROUTE_SPLIT_ZERO_N, default 3) raise idle_with_work pain,
+        once per N in the streak (3, 6, ...). A no-JSON split was only a
+        log line, so 6 empty splits in a row went unseen."""
+        z = int(env("ROUTE_SPLIT_ZERO_N", "3"))
+        streak = 0
+        for (made,) in self.c.execute("SELECT made FROM splits WHERE state='done'"
+                                      " ORDER BY id DESC LIMIT 100"):
+            if made:
+                break
+            streak += 1
+        if z <= 0 or not streak or streak % z:
+            return
+        msg = f"{streak} split runs in a row filed 0 cards"
+        print(f"split: {msg}; pain raised")
+        try:
+            subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "idle_with_work", "--source", "rca.0164",
+                            "--severity", "2", "--subject", "split runs file no cards", "--text", msg,
+                            "--evidence", "routes.db splits: " + msg, "--retry-s", "5"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"split: pain not raised: {e}")
 
     def split_make(self, cards, n, worker, k):
         """Read the run's last message and create its cards (claude

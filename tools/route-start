@@ -392,14 +392,20 @@ def write_effort(worker, eff):
         print(f"route-start: no effort file: {x}", file=sys.stderr)
 
 
-def run_script(adj, eff=""):
+def run_script(adj, eff="", schema=True):
     """The bash -lc script that starts claude. With adj it is run through
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
     as before and write one line to the run's .err file (no failure).
-    eff: a level from effort() adds `--effort LEVEL` (#1089)."""
+    eff: a level from effort() adds `--effort LEVEL` (#1089).
+    schema=False (#4681): no --json-schema. Only card runs (key = digits,
+    fix and wake too) keep it: the router reads their report. Split,
+    assign-step and peer-verify prompts end with their own text (cards
+    JSON block, ASSIGN-STEP: line, PEER-VERIFY: line); the report would
+    replace it (decision 0329)."""
     run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
     # #4519: the run ends with a report the router reads (structured_output)
-    run += f" --json-schema {shlex.quote(json.dumps(HANDOFF_SCHEMA))}"
+    if schema:
+        run += f" --json-schema {shlex.quote(json.dumps(HANDOFF_SCHEMA))}"
     if eff:
         run += f" --effort {eff}"
     # #820: the gh shim logs the worker's gh calls (its own state dir)
@@ -1331,7 +1337,8 @@ def launch(worker, key, text, held_ids=""):
     eff = effort()
     write_effort(worker, eff)  # #2796
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
-           "bash", "-lc", run_script(oom_adj(), eff)]
+           "bash", "-lc", run_script(oom_adj(), eff,
+                                    str(n).isdigit())]
     env = dict(os.environ)
     # #317: a router run from a shell without XDG_RUNTIME_DIR made
     # systemd-run --user fail at once ("user scope bus"), and the
