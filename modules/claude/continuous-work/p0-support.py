@@ -132,15 +132,41 @@ def fresh_cards(now):
     return got if isinstance(got, list) else None
 
 
-def approval(now):
+INFO = []  # #4773: info lines for --facts (no rule break)
+
+
+def sort_record():
     try:
-        old = []
+        with open(os.path.join(sd(), "pending-approval-sort.json"), encoding="utf-8") as f:
+            r = json.load(f)
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def user_only(c, rec, upd):
+    """#4773: sorted bucket 2 or 4 and not edited since: waits silently (0069)."""
+    r = rec.get(str(c.get("number")))
+    return isinstance(r, dict) and r.get("bucket") in (2, 4) \
+        and isinstance(r.get("sorted_at"), (int, float)) and upd <= r["sorted_at"]
+
+
+def approval(now):
+    del INFO[:]
+    try:
+        old, silent, rec = [], [], sort_record()
         for c in fresh_cards(now) or []:
             if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
                 since = c.get("status_at") or c.get("updated")  # the move, else any edit
                 t = datetime.fromisoformat(str(since).replace("Z", "+00:00")).timestamp()
-                if now - t > APPROVAL_MAX_H * 3600:
+                upd = datetime.fromisoformat(str(c.get("updated") or since).replace("Z", "+00:00")).timestamp()
+                if user_only(c, rec, upd):
+                    silent.append(now - t)
+                elif now - t > APPROVAL_MAX_H * 3600:
                     old.append(now - t)
+        if silent:
+            INFO.append("Pending approval: %d user-only, oldest %d h, waits silently (0069)"
+                        % (len(silent), max(silent) // 3600))
         if old:
             return "approval queue: oldest card waits %d h" % (max(old) // 3600)
     except (OSError, ValueError, TypeError, AttributeError):
@@ -248,6 +274,9 @@ def main(mode):
             ks.append("none")
         print(" ".join(dict.fromkeys(ks)))
         return
+    if mode == "--facts":
+        for ln in INFO:
+            print("- " + ln)
     for name, why, kk in st:
         if kk:
             if mode == "--facts":

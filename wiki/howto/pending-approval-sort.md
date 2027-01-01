@@ -34,3 +34,6 @@ wiki/queue/pending-approval-batch.steps lists the order, why, check and undo per
 - Close #3998 with a pointer to #4144.
 - The board then shows only batch C as true user needs; batches A and B are one go each.
 - Re-sort when the board changes: redo this table.
+
+## Tool (#4773)
+Re-sort with tools/sort-pending-approval: it writes the record p0-support reads and closes bucket 3 cards through board drop. Bucket 2 and 4 cards show as an info line, not a rule break.
