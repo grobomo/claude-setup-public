@@ -14,6 +14,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
 ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
 SRC = os.path.join(ROOT, "modules/comms-app/serve-comms-app.py")
 EXTRA = os.path.join(ROOT, "modules/comms-app/app-map-extra.json")
@@ -63,8 +66,7 @@ def main(argv):
             print("app-map.json is stale: run tools/build-app-map.py")
             return 1
         return 0
-    with open(OUT, "w", encoding="utf-8") as f:
-        f.write(out)
+    write_atomic(OUT, out)
     return 0
 
 
