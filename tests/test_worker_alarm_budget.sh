@@ -1,8 +1,8 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # tools/worker-alarm: the time budget (#4836, RCA in wiki/rca).
 # S=path overrides the script (mutation checks).
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # shellcheck source=tests/worker-alarm-lib.sh
 . "$(dirname "$0")/worker-alarm-lib.sh"
 
