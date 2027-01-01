@@ -21,7 +21,7 @@ f'
 mk() { mkdir -p "$1/wiki/rca"; printf '%s\n' "$3" >"$1/wiki/rca/$2"; }
 R=$D/r
 mk "$R" 0001-old-page.md "# old page, no part"
-mk "$R" 0193-last-old.md "# old page 193"
+mk "$R" 0192-last-old.md "# old page 192"
 mk "$R" 0200-good.md "$good"
 tools/check-rca-system "$R" >"$D/o"; t "good + old pages pass" [ $? = 0 ]
 for v in 'no-section:## Symptom' \
