@@ -24,3 +24,7 @@ Reddit: not asked (internal state). A: TERM trap (no help on SIGKILL, OOM, reboo
 
 ## Proof signal
 p0-actions.failed exists after a killed run; one bad_post pain signal after three.
+
+## System that prevents it
+Enforced by: tests/test_log_p0_action.sh (3 posts killed by timeout -s KILL raise one pain call)
+Proof signal: P0 log posts ended without a good post, unnoticed: 0
