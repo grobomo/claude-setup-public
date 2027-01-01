@@ -118,6 +118,10 @@ if [ -s "$ST/session-start" ]; then
   echo "- Compactions per session-hour: $(awk -v c="$cn" -v s="$sh_" 'BEGIN { printf "%.1f", (s < 360 ? c / 0.1 : c * 3600 / s) }') ($cn in $(( sh_ / 60 )) min)"
 fi
 [ -e "$ST/restart-wanted" ] && echo "- Restart wanted: $(head -c 120 "$ST/restart-wanted")"
+# #4783: ask gate proof signal: blocked asks to the user in the last 24 h.
+if [ -s "$ST/ask-gate-blocks.jsonl" ]; then
+  echo "- Ask gate blocks (24 h): $(awk -v c=$(( $(date +%s) - 86400 )) -F'"ts": ' '{ split($2, a, ","); if (a[1] + 0 >= c) n++ } END { print n + 0 }' "$ST/ask-gate-blocks.jsonl")"
+fi
 # Assign cards waiting on the manager (#4210, RCA 0072): an open card
 # labelled assign-of-N (or the retired worker label) AND manager was unlabelled by the router and
 # nothing else shows it. First idle-worker block. Reads the board's
