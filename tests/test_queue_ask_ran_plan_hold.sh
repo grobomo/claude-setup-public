@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034,SC2016  # eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #4827: a plan that already ran is a logged hold: queue-ask exit 0,
 # run-queue-ask.sh logs ok, no FAILED line, no alert.
