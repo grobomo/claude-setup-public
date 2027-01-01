@@ -114,6 +114,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
 - `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834)
 - `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
+- `delegate_ledger.py`: ledger logic behind `delegate-ledger` (states per key, SESSION FACTS line) (#4834)
 - `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log), `--check` flags a P0 day with no row (job check-p0-log); callers answer-flag, route-act, board, delegate (decision 0319, #4498, #4627)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
