@@ -82,11 +82,21 @@ fi
 # Count context compactions in this session (card #37): the Stop hook
 # suggests a fresh restart at the next logical break once it is >= 1.
 # Hook input (stdin JSON) has "source": startup|resume|clear|compact.
-src=""
+src=""; sid=""
 if [ ! -t 0 ]; then
-  src=$(timeout 2 cat 2>/dev/null | grep -o '"source" *: *"[a-z]*"' | grep -o '[a-z]*"$' | tr -d '"')
+  inp=$(timeout 2 cat 2>/dev/null)
+  sid=$(printf '%s' "$inp" | grep -o '"session_id" *: *"[^"]*"' | head -n 1 | sed 's/.*: *"//; s/"$//' | cut -c1-8)
+  src=$(printf '%s' "$inp" | grep -o '"source" *: *"[a-z]*"' | grep -o '[a-z]*"$' | tr -d '"')
 fi
 mkdir -p "$ST"
+# #4744: the count per session id (the Stop hook reads it); the global file stays
+if [ -n "$sid" ]; then
+  mkdir -p "$ST/compactions.d"
+  case "$src" in
+    startup|clear) echo 0 > "$ST/compactions.d/$sid" ;;
+    compact) echo $(( $(cat "$ST/compactions.d/$sid" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions.d/$sid" ;;
+  esac
+fi
 case "$src" in
   startup|clear) echo 0 > "$ST/compactions"
     # #712: a task line from before this session is not today's work
