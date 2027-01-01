@@ -8,11 +8,9 @@ Status: proposed (step 1 of 6; no App exists yet). Supersedes [0004](0004-bot-gi
 Every worker PR today has the repo owner as its author, because workers push with the owner's login (0010). GitHub's rule "a PR needs an approving review from someone other than its author" therefore cannot hold a worker back: branch protection cannot tell a worker from the owner. We want a real, enforced gate: a worker can only propose (push a branch, open a PR); a separate identity approves; only then does the merge sweep merge (#397, #1728).
 
 ## Options
-| Option | Problem |
-|---|---|
-| A. Second bot user account | The terms allow only one free machine account besides the personal one, and 0028 already uses it. It has a password and a long-lived token (a classic PAT reaches every repo it is invited to). |
-| B. Fine-grained PAT of the machine account | Expires, must be renewed by a human, cannot be scoped to "PR only" as tightly as an App, and a leaked one lives until the expiry. |
-| **C. GitHub App (chosen)** | One-time Create and Install by the user; a private key (pem) to guard; a small token minter to write. |
+- A. Second bot user account. The terms allow only one free machine account besides the personal one, and 0028 already uses it. It has a password and a long-lived token (a classic PAT reaches every repo it is invited to).
+- B. Fine-grained PAT of the machine account. Expires, must be renewed by a human, cannot be scoped to "PR only" as tightly as an App, and a leaked one lives until the expiry.
+- **C. GitHub App (chosen).** One-time Create and Install by the user; a private key (pem) to guard; a small token minter to write.
 
 ## Choice
 C: a GitHub App owned by the user, installed on claude-setup-public only. Workers push and open PRs as `APP[bot]`, so the author is no longer the owner and the review rule bites.
