@@ -236,20 +236,13 @@ STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 CARD_TITLES = []       # every title src_cards saw, any state (#3581)
 DROPPED_TEXT = {}      # key -> full delegate text of a feed-dropped key (#3947)
 CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
-# Two forms (#4031): "Why: planner draft KEY" and
-# "Why: planner draft STEP N (KEY)". Groups: STEP form, plain form.
-WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
-                    r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))",
-                    re.I | re.M)
+from planner_why import WHY_RE  # noqa: E402,F401  one parser (#4768)
 WHY_S = 15             # all per-card Why reads together (#4031)
 WHY_ONE_S = 5          # one per-card read
 BODYLESS = []          # card numbers whose cards-json row had no body
 
 
-def why_keys(text):
-    # First word after "planner draft", less one trailing . , ; : (#4113)
-    return [a.lower() or re.sub(r"[.,;:]$", "", b.lower())
-            for a, b in WHY_RE.findall(text or "")]
+from planner_why import why_keys  # noqa: E402  (#4113, #4768)
 
 OPEN_CARD_TITLES = []  # titles of the open ones (#3771)
 

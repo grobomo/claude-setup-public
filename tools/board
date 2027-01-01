@@ -162,6 +162,7 @@ import cutover  # #1835: the board switch
 import board_card_repo  # #1689: worker/manager repo
 import board_repo  # #2342 (B9b): per-card repo via resolve_bare
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "comms-app"))
+import planner_why  # noqa: E402  #4768: one Why parser
 import ask_rules  # #2684: the one rule for what counts as an ask
 
 
@@ -2963,10 +2964,11 @@ def key_title(title, key):
 
 
 def plan_key_title(title, body):
-    """#3472: a body line 'Why: planner draft KEY' puts KEY at the start of the title."""
-    m = re.search(r"^Why: planner draft (\S+)[ \t]*$", body, re.M)
-    if m and not title.startswith(m.group(1)):
-        return f"{m.group(1)}: {title}"
+    """#3472: 'Why: planner draft KEY' in the body puts KEY at the start of
+    the title; #4768: also when the Why text sits mid-line."""
+    k = planner_why.first_key(body)
+    if k and not title.startswith(k):
+        return f"{k}: {title}"
     return title
 
 
