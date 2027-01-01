@@ -23,3 +23,7 @@ Reddit: not asked (internal state). A: copy p0_label into file-delegate-cards (a
 
 ## Not done here
 Labelling the open Queued filer cards that lack it (card step 3) needs the private board, which a worker cannot read; it is a one-off for the manager, already done by hand at 12:19 CST.
+
+## System that prevents it
+Enforced by: tests/test_filer_route_label.sh
+Proof signal: open Queued filer cards naming the P0 card without p0-of-N, 24 h after merge: 0
