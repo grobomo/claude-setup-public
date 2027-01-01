@@ -13,12 +13,12 @@ cat > "$T/gh" <<'G'
 #!/bin/sh
 case $2 in
   repos/*/issues/*) n=${2##*/}
-    if grep -qx "$n" "$T/closed" 2>/dev/null; then echo '{"state":"closed"}'; else echo '{"state":"open"}'; fi ;;
+    if grep -qx "$n" "$T/closed" 2>/dev/null; then echo '{"state":"closed"}'; else echo '{"state":"open","labels":[{"name":"manager"}]}'; fi ;;
   *) exit 1 ;;
 esac
 G
 chmod +x "$T/gh"
-export T CLAUDE_AGENT=claude GH=$T/gh REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=true PAIN_CMD=true
+export T CLAUDE_AGENT=claude GH=$T/gh REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=true PAIN_CMD=true SECRETARY_CARD=900 BOARD_CONFIG=$T/none
 export CLAUDE_STATUS_NAME=t1 BOARD_SNAPSHOT=$T/none
 S="python3 -I $ROOT/tools/secretary"
 RCS="python3 -I $ROOT/modules/claude/continuous-work/record-claude-status.py"
@@ -44,10 +44,10 @@ check "1 run item: '#71 gsu run result: check failed'" '[ "$(tk)" = "#71 gsu run
 $S "done" "$id" ok >/dev/null
 check "1b done restores the old line (#132)" '[ "$(tk)" = "#50 main work" ]'
 
-# 2 run item for a closed card: never named; the queue card instead
+# 2 run item for a closed card: never named; SECRETARY_CARD instead (#4708)
 echo 72 > "$T/closed"
 add run 72 "gsu run 2026-12-28 finished: check failed" "x"; nextid
-check "2 closed card not named, gsu is" '[ "$(tk)" = "#700 gsu run result: check failed" ] && ! tk | grep -q "#72"'
+check "2 closed card not named, gsu is" '[ "$(tk)" = "#900 gsu run result: check failed" ] && ! tk | grep -q "#72"'
 $S "done" "$id" ok >/dev/null
 check "2b done restores" '[ "$(tk)" = "#50 main work" ]'
 
@@ -66,7 +66,7 @@ check "4b done restores" '[ "$(tk)" = "#50 main work" ]'
 printf '%s\n' "#75 [Now] Worker card {claude2}" > "$T/board-snapshot.txt"
 BOARD_SNAPSHOT=$T/board-snapshot.txt add run 75 "gsu run x finished: ok" "x"
 BOARD_SNAPSHOT=$T/board-snapshot.txt nextid
-check "5 worker's card not named" '[ "$(tk)" = "#700 gsu run result: ok" ]'
+check "5 worker's card not named" '[ "$(tk)" = "#900 gsu run result: ok" ]'
 $S "done" "$id" ok >/dev/null
 
 # 6 timer vs doing words (fake claude answers "#50 Other work")
@@ -97,5 +97,5 @@ STATE_DIR=$T $RCS --hand "#50 gsu run result: ok"
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}' >> "$T/proj/-x-p/s.jsonl"
 out=$($W)
 check "7 hand-off kept by the timer" '[ "$(tk)" = "#50 gsu run result: ok" ] && [[ "$out" == *hand-off* ]]'
-check "8 QUEUE_CARD is the duty card" 'grep -q "^DUTY_LINE = \"#700 " $ROOT/modules/claude/continuous-work/record-claude-status.py && grep -q "^QUEUE_CARD = 700" $ROOT/tools/secretary'
+check "8 no QUEUE_CARD left (#4708)" '! grep -q "^QUEUE_CARD" $ROOT/tools/secretary'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

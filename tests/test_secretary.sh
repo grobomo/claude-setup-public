@@ -32,6 +32,11 @@ if "/issues/comments" in path and os.environ.get("FAKE_LOCKCHECK"):
         k.execute("BEGIN IMMEDIATE"); k.rollback(); r = "free"
     except sqlite3.OperationalError as e: r = "locked " + str(e)
     open(p + ".lock", "a").write(r + "\n")
+import re  # #4708: one issue: open; manager label if in FAKE_MGR
+m = re.fullmatch(r"repos/[^/]+/[^/]+/issues/(\d+)", path)
+if m:
+    mgr = m.group(1) in os.environ.get("FAKE_MGR", "").split(",")
+    print(json.dumps({"state": "open", "labels": [{"name": "manager"}] if mgr else []})); sys.exit(0)
 if "/issues/comments" in path: L = st["comments"]
 elif "/issues?" in path: L = st["issues"]
 else: sys.exit(1)
@@ -56,7 +61,7 @@ except sqlite3.OperationalError as e: print("locked board", e)
 Q
 B
 chmod +x "$T/board"
-export CLAUDE_AGENT=claude GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board PAIN_CMD=true  # #2075: fake pain hub (stale-mark test)
+export CLAUDE_AGENT=claude GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board PAIN_CMD=true SECRETARY_CARD=900 FAKE_MGR=63,69,900 BOARD_CONFIG=$T/none-board.env  # #2075: fake pain hub (stale-mark test)
 S="python3 -I $ROOT/tools/secretary"
 echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
 iss() {  # iss N TITLE BODY [label] [Bot]
@@ -131,8 +136,8 @@ out=$(WATCH_SECS=0.1 WATCH_MAX=0.4 $S watch)
 check "5b watch while an item is given: silent (one at a time)" '! printf "%s\n" "$out" | grep -q "waiting"'
 out=$($S next)
 check "6 next again: same item until closed" '[[ "$out" == "ITEM 1 (2 more waiting)"* ]]'
-check "6a next hands #57 over once: sync-now sees #57 (#87, #219)" '[ "$(grep -cx "sync-now 57 t1 " $T/board.log)" = 1 ]'
-check "6b next: task line shows the hand-off (#132)" '[ "$(tk)" = "#57 reading your comment" ]'
+check "6a next hands #57 over once: sync-now sees SECRETARY_CARD #900 (#87, #219, #4708)" '[ "$(grep -cx "sync-now 900 t1 " $T/board.log)" = 1 ]'
+check "6b next: task line shows the hand-off (#132)" '[ "$(tk)" = "#900 reply on #57" ]'
 out=$($S "done" 1 "reply" 2>&1); rc=$?
 check "6c done with the usage placeholder: refused, item still open (#235)" '[ $rc -eq 2 ] && [[ "$out" == *"placeholder"* ]] && [[ "$($S next)" == "ITEM 1 "* ]]'
 out=$($S say "#57" "[claude] Reply" 2>&1); rc=$?
@@ -280,7 +285,7 @@ out2=$($S next 3)
 check "28b again: the same 3 (still given), nothing new" '[ "$(echo "$out2" | sed -n "s/^ITEM \([0-9]*\) .*/\1/p" | tr "\n" " ")" = "$ids" ]'
   # shellcheck disable=SC2086 # split ids on purpose
 set -- $ids; $S "done" "$1" "a" >/dev/null
-check "28c one of 3 done: hand-off stays (#132)" '[[ "$(tk)" == *"reading your comment" ]]'
+check "28c one of 3 done: hand-off stays (#132)" '[[ "$(tk)" == "#900 reply on #"* ]]'
 $S "done" "$2" "b" >/dev/null; $S "done" "$3" "c" >/dev/null
 check "28d all done: task back (#132)" '[[ "$(tk)" == "#50 main work" ]]'
 # #586: no task line: the handed-over item becomes the task, and stays
@@ -305,18 +310,18 @@ t763() {  # t763 N TITLE SNAPSHOT-LINE: empty task, hand over #N
   out=$($S next); id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
 }
 t763 64 "Approve gsu" "#64 [Pending approval] Approve gsu"
-check "28i #763 Pending approval card: hand-off, not the task" '[ "$(tk)" = "#64 reading your comment" ]'
+check "28i #763 Pending approval card: hand-off, not the task" '[ "$(tk)" = "#900 reply on #64" ]'
 $S "done" "$id" "seen" >/dev/null
 check "28j #763 done: hand-off cleared, not kept" '[ "$(tk)" = "" ]'
 t763 65 "Worker card" "#65 [Now] Worker card {claude2}"
-check "28k #763 card with Agent claude2: hand-off" '[ "$(tk)" = "#65 reading your comment" ]'
+check "28k #763 card with Agent claude2: hand-off" '[ "$(tk)" = "#900 reply on #65" ]'
 $S "done" "$id" "seen" >/dev/null
 t763 66 "Queued for workers" "#66 [Queued] Queued for workers {worker-ok}"
-check "28l #763 worker-ok card: hand-off" '[ "$(tk)" = "#66 reading your comment" ]'
+check "28l #763 worker-ok card: hand-off" '[ "$(tk)" = "#900 reply on #66" ]'
 $S "done" "$id" "seen" >/dev/null
 printf '67\t9999999999\tqa\n' > "$T/qa-watch.tsv"
 t763 67 "In QA" ""
-check "28m #763 Verify card (QA watch row): hand-off" '[ "$(tk)" = "#67 reading your comment" ]'
+check "28m #763 Verify card (QA watch row): hand-off" '[ "$(tk)" = "#900 reply on #67" ]'
 $S "done" "$id" "seen" >/dev/null; rm -f "$T/qa-watch.tsv"
 t763 69 "My card" "#69 [Queued] My card"
 check "28o #763 my Queued card: still the task (#586)" '[ "$(tk)" = "#69 My card" ]'
