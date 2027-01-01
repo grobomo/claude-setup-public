@@ -149,4 +149,25 @@ $F --issue 'o/setup-a#7' --issue-list "$T/none" --log "$A" >/dev/null 2>&1
 cmp -s "$A" "$T/a0" && ok "13 bad list leaves the log unchanged" || bad "13 log changed"
 D=wiki/howto/customer-deletion-request.md
 awk '/^- \*\*Setup issue list\*\*/{f=1;next} /^- \*\*|^## /{f=0} f' "$D" | grep -q -- '--issue-list' && ok "13 doc item uses --issue-list" || bad "13 doc"
+# 14 --find reads inside gzip and tar.gz (#4749)
+GD="$T/gz"; rm -rf "$GD" "$T/gsrc"; mkdir -p "$GD" "$T/gsrc/d"
+echo "visit cust.example/x today" >"$T/gsrc/d/page.txt"
+tar -czf "$GD/a.tar.gz" -C "$T" gsrc
+echo "log cust.example/x" | gzip -c >"$GD/b.log.gz"
+$F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 1 ] && grep -qx "$GD/a.tar.gz" "$T/out" && grep -qx "$GD/b.log.gz" "$T/out" && grep -qx 'found 2 files' "$T/out" && ok "14 tar.gz and .gz hits listed, exit 1" || bad "14 hits: $(cat "$T/out")"
+rm -rf "$GD"; mkdir -p "$GD"
+tar -czf "$T/full.tgz" -C "$T" gsrc; head -c 40 "$T/full.tgz" >"$GD/cut.tar.gz"
+echo "nothing here" | gzip -c >"$GD/clean.gz"
+$F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "^$GD/cut.tar.gz (cannot check: " "$T/out" && ! grep -q clean.gz "$T/out" && grep -qx 'found 1 files' "$T/out" && ok "14 truncated: cannot check, exit 1" || bad "14 truncated: $(cat "$T/out")"
+rm -f "$GD/cut.tar.gz"
+$F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx 'found 0 files' "$T/out" && ok "14 .gz without the text: found 0 files, exit 0" || bad "14 clean: $(cat "$T/out")"
+head -c 5000 /dev/zero | tr '\0' 'a' | gzip -c >"$GD/big.gz"
+FIND_GZIP_MAX=100 $F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "^$GD/big.gz (cannot check: over the FIND_GZIP_MAX cap)" "$T/out" && ok "14 over the cap listed" || bad "14 cap: $(cat "$T/out")"
+FIND_GZIP_MAX=x $F --find 'cust' --in "$GD" >/dev/null 2>&1; [ $? = 2 ] && ok "14 bad cap: exit 2" || bad "14 bad cap"
+( head -c $((1048576-3)) /dev/zero | tr '\0' 'a'; printf 'NEEDLE'; echo ) | gzip -c >"$GD/edge.gz"
+$F --find 'NEEDLE' --in "$GD" >"$T/out" 2>&1; grep -q "edge.gz$" "$T/out" && ok "14 text across a chunk edge found" || bad "14 edge: $(cat "$T/out")"
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

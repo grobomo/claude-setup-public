@@ -54,13 +54,17 @@ class RcaCases(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_wrong_owner_fails_that_rca_only(self):
-        # handoff_missing is only RCA 0009's kind: with a wrong owner 0009 is red, the rest stay green
+        # wrong owner for handoff_missing: exactly the RCAs of that kind go red (0009, 0175, ...)
+        sigs = rcas_loader.signals()
+        want = [scenario(n) for n in sorted(sigs) if sigs[n]["signal"]["kind"] == "handoff_missing"]
+        self.assertIn(scenario("0009"), want)
         env = self.mutated_copy("handoff_missing", "nobody")
-        names = [scenario(n) for n in sorted(rcas_loader.signals())]
+        names = [scenario(n) for n in sorted(sigs)]
         if not E2E:
             names = [scenario("0009"), scenario("0014")]
+            want = [scenario("0009")]
         red = [n for n in names if run(n, env).returncode != 0]
-        self.assertEqual(red, [scenario("0009")])
+        self.assertEqual(red, want)
 
     @unittest.skipUnless(E2E, "set PAIN_E2E=1 to run all")
     def test_all_pass(self):
