@@ -102,7 +102,7 @@ with open(STATE + "/user-sentiment.jsonl", "a") as f:
                       ("2099-02-02T01:00:00Z", "pleasure", 3)):
         f.write(json.dumps({"id": t, "time": t, "source": "s", "card": "55", "agent": "a",
                             "score": sc, "strength": st, "cause": "", "reason": "r",
-                            "quote": "q"}).replace('"score": "%s"' % sc, '"score": "%s"' % sc) + "\n")
+                            "quote": "q"}) + "\n")
 j = json.loads(run(D + "/tools/rollup-user-sentiment", "--days", "36500", "--json").stdout)
 c = j["cards"]["55"]
 chk("rollup shows per-card change over time",

@@ -30,9 +30,10 @@ SCORES = ("pain", "neutral", "pleasure")
 PROMPT = ("Rate the mood of this message from a user to an AI agent as "
           "exactly one of: pain (anger, frustration, correction, "
           "complaint), neutral (plain request or answer), pleasure "
-          "(praise, thanks, delight). Reply with only JSON: "
+          "(praise, thanks, delight). "
           "Also give strength, an integer 0 (none) to 5 (extreme), and "
           "cause, one word from [%s] or \"\" if none fits. "
+          "Reply with only JSON: "
           '{"score":"pain|neutral|pleasure","strength":0,"cause":"",'
           '"reason":"<=12 words",'
           '"quote":"<=10 words copied from the message"}\n'
