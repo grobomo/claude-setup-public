@@ -65,6 +65,10 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     verify a merged PR with no human author,
                                     or approval-queue after a full gsu pass
                                     of a manager card (#3274)
+  board close-step N --evidence FILE PROOF  #4890: a done "Manager step from PR N"
+                                    card: FILE = kept output (must exist, not empty);
+                                    posts one proof line, -> Verify, no ask; qa-close
+                                    closes it. For the chore agent, not for the user
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 24)
   board qa-stats                    #3260: read-only: Verify now / due past / no watch,
@@ -145,6 +149,7 @@ QA_CLOSE_PER_HOUR (qa-close cap per rolling hour, default 120, #2990, #3394),
 QA_WRITE_BUDGET (qa-close stops at this many content writes in the last hour, default 400, #3394).
 """
 import fcntl
+import hashlib
 import getpass
 import json
 import os
@@ -1429,6 +1434,34 @@ class Board:
         due = int(time.time() + qa_hours() * 3600)
         qa_set(number, (due, " ".join(note.split())))
         print(f"#{number} -> Verify (QA due {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(due))})")
+
+    def close_step(self, number, evidence, proof):
+        """#4890: close path for a done 'Manager step from PR N' card that
+        asks nobody: EVIDENCE is a kept output file (must exist, not
+        empty); post one proof line (sha256 and size of the file), then
+        verify with no ask. qa-close closes it when the watch is due
+        (the proof is the newest comment, so it counts as ours). Any
+        refusal exits 2 before anything changes."""
+        repo = card_repo(number, self.c["REPO"])
+        title = json.loads(gh("issue", "view", str(number), "-R", repo,
+                              "--json", "title")).get("title", "")
+        if not title.startswith("Manager step from PR "):
+            die(f"#{number}: not a 'Manager step from PR N' card: {title!r}", 2)
+        proof = " ".join(proof.split())
+        if not proof:
+            die(f"#{number}: say in one line what the step did", 2)
+        try:
+            data = open(evidence, "rb").read()
+        except OSError as e:
+            die(f"#{number}: cannot read evidence {evidence}: {e.strerror}", 2)
+        if not data.strip():
+            die(f"#{number}: evidence {evidence} is empty", 2)
+        digest = hashlib.sha256(data).hexdigest()[:16]
+        secretary_say(number, f"Manager step done: {proof} (evidence "
+                      f"{os.path.basename(evidence)}, {len(data)} bytes, sha256 {digest})",
+                      "the proof line (nothing moved)", relay=True)
+        self.verify(number, "manager step proof posted",
+                    no_test="manager step: proof line posted, no ask (#4890)")
 
     def qa_close(self):
         """#167: close each due QA watch whose card still sits in Verify
@@ -3010,7 +3043,7 @@ def duty(tool, ref=""):
 # #1835: commands that write a card's column or labels. Creation (add, ensure)
 # stays: ingest may create. On switch "new" (only sync writes) they exit 0.
 COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "promote", "focus", "agent", "ensure-agent",
-                       "adopt", "move", "qa-backfill", "qa-close", "verify", "block",
+                       "adopt", "move", "qa-backfill", "qa-close", "verify", "close-step", "block",
                        "archive-done", "drop"}
 
 
@@ -3140,6 +3173,9 @@ def main(a):
     elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
         note, steps, no_test, done = verify_args(a[2:])
         b.verify(a[1].lstrip("#"), note, steps, no_test, done)
+    elif cmd == "close-step" and len(a) == 5 and a[1].lstrip("#").isdigit() \
+            and a[2] == "--evidence":
+        b.close_step(a[1].lstrip("#"), a[3], a[4])
     elif cmd == "block" and len(a) >= 3 and a[1].lstrip("#").isdigit() \
             and len([x for x in a[2:] if x != "--manual"]) == 1:
         why = [x for x in a[2:] if x != "--manual"][0]
