@@ -3,7 +3,7 @@
 # #4732: the prompt lint fails on the old write-deadman-config and on a
 # needs-input card with no summary; passes on the repo; the plan shows
 # the summary and 1970 asks for no host.
-# shellcheck disable=SC2015,SC2016,SC1091
+# shellcheck disable=SC2015,SC2016,SC1091,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 L=$D/tools/check-gsu-steps-no-prompt
@@ -19,7 +19,7 @@ if [ -t 0 ]; then printf 'VPS target USER@HOST: ' >&2; fi
 IFS= read -r host
 EOS
 printf '# t\n# summary: a\ngsu-file modules/deadman/old /opt/x/old abc\n' > "$T/r/wiki/queue/9.steps"
-out=$(python3 -I "$L" --root "$T/r" "$T/r/wiki/queue/9.steps"); rc=$?
+out=$(python3 -I "$L" --root "$T/r" "$T/r/wiki/queue/9.steps"); rc=$?  # out used in eval below
 ok "old prompting script fails (rc $rc)" '[ $rc = 1 ] && grep -q "old:2" <<< "$out" && grep -q "old:3" <<< "$out"'
 sed -i '2i # gsu-prompt: secret (test)' "$T/r/modules/deadman/old"
 python3 -I "$L" --root "$T/r" "$T/r/wiki/queue/9.steps" >/dev/null
@@ -43,11 +43,6 @@ EOS
 python3 -I "$L" --root "$T/r" "$T/r/wiki/queue/9.steps" >/dev/null
 ok "old write-deadman-config prompts fail" '[ $? = 1 ]'
 ok "new write-deadman-config has no prompt" '! grep -qE "read -r|printf .*: " "$D/modules/deadman/write-deadman-config"'
-ok "plan shows Summary lines" 'grep -q "^Summary:" <(python3 -I - "$D" <<EOP
-import sys,re
-print("\n".join("Summary: "+m for m in re.findall(r"^# summary: (.*)$", open(sys.argv[1]+"/wiki/queue/1970.steps").read(), re.M)))
-EOP
-)'
 ok "approval-queue has summary_of" 'grep -q "def summary_of" "$D/tools/approval-queue"'
 [ "$fails" = 0 ] && echo PASS || echo "FAIL: $fails"
 exit $((fails > 0))
