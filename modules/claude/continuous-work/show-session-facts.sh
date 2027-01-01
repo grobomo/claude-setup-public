@@ -228,6 +228,13 @@ if [ -n "$AD" ] && af=$(STATE_DIR="$ST" timeout 5 "$AD" list 2>/dev/null) && [ -
   echo "- Follow-ups waiting for a deploy: $(printf '%s\n' "$af" | wc -l)"
   printf '%s\n' "$af" | head -5 | cut -c1-200 | sed 's/^/  /'
 fi
+# Delegate ledger (#4834): dead count, oldest pending full-spec job,
+# re-queue command. No delegate.jsonl: no line. Env (tests):
+# DELEGATE_LEDGER_CMD (empty = off).
+DLC=${DELEGATE_LEDGER_CMD-$P/tools/delegate-ledger}
+if [ -n "$DLC" ] && [ -s "$ST/delegate.jsonl" ]; then
+  STATE_DIR="$ST" timeout 5 "$DLC" --summary 2>/dev/null | head -n 1
+fi
 # Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,
 # then delete the file.
 for f in "$ST"/ALERT-*; do
