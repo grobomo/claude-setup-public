@@ -35,7 +35,7 @@ Pick: 1 (time-based aging gate of 30 min, then a reservation). Aging alone was t
 
 ## Fix
 - After ROUTE_SPLIT_STARVE_S (1800 s) since the last split start (or the P0 start), `split_start` runs with no standby worker, on any free local worker, k at least 1. Cap, same-Plan backoff, load and STOP-ALL stay.
-- Every worker busy or host-busy: it writes STATE/split-reserve (the P0 key). `assign` keeps the next free local worker (one only) out of a new card ("split-reserved"), the split runs on it and clears the file.
+- Every worker busy or host-busy: it writes STATE/split-reserve (the P0 key). `assign` keeps the next free local worker (one only) out of a new card ("split-reserved"), the split runs on it and clears the file. A tick that returns before a start (same-Plan backoff, card cap) also clears it, so a held worker stays idle at most one tick (tests A10, A11).
 - Alarm: no split for ROUTE_SPLIT_ALARM_S (7200 s) while new Plans were seen: one p0 item "P0 #N: split starved" with the minutes, Plan count, busy and standby counts, once per window (STATE/split-starve-alarm.json).
 - Feed-dropped counts a post only when a split read it: done on main by #4790.
 Pinned by tests/test_route_split_starved.sh (A1-A9).
