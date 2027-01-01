@@ -20,3 +20,7 @@ Decision 0346: unblock-cards drops a PR from an After: hold when it cannot clear
 
 ## Still open
 A PR stuck for another reason (case A's needs-main-review with no word about the card) is not detected. Option for a later card: a router note naming an After: PR not updated for 2 h.
+
+## System that prevents it
+Enforced by: tests/test_overlap_gate_cycle.sh
+Proof signal: After: cards blocked more than 2 h on a PR that waits on them: 0
