@@ -1,7 +1,7 @@
 # Plan: recurring manager chores run as scheduled agents (#4734, part of #1728)
 <!-- Index: Plan: recurring manager chores as scheduled agents (#4734) || inventory by kind, one claude -p job each, health line, Hand work 24h down; draft -->
 
-Status: draft. Source: the user on 2026-12-31 20:06 CST: recurring chores run as their own agents; the manager only checks that they run and stay aligned. Draft key dl-8c384ae2. RCA: [0173](../rca/0173-manager-ran-chore-item-by-hand.md). Builds on [manager-duties](manager-duties.md), [3957-workers-never-wait-on-manager](3957-workers-never-wait-on-manager.md), [count-manager-hand-chores](../howto/count-manager-hand-chores.md).
+Status: draft. Source: the user on 2026-12-31 20:06 CST: recurring chores run as their own agents; the manager only checks that they run and stay aligned. Draft key dl-8c384ae2. RCA: [0174](../rca/0174-manager-ran-chore-item-by-hand.md). Builds on [manager-duties](manager-duties.md), [3957-workers-never-wait-on-manager](3957-workers-never-wait-on-manager.md), [count-manager-hand-chores](../howto/count-manager-hand-chores.md).
 
 ## How I read the card
 The manager spends its tool calls on chores that repeat: each arrives as a secretary item or a manager-labelled card with a list of steps. `tools/count-hand-chores` measures it ("Hand work 24h"). The fix is not more tools for the manager; it is that a chore has an owner that is not the manager: one scheduled `claude -p` job per kind, with its own gates, that ends in a one-line result. The manager reads health, not steps.
@@ -45,7 +45,7 @@ Each run writes `~/.local/state/claude-setup/chore-agents/KIND.json` (last run, 
 ## (5) Proof signal
 `Hand work 24h` (tools/count-hand-chores --fact, daily at 06:00) falls week over week. Target: the hand-work share of the manager's tool calls for moved kinds under 10 percent. Baseline 2026-12-28..30: 11063 manager tool calls in all (2935 other-bash, wiki/lessons/4580-count-chores-before-automating.md); the fact counts all calls, so compare calls per kind bucket, not the total alone. Read the fact weekly; a kind that moves but does not lower its row is not done.
 
-## Gate: refuse manager hand work on a chore (RCA 0173)
+## Gate: refuse manager hand work on a chore (RCA 0174)
 A PreToolUse check next to the hand-work guard (decision 0327, tools/ensure-manager-hand-work-guard keeps it installed): the hook needs to know the manager's current item: `secretary next` already marks an item `given`, so the hook reads the given item's kind from the queue (read only) and, for a chore kind with an agent, refuses a tool call that is the chore's own work (reading its inputs, posting its result) is refused with "a chore agent owns this: run tools/chore-agent KIND". Until the agent exists for a kind, the gate only nudges (nudge-manager-hand-work.py), so the manager is never blocked with no path.
 
 ## Cards (worker-ok, in order)

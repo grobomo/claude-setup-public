@@ -1,5 +1,5 @@
-# RCA 0173: the manager ran a recurring chore item by hand
-<!-- Index: RCA 0173: the manager ran item 10416 by hand, a recurring chore with no gate || #4734 -->
+# RCA 0174: the manager ran a recurring chore item by hand
+<!-- Index: RCA 0174: the manager ran item 10416 by hand, a recurring chore with no gate || #4734 -->
 
 Topics: workers
 Correction: 2026-12-31 20:06 CST

@@ -1,8 +1,8 @@
 {
- "source": "rca.0173",
+ "source": "rca.0174",
  "kind": "guard_refused",
  "severity": 2,
  "subject": "manager ran chore item by hand",
  "text": "the manager ran item 10416 by hand: a recurring chore arrives as an item with steps and no gate refuses manager hand work on it",
- "evidence": "wiki/rca 0173: the manager ran item 10416 by hand: a recurring chore arrives as an item with steps and no gate refuses manager hand work on it"
+ "evidence": "wiki/rca 0174: the manager ran item 10416 by hand: a recurring chore arrives as an item with steps and no gate refuses manager hand work on it"
 }
