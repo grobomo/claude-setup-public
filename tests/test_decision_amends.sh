@@ -1,6 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC1091,SC2016,SC2034
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests for tools/check-decision-amends (#4703).
-# shellcheck disable=SC2016,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 C=${CHECK:-$D/tools/check-decision-amends}
