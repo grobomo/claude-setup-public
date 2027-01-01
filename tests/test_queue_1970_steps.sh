@@ -11,6 +11,9 @@ S=wiki/queue/1970.steps
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fails=0
 ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)); fi; }
+# a needs-input card is held unless the window script knows gsu-ask-check;
+# CI has no installed one, so give the tool a stub (#4732 RCA)
+echo 'gsu-ask-check)' > "$T/window"
 for x in board sec gh; do printf '#!/bin/sh\n' > "$T/$x"; chmod +x "$T/$x"; done
 plan() {
   local R=$T/$1 f; mkdir -p "$R"
@@ -23,7 +26,7 @@ plan() {
   git -C "$R" init -q -b main && git -C "$R" remote add origin "$T/$1.git"
   git -C "$R" add -A && git -C "$R" commit -qm base
   git -C "$R" push -q origin HEAD:main && git -C "$R" fetch -q
-  APPROVAL_QUEUE_TEST=1 PLANS_DIR=$T/$1.plans STATE_DIR=$T/$1.state \
+  APPROVAL_QUEUE_TEST=1 GSU_WINDOW_BIN=$T/window PLANS_DIR=$T/$1.plans STATE_DIR=$T/$1.state \
     REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board SECRETARY_CMD=$T/sec \
     GH=$T/gh REPO=OWNER/NAME "$D/tools/approval-queue" plan 1970 2>&1
 }
