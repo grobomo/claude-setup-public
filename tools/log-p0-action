@@ -15,7 +15,7 @@
 # p0-actions.failed is raised BEFORE the call and cleared only after a good post. The body
 # ends with "Evidence:" (the card and each #N a row names, as OWNER/REPO#N,
 # repo from P0_LOG_REPO) so the evidence gate (#1607) lets it through (#4664).
-# P0_FAIL_LIMIT (default 3) posts in a row without a good post raise one pain signal
+# After P0_FAIL_LIMIT (default 3) posts in a row without a good post, the next run raises one pain signal
 # through PAIN_CMD (default tools/pain-raise); the count is p0-actions.failed.
 here=$(cd "$(dirname "$0")" && pwd)
 state=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -40,11 +40,12 @@ if [ "${1:-}" = "--post" ]; then
   total=$(wc -l < "$rows")
   [ "$total" -gt "$done" ] || exit 0
   pre=$(cat "$state/p0-actions.failed" 2>/dev/null || echo 0)
-  if [ "$((pre + 1))" -eq "${P0_FAIL_LIMIT:-3}" ]; then
-    # this run would be the Nth unfinished one: raise before the slow call
+  if [ "$pre" -eq "${P0_FAIL_LIMIT:-3}" ]; then
+    # N runs in a row already ended unfinished (#4910): raise at the start of
+    # the next run, before the slow call; a killed run cannot raise later
     "${PAIN_CMD:-$here/pain-raise}" --kind bad_post --source p0-log \
       --subject "P0 log post" --severity 2 --retry-s 0 \
-      --evidence "$((pre + 1)) posts in a row ended without a good post; $((total - done)) rows wait" \
+      --evidence "$pre posts in a row ended without a good post; $((total - done)) rows wait" \
       >/dev/null 2>&1 || true
   fi
   mkdir -p "$state"; body=$state/p0-actions.body  # fixed name: a SIGKILLed run leaves no stray temp file

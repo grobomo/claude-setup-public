@@ -26,13 +26,13 @@ Reddit: not asked (internal state). A: TERM trap (no help on SIGKILL, OOM, reboo
 - No timed post exists: a worker has no board access and no past run of this unit left a duration (no log line in the state dir). So 120 s is the worst case from the step caps, not a measurement: one 60 s step plus one retry of 60 s.
 - Open step, listed under "Needs the manager" in the PR body: the main Claude runs `time tools/secretary say` once on the P0 log card and records each step's seconds here. Then RuntimeMaxSec becomes measured need plus headroom.
 
-## Accepted trade-off: when the pain call fires
-- The call is raised at the start of the third run, before that run's post result is known. A third run that would post well still raises one pain call, and a reboot during the second run counts as an unfinished run. Accepted.
-- Why: a killed run (SIGKILL, OOM, reboot) cannot raise anything afterwards, so the only place that survives every stop is before the slow call. Raising only after the count reaches the limit would miss exactly the killed runs this RCA is about. The cost is at most one extra pain signal (severity 2, one per streak); a reboot is also a real unfinished post, so its count is true.
+## When the pain call fires (changed in #4910)
+- The call is raised at the start of the next run after a count of 3 (the fourth run), before the slow call. So it fires only when three runs in a row really ended without a good post; a third run that would post well no longer raises it. A killed run cannot raise anything afterwards, so the start of the following run is the earliest place that survives every stop.
+- Cost: one run later (15 min). A reboot during a run still counts as an unfinished run.
 
 ## Proof signal
 p0-actions.failed exists after a killed run; one bad_post pain signal after three.
 
 ## System that prevents it
-Enforced by: tests/test_log_p0_action.sh (3 posts killed by timeout -s KILL raise one pain call)
+Enforced by: tests/test_log_p0_action.sh (4 posts killed by timeout -s KILL raise one pain call, the 4th)
 Proof signal: P0 log posts ended without a good post, unnoticed: 0
