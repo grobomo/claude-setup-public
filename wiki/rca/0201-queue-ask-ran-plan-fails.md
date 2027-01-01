@@ -17,4 +17,4 @@ A plan that already ran and waits on new steps is a logged hold: it is unstaged,
 
 ## System that prevents it
 Enforced by: tests/test_queue_ask_ran_plan_hold.sh and tests/test_approval_queue_ask.sh (17d, 17f)
-Proof signal: zero "queue-ask: FAILED" log lines that name "already ran"
+Proof signal: queue-ask FAILED log lines naming already ran, target 0 per day
