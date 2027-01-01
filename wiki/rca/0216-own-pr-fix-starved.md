@@ -23,3 +23,6 @@ No test had a worker with both a startable card and its own orphan send-back. Th
 
 ## Options not taken
 - Keep the route row while the PR is open: touches every place that drops a row (done, cap, stop), a larger change with more risk.
+
+Enforced by: tests/test_route_p0_orphan_standby.sh (F1, F2)
+Proof signal: PRs with a changes verdict and no fix run over 60 min: 0
