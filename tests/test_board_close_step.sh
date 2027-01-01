@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2154  # vars are read inside eval
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests #4890: `board close-step N --evidence FILE PROOF` on a done
 # "Manager step from PR N" card: one proof line, -> Verify with a QA row,
 # no ok|problem ask. Refuses a missing or empty evidence file, a blank
 # proof, and a card that is not a manager step (nothing posted, no move).
 # Fake gh (python) and fake secretary, no network.
-# shellcheck disable=SC2016,SC2034,SC2154  # vars are read inside eval
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
