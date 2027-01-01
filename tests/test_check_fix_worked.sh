@@ -6,6 +6,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fail=0
+# shellcheck disable=SC2120,SC2016
 t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 NOW=$(date -u -d 2027-01-10T00:00:00Z +%s)
 cat >"$T/list.json" <<'J'
@@ -33,6 +34,7 @@ cat >"$T/board" <<G
 echo "\$*" >>"$T/board.log"
 G
 chmod +x "$T/gh" "$T/board"
+# shellcheck disable=SC2120
 run() { GH_BIN=$T/gh BOARD_BIN=$T/board FIX_WORKED_NOW=$NOW "$D/tools/check-fix-worked" "$@"; }
 run >"$T/out" 2>&1
 t "failing signal is a miss" 'grep -q "^#1 miss" "$T/out"'
