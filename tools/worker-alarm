@@ -1158,8 +1158,12 @@ def drift_alarm(workers):
     """#4454 (decision 0315): DRIFT when a worker runs a card that is neither
     its assignment nor, under P0, a P0 card (tools/assignments-board)."""
     try:
-        r = trun([os.path.join(os.path.dirname(os.path.abspath(__file__)), "assignments-board"), "--json"],
-                           capture_output=True, text=True, timeout=60,
+        # #4836: the board pull may be cold (dl-0150d4e7): cap it so it
+        # cannot eat the run's total time (ALARM_DRIFT_S) and starve gh
+        cmd = shlex.split(env("ALARM_BOARD_CMD", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "assignments-board") + " --json"))
+        r = trun(cmd, capture_output=True, text=True,
+                           timeout=float(env("ALARM_DRIFT_S", "12")),
                            env=dict(os.environ, ROUTE_WORKERS=" ".join(workers)))
         rows = json.loads(r.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -1642,6 +1646,11 @@ def run(a, sp):
         print(next(p for p in __doc__.split("\n\n") if p.startswith("Usage")), file=sys.stderr)
         return 2
     cur = active(now, st["seen"], "show" if a == ["show"] else "check")
+    if SKIPPED:
+        # #4836: a skipped check is an alarm (exit 1 on check), not a
+        # quiet trailing line: missing STUCK/OLD PR alarms must show
+        cur["alarm:budget"] = (0, "ALARM-BUDGET: out of time (ALARM_TOTAL_S), "
+                                  "checks skipped: " + " ".join(SKIPPED))
     # an alarm that cleared ends its episode; old acks expire
     for k, v in st["seen"].items():
         if k not in cur and v.get("shown"):  # printed before: log the clear
@@ -1684,8 +1693,6 @@ def run(a, sp):
     # #707: `show` saves too (it is the only caller now); else every
     # call is first sight and no alarm with a threshold ever shows.
     # It never sets `shown` or logs, so it cannot eat a `check` repeat.
-    if SKIPPED:
-        print("worker-alarm: out of time (ALARM_TOTAL_S), skipped: " + " ".join(SKIPPED))
     try:
         save(sp, st)
     except OSError as e:
