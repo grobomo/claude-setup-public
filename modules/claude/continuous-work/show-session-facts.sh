@@ -68,6 +68,17 @@ MH=${MEMHOGS_CMD-$P/tools/log-memory-hogs}
 if [ -n "$MH" ] && mf=$(timeout 5 python3 -I "$MH" --fact 2>/dev/null) && [ -n "$mf" ]; then
   echo "- $mf"
 fi
+# Hand-work count (#4688, RCA 0165): the daily clock job
+# write-hand-chores-fact saves one line; shown while under 36 h old,
+# marked stale after that (a dead job must not look like a quiet day).
+HF=$ST/hand-chores.fact
+if [ -s "$HF" ]; then
+  if [ -n "$(find "$HF" -mmin +2160 2>/dev/null)" ]; then
+    echo "- $(head -n 1 "$HF") (STALE: over 36 h old, write-hand-chores-fact not running?)"
+  else
+    echo "- $(head -n 1 "$HF")"
+  fi
+fi
 # Count context compactions in this session (card #37): the Stop hook
 # suggests a fresh restart at the next logical break once it is >= 1.
 # Hook input (stdin JSON) has "source": startup|resume|clear|compact.

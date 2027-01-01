@@ -15,4 +15,5 @@ Figures from the card (planner's evidence, not re-measured here: a worker cannot
 
 ## Fix
 - Step 1 (#4684): the counter reads only the project dir of its working directory by default; `--project P` or `--all-projects` for others. Test: tests/test_count_hand_chores.sh (a second project dir is not counted).
-- Steps 2-6 (timer, session-facts line, daily post, delegate rows, correction case): follow-up cards, see the #4684 PR body.
+- Steps 2-3 (#4688): clock user job write-hand-chores-fact (daily) and a session-facts line, STALE after 36 h. Test: tests/test_hand_chores_fact.sh.
+- Steps 4-6 (daily post, delegate rows with a no-duplicate test, correction case): next PRs of #4688, each "(part of #4684)".

@@ -1343,6 +1343,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 
+### write-hand-chores-fact (clock job)
+- Does: saves the manager's daily hand-work count as one line for the session facts (#4688, RCA 0165)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 06:00 (timeout 120 s)
+- Restarts: not restarted: the next day's run tries again; a failed count keeps yesterday's line
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); show-session-facts marks the line STALE after 36 h
+- Reports to: the state file hand-chores.fact, read by show-session-facts.sh
+- Channel: session facts line
+- Level does: level 2 adds the count line; none at level 0
+
 ### detect-manager-wait (clock job)
 - Does: raises one pain signal per manager wait that lasts over MANAGER_WAIT_LONG_MIN (#4362)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this every tick (timeout 30 s)

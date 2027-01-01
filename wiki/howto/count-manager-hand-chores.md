@@ -25,4 +25,8 @@ First: last 24 h. Second: a table per day. Third: another directory. Also --hour
 
 It prints chore names and numbers only, never transcript text. Test: `tests/test_count_hand_chores.sh` (fixture `tests/fixtures/hand-chores/transcript.jsonl`).
 
-Later slices (not in this change): a card per chore, a daily run, a correction case.
+## Daily run and session fact (#4688, part of #4684)
+
+`tools/count-hand-chores --fact` prints one line: `Hand work 24h: N calls, M min; top CHORE P%; other-bash Q%`. The clock user job `write-hand-chores-fact` (06:00 Chicago) saves it to `~/.local/state/claude-setup/hand-chores.fact` (only when the count worked). `show-session-facts.sh` shows it; over 36 h old it says STALE, so a dead job is visible. Test: `tests/test_hand_chores_fact.sh`.
+
+Later slices: the daily post (#4580), delegate rows, a correction case.
