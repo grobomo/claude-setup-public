@@ -85,6 +85,10 @@ SELF_GUARD = re.compile(r"^(tools/(review-worker-pr|approve-pr)$|wiki/howto/revi
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
                     r"|/home/|/root/|/Users/", re.I)
+# #4895: a pinned gsu-file source is code, not notes: words like "password ="
+# or "/home/" are normal there. Only literal secret values refuse it.
+SECRET_VALUE = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]{16}"
+                          r"|xox[abprs]-[A-Za-z0-9]|AKIA[0-9A-Z]{12}|-----BEGIN [A-Z ]*PRIVATE KEY")
 SCHEMA = {"type": "object", "additionalProperties": False,
           "required": ["verdict", "fixes"],
           "properties": {"verdict": {"type": "string", "enum": list(VERDICTS)},
@@ -249,11 +253,11 @@ def root_findings(n, head, files):
         git("fetch", "-q", "origin", f"pull/{n}/head")
     out = []
 
-    def scan(path, data):
+    def scan(path, data, rx=SECRET):
         t = data.decode("utf-8", "replace")
         if any(not DOC_IP.match(i) for i in IPV4.findall(t)):
             out.append(f"{path}: contains an IP address; use a documentation IP")
-        if SECRET.search(t):
+        if rx.search(t):
             out.append(f"{path}: has a secret or home-path shape")
 
     for sp in steps:
@@ -276,7 +280,7 @@ def root_findings(n, head, files):
             elif hashlib.sha256(s[1]).hexdigest() != want:
                 out.append(f"{sp}: sha256 of {src} at head is not the pinned hash; re-pin")
             else:
-                scan(src, s[1])
+                scan(src, s[1], SECRET_VALUE)  # #4895
     return out[:MAX_FIXES]
 
 
