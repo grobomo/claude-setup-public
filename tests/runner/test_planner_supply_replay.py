@@ -115,27 +115,29 @@ class Replay(unittest.TestCase):
         self.assertIn("Step 2: build the fix.", it["approach"])
 
     def test_real_rows_fixture(self):
-        """#4759, #4842: delegate.jsonl rows (key, text; paths set to
-        /home/USER), mapped as collect-planner-feeds does (text ->
-        fact, done rows drop the key). Six are old-format and must be
-        rejected; one is a full spec and must parse. The test fails
-        when 0 rows parse (the bug state: the fast path never posts)."""
+        """#4759, #4915: 7 real delegate.jsonl rows (sha256
+        5c5d6f92...0dd32a; key, text; paths set to /home/USER), mapped
+        as collect-planner-feeds does (text -> fact, done rows drop the
+        key). All 6 text rows are old-format and must be rejected. One
+        inline full-spec row (the only made-up text) must parse, so the
+        test fails when 0 rows parse (the bug state: no fast path)."""
         with open(os.path.join(HERE, "fixtures", "delegate-rows.jsonl")) as f:
             raw = [json.loads(x) for x in f if x.strip()]
-        self.assertEqual(len(raw), 8)
+        self.assertEqual([r["key"] for r in raw], [
+            "dl-85d5f43f", "dl-5b3494be", "dl-2f3f97a3", "dl-c5f3785e",
+            "dl-40c4ccdd", "dl-e5629aea", "dl-77f6c7db"])
         rows = [{"key": r["key"], "kind": "delegate", "fact": r["text"]}
                 for r in raw if "text" in r]
-        self.assertEqual(len(rows), 7)
-        got = self.m.spec_items(rows, 10)
-        self.assertGreaterEqual(len(got), 1, "0 fixture rows parse")
-        self.assertEqual([it["step"] for it in got], ["dl-00fu11sp"])
-        old = [r for r in rows if r["key"] != "dl-00fu11sp"]
-        self.assertEqual(len(old), 6)
-        for r in old:
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(self.m.spec_items(rows, 10), [])
+        for r in rows:
             self.assertIsNone(self.m.spec_item(r["key"], r["fact"]), r["key"])
-        fixed = old[0]["fact"] + (" Step 1: do it. Files: a.py."
-                                  " Done when: a test passes.")
-        self.assertIsNotNone(self.m.spec_item("dl-85d5f43f", fixed))
+        fixed = rows[0]["fact"] + (" Step 1: do it. Files: a.py."
+                                   " Done when: a test passes.")
+        spec = {"key": "dl-85d5f43f", "kind": "delegate", "fact": fixed}
+        got = self.m.spec_items(rows[1:] + [spec], 10)
+        self.assertGreaterEqual(len(got), 1, "0 rows parse")
+        self.assertEqual([it["step"] for it in got], ["dl-85d5f43f"])
 
     def test_not_a_spec(self):
         for fact in ("fix the thing", "[L4] Plan: x. Files: a.py. "
