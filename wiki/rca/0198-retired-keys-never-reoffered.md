@@ -19,6 +19,18 @@ Named in shipped code or wiki (likely done or carded, --done candidates): dl-0ea
 Named nowhere on main (wanted, reset candidates): dl-1488b399 dl-6170f2c5 dl-d6bdc81b dl-ff2e8d4f.
 The worker could not read the delegate feed (outside the clone), so each verdict needs one look at the key's text before the state command runs.
 
+## Gap: this RCA does not clear the alarm
+The card's done-when (RETIRED-KEY stops for all 14 keys) is NOT met by the RCA alone. Only a person (or the follow-up card) can run the state commands; no worker may touch the live feed. Until then the watchdog keeps raising RETIRED-KEY for the 14 keys.
+Reasons for --done, per key (each after one look at the key text):
+- dl-0ea049ca: done, RCA 0082
+- dl-19b03b81: done, wiki/rca/planner-part-reason-lost.md
+- dl-54d53368: done, tools/secretary
+- dl-7709a7a3: done, RCA 0091
+- dl-e4c4c9e1: done, RCA 0037 and plan 3957
+- dl-62689361, dl-d0f43775, dl-d1b2c3c3, dl-d444328c, dl-d7c2a383: done, carded by #4741 (RCA 0176)
+Command per key: tools/delegate --done KEY --why "REASON above"
+Reset (dl-1488b399 dl-6170f2c5 dl-d6bdc81b dl-ff2e8d4f, not named on main): python3 -I modules/runner/p0_step.py reset; it re-offers every retired key, so run the --done commands first.
+
 ## Fix
 - Now: the per-key commands in PR "Needs the manager" (reset or --done).
 - Long term (follow-up card): a skip that names no open card should not count as a claim, and the retired-key filer should also cover keys retired before #4741.
