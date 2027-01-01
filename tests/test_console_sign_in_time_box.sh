@@ -45,7 +45,7 @@ now = lambda: time.time() + skew[0]
 cp = os.path.join(T, "cred")
 with open(cp, "w") as f:
     f.write(PW + "\n")
-c = FakeConsole(password=PW, require_login=True)
+c = FakeConsole(pw=PW, require_login=True)
 log = AuditLog(os.path.join(T, "log"), lambda l: None)
 r = Runner(FormDriver(c.base), log, TARGET,
            [re.escape(c.base) + "/servers/srv-1"], ["Delete server"],
@@ -87,7 +87,7 @@ def ro_remove(p, *a, **k):
 cp2 = os.path.join(T, "cred2")
 with open(cp2, "w") as f:
     f.write(PW + "\n")
-c = FakeConsole(password=PW, require_login=True)
+c = FakeConsole(pw=PW, require_login=True)
 skew[0] = 0
 log2 = AuditLog(os.path.join(T, "log2"), lambda l: None)
 cred2 = Credential(cp2, 7200, now)

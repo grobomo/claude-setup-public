@@ -23,7 +23,7 @@ python3 -I -c '
 import sys, time
 sys.path.insert(0, sys.argv[1])
 from fake_console import FakeConsole
-c = FakeConsole(password=sys.argv[2], require_login=True)
+c = FakeConsole(pw=sys.argv[2], require_login=True)
 print(c.base, flush=True)
 while True:
     c.approve_mfa()

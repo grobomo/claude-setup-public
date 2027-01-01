@@ -59,7 +59,7 @@ def run(case, spec=SPEC, ttl=7200, approve=None, stop=None):
     cp = os.path.join(d, "cred")
     with open(cp, "w") as f:
         f.write(PW + "\n")
-    c = FakeConsole(password=PW, require_login=True)
+    c = FakeConsole(pw=PW, require_login=True)
     sink = []
     log = AuditLog(os.path.join(d, "log"), sink.append)
     r = Runner(FormDriver(c.base), log, TARGET,

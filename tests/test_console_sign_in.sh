@@ -50,7 +50,7 @@ def make(password=PW, cred=True, ttl=7200, now=time.time):
     cp = os.path.join(d, "cred")
     with open(cp, "w") as f:
         f.write(password + "\n")
-    c = FakeConsole(password=PW, require_login=True)
+    c = FakeConsole(pw=PW, require_login=True)
     log = AuditLog(os.path.join(d, "log"), lambda l: None)
     r = Runner(FormDriver(c.base), log, TARGET,
                [re.escape(c.base) + "/servers/srv-1"],

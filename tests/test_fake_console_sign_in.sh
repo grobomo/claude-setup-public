@@ -59,7 +59,7 @@ class P(html.parser.HTMLParser):
         self._b = False
 
 
-c = FakeConsole(password="pw1", mfa_timeout_s=0.5)
+c = FakeConsole(pw="pw1", mfa_timeout_s=0.5)
 st, body, _, _ = req(c, "/signin")
 p = P(); p.feed(body)
 t("signin lists 2 fields", p.f == ["user", "password"], p.f)
