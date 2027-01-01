@@ -7,10 +7,10 @@ cd "$(dirname "$0")/.." || exit 1
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 export STATE_DIR=$D
 fail=0
-tools/delegate "Plan: tidy a wiki page" >/dev/null
-tools/delegate "Plan: finish PR 4045 of p0-of-4519 card" >/dev/null
-tools/delegate "Plan: more tidy of a page" >/dev/null
-tools/delegate "Plan: P0 of #1728 queue change" >/dev/null
+tools/delegate --draft "Plan: tidy a wiki page" >/dev/null
+tools/delegate --draft "Plan: finish PR 4045 of p0-of-4519 card" >/dev/null
+tools/delegate --draft "Plan: more tidy of a page" >/dev/null
+tools/delegate --draft "Plan: P0 of #1728 queue change" >/dev/null
 python3 -I - "$D" <<'P' > "$D/out"
 import sys, json
 from importlib.machinery import SourceFileLoader
