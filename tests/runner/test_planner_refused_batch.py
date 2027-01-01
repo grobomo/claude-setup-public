@@ -272,51 +272,31 @@ check(ps and all(how_free(t) for t in ps),
       "no header quoted: no post holds the How-to-read line (#3828)")
 
 if not os.environ.get("PRB_MUT"):
-    m = subprocess.run(
+    # #4821: the five mutants run at once (each is a baseline plus a
+    # mutant run of this file, about 100 s; one after the other they
+    # took about 9 min and timed out).
+    MUTANTS = [
+        ("        if len(have) == 1:", "        if False:",
+         "mutation: no quote match in refused_items -> fails"),
+        ("if bad and len(bad) < len(items):", "if False:",
+         "mutation: undo the drop -> test fails"),
+        ("if key and any(re.search(", "if False and any(re.search(",
+         "mutation: drop the step-key match -> test fails"),
+        ("            pats.append(r\"(?<![\\w/.-])\"",
+         "            0 and pats.append(r\"(?<![\\w/.-])\"",
+         "mutation: drop the path match -> test fails"),
+        ("            if holds_token(it, tok) and not any(",
+         "            if False and not any(",
+         "mutation: drop the file-token rule -> test fails"),
+    ]
+    procs = [(label, subprocess.Popen(
         [os.path.join(D, "tools", "run-mutation"),
-         "modules/runner/start-planner-run",
-         "        if len(have) == 1:", "        if False:", "--",
+         "modules/runner/start-planner-run", old, new, "--",
          "env", "PRB_MUT=1", sys.executable, "-I",
          "tests/runner/test_planner_refused_batch.py"],
-        cwd=D, capture_output=True, text=True, timeout=300)
-    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
-          "mutation: no quote match in refused_items -> fails")
-    m = subprocess.run(
-        [os.path.join(D, "tools", "run-mutation"),
-         "modules/runner/start-planner-run",
-         "if bad and len(bad) < len(items):", "if False:", "--",
-         "env", "PRB_MUT=1", sys.executable, "-I",
-         "tests/runner/test_planner_refused_batch.py"],
-        cwd=D, capture_output=True, text=True, timeout=300)
-    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
-          "mutation: undo the drop -> test fails")
-    m = subprocess.run(
-        [os.path.join(D, "tools", "run-mutation"),
-         "modules/runner/start-planner-run",
-         "if key and any(re.search(", "if False and any(re.search(", "--",
-         "env", "PRB_MUT=1", sys.executable, "-I",
-         "tests/runner/test_planner_refused_batch.py"],
-        cwd=D, capture_output=True, text=True, timeout=300)
-    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
-          "mutation: drop the step-key match -> test fails")
-    m = subprocess.run(
-        [os.path.join(D, "tools", "run-mutation"),
-         "modules/runner/start-planner-run",
-         "            pats.append(r\"(?<![\\w/.-])\"",
-         "            0 and pats.append(r\"(?<![\\w/.-])\"", "--",
-         "env", "PRB_MUT=1", sys.executable, "-I",
-         "tests/runner/test_planner_refused_batch.py"],
-        cwd=D, capture_output=True, text=True, timeout=300)
-    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
-          "mutation: drop the path match -> test fails")
-    m = subprocess.run(
-        [os.path.join(D, "tools", "run-mutation"),
-         "modules/runner/start-planner-run",
-         "            if holds_token(it, tok) and not any(",
-         "            if False and not any(", "--",
-         "env", "PRB_MUT=1", sys.executable, "-I",
-         "tests/runner/test_planner_refused_batch.py"],
-        cwd=D, capture_output=True, text=True, timeout=300)
-    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
-          "mutation: drop the file-token rule -> test fails")
+        cwd=D, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+        for old, new, label in MUTANTS]
+    for label, pr in procs:
+        out = pr.communicate(timeout=300)[0]
+        check(out.startswith("CAUGHT") or "\nCAUGHT" in out, label)
 sys.exit(1 if fails else 0)

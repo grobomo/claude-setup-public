@@ -150,26 +150,24 @@ echo "$row" | grep -q 'part B1,B2 not posted: no evidence entry for \\"alpha' \
   && ok "(f) row names both parts and reasons" || no "(f) row: $row"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
-  r=$("$M" modules/runner/start-planner-run \
-    'except NothingKept:' 'except ZeroDivisionError:' -- \
-    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
-  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no fallback caught" \
-    || no "mutation: no fallback caught"
-  r=$("$M" modules/runner/start-planner-run \
-    'if code == 2 and m and len(items) == 1:' 'if False:' -- \
-    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
-  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no trim caught" \
-    || no "mutation: no trim caught"
-  r=$("$M" modules/runner/start-planner-run \
-    'if code == 2 and GATE_REFUSED in err and LIMIT_RE.search(err):' \
-    'if False:' -- \
-    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
-  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no parts caught" \
-    || no "mutation: no parts caught"
-  r=$("$M" modules/runner/start-planner-run \
-    'f"{last_reason(err)}; ")' 'f"")' -- \
-    env PGR_MUT=1 bash tests/test_planner_partial_post.sh 2>&1)
-  echo "$r" | grep -q '^CAUGHT' && ok "mutation: no part reason caught" \
-    || no "mutation: no part reason caught"
+  # #4821: the four mutants run at once (one after the other they
+  # took 4 x 75 s and timed out).
+  mut() {  # $1 = n, $2 = old, $3 = new
+    "$M" modules/runner/start-planner-run "$2" "$3" -- \
+      env PGR_MUT=1 bash tests/test_planner_partial_post.sh \
+      > "$T/mut.$1" 2>&1 &
+  }
+  mut 1 'except NothingKept:' 'except ZeroDivisionError:'
+  mut 2 'if code == 2 and m and len(items) == 1:' 'if False:'
+  mut 3 'if code == 2 and GATE_REFUSED in err and LIMIT_RE.search(err):' \
+    'if False:'
+  mut 4 'f"{last_reason(err)}; ")' 'f"")'
+  wait
+  n=0
+  for w in "no fallback" "no trim" "no parts" "no part reason"; do
+    n=$((n+1))
+    grep -q '^CAUGHT' "$T/mut.$n" && ok "mutation: $w caught" \
+      || no "mutation: $w caught"
+  done
 fi
 exit $fail
