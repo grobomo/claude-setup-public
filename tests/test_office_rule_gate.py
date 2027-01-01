@@ -35,11 +35,15 @@ class Gate(unittest.TestCase):
         n = text.split()[0][1:]
         open(os.path.join(self.t, "labels." + n), "w").write("\n".join(labels) + "\n")
 
-    def call(self, name, inp):
-        ts = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(NOW - 60))
+    def call(self, name, inp, at=-60, result=None, tid="t1"):
+        """A tool_use at NOW+at; result = tool_result text that follows."""
+        ts = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(NOW + at))
         with open(os.path.join(self.td, "s.jsonl"), "a") as f:
             f.write(json.dumps({"timestamp": ts, "message": {"content": [
-                {"type": "tool_use", "name": name, "input": inp}]}}) + "\n")
+                {"type": "tool_use", "id": tid, "name": name, "input": inp}]}}) + "\n")
+            if result is not None:
+                f.write(json.dumps({"timestamp": ts, "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": tid, "content": result}]}}) + "\n")
 
     def run_(self, now=NOW):
         e = dict(self.env, WATCHDOG_NOW=str(now))
@@ -69,6 +73,33 @@ class Gate(unittest.TestCase):
         self.task("#9 x", ["manager"])
         self.call("Bash", {"command": "sudo dnf install foo"})
         self.run_()
+        self.assertEqual(self.keys(), ["rule:root"])
+
+    def test_m_hook_denied_sudo_not_a_break(self):
+        """#4952: a sudo the PreToolUse hook refused never ran."""
+        self.task("#9 x", ["manager"])
+        self.call("Bash", {"command": "sudo dnf install foo"}, tid="a",
+                  result="PreToolUse:Bash hook error: [python3 block-sudo-probes.py]: no")
+        self.call("Bash", {"command": "sudo ls"}, tid="b", at=-50,
+                  result=[{"type": "text", "text": "PreToolUse:Bash hook error: [x]"}])
+        self.run_()
+        self.assertEqual(self.keys(), [])
+
+    def test_n_allowed_sudo_is_a_break(self):
+        self.task("#9 x", ["manager"])
+        self.call("Bash", {"command": "sudo ls"}, result="ok\nPreToolUse:Bash hook error")
+        self.run_()
+        self.assertEqual(self.keys(), ["rule:root"])
+
+    def test_o_call_after_pass_start_counted_once(self):
+        """#4952: a call stamped after now waits for the next pass."""
+        self.task("#9 x", ["manager"])
+        self.call("Bash", {"command": "sudo ls"}, at=+20)
+        self.run_()
+        self.assertEqual(self.keys(), [])
+        self.run_(NOW + 300)
+        self.assertEqual(self.keys(), ["rule:root"])
+        self.run_(NOW + 600)
         self.assertEqual(self.keys(), ["rule:root"])
 
     def test_d_edit_tools(self):

@@ -614,9 +614,21 @@ def tail_lines(path, nbytes=4_000_000):
     return lines[1:] if size > nbytes else lines  # first may be cut
 
 
-def tool_calls(since):
-    """[(name, input)] of the manager's tool calls newer than epoch
-    since, from the newest transcript in TRANSCRIPT_DIR."""
+def denied_by_hook(block):
+    """True when a tool_result says a PreToolUse hook refused the call
+    (text starts 'PreToolUse:Tool hook error'): the call never ran."""
+    c = block.get("content")
+    if isinstance(c, list):
+        c = " ".join(str(x.get("text", "")) for x in c if isinstance(x, dict))
+    return bool(re.match(r"\s*PreToolUse:\S+ hook error", str(c or "")))
+
+
+def tool_calls(since, until=None):
+    """[(name, input)] of the manager's tool calls with since < ts <=
+    until (default: no upper bound), from the newest transcript in
+    TRANSCRIPT_DIR. Calls a PreToolUse hook denied are left out (#4952:
+    they never ran); a call stamped after until waits for the next pass
+    (its since), so no call is counted twice."""
     td = transcript_dir()
     try:
         fs = sorted((os.path.getmtime(os.path.join(td, n)), os.path.join(td, n))
@@ -626,6 +638,7 @@ def tool_calls(since):
     if not fs:
         return []
     out = []
+    denied = set()
     try:
         lines = tail_lines(fs[-1][1])
     except OSError:
@@ -634,14 +647,16 @@ def tool_calls(since):
         try:
             j = json.loads(ln)
             ts = calendar.timegm(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
-            if ts <= since:
+            if ts <= since or (until is not None and ts > until):
                 continue
             for b in j["message"]["content"]:
                 if b.get("type") == "tool_use":
-                    out.append((b.get("name", ""), b.get("input") or {}))
+                    out.append((b.get("id"), b.get("name", ""), b.get("input") or {}))
+                elif b.get("type") == "tool_result" and denied_by_hook(b):
+                    denied.add(b.get("tool_use_id"))
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
-    return out
+    return [(n, i) for tid, n, i in out if tid is None or tid not in denied]
 
 
 def rule_breaks(now, since):
@@ -669,7 +684,7 @@ def rule_breaks(now, since):
                 if w:
                     out["rule:assigned-work"] = f"task '{task[:60]}': #{n} is assigned to {w}"
                     break
-    for name, inp in tool_calls(since):
+    for name, inp in tool_calls(since, now):
         if name == "Bash" and ROOT_RE.search(code_only(str(inp.get("command", "")))):
             out.setdefault("rule:root", "Bash: " + " ".join(str(inp.get("command"))[:100].split()))
         if name in ("Edit", "Write") and MANAGES_RE.search(str(inp.get("file_path", ""))) \
