@@ -20,3 +20,7 @@ The runner does not keep every failing test's stdout (long logs, leaks noise). I
 - tests/clock/test_user_jobs_budget.py: assert_fits fails with the budget line plus a hint naming the 10 s launcher (lessons 3955, 2633).
 - tools/run-local-tests: keep AssertionError lines.
 - Tests: test_over_budget_message_has_numbers, T65 in tests/test_run_local_tests.sh. Mutants (message dropped, filter reverted) each fail a test.
+
+## System that prevents it
+Enforced by: tests/clock/test_user_jobs_budget.py
+Proof signal: fix runs on the budget test needing more than 1 try: 0
