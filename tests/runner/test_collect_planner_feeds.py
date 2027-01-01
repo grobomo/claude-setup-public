@@ -254,6 +254,20 @@ class T(unittest.TestCase):
             f.write("not json\n")
             for r in rows:
                 f.write(json.dumps(r) + "\n")
+        # #4790: a split read every post and logged an outcome per key
+        # (self.unread: no split read them)
+        self.outcomes = "" if getattr(self, "unread", False) else "".join(
+            "%s h u[1]: split #5 claude3: plan item %s not filed: x\n" % (
+                time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(
+                    (r.get("t") or time.time()) + 60)), k)
+            for r in rows if r.get("result") == "posted"
+            for k in r.get("keys", ()))
+        self.splitlog()
+
+    def splitlog(self, extra=""):
+        """Journal lookup: the outcome lines of the ticks, then EXTRA."""
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "cat " + self.write(
+            "OUTLOG", getattr(self, "outcomes", "") + extra)
 
     def two_dl(self):
         self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
@@ -297,9 +311,8 @@ class T(unittest.TestCase):
         old = int(time.time() - 7200)
         self.ticks(*({"t": old, "result": "posted",
                       "keys": ["dl-aaaa0009"]},) * 2)
-        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
-            "split #5: overlap with an open PR, skipped: "
-            "dl-aaaa0009: Plan x: a.py (PR 77)")
+        self.splitlog("split #5: overlap with an open PR, skipped: "
+                      "dl-aaaa0009: Plan x: a.py (PR 77)\n")
         for state, want in (("OPEN", False), ("MERGED", True)):
             self.env["PLANNER_FEED_PRSTATE_CMD"] = "sh " + self.write(
                 "ST", "echo '%s'\n" % json.dumps({"state": state}))
@@ -316,10 +329,9 @@ class T(unittest.TestCase):
         old = int(time.time() - 7200)
         self.ticks(*({"t": old, "result": "posted",
                       "keys": ["dl-aaaa0012"]},) * 2)
-        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
-            "2026-12-31T10:00:00+0000 host u[1]: split #5 claude3: "
-            "overlap with an open PR, skipped: Title x: a.py (PR 78) "
-            "[draft dl-aaaa0012]")
+        self.splitlog("2026-12-31T10:00:00+0000 host u[1]: split #5 "
+                      "claude3: overlap with an open PR, skipped: "
+                      "Title x: a.py (PR 78) [draft dl-aaaa0012]\n")
         self.env["PLANNER_FEED_PRSTATE_CMD"] = "sh " + self.write(
             "ST2", "echo '%s'\n" % json.dumps({"state": "OPEN"}))
         rows = self.feed()
@@ -327,42 +339,43 @@ class T(unittest.TestCase):
         self.assertEqual([r for r in rows
                           if r["kind"] == "feed-dropped"], [])
 
-    def test_posts_of_failed_splits_do_not_count_4687(self):
+    def test_post_no_split_read_does_not_count_4790(self):
+        # two posts; a split logged an outcome only between them (read the first)
         now = time.time()
         self.dl_rows({"key": "dl-aaaa0010", "text": "x"})
+        self.unread = True
         self.ticks(*({"t": int(now - a), "result": "posted",
                       "keys": ["dl-aaaa0010"]} for a in (9000, 8000)))
-        fail = time.strftime("%Y-%m-%dT%H:%M:%S%z",
-                             time.localtime(now - 7900))
-        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
-            "%s h u[1]: split #5 claude3: no usable JSON block "
-            "(IndexError); no cards" % fail)
+        self.splitlog("%s h u[1]: split #5 claude3: plan item dl-aaaa0010 "
+                      "not filed: left out by the split run\n"
+                      % time.strftime("%Y-%m-%dT%H:%M:%S%z",
+                                      time.localtime(now - 8500)))
         rows = self.feed()
         self.assertEqual([r for r in rows if r["kind"] == "feed-dropped"
-                          ], [], "one post voided, one counts: 1x")
-        self.ticks(*({"t": int(now - a), "result": "posted",
-                      "keys": ["dl-aaaa0010"]} for a in (9000, 8000, 7000)))
-        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "true"
-        self.assertEqual([r["key"] for r in self.feed()
-                          if r["kind"] == "feed-dropped"],
-                         ["feed-dropped-dl-aaaa0010"], "no failed split")
+                          ], [], "one post read, one not: 1x")
+        self.assertIn("dl-aaaa0010", [r["key"] for r in rows])
 
-    def test_two_posts_each_failed_split_not_dropped_4687(self):
+    def test_two_plans_before_one_split_not_dropped_4790(self):
+        # the split read only the newer Plan: the key of the older Plan
+        # has two posts and no outcome line, so it is not dropped
         now = time.time()
-        self.dl_rows({"key": "dl-aaaa0011", "text": "x"})
-        ages = (9000, 5000)
-        self.ticks(*({"t": int(now - a), "result": "posted",
-                      "keys": ["dl-aaaa0011"]} for a in ages))
-        lines = "".join(
-            "%s h u[1]: split #5 claude3: no usable JSON block "
-            "(IndexError); no cards\\n" % time.strftime(
-                "%Y-%m-%dT%H:%M:%S%z", time.localtime(now - a + 100))
-            for a in ages)
-        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "printf '%s'" % lines
+        self.dl_rows({"key": "dl-aaaa0013", "text": "x"},
+                     {"key": "dl-aaaa0014", "text": "y"})
+        self.unread = True
+        self.ticks({"t": int(now - 9000), "result": "posted",
+                    "keys": ["dl-aaaa0013"]},
+                   {"t": int(now - 8000), "result": "posted",
+                    "keys": ["dl-aaaa0013", "dl-aaaa0014"]},
+                   {"t": int(now - 7000), "result": "posted",
+                    "keys": ["dl-aaaa0014"]})
+        self.splitlog("%s h u[1]: split #5 claude3: plan item dl-aaaa0014 "
+                      "filed #99\n" % time.strftime(
+                          "%Y-%m-%dT%H:%M:%S%z", time.localtime(now - 6900)))
         rows = self.feed()
-        self.assertEqual([r for r in rows if r["kind"] == "feed-dropped"
-                          ], [], "both posts voided: 0x")
-        self.assertIn("dl-aaaa0011", [r["key"] for r in rows])
+        self.assertEqual([r["key"] for r in rows
+                          if r["kind"] == "feed-dropped"],
+                         ["feed-dropped-dl-aaaa0014"], "read twice: dropped")
+        self.assertIn("dl-aaaa0013", [r["key"] for r in rows])
 
     def test_posts_before_reoffer_cut_do_not_count_4687(self):
         self.two_posts()

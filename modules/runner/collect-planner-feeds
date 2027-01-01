@@ -580,48 +580,51 @@ def pains_built():
     return out
 
 
-# #4687: a split run that made no cards (these router lines) cannot have
-# turned the post into a card, so that post must not count toward the 2x drop.
-SPLIT_FAIL_RX = re.compile(
-    r"split #\d+\b.*(?:no usable JSON block|empty result|, no cards"
-    r"|no cards this run)")
-FAIL_WINDOW_S = 1800   # a failed split this soon after a post voids the post
-# One-time re-offer: posts before this epoch (2026-12-31 22:50Z) count 0,
-# so every key feed-dropped since 20:31Z is offered again.
-COUNT_FROM = 1798757400
+# #4790: a post counts toward the 2x drop only when a split read its Plan
+# and logged an outcome for the key ("split #N: plan item KEY filed #W" or
+# "... KEY not filed: REASON", router split_outcomes). A post no split read
+# (a newer Plan hid it, or the split failed) cannot have become a card.
+OUTCOME_RX = re.compile(
+    r"split #\d+\b.*plan item (\S+) (?:filed #\d+|not filed: )")
+# One-time re-offer: posts before this epoch (2027-01-01 10:23Z) count 0,
+# so every key feed-dropped since 2026-12-30 is offered again.
+COUNT_FROM = 1798799000
 
 
-def failed_split_times():
-    """Epoch seconds of the failed split lines of the router journal
-    (journalctl -o short-iso lines). No log or a bad line: skipped."""
+def outcome_times():
+    """{key: [epoch seconds]} of the outcome lines of the router journal
+    (journalctl -o short-iso lines). No log or a bad line: skipped, so
+    nothing counts and nothing is dropped."""
     try:
         text = run("SPLITLOG", cap=UNITLOG_S)
     except Exception as e:
         print("splitlog: skipped (%s)" % e, file=sys.stderr)
-        return []
-    out = []
+        return {}
+    out = {}
     for line in text.splitlines():
-        if SPLIT_FAIL_RX.search(line):
+        m = OUTCOME_RX.search(line)
+        if m:
             try:
-                out.append(datetime.datetime.strptime(
-                    line.split()[0], "%Y-%m-%dT%H:%M:%S%z").timestamp())
+                t = datetime.datetime.strptime(
+                    line.split()[0], "%Y-%m-%dT%H:%M:%S%z").timestamp()
             except (ValueError, IndexError):
-                pass
+                continue
+            out.setdefault(m.group(1), []).append(t)
     return out
 
 
 def posted_keys():
     """{key: [count, newest t]} of the posted rows of planner-ticks.jsonl,
     read from PLANNER_STATE_DIR (default ~/.local/state/planner-run).
-    A post before COUNT_FROM, or one followed within FAIL_WINDOW_S by a
-    failed split, is not counted (#4687)."""
+    A post before COUNT_FROM, or one with no later split outcome line
+    for its key, is not counted (#4790)."""
     out = {}
     now = time.time()
     try:
         cut = float(os.environ.get("PLANNER_FEED_COUNT_FROM", COUNT_FROM))
     except ValueError:
         cut = COUNT_FROM
-    fails = None
+    seen = None
     pdir = planner_dir()
     try:
         with open(os.path.join(pdir, "planner-ticks.jsonl"),
@@ -637,11 +640,11 @@ def posted_keys():
                     t = t if isinstance(t, (int, float)) else now
                     if t < cut:
                         continue
-                    if fails is None:
-                        fails = failed_split_times()
-                    if any(0 <= f - t <= FAIL_WINDOW_S for f in fails):
-                        continue
+                    if seen is None:
+                        seen = outcome_times()
                     for k in {str(k) for k in r["keys"]}:
+                        if not any(o >= t for o in seen.get(k, ())):
+                            continue
                         c = out.setdefault(k, [0, t])
                         c[0] += 1
                         c[1] = max(c[1], t)
