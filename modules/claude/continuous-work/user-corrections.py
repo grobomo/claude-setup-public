@@ -26,6 +26,8 @@ WRONG = re.compile(
     r"you (were|are) wrong|you (should ?n'?t|should not|shouldnt|didn'?t|did not|keep|forgot)|"
     r"why (did|are|do) you|stop (doing|reviewing|asking|pushing)|"
     r"(don'?t|dont|never) (do|review|ask|push|touch)|wrong (thing|way|approach)|"
+    r"(need|have) to fix your|"
+    r"you'?(ll| will) (forget|lose|miss)|"
     r"(the |a )?(worker|manager|claude\d?)s? (did|is|are|was|keeps?|should)", re.I)
 ADDRESS = re.compile(r"\b(you|your|manager|worker|workers|claude\d?)\b", re.I)
 
