@@ -34,7 +34,8 @@ run_split() {  # $1 = state of card 42
 row() { printf '[{"head":"OLD","title":"Fix Foo (part of #8)","twin":"42","body":"Plan: x","labs":["--label","worker-ok"],"t":%s}]' "$(date +%s)" >"$STATE_DIR/twin-refused.json"; }
 row; run_split OPEN
 chk "T1 open twin: board add not called" '! grep -q "^add" "$T/board.log" 2>/dev/null'
-OUT=$(cat "$T/sec.log" 2>/dev/null)
+# shellcheck disable=SC2034
+OUT=$(cat "$T/sec.log" 2>/dev/null)  # shown by chk on failure
 chk "T2 open twin: no new p0 item" '! grep -q "^add-local.*refused as twin" "$T/sec.log" 2>/dev/null'
 chk "T3 row kept" 'grep -q "Fix Foo" "$STATE_DIR/twin-refused.json"'
 row; run_split CLOSED
