@@ -331,3 +331,10 @@ Test: [test_now_manager_band.py](../modules/comms-app/tests/test_now_manager_ban
 The user asked "when I'm viewing issue details I want to know if a worker is actively working on the card and what they're doing ... same format as the main page" (#4159). `/api/issue/N` carries `block`: the busy status block of the worker whose task line starts with `#N` (`card_block`, null when none holds it). The page draws it with the one builder `cblock` that the main page uses, above the conversation, with the worker's color; read-only (no stop or wake buttons). No second renderer.
 
 Test: test_serve_comms_app.sh IB1 (held card -> block equal to the one in /api/status; free card -> none) and IB2 (details view calls `cblock`); browser shot `3-thread-worker-block`. Mutation: dropping `block` from the reply FAILED IB1.
+
+## Card text keeps room: at least 8 lines on a phone (#4860)
+<!-- Index: UX principle: card details keep 8 lines of text next to title, buttons and send box -->
+
+The user said "when title is long or buttons are present, text gets lost". The title, answer buttons and send box each had a cap of 30-45% of the screen, so the text area got 0 px. Now: the title clamps to 2 lines (1 on screens under 700 px tall) and a tap opens it; answer buttons cap at 22vh (14vh under 700 px, two columns, they scroll); the send box caps at 35vh. Rule: the caps of everything around the text must leave it at least 8 lines at 375x667. Considered, not built: hide the header on scroll (the header holds the close button), a bottom sheet for answers (a second layer to learn). Community opinion was not checked (no Reddit access; asked via broker). Clamp docs: [MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/-webkit-line-clamp).
+
+Test: [test_details_text_room.py](../modules/comms-app/tests/test_details_text_room.py) (375x667 and 390x844, longest title, 4 buttons). Mutation: removing the clamp FAILS it; turning the short-screen rules off FAILS "at least 8 lines" (CAUGHT).
