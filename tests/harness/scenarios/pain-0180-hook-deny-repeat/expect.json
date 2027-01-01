@@ -1,0 +1,5 @@
+{
+ "kind": "hook_deny_repeat",
+ "owner": "runner",
+ "runbook": "retry-task"
+}
