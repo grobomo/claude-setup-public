@@ -9,7 +9,7 @@
 # runs this file with --pass. Unit still running -> skip. RuntimeMaxSec 120.
 # SYSTEMD_RUN and SYSTEMCTL override the binaries (tests).
 here=$(cd "$(dirname "$0")" && pwd)
-T="$here/../../../tools"
+T="$(cd "$here/../../.." && pwd)/tools"
 if [ "${1:-}" != --pass ] && [ -z "$POST_CMD" ]; then
   export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
   unit=clock-summarize-held-card-topics-run
