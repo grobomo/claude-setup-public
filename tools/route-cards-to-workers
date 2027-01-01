@@ -313,6 +313,7 @@ def keep_timer_named(title):
                 return base
     return ""
 sys.path.insert(0, HERE)
+from atomic_write import write_atomic  # noqa: E402  #4810
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 import planner_why  # noqa: E402  #4768: one Why parser (board, feed, router)
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
@@ -6234,8 +6235,7 @@ class Router:
         if self.dry:
             return None
         if on:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(key + "\n")
+            write_atomic(path, key + "\n")
         else:
             try:
                 os.remove(path)
@@ -6283,9 +6283,7 @@ class Router:
                     print(f"split #{n}: alarm not queued ({e})")
         if self.dry:
             return
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(st, f)
-        os.replace(path + ".tmp", path)
+        write_atomic(path, json.dumps(st))
 
     def p0_pass(self, cards, p0, now):
         """#382: stop every running worker that is not on the P0 card or a
