@@ -41,7 +41,7 @@ m = x[0][\"ansible.builtin.template\"] if x else {}
 ok = (m.get(\"dest\") == \"/etc/logrotate.d/vps-log-remote\" and m.get(\"owner\") == \"root\" and m.get(\"mode\") == \"0644\" and \"vps_log_retention_cron\" in x[0].get(\"when\", \"\") and \"ansible_check_mode\" in x[0][\"when\"])
 sys.exit(0 if ok else 1)" "$R/tasks/main.yml"'
 if command -v logrotate >/dev/null 2>&1; then
-  W=$(mktemp -d); mkdir -p "$W/remote/host1"
+  W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p "$W/remote/host1"
   sed -e "s#/var/log/remote#$W/remote#" -e 's#{{ vps_log_retention_days }}#30#' \
       -e '/systemctl kill/d' -e '/postrotate/d' -e '/endscript/d' "$T" > "$W/conf"
   chmod 0644 "$W/conf"
@@ -49,7 +49,6 @@ if command -v logrotate >/dev/null 2>&1; then
   logrotate -f -s "$W/state" "$W/conf" >"$W/out" 2>&1
   check "6 logrotate -f leaves one dated file and an empty live file" \
     '[ "$(find "$W/remote/host1" -name "console-runner.log-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]" | wc -l)" = 1 ] && [ ! -s "$W/remote/host1/console-runner.log" ] && [ "$(cat "$W"/remote/host1/console-runner.log-*)" = "old line" ]'
-  rm -rf "$W"
 else
   echo "SKIP  6 logrotate is not installed"
 fi
