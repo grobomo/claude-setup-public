@@ -1864,6 +1864,7 @@ BOARD_TOOL = os.environ.get("BOARD_TOOL") or os.path.join(os.path.dirname(os.pat
 import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
+import request_notes  # noqa: E402  #4866: routed requests as notes
 import chat_topics  # noqa: E402  #4522: topic key per chat turn
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
@@ -5864,7 +5865,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid var(--link)}
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:9003;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
+#notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:9003;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}#ndbox{max-height:80vh;max-height:80dvh;overflow-y:auto}#ndhist{padding-left:1.2em;margin:.4em 0}#ndhist li{margin:.3em 0}#notes button.req{border-radius:var(--r-s);border-style:dashed}#notes button.late{border-color:var(--danger);border-style:solid}#rqclosed{flex:none}#rqclosed summary{min-height:44px;line-height:44px;cursor:pointer}#rqcl button{display:block;width:100%;text-align:left;min-height:44px;margin:.2em 0;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s)}
 #csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csold{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto;border-bottom:1px solid var(--line)}#csold[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
@@ -6947,7 +6948,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@""" + page_header("Receptionist", icons=CHAT_ICONS, wrap="chathdr", after=CHAT_HDR_AFTER) + """<a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="showupd"> Show case updates in chat</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
-<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p></div></div>
+<div id="notes" hidden></div><details id="rqclosed" hidden><summary>Closed requests (<span id="rqcn">0</span>)</summary><div id="rqcl"></div></details><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p><ol id="ndhist" hidden></ol></div></div>
 <div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="csold" hidden></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
@@ -6959,14 +6960,24 @@ var ps=/[?&]sid=([0-9a-f-]{36})\b/.exec(location.search);if(ps){sid=ps[1];localS
  fetch("api/chat-seen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sid:sid,token:T})}).catch(function(){})}
 function $(i){return document.getElementById(i)}
 // #3733: sticky-note row; one box per open note, tap for details
-function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");n.textContent="";
+function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");[].slice.call(n.querySelectorAll("button:not(.req)")).forEach(function(b){b.remove()});
  if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
- n.hidden=!j.notes.length;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
-  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
+ n.hidden=!j.notes.length&&!n.dataset.rq;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
+  b.onclick=function(){$("ndhist").hidden=true;$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
    if(!na.hidden)fetch("api/chat/notes/ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id,token:T})}).catch(function(){})};n.appendChild(b)})}).catch(function(){})}
 (function(){var d=$("ndet"),y0=null;function cl(){d.hidden=true}$("ndx").onclick=cl;d.addEventListener("click",function(e){if(e.target===d)cl()});
  d.addEventListener("touchstart",function(e){y0=e.touches[0].clientY});d.addEventListener("touchend",function(e){if(y0!==null&&e.changedTouches[0].clientY-y0>60)cl();y0=null})})();
 notesLoad();setInterval(notesLoad,15000);
+// #4866: each request routed from this chat is a note too; tap: details and history; closed ones in the dropdown
+function rqOpen(x){$("ndask").textContent=x.title;$("ndlast").textContent="State: "+(x.open?x.state:x.result)+(x.late?" (waiting long)":"");$("ndwait").textContent="Request item "+x.id;$("ndans").hidden=true;
+ var h=$("ndhist");h.textContent="";x.history.forEach(function(e){var li=document.createElement("li");li.appendChild(document.createTextNode((e.at?new Date(e.at*1000).toLocaleString()+": ":"")));li.appendChild(links(e.what));h.appendChild(li)});
+ h.hidden=!x.history.length;$("ndet").hidden=false}
+function rqLoad(){if(!sid)return;fetch("api/chat/requests/"+sid).then(function(r){return r.json()}).then(function(j){var n=$("notes");
+ [].slice.call(n.querySelectorAll("button.req")).forEach(function(b){b.remove()});var c=$("rqcl");c.textContent="";var nc=0;
+ (j.requests||[]).forEach(function(x){var b=document.createElement("button");b.type="button";b.textContent=(x.late?"! ":"")+x.title;b.title=x.open?x.state:x.result;b.onclick=function(){rqOpen(x)};
+  if(x.open){b.className="note req"+(x.late?" late":"");n.appendChild(b)}else{b.textContent=x.title+" -- "+x.result;c.appendChild(b);nc++}});
+ n.dataset.rq=n.querySelector("button.req")?"1":"";if(n.dataset.rq)n.hidden=false;$("rqcn").textContent=nc;$("rqclosed").hidden=!nc}).catch(function(){})}
+rqLoad();setInterval(rqLoad,15000);
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
 addEventListener("storage",function(e){if(e.key=="mode")document.body.classList.toggle("dark",e.newValue!="light")});// #210: an open chat panel follows a mode switch
 // #80: #N and URLs become links (DOM text nodes only: no HTML)
@@ -7368,6 +7379,19 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/chat/search":  # #4868: same search as the receptionist
                 cq = urllib.parse.parse_qs(self.path.partition("?")[2]).get("q", [""])[0][:200]
                 return self.out(200, json.dumps({"hits": chat_memory.search(STATE, cq, 20)}))
+            m = re.fullmatch(r"/api/chat/requests/([0-9a-f-]{36})", p)
+            if m and UUID.fullmatch(m.group(1)):  # #4866: request notes + history
+                its = (watch_load().get(m.group(1)) or {}).get("items", [])
+                try:
+                    db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
+                    try:
+                        rq = request_notes.notes(db, its, request_state)
+                    finally:
+                        db.close()
+                except sqlite3.Error:
+                    rq = [{"id": i, "title": f"item {i}", "state": "waiting", "open": True,
+                           "result": "", "late": False, "history": []} for i in its]
+                return self.out(200, json.dumps({"requests": rq, "late_min": request_notes.LATE_MIN}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
