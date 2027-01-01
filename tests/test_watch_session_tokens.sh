@@ -2,6 +2,7 @@
 # Tests for the token monitor (#4745): replay transcripts.
 # Usage: bash tests/test_watch_session_tokens.sh
 # shellcheck disable=SC2016,SC2034
+. "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 W=$ROOT/modules/claude/continuous-work
