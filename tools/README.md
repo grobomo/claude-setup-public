@@ -304,6 +304,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `scan-allowlist.txt`: reviewed false positives for the private-data scan
 - `scan-for-private-data.py`: find secrets and personal data before publishing
 - `score-user-messages`: score new user messages pain, neutral or pleasure with claude -p (#4446)
+- `secretary-kind-owners.map`: each secretary item kind and the scheduled job that owns it; `tests/test_secretary_kind_owners.py` fails on a kind without a row (#4756)
 - `secretary`: feed Claude GitHub updates one at a time and relay replies
 - `select-ci-jobs`: which test-module CI jobs a change needs
 - `self-merge-pr`: a worker merges its own PR when every gate passes

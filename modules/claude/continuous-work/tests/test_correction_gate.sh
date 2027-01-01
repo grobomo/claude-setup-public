@@ -31,4 +31,14 @@ chk "page without key does not close" 'facts | grep -q "Corrections without RCA:
 printf '# RCA\nCorrection: %s\nPrevents: dl-30a9b459\n' "$W" >"$PROJECT_DIR/wiki/rca/0001-a.md"
 chk "page with dl key closes" '[ -z "$(facts)" ]'
 chk "stop no longer holds" '! stop | grep -q "USER CORRECTION WITHOUT RCA"'
+# #4756: an open delegate row with the exact Correction line covers the case
+rm -f "$PROJECT_DIR/wiki/rca/0001-a.md"
+chk "case open again without page" 'facts | grep -q "Corrections without RCA: 1"'
+printf '{"key":"dl-11111111","t":1,"text":"publish RCA\\nCorrection: %s x"}\n' "$W" >"$STATE_DIR/delegate.jsonl"
+chk "inexact Correction line does not cover" 'facts | grep -q "Corrections without RCA: 1"'
+printf '{"key":"dl-11111111","t":1,"text":"publish RCA\\nCorrection: %s\\nPrevents: dl-11111111"}\n' "$W" >"$STATE_DIR/delegate.jsonl"
+chk "open delegate row covers" '[ -z "$(facts)" ]'
+chk "stop not held by it" '! stop | grep -q "USER CORRECTION WITHOUT RCA"'
+printf '{"key":"dl-11111111","done":true,"t":2}\n' >>"$STATE_DIR/delegate.jsonl"
+chk "done delegate row no longer covers" 'facts | grep -q "Corrections without RCA: 1"'
 exit $fail
