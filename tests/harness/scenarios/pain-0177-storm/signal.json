@@ -1,8 +1,0 @@
-{
- "source": "rca.0177",
- "kind": "storm",
- "severity": 2,
- "subject": "gh calls timers cold reads",
- "text": "Timers called board sync-now (402 an hour) and cards-json (783 an hour, 12 callers); the gh wrapper then blocked GraphQL and the app's issue details, chat and /api/assign (25 s) failed",
- "evidence": "wiki/rca 0177: Timers called board sync-now (402 an hour) and cards-json (783 an hour, 12 callers); the gh wrapper then blocked GraphQL and the app's issue details, chat and /api/assign (25 s) failed"
-}

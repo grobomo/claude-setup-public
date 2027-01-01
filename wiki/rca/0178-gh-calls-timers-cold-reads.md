@@ -14,7 +14,7 @@ In the hour to 22:09 on 2026-12-31 calls.tsv logged board sync-now 402 times (37
 Each test used a fake board and counted nothing over time; no test ran a reader twice and asserted zero gh calls the second time.
 
 ## Why nobody noticed sooner (missing alarm?)
-calls.tsv records every call, but nothing compares an hour's calls per caller with the budget before the wrapper blocks. The pain `storm` kind exists; no sensor covers this row yet (tests/pain/uncovered.d/0177).
+calls.tsv records every call, but nothing compares an hour's calls per caller with the budget before the wrapper blocks. The pain `storm` kind exists; no sensor covers this row yet (tests/pain/uncovered.d/0178).
 
 ## Fix
 #4746: tools/cards-json-cached prints the cards list from the shared copy (cards-v2.json) while it is under 300 s old and no board write made it stale, else runs board cards-json; dispatch-queued-cards, check-queued-cards, assignments-board and the state-mismatch producer use it. modules/claude/continuous-work/sync_now_gate.py runs board sync-now only when the task lines, the P0 file or the running routes changed, or the last good run is over 30 min old, and not at all while gh is rate-limit blocked; run-merge-sweep.sh and wake-idle-claude.sh call it. tools/board is not changed (#4705 edits it). The manager removes the stopgap drop-in stopgap-graphql-6min.conf afterwards.
