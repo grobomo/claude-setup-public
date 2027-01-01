@@ -928,14 +928,22 @@ def cover(now, k, problem, title):
         if closed is not None and 0 <= now - closed < OWNER_WAIT:
             return ("recent", "")
         if PR_ALERT.search(problem):
-            nums = set(re.findall(r"(?:#|\bPR )(\d+)", problem))
-            for t in sorted(live):
-                if any(re.search(r"(?:#|\bPR )%s(?!\d)" % n, live[t]["text"]) for n in nums):
-                    st = owner_status(t, live[t], now)
-                    if st == "owns":
-                        return ("owner", t)
-                    if st:
-                        return ("nocard", "%s has no card after %d h" % (t, st[1]))
+            # #4877: a bare "#N" in the problem is the PR's card, in a delegate
+            # text it may be a board card that shares the PR's number. So PR N
+            # is matched as "PR N" only; the card as "#M" only. Best match first.
+            prs = set(re.findall(r"\bPR (\d+)", problem))
+            cards = set(re.findall(r"(?<!PR )#(\d+)", problem))
+            def rank(t):
+                x = live[t]["text"]
+                if any(re.search(r"\bPR %s(?!\d)" % n, x) for n in prs):
+                    return 0
+                return 1 if any(re.search(r"#%s(?!\d)" % n, x) for n in cards) else 2
+            for t in sorted((t for t in live if rank(t) < 2), key=lambda t: (rank(t), t)):
+                st = owner_status(t, live[t], now)
+                if st == "owns":
+                    return ("owner", t)
+                if st:
+                    return ("nocard", "%s has no card after %d h" % (t, st[1]))
     except Exception:  # never stop the watchdog
         return None
     return None
