@@ -33,7 +33,7 @@ setup() { rm -f "$T"/s/* "$T"/*.log
   printf '[{"number":9,"comments":[{"body":"Blocked: After: %s"}]}]' "$2" >"$T/s/list"
   printf '[%s]' "$3" >"$T/s/prlist"; }
 pr() { printf '{"number":%s,"title":"%s","files":[{"path":"tools/x"}],"body":"%s"}' "$1" "$2" "$3"; }
-go() { OUT=$("$D/tools/unblock-cards" 2>&1); RC=$?; }
+go() { "$D/tools/unblock-cards" >/dev/null 2>&1; }
 edits() { grep -c "issue edit 9 -R o/board --remove-label blocked" "$T/gh.log" 2>/dev/null || true; }
 
 # Case A: PR 7 is stuck and its body says it waits on card 9
