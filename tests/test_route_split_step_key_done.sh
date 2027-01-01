@@ -44,6 +44,11 @@ chk "D5 other key: nothing called" '[ -z "$CALLS" ]'
 chk "D6 other key: empty split stored" '[ "$(cat "$STATE_DIR/split-empty.json")" != "{\"x\":1}" ]'
 CW=claude3 split_with "Step key done: dl-0123abcd (272a4a211)\n$EMPTY"
 chk "D8 key claimed by another worker: nothing called" '[ -z "$CALLS" ]'
+ONE='```json\n{\"cards\": [{\"title\": \"fold it\", \"body\": \"Plan: a\"}]}\n```'
+split_with "Filed one.\n$ONE\nStep key done: dl-0123abcd (272a4a211)"
+chk "D9 1 card + done line: key closed once" '[ "$CALLS" = "--done dl-0123abcd" ]'
+split_with "Step key done: dl-99999999 (#12)\n$ONE"
+chk "D10 1 card + other key: nothing closed" '[ -z "$CALLS" ]'
 grep -q "Step key done: {key} (SHA or #N)" "$D/tools/route-start"; R=$?
 chk "D7 both route-start lines ask for it" '[ $R = 0 ] && [ "$(grep -c "Step key done: {key}" "$D/tools/route-start")" = 2 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
