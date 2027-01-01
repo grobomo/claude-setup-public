@@ -5,6 +5,7 @@ pending [REASON], carded #N, folded [#N] done, dead REASON.
 Without a board read (the default) the state comes from delegate.jsonl
 and the filer's delegate-cards.jsonl only; --titles FILE adds board
 titles ("N<TAB>TITLE" lines) so a card made by hand also counts.
+--cards-cache FILE does the same from the board's saved copy (#4871).
 --summary: one SESSION FACTS line: dead count, oldest pending full-spec
 age (a pending with a reason, e.g. "planner: not a full spec", is not
 counted), and the re-queue command for the oldest dead key.
@@ -26,6 +27,7 @@ def main(argv=None):
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--now", type=float)
     ap.add_argument("--titles")
+    ap.add_argument("--cards-cache")  # #4871: the board's saved copy (JSON)
     a = ap.parse_args(argv)
     now = a.now or time.time()
     titles = None
@@ -35,6 +37,16 @@ def main(argv=None):
             n, _, t = line.rstrip("\n").partition("\t")
             if n.strip().isdigit():
                 titles[n.strip()] = t
+    if a.cards_cache:
+        import json
+        try:
+            items = json.load(open(a.cards_cache)).get("items") or []
+            titles = dict(titles or {})
+            for c in items:
+                if c.get("number") and c.get("title"):
+                    titles[str(c["number"])] = c["title"]
+        except (OSError, ValueError, AttributeError):
+            pass  # no copy: same as no board read
     led = dl.ledger(titles)
     mx = float(os.environ.get("PENDING_MAX_MIN", "60"))
     late = [(k, e) for k, e in led.items()

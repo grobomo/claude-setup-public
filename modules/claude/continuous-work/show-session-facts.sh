@@ -241,7 +241,10 @@ fi
 # DELEGATE_LEDGER_CMD (empty = off).
 DLC=${DELEGATE_LEDGER_CMD-$P/tools/delegate-ledger}
 if [ -n "$DLC" ] && [ -s "$ST/delegate.jsonl" ]; then
-  STATE_DIR="$ST" timeout 5 "$DLC" --summary 2>/dev/null | head -n 1
+  # #4871: the board's saved copy (no gh) so a hand-made card is not pending.
+  DLCC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limit}/cards-v2.json}
+  [ -f "$DLCC" ] || DLCC=/dev/null
+  STATE_DIR="$ST" timeout 5 "$DLC" --summary --cards-cache "$DLCC" 2>/dev/null | head -n 1
 fi
 # Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,
 # then delete the file.
