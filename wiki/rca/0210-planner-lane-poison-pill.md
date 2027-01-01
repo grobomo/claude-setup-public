@@ -24,3 +24,7 @@ Found: 2027-01-01, card #4865 (dl-674b53bb). Evidence is the card text (planner 
 ## Not done
 - A dead key with a full spec is left to tools/file-delegate-cards; requeue with `--requeue KEY`.
 - Counter is not reset when the lane empties without a run; it resets on the next lane run that posts.
+
+## System that prevents it
+Enforced by: tests/runner/test_planner_user_lane.py
+Proof signal: user-lane failed runs per 24 h: under 2
