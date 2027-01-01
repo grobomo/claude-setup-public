@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0225",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "done manager-step cards stay open with no close path",
+  "text": "done manager-step cards have no close path that skips the user, so 116 cards stayed open",
+  "evidence": "wiki/rca 0225: done manager-step cards have no close path that skips the user, so 116 cards stayed open"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}
