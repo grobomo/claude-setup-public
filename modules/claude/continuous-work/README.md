@@ -159,6 +159,7 @@ Scripts and data:
 - `planner-facts.py`: formats the "Planner 24h" line of the session facts (card 3350 of #1728): P0 cards filed in 24 h (`split: #1728 by W: #A` lines in claude-work.log; planner = title names a planner-ticks key, else manager; card 3388), adopted, delegate open (a `tools/delegate` line with no card title naming its key), last tick (`$PLANNER_STATE_DIR`, else `~/.local/state/planner-run`); a missing file shows unknown.
 - `render-workers-slice.sh`: prints `claude-workers.slice`, sized from RAM.
 - `restart-claude-work.sh`: planned restart with a handoff.
+- `token-usage-agent.md`: prompt of the 4 h token report agent; reads `tools/report-token-usage` output (#4736)
 - `run-ci-health.sh`: runs the CI health jobs under one lock.
 - `run-merge-sweep.sh`: retargets stacked PRs, merges green worker PRs.
 - `run-queue-ask.sh`: stages the approval queue ask.
