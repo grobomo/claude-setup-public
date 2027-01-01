@@ -552,17 +552,16 @@ FILED_MARK = "A user request held out of supply with no card (#4447"
 
 
 def p0_label():
-    """#4561: the label a filed card needs to be routed: p0-of-N while
-    the router's P0 file (STATE_DIR/P0, read as read_p0 in
-    tools/route-cards-to-workers) names card N, else worker-ok."""
-    st = os.environ.get("STATE_DIR") or os.path.join(
-        os.environ.get("XDG_STATE_HOME") or
-        os.path.expanduser("~/.local/state"), "claude-setup")
-    try:
-        with open(os.path.join(st, "P0")) as f:
-            return "p0-of-%d" % int(json.load(f)["card"])
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    """#4561, #4892: the label a filed card needs: p0-of-N while the P0
+    file names card N (the filer's cards are "part of #1728", so the
+    shared helper is asked with that text), else worker-ok."""
+    sys.path.insert(0, os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "..", "..", "tools"))
+    import filer_route_label
+    n = filer_route_label.p0_card()
+    if n is None:
         return "worker-ok"
+    return filer_route_label.route_label("(part of #%d)" % n) or "worker-ok"
 
 
 def relabel_filed(label):
