@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4708 (dl-01244545, RCA 0066): a secretary hand-off for a card that
 # is not an open manager card names SECRETARY_CARD ('#S reply on #N'),
 # and the line passes check-office.py rule_breaks (no
