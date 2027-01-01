@@ -5593,6 +5593,10 @@ class Router:
             if args:
                 print(f"split #{n} {worker}: would hold {' '.join(args[1::2])}")
             return
+        p0 = read_p0()
+        if p0:  # #4784: while a P0 is on, only its cards hold a key
+            args += ["--p0", ",".join(str(x["number"]) for x in cards or []
+                                      if str(x.get("number", "")).isdigit() and p0_card(x, p0))]
         try:
             out = run(sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
                       "hold", "--claims", claims, "--open", ",".join(map(str, opn)), *args)
