@@ -3323,7 +3323,13 @@ class Router:
                 if x is not None and str(x.get("agent") or "").lower() != worker.lower():
                     self.fix_agent(card, worker)
             moved = False
-            if state == "running" and x is not None and x.get("status") != "Now":
+            if state == "running" and pr and x is not None and x.get("status") != "Now" \
+                    and x.get("state") == "OPEN":
+                # #4762: a fix run's PR is still open; a column change
+                # alone (the one-Now rule) never stops it: put it back.
+                say(card, worker, "fix run, card not in Now -> back to Now, kept")
+                self.act("now", card, worker)
+            elif state == "running" and x is not None and x.get("status") != "Now":
                 if now - started >= GRACE_S and miss >= 1:
                     moved = True
                 elif not self.dry:
