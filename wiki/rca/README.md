@@ -112,3 +112,4 @@ is `0166-manager-skipped-reddit-check.md`.
 - [0031: stacked gh shims looped, OOM took down the web app](0031-gh-shim-loop-oom.md)
 - [0110: new RCA pages missed the pain rows and scenario](0110-rca-scaffold-missed.md)
 - [0193: manager did chores by hand, asked the user after the rule](0193-manager-did-chores-by-hand.md)
+- [0194: a user-priority delegate key had no card for 4.5 days](0194-planner-user-lane-missing.md)

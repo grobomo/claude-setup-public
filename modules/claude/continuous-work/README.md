@@ -175,6 +175,7 @@ Scripts and data:
 - `stop-message.txt`: the text the Stop hook sends.
 - `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
 - `user-corrections.py`: library + CLI; a user correction needs an RCA page (`--facts`, `--open`), #4370.
+- `user-key-facts.py`: called by `show-session-facts.sh` (#4797); names a user-priority key with no card after 60 min ("user key no card: KEY N min"), read from the planner feed. Test: `python3 -I tests/runner/test_user_key_facts.py`.
 - `wake-idle-claude.sh`: wakes an idle Claude.
 - `watch_notes.py`: library; shared manager watch list notes (one JSON file each, atomic writes, closes only when its check exits 0), #4747.
 - `write-session-state.py`: writes a summary of the current session.
