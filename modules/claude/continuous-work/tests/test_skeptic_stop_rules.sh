@@ -44,6 +44,7 @@ chk "second stop (hook active) passes" '! echo "{\"stop_hook_active\":true,\"tra
 tr "$C" Bash "tools/delegate card the user said the queue is sorted"
 chk "user said into a delegate, no check: blocked" 'stop "Sent.
 WAITING: x" | grep -q "UNCHECKED CLAIM DELEGATED"'
+# shellcheck disable=SC2034
 R="Reddit (community opinion) favors tool A. I recommend tool A."
 tr "go research it"
 chk "research, no Checked/Dissent: blocked" 'stop "$R
