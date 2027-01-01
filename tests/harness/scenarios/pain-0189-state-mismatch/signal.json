@@ -1,0 +1,8 @@
+{
+ "source": "rca.0189",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "routed card out of now",
+ "text": "routed review card 4247 moved to Queued by the one-Now rule; its fix run was stopped",
+ "evidence": "wiki/rca 0189: routed review card 4247 moved to Queued by the one-Now rule; its fix run was stopped"
+}
