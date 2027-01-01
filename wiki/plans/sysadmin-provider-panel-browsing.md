@@ -17,17 +17,15 @@ A sysadmin agent reads the customer-or-own VPS provider panel (inventory, plan, 
 ## 1. Browsing plan format
 One small JSON file per session, written by the agent (or manager), never trusted until the guard approves it. Same spirit as a gsu plan: what is read before the yes is exactly what runs.
 
-| Key | Meaning |
-|---|---|
-| `plan_id`, `card` | unique id and the board card that asked |
-| `provider` | name of an installed provider profile (the profile owns the base address, never the plan) |
-| `mode` | `read` (phase 1) or `write` (later, needs its own plan, see 4) |
-| `allow_pages` | list of page patterns, each ending in `$`, each with `{server_id}` or another fixed id, so no other server or account page matches. Subset of the profile's `allow_pages` |
-| `allow_actions` | fixed verbs only: `open`, `read_text`, `screenshot`, `click` with a named label from the profile's allow list. No free text entry except the sign-in form (handled by the runner, not the agent) |
-| `forbid_actions` | always on, cannot be removed by a plan: reinstall, power off or reboot, delete or destroy, rebuild, rescue, billing or payment, password change, 2FA change or reset, add or remove SSH key, API token create, account email or contact change, sign-up, SSO link |
-| `time_limit_s` | hard cap (default 900, max 3600), counted from sign-in |
-| `max_pages` | cap on page loads (default 30) |
-| `stop_on` | fixed: any request outside `net_allow`, any deny label seen under the pointer, any download, any new tab or popup |
+- `plan_id`, `card`: unique id and the board card that asked
+- `provider`: name of an installed provider profile (the profile owns the base address, never the plan)
+- `mode`: `read` (phase 1) or `write` (later, needs its own plan, see 4)
+- `allow_pages`: list of page patterns, each ending in `$`, each with `{server_id}` or another fixed id, so no other server or account page matches. Subset of the profile's `allow_pages`
+- `allow_actions`: fixed verbs only: `open`, `read_text`, `screenshot`, `click` with a named label from the profile's allow list. No free text entry except the sign-in form (handled by the runner, not the agent)
+- `forbid_actions`: always on, cannot be removed by a plan: reinstall, power off or reboot, delete or destroy, rebuild, rescue, billing or payment, password change, 2FA change or reset, add or remove SSH key, API token create, account email or contact change, sign-up, SSO link
+- `time_limit_s`: hard cap (default 900, max 3600), counted from sign-in
+- `max_pages`: cap on page loads (default 30)
+- `stop_on`: fixed: any request outside `net_allow`, any deny label seen under the pointer, any download, any new tab or popup
 
 The forbid list is a floor that the guard adds itself. A plan that lists a forbidden action is refused, not trimmed, so a mistake shows.
 
@@ -72,25 +70,28 @@ New rules live beside the existing activity rules in `modules/monitoring/securit
   - Bug seen there: a plan made with no version stored null and used the latest at run time -> phase 1 refuses a plan with an empty or null field (added to its tests).
   - r/selfhosted: nothing relevant (skepticism of AI-written projects, DNS and paperless threads).
 - Already on file, used as input: [research: admin and agent-monitoring tips vs the guard](../research/linux-admin-agent-monitoring-tips.md) (#4704: tip T8 log blocked attempts too; T11 egress allow list; S7/S8 sandbox and proxy limits). Gap cards there (exe check, execve audit rule) stay separate.
-- Topic + GitHub (rule 7, second step): not searched by a worker yet; the card asks for it after the Reddit answer. Candidates to check in phase 0: agent browsing guardrail projects and Playwright MCP allowed-origin options. Any tool found is unvetted and is not used until a rule 6 review exists.
+- Topic + GitHub (rule 7, second step), web search 2026-12-31 (#4737). Findings, all unvetted (no rule 6 review, not used):
+  - Playwright MCP has `--allowed-origins` and `--blocked-origins` (blocklist first, default allow all), but its README says origin filtering is not a security boundary and does not cover redirects (https://playwright.dev/mcp/configuration/options, https://raw.githubusercontent.com/microsoft/playwright-mcp/v0.0.68/README.md). So the guard's own net_allow and watcher stay required.
+  - Chrome DevTools MCP had no origin allow list at issue 239 of ChromeDevTools/chrome-devtools-mcp (a feature request citing Playwright MCP).
+  - vercel-labs/agent-browser: declarative action policy (allow, deny or confirm per action, default deny possible); its docs say the domain allow list fails in some attach or profile modes and advise network egress controls too (https://agent-browser.dev/security). Closest match to allow_actions; candidate for a phase 0 rule 6 review.
+  - CELLMATE, a research browser-agent sandbox with per-task policies (https://arxiv.org/abs/2512.12594). An LLM picks the policy, which this plan rejects (the rule approves, not a model); useful as a design reference only.
+  - Recurring idea across all four: default deny plus a network-level egress limit, because in-browser filters leak. This matches the plan's net_allow and fail-closed watcher.
 - Rule 6 (dependencies): **no new tool is needed.** The plan uses what is already pinned in [dependencies](../inventory/dependencies.md): the Playwright wheel and the chromium-headless RPM (decision 0332 for the box). So `wiki/inventory/dependencies.md` is unchanged.
 - Vendor side: check each provider's terms for automated panel access before the first real session ([provider-terms-review](../howto/provider-terms-review.md)); a provider API token with a read-only scope is a better route than a browser where it exists (option C of `console-session-sign-in.md`). The plan's default is the browser only for panels with no such token.
 
 ## Risks and what answers them
-| Risk | Answer |
-|---|---|
-| Prompt injection on a panel page ("click Reinstall") | forbid list is a floor; allow_actions are named labels; the watcher kills on the first deviation; the runner cannot type free text |
-| The agent approves its own plan | approval is a guard-owned file; agent cannot write that directory (test as the agent user) |
-| Runner bug lets a click through | second check by the watcher from the log; mutation test: switch off the runner's lock, the watcher still kills |
-| Watcher dead or log cut | fail closed: no fresh heartbeat, no start; a hash chain gap kills |
-| Session cookie theft | box-only profile dir, deleted on end and kill, never logged |
-| Forged approval comment | no approval by comment anywhere (0010, 0045) |
-| IP leak in a public page | results go to the private wiki; leak scan; test greps the output |
-| Provider bans automation | terms review first; read-only, low rate, time limit |
+- Prompt injection on a panel page ("click Reinstall"): forbid list is a floor; allow_actions are named labels; the watcher kills on the first deviation; the runner cannot type free text
+- The agent approves its own plan: approval is a guard-owned file; agent cannot write that directory (test as the agent user)
+- Runner bug lets a click through: second check by the watcher from the log; mutation test: switch off the runner's lock, the watcher still kills
+- Watcher dead or log cut: fail closed: no fresh heartbeat, no start; a hash chain gap kills
+- Session cookie theft: box-only profile dir, deleted on end and kill, never logged
+- Forged approval comment: no approval by comment anywhere (0010, 0045)
+- IP leak in a public page: results go to the private wiki; leak scan; test greps the output
+- Provider bans automation: terms review first; read-only, low rate, time limit
 
 ## Phases
 Each item is one worker card unless it says "user".
-0. Research close-out and profile: the Reddit answers are folded in (see Research); run the GitHub topic search, choose the first provider, write its private profile with `check-console-provider`. No code. The user names the provider (not a secret).
+0. Research close-out and profile: the Reddit answers are folded in (see Research); do the rule 6 review of any GitHub candidate (Research), choose the first provider, write its private profile with `check-console-provider`. No code. The user names the provider (not a secret).
 1. Plan format: `check-browsing-plan` (schema, forbid floor, caps) and an example plan. Labels are allowed by exact profile label plus page pattern, never matched by forbidden-word substring alone (localized, icon-only and Unicode-variant labels); the forbid words are a second net. Tests: a null or empty field in a plan refused (never filled in at run time); each forbidden word and case or Unicode variant refused; extra allowed page refused; over the caps refused; a plan cannot name a `provider` other than the one the card was filed for. Mutation: drop the forbid floor.
 2. Runner events: `console_runner.py` logs popup, new tab, download and blocked request lines, and the inventory page works with a list of servers (the plan's `{server_id}` patterns vs the runner's single-target lock: the first provider's profile decides; a list page is read-only and allowed by its own pattern). Prerequisite of the watcher. Tests: each event gives one log line on the fake console.
 3. Plan check and approval record, as a launcher: a guard-owned launcher (not the runner) checks the approved plan hash and then starts the runner; the agent calls only the launcher. The plan file is copied into a guard-owned directory at approval, so a swap after approval changes nothing (test: swap the original after approval; the run uses the copy or refuses). Tests: agent user cannot write the approval directory; changed plan refused; write mode never approved. Mutation: skip the hash compare.
