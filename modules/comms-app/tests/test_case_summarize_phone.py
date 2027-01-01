@@ -81,7 +81,7 @@ with sync_playwright() as p:
                           "p.style.cssText='position:absolute;visibility:hidden;width:auto;white-space:nowrap';"
                           "h.appendChild(p);const lh=p.getBoundingClientRect().height;p.remove();"
                           "return lh>0?Math.round(h.getBoundingClientRect().height/lh):0})()")
-    check("title wraps to at least 5 lines", lines >= 5, lines)
+    check("title is clamped to 2 lines (card text keeps the room)", lines == 2, lines)
     r = page.evaluate("(()=>{const b=document.getElementById('sumb').getBoundingClientRect();"
                       "const x=b.left+b.width/2,y=b.top+b.height/2;const e=document.elementFromPoint(x,y);"
                       "return {t:b.top,b:b.bottom,l:b.left,r:b.right,vh:innerHeight,vw:innerWidth,hit:!!e&&e.id=='sumb'}})()")
