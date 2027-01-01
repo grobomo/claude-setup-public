@@ -18,3 +18,7 @@ Caps were checked one at a time. A test with the worst case (long title, many bu
 
 ## Fix
 See ux-principles "Card text keeps room". Test: test_details_text_room.py.
+
+## System that prevents it
+Enforced by: modules/comms-app/tests/test_details_text_room.py (worst-case card at 375x667 must show 8 lines; runs in the browser check)
+Proof signal: card details text lines at 375x667, longest title: 8 or more
