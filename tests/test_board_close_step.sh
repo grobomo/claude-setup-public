@@ -13,7 +13,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export GH_LIMIT_DIR=$T/state GH=$T/gh BOARD_CONFIG=$T/board.env SECRETARY=$T/sec
 export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
 export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd BOARD_QA=$T/qa.tsv
-export BOARD_PRIOR=$T/prior.json REFLECT_ENV=$T/none.env LINK_REPO= BOARD_QUEUE_REPO=$T/nope
+export BOARD_PRIOR=$T/prior.json REFLECT_ENV=$T/none.env LINK_REPO='' BOARD_QUEUE_REPO=$T/nope
 mkdir -p "$T/sd"
 printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
 pass=0; fail=0
