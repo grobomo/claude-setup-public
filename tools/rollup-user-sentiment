@@ -64,6 +64,37 @@ def calls(st, days):
     return n
 
 
+def signed(r):
+    """pain -strength, pleasure +strength, neutral 0 (records without
+    a strength count as 0)."""
+    k = {"pain": -1, "pleasure": 1}.get(r.get("score"), 0)
+    st = r.get("strength")
+    return k * st if isinstance(st, int) and not isinstance(st, bool) else 0
+
+
+def per_card(recs):
+    """Change over time per card: first and last signed value in time
+    order. Not an overall average (decision 0334)."""
+    by = {}
+    for r in sorted(recs, key=lambda r: str(r["time"])):
+        if r.get("card"):
+            by.setdefault(str(r["card"]), []).append(signed(r))
+    return {c: {"n": len(v), "first": v[0], "last": v[-1], "change": v[-1] - v[0]}
+            for c, v in by.items()}
+
+
+def per_day(recs):
+    """Per day: counts and the signed sum, one row per day."""
+    days = {}
+    for r in recs:
+        d = days.setdefault(str(r["time"])[:10], {"pain": 0, "neutral": 0,
+                                                  "pleasure": 0, "signed": 0})
+        if r.get("score") in d:
+            d[r["score"]] += 1
+        d["signed"] += signed(r)
+    return dict(sorted(days.items()))
+
+
 def moment(r):
     return "%s #%s %s" % (str(r["time"])[5:16], r.get("card") or "-", r["quote"])
 
@@ -83,12 +114,22 @@ def main():
     pct = calls(st, a.days) * float(os.environ.get("SCORE_LIMIT_PCT_PER_CALL", "0.005"))
     if a.json:
         print(json.dumps({"days": a.days, "counts": cnt, "pain": pain,
-                          "pleasure": joy, "model": "claude-haiku-5-5",
+                          "pleasure": joy, "cards": per_card(recs),
+                          "daily": per_day(recs), "model": "claude-haiku-5-5",
                           "limit_pct": round(pct, 2)}))
         return
     out = ["user mood, last %g d" % a.days,
            "pain %d  neutral %d  pleasure %d" % (cnt["pain"], cnt["neutral"], cnt["pleasure"]),
-           "haiku-5-5 ~%.2f%% of limit" % pct, "top pain:"]
+           "haiku-5-5 ~%.2f%% of limit" % pct]
+    out.append("by day pain/neutral/pleasure sum:")
+    for d, v in per_day(recs).items():
+        out.append("%s %d/%d/%d %+d" % (d[5:], v["pain"], v["neutral"],
+                                        v["pleasure"], v["signed"]))
+    out.append("by card (first>last):")
+    for c, v in per_card(recs).items():
+        out.append("#%s %+d>%+d (%+d) n%d" % (c, v["first"], v["last"],
+                                              v["change"], v["n"]))
+    out.append("top pain:")
     for title, rows in (("", pain), ("top pleasure:", joy)):
         if title:
             out.append(title)
