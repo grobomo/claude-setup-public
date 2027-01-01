@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034,SC2154  # checks are eval strings
 # #4763: the pin word gate must not strand a merged card (PR 3857, #4288).
 # A: before merge the sweep sends a PR whose How to test says "pinned"
