@@ -21,3 +21,7 @@ The skip line was not an alarm: no exit 1, no master-log, no pain item.
 
 ## Prevention
 tests/test_worker_alarm_budget.sh B1-B5; mutants (cap removed, alarm removed) are caught. Done when 24 h of watchdog.log have no "out of time" row without an ALARM-BUDGET alarm naming it.
+
+## System that prevents it
+Enforced by: tests/test_worker_alarm_budget.sh
+Proof signal: out of time rows in watchdog.log without an ALARM-BUDGET alarm, target 0 per day
