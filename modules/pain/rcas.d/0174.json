@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "handoff_missing",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0174",
+  "kind": "handoff_missing",
+  "severity": 2,
+  "subject": "planned restart start",
+  "text": "start ran before the restart marker",
+  "evidence": "wiki/rca 0174: start ran before the restart marker"
+ },
+ "expect": {
+  "kind": "handoff_missing",
+  "owner": "runner",
+  "runbook": "restore-handoff"
+ },
+ "owner": "runner"
+}
