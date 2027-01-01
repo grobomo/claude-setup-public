@@ -1,0 +1,8 @@
+{
+ "source": "rca.0195",
+ "kind": "stuck_pr",
+ "severity": 2,
+ "subject": "protected PRs held by unfixable auto-review",
+ "text": "protected-path PRs held: the auto-review sent back CI still running as a changes fix, so fix runs could not help",
+ "evidence": "wiki/rca 0195: protected-path PRs held: the auto-review sent back CI still running as a changes fix, so fix runs could not help"
+}
