@@ -139,6 +139,8 @@ python3 -I "$H/test_overlay_locks_page.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_request_ids_update.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3728: chat Stop x (starts its own app with a fake claude that sleeps)
 python3 -I "$H/test_chat_stop_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+# #4906: chat request notes, 390x844 tap, modal, closed dropdown
+python3 -I "$H/../../../tests/test_comms_app_request_notes.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #4341: Assign pick flow, P0/Assign exclusive, two bars shot
 python3 -I "$H/test_assign_pick_flow.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3568: case Summarize button and Chat about this

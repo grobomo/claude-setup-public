@@ -20,9 +20,9 @@ import request_notes  # noqa: E402
 fails = 0
 
 
-def check(name, ok):
+def check(name, ok, got=None):
     global fails
-    print(("PASS  " if ok else "FAIL  ") + name)
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  got %r" % (got,)))
     fails += 0 if ok else 1
 
 
@@ -105,5 +105,45 @@ c, t = get("/chat")
 c2, js = get("/chat.js")
 check("chat page has closed dropdown and history list",
       'id="rqclosed"' in t and 'id="ndhist"' in t and "api/chat/requests/" in js)
+
+# Browser part (#4906), only with BASE_URL OUT_DIR (take-screenshots.sh): a 390x844
+# phone opens the chat of this thread, taps an open note, sees the modal with the
+# real history, closes it, and finds the closed request in the dropdown.
+if len(sys.argv) >= 3:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("SKIP browser part: playwright not installed")
+        sync_playwright = None
+    if sync_playwright:
+        with sync_playwright() as pw:
+            b = (pw.chromium.connect_over_cdp(os.environ["PW_CDP_URL"]) if os.environ.get("PW_CDP_URL")
+                 else pw.chromium.launch(channel="chrome"))
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, locale="en-US")
+            ctx.set_default_timeout(int(os.environ.get("SHOT_TIMEOUT_MS") or 30000))
+            page = ctx.new_page()
+            page.goto("http://127.0.0.1:%d/chat?sid=%s" % (port, sid))
+            page.wait_for_selector("#notes button.req")
+            check("2 requests: open note 'Old wish' shown, dropdown says 1 closed",
+                  page.locator("#notes button.req").count() == 1 and page.text_content("#rqcn") == "1",
+                  page.text_content("#rqcn"))
+            page.screenshot(path=os.path.join(sys.argv[2], "4906-notes-list.png"))
+            page.click("#notes button.req")
+            check("tap note: modal opens with its title", not page.evaluate("document.getElementById('ndet').hidden")
+                  and page.text_content("#ndask") == "Old wish", page.text_content("#ndask"))
+            page.screenshot(path=os.path.join(sys.argv[2], "4906-note-modal.png"))
+            page.click("#ndx")
+            check("x closes the modal", page.evaluate("document.getElementById('ndet').hidden"))
+            page.click("#rqclosed summary")
+            page.wait_for_selector("#rqcl button")
+            check("dropdown lists the closed request with its result",
+                  page.locator("#rqcl button").count() == 1 and "Fix the login" in page.text_content("#rqcl")
+                  and "card #77" in page.text_content("#rqcl"), page.text_content("#rqcl"))
+            page.click("#rqcl button")
+            hist = page.locator("#ndhist li").all_inner_texts()
+            check("closed request modal shows real history (4 lines, sent first)",
+                  page.is_visible("#ndhist") and len(hist) == 4 and "Sent: please fix login" in hist[0] and "Closed" in hist[3], hist)
+            page.screenshot(path=os.path.join(sys.argv[2], "4906-closed-history.png"))
+            b.close()
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)
