@@ -1,8 +1,9 @@
+#!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #4754: an owner "Fixed" reply after a send-back answers it even with
 # only merge commits after it; merge-only alone or a stranger's reply
 # does not (#1541 kept).
-# shellcheck disable=SC2016,SC2034
+# shellcheck disable=SC2016,SC2034,SC2154
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RP=${RP:-$D/tools/route-prs}
