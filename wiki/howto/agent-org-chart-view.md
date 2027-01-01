@@ -127,6 +127,7 @@ Each part sits under the part that starts it (the Starts field); its restarter f
     - sticky-note-pain (clock job) [restart: not restarted]
     - check-org-chart-live (clock job) [restart: not restarted]
     - check-hot-append-files (clock job) [restart: not restarted]
+    - check-delegate-late (clock job) [restart: not restarted]
     - write-hand-chores-fact (clock job) [restart: not restarted]
     - detect-manager-wait (clock job) [restart: not restarted]
     - check-sudo-log-span (clock job) [restart: not restarted]
@@ -281,6 +282,7 @@ Parts grouped by their first named watcher (the Watched by field).
 - sticky-note-pain
 - check-org-chart-live
 - check-hot-append-files
+- check-delegate-late
 - write-hand-chores-fact
 - detect-manager-wait
 - check-sudo-log-span
