@@ -79,6 +79,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-added-pin-words`: fails a diff that adds a worker-sense "pin" word; we say "assign" (#4338)
 - `check-queued-cards`: watch the Queued column
 - `check-remote-worker-status`: is every remote worker's status set
+- `check-rca-system`: every RCA page from 0193 on needs a "System that prevents it" section with Enforced by and Proof signal (#4782)
 - `check-steps-pins`: pinned python files may import only pinned repo modules
 - `check-test-env-leaks`: find tests whose result depends on inherited env
 - `check-test-tool-copies`: a test that copies a tool must copy what it imports
@@ -235,6 +236,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed
 - `read-card`: print a card like a person reads it, with reactions
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
+- `rca_system.py`: the lint behind check-rca-system and the delegate gate: does an RCA page have its system section (#4782)
 - `reap-worker-orphans`: stop worker processes that lost their parent
 - `record-consent-acceptance`: log a customer's consent acceptance (#3603)
 - `record-terms-acceptance`: log a customer's terms acceptance (#3608)
