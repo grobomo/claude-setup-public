@@ -3344,6 +3344,14 @@ class Router:
             # the PR's conflicts and fixes still go back to its worker.
             gone = x is None or x.get("state") != "OPEN" or (
                 state != "review" and not for_workers(x))
+            if x is None and state == "running" and not (miss >= 1):
+                # #4770: absent from one list may be a short board read: stop
+                # only when it was absent on the previous tick too. A card
+                # seen as CLOSED still stops at once.
+                gone = False
+                say(card, worker, "card absent from the list; route kept one tick")
+                if not self.dry:
+                    self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
             if gone or moved:
                 if x is not None and x.get("state") == "OPEN" and not for_workers(x):
                     # #1046: the manager took a routed card: loud, not silent
@@ -5125,6 +5133,12 @@ class Router:
             out = run("gh", "issue", "list", "-R", repo, "--state", "open", "--limit", "300",
                       "--json", "number,labels")
         on = {x.get("number") for x in cards}
+        # #4770: a running route's card missing from the list means the list
+        # is short: every card would look like an orphan. Skip the pass.
+        for (rc,) in self.c.execute("SELECT card FROM routes WHERE state='running'").fetchall():
+            if rc not in on:
+                print(f"label orphans: running #{rc} not in the list (short read?): pass skipped")
+                return []
         p = os.path.join(env("STATE_DIR", STATE), "label-orphans.json")
         try:
             with open(p, encoding="utf-8") as f:
@@ -5146,8 +5160,12 @@ class Router:
             if self.dry:
                 continue
             try:
-                run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
-                done.add(n)
+                got = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
+                if "already on the board" in (got or ""):
+                    # #4770: the card was on the board: the list was short, not the card an orphan
+                    print(f"  #{n} already on the board: not marked done")
+                else:
+                    done.add(n)
             except RuntimeError as e:
                 print(f"  WARNING: adopt #{n} failed: {e}; retry next tick")
         if not self.dry:
