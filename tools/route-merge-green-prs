@@ -1933,8 +1933,10 @@ class Sweep:
             self.close_empty(who, pr, n, card)
         elif rc == 1:
             why = reason(out)
-            if why.startswith("protected path"):
-                self.journal_wait(n, "manager_wait")
+            if why.startswith("protected path") or "needs-main-review" in why:
+                self.journal_wait(n, "manager_wait")  # #4879: the verdict too
+            else:  # lost the verdict (now CI red, say): the manager is free
+                self.journal_wait(n, "manager_done")
             if "no card number" in why:
                 self.alert_no_card(who, n, head)
             if "needs-main-review" in why or why.startswith("protected path"):
