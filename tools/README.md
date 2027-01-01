@@ -55,6 +55,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
+- `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)
 - `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
 - `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
 - `check-console-provider`: check a console provider profile JSON against every key the runner reads
