@@ -101,6 +101,8 @@ grep -q FAILED "$B/o4" && ok "changed byte: SHA256SUMS box fails" || bad "change
 # the page's own extra rules: ASCII, 38 columns, Check/Undo per step
 long=$(awk '/^```/ {b=!b; next} b && length($0) > 38 {print}' "$PAGE")
 [ -z "$long" ] && ok "box lines <= 38 columns" || bad "box line over 38 columns"
+bs=$(awk '/^```/ {b=!b; next} b && /\\$/ {print}' "$PAGE")
+[ -z "$bs" ] && ok "no box line ends in a backslash" || bad "box line ends in a backslash"
 LC_ALL=C grep -qP '[^\x00-\x7F]' "$PAGE" && bad "non-ASCII byte" || ok "ASCII only"
 steps=$(grep -c '^### [0-9]' "$PAGE")
 [ "$(grep -c '^Check: ' "$PAGE")" = "$steps" ] && [ "$(grep -c '^Undo: ' "$PAGE")" = "$steps" ] &&

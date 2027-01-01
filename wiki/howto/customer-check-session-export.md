@@ -76,8 +76,8 @@ Undo: nothing changed; this step only reads.
 Each line of `actions.jsonl` is one thing the helper did in your provider's console.
 
 ```
-grep -o '"action": "[^"]*"' \
-  "$D/actions.jsonl"
+A="$D/actions.jsonl"
+grep -o '"action": "[^"]*"' "$A"
 ```
 
 Check: every line is something you approved. A line you did not approve: tell the helper at once and follow [customer-undo-assisted-session.md](customer-undo-assisted-session.md).
