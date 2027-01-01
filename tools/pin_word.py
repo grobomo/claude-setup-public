@@ -1,6 +1,6 @@
 """dl-308ff39a, #4763: the one rule for the word "pin" (renamed "assign",
 dl-54d53368). Used by tools/secretary (no_pin_word: a manager post is
-refused) and tools/route-merge-green-prs (a PR whose How to test holds
+refused) and tools/route-merge-green-prs (a PR whose test steps hold
 the word is sent back before merge, so the later board verify post is
 never the first place it is seen).
 

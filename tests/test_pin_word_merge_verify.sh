@@ -11,7 +11,7 @@
 export SWEEP_NO_RECHECK_S=0
 M='<!-- manager: changes -->'
 body() { printf '{"body":"## How to test\\n\\n%s\\n\\nTap ok if it works, problem if not."}' "$1" >"$T/body.json"; }
-reset; body "1. Open the pinned worker's card."; go
+reset; body "1. Open the pinned card's card."; go
 t "A1 pinned in steps: no merge" '! merged'
 t "A2 one send-back, marker last, says assign" '[ "$(grep -c "^say " "$T/say.log")" = 1 ] && grep -q "says pin" "$T/say.log" && grep -q "Say assign" "$T/say.log" && [ "$(tail -n1 "$T/say.log")" = "$M" ]'
 go
@@ -37,7 +37,7 @@ export CLAUDE_AGENT=claude REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD=
 printf "#!/bin/sh\nexit 0\n" >"$T/bin/gh2"; chmod +x "$T/bin/gh2"
 printf 'REPO=o/r\nPUBLIC_REPO=o/code\n' >"$T/b.env"
 STEPS="How to test #5:
-1. Open the pinned worker's card.
+1. Open the pinned card's card.
 Tap ok if it works, problem if not."
 # post_test_steps is what board verify calls; it needs no board state
 out=$(SECRETARY=$S GH=$T/bin/gh2 BOARD_CONFIG=$T/b.env python3 -I -c '
@@ -46,7 +46,7 @@ l = m.SourceFileLoader("board", sys.argv[1]); sp = u.spec_from_loader("board", l
 b = u.module_from_spec(sp); l.exec_module(b)
 b.Board.post_test_steps(None, 5, sys.argv[2])' "$B" "$STEPS" 2>&1); rc=$?
 t "B1 board verify steps with the word: not refused (rc 0, no output)" '[ $rc = 0 ] && [ -z "$out" ]'
-out=$(GH=$T/bin/gh2 $S say --no-ask o/r#5 "the pinned worker" 2>&1); rc=$?
+out=$(GH=$T/bin/gh2 $S say --no-ask o/r#5 "the pinned card" 2>&1); rc=$?
 t "B2 manager say with the word: still refused" '[ $rc = 2 ] && [[ $out == *assign* ]]'
 out=$(SECRETARY=$S GH=$T/bin/gh2 BOARD_CONFIG=$T/b.env "$B" block 5 "waits on the pinned #7" 2>&1); rc=$?
 t "B3 board block reason typed by the manager: still refused" '[ $rc = 2 ]'
