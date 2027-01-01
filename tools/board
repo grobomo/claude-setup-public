@@ -1378,7 +1378,7 @@ class Board:
             text += f"\n\nTap ok if it works, problem if not. {TEST_ASK}"
         if done.strip():  # #3425: the done line comes first
             text = done.strip() + "\n\n" + text
-        secretary_say(number, text, "the test steps (nothing moved)")
+        secretary_say(number, text, "the test steps (nothing moved)", relay=True)
 
     def block(self, number, why, manual=False):
         """#410: card truly waits (PR, other card): post why, add the
@@ -2396,7 +2396,7 @@ def grace_held(items, want):
     return routed | {n for n, t in gone.items() if now - t < grace}
 
 
-def secretary_say(number, text, what):
+def secretary_say(number, text, what, relay=False):
     """Post `text` on #N through tools/secretary say (SECRETARY in tests);
     a refusal exits 2 before the caller changes anything."""
     sec = os.environ.get("SECRETARY") or os.path.join(
@@ -2405,8 +2405,14 @@ def secretary_say(number, text, what):
     try:
         with os.fdopen(fd, "w") as f:
             f.write(text + "\n")
+        # #4763: relay=True posts worker text (PR steps), not the
+        # manager's words: the speaker is the router, so secretary
+        # skips the pin word and chat-item gates (#4148, #4298) for
+        # every caller, not only the merge sweep. A reason the manager
+        # types (block) stays judged.
+        env = dict(os.environ, SECRETARY_SPEAKER="router") if relay else None
         r = subprocess.run([sec, "say", f"{conf()['REPO']}#{number}", "-F", path],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=env)
     finally:
         os.unlink(path)
     if r.returncode:

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0187",
+  "kind": "guard_refused",
+  "severity": 2,
+  "subject": "pin word gate refused the merge verify post",
+  "text": "Pin word gate refused the sweep's board verify after PR 3857 merged, so card 4288 stayed in Now (card 4763)",
+  "evidence": "wiki/rca 0187: Pin word gate refused the sweep's board verify after PR 3857 merged, so card 4288 stayed in Now (card 4763)"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
