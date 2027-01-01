@@ -20,11 +20,11 @@ cat > "$BOARD_CARDS_CACHE" <<'EOS'
 {"v":2,"status":[],"t":1,"items":[{"number":5,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":["a"],"agent":null,"updated":"u","title":"t","iu":"z"},{"number":null,"status":"Now","title":"draft"}]}
 EOS
 C=$R/tools/cards-json-cached
-out=$(python3 -I "$C"); out2=$(python3 -I "$C")
+out=$(python3 -I "$C"); out2=$(python3 -I "$C"); export out out2
 ck "1 fresh copy: rows come from it, drafts and iu dropped" '[ "$out" = "$(python3 -c "import json;print(json.dumps([{\"number\":5,\"status\":\"Queued\",\"prio\":3,\"pin\":False,\"state\":\"OPEN\",\"labels\":[\"a\"],\"agent\":None,\"updated\":\"u\",\"title\":\"t\"}]))")" ]'
 ck "2 run twice: zero board (gh) calls" '[ ! -e "$T/calls" ] && [ "$out" = "$out2" ]'
 touch -d "10 minutes ago" "$BOARD_CARDS_CACHE"
-out=$(python3 -I "$C")
+out=$(python3 -I "$C"); export out
 ck "3 copy older than 300 s: board read" '[ "$(cat "$T/calls")" = cards-json ] && case $out in *live*) true;; *) false;; esac'
 rm -f "$T/calls"; touch "$BOARD_CARDS_CACHE"; python3 -I -c "import os;os.utime('$BOARD_CARDS_CACHE',(0,0))"
 python3 -I "$C" >/dev/null
