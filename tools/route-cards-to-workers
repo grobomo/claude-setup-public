@@ -313,6 +313,7 @@ def keep_timer_named(title):
     return ""
 sys.path.insert(0, HERE)
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
+import planner_why  # noqa: E402  #4768: one Why parser (board, feed, router)
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
 import ci_state  # noqa: E402  #3942: shared CI-state reader
 from tail_error import error_tail  # noqa: E402  (#2068)
@@ -2024,11 +2025,6 @@ FULL_MAX = 20000  # #352: sanity cap for the stored whole flag text
 
 
 LINK_RX = r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+"
-
-
-# #4228: "Why: planner draft KEY" or "... STEP N (KEY)" in a split item body
-WHY_KEY_RX = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
-                        r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))", re.I | re.M)
 
 
 def clean(res, limit=500, keep=()):
@@ -5065,8 +5061,8 @@ class Router:
             if hit:  # #1593: two PRs in one file = a merge conflict later
                 # #4444: file the item as a card that waits on each PR
                 # (tools/unblock-cards blocks it until they end), not a skip
-                wm = WHY_KEY_RX.search(it["body"])  # #4228: the hold reads this key
-                dk = (wm.group(1) or wm.group(2)).rstrip(".,;:") if wm else ""
+                # #4228: the hold reads this key; #4768: one shared parser
+                dk = planner_why.first_key(it["body"])
                 prs = sorted({pr for pr, fs in mine.items()
                               if plan_files.overlap(plan_files.plan_files(body), fs)})
                 body = body.rstrip() + "\n\n" + "\n".join(f"After: PR {pr}" for pr in prs)
