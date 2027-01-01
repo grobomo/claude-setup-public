@@ -1,0 +1,8 @@
+{
+ "source": "rca.0201",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "queue ask ran plan fails",
+ "text": "queue-ask logged FAILED for a plan that already ran; a known hold exited 1",
+ "evidence": "wiki/rca 0201: queue-ask logged FAILED for a plan that already ran; a known hold exited 1"
+}
