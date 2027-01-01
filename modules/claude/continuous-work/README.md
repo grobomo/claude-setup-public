@@ -175,6 +175,7 @@ Scripts and data:
 - `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
 - `user-corrections.py`: library + CLI; a user correction needs an RCA page (`--facts`, `--open`), #4370.
 - `wake-idle-claude.sh`: wakes an idle Claude.
+- `watch_notes.py`: library; shared manager watch list notes (one JSON file each, atomic writes, closes only when its check exits 0), #4747.
 - `write-session-state.py`: writes a summary of the current session.
 - `write-stop-rules-bundle.sh`: joins `stop-rules/*.yaml` into one file.
 - `write-task-line-from-transcript.py`: sets the task line from the transcript.
