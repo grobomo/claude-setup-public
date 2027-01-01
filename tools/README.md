@@ -79,6 +79,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-added-pin-words`: fails a diff that adds a worker-sense "pin" word; we say "assign" (#4338)
 - `check-queued-cards`: watch the Queued column
 - `check-remote-worker-status`: is every remote worker's status set
+- `check-rca-system`: every RCA page from 0193 on needs a "System that prevents it" section with Enforced by and Proof signal (#4782)
 - `check-steps-pins`: pinned python files may import only pinned repo modules
 - `check-test-env-leaks`: find tests whose result depends on inherited env
 - `check-test-tool-copies`: a test that copies a tool must copy what it imports
@@ -108,6 +109,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
 - `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log), `--check` flags a P0 day with no row (job check-p0-log); callers answer-flag, route-act, board, delegate (decision 0319, #4498, #4627)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
@@ -235,6 +237,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed
 - `read-card`: print a card like a person reads it, with reactions
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
+- `rca_system.py`: the lint behind check-rca-system and the delegate gate: does an RCA page have its system section (#4782)
 - `reap-worker-orphans`: stop worker processes that lost their parent
 - `record-consent-acceptance`: log a customer's consent acceptance (#3603)
 - `record-terms-acceptance`: log a customer's terms acceptance (#3608)
@@ -299,6 +302,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
 - `snapshot-host-state`: `snap` lists users, groups, units, packages, /etc hashes and HOME entries; `diff [--keep FILE] BEFORE AFTER` shows what a quickstart run left (#4291)
+- `sort-pending-approval`: sort the Pending approval cards into buckets and write a record (#4773)
 - `run-runner-tests`: run each runner test file in its own process
 - `run-worker-exam`: run one worker exam item
 - `run-worker-start-prep`: the shared run-start housekeeping (heal, units, tmp, gzip) for local and remote worker runs

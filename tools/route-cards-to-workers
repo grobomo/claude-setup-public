@@ -408,6 +408,11 @@ def twin_key(title):
     return re.sub(r"^\d+: ", "", t)
 
 
+def twin_base(title):
+    """#4764: a draft title without its "(part of #N)" / "(assign-of-N)" tag."""
+    return twin_key(re.sub(r"\s*\((?:part of #|assign-of-|pin-of-)\d+\)\s*$", "", str(title or "")))  # retired-ok
+
+
 TWIN_MAX_AGE = 48 * 3600  # #3550: a kept twin row older than this is dropped
 
 
@@ -2708,6 +2713,7 @@ class Router:
     def __init__(self, dry):
         self.card_by_num = {}  # #3801: number -> card, set each tick
         self.twin_kept = {}  # #3550: title -> (body, labels)
+        self.twin_again = set()  # #4764: titles refused again from a kept row
         self.card_texts = {}  # #3613: card -> read-card text, per run
         self.dry = dry
         self.exam_now = ""  # #756: worker whose exam started in this tick
@@ -3319,7 +3325,17 @@ class Router:
                 if x is not None and str(x.get("agent") or "").lower() != worker.lower():
                     self.fix_agent(card, worker)
             moved = False
-            if state == "running" and x is not None and x.get("status") != "Now":
+            if state == "running" and pr and x is not None and x.get("status") != "Now" \
+                    and x.get("state") == "OPEN":
+                # #4762: a fix run's PR is still open; a column change
+                # alone (the one-Now rule) never stops it: put it back.
+                say(card, worker, "fix run, card not in Now -> back to Now, kept")
+                self.act("now", card, worker)
+            # A plain run (no PR yet) is still stopped after the grace
+            # and 2 misses (D5): the one-Now rule no longer moves a
+            # routed card (tools/board, #4762), so a move here is a
+            # person taking the card back, and the run must end.
+            elif state == "running" and x is not None and x.get("status") != "Now":
                 if now - started >= GRACE_S and miss >= 1:
                     moved = True
                 elif not self.dry:
@@ -3330,6 +3346,14 @@ class Router:
             # the PR's conflicts and fixes still go back to its worker.
             gone = x is None or x.get("state") != "OPEN" or (
                 state != "review" and not for_workers(x))
+            if x is None and state == "running" and not (miss >= 1):
+                # #4770: absent from one list may be a short board read: stop
+                # only when it was absent on the previous tick too. A card
+                # seen as CLOSED still stops at once.
+                gone = False
+                say(card, worker, "card absent from the list; route kept one tick")
+                if not self.dry:
+                    self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
             if gone or moved:
                 if x is not None and x.get("state") == "OPEN" and not for_workers(x):
                     # #1046: the manager took a routed card: loud, not silent
@@ -3962,7 +3986,11 @@ class Router:
                 # item for this head was already sent, only re-note it
                 if not self.dry:
                     self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
-            elif not noted:
+            elif not noted or (cap_head and cap_head != head
+                               and p.get("fix") == "conflict"):
+                # #4767: a new head that still conflicts is a new alert
+                # (once per head: cap_head is set below); before, noted
+                # reset only on a clean flip, so it stayed silent (PR 3603)
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
                 if not self.dry and p.get("fix") == "conflict" and self.main_head() is not None:
@@ -4934,8 +4962,9 @@ class Router:
             print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
             return
         self.split_key_skipped(n, worker, res, cards)  # #4247
+        done = self.split_key_done(n, worker, res)  # dl-c597aa31 (#3761), dl-5138692b (#4765): cards or not
         if not items:
-            if self.split_key_done(n, worker, res):  # dl-c597aa31 (#3761)
+            if done:
                 return
             self.split_nothing(n, worker, cards)
             return
@@ -4994,6 +5023,21 @@ class Router:
                 print(f"split #{n}: duplicate title dropped: {title}")
                 continue
             have.add(title.lower())
+            # #4764: the board refused this title as a twin of a card that is
+            # still open (row kept in twin-refused.json): refuse it again, no
+            # new secretary item (split_nothing sees the row already kept)
+            row = next((r for r in self.twin_load()
+                        if twin_base(r.get("title")) == twin_base(title)
+                        and any(isinstance(c, dict) and c.get("state", "OPEN") == "OPEN"
+                                and str(c.get("number")) == str(r.get("twin"))
+                                for c in cards)), None)
+            if row:
+                print(f"split #{n}: refused again as twin of #{row['twin']}: {title}")
+                refused.append((title, row["twin"]))
+                filed[title[:-len(suffix)]] = ("twin", row["twin"])
+                self.twin_kept[title] = (row.get("body"), row.get("labs"))
+                self.twin_again.add(title)
+                continue
             if plan_txt is None:
                 plan_txt = self.plan_text(n)
             # #2866: links the newest Plan itself holds survive clean()
@@ -5106,6 +5150,12 @@ class Router:
             out = run("gh", "issue", "list", "-R", repo, "--state", "open", "--limit", "300",
                       "--json", "number,labels")
         on = {x.get("number") for x in cards}
+        # #4770: a running route's card missing from the list means the list
+        # is short: every card would look like an orphan. Skip the pass.
+        for (rc,) in self.c.execute("SELECT card FROM routes WHERE state='running'").fetchall():
+            if rc not in on:
+                print(f"label orphans: running #{rc} not in the list (short read?): pass skipped")
+                return []
         p = os.path.join(env("STATE_DIR", STATE), "label-orphans.json")
         try:
             with open(p, encoding="utf-8") as f:
@@ -5127,8 +5177,12 @@ class Router:
             if self.dry:
                 continue
             try:
-                run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
-                done.add(n)
+                got = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
+                if "already on the board" in (got or ""):
+                    # #4770: the card was on the board: the list was short, not the card an orphan
+                    print(f"  #{n} already on the board: not marked done")
+                else:
+                    done.add(n)
             except RuntimeError as e:
                 print(f"  WARNING: adopt #{n} failed: {e}; retry next tick")
         if not self.dry:
@@ -5603,12 +5657,12 @@ class Router:
             print(f"split #{n} {worker}: step key {ln.split()[-1]} skipped on overlap; claim given back")
 
     def split_key_done(self, n, worker, res):
-        """dl-c597aa31 (#3761, part of #1728): an empty split whose last
-        line is 'Step key done: KEY (SHA or #N)', KEY being a step key this
-        run claimed (a row of the claims file for this worker, made since
-        the run started), means main already has the request: close the
-        key with 'delegate --done KEY' once. True when it did (nothing is
-        stored as an empty split); False for any other result."""
+        """dl-c597aa31 (#3761, part of #1728): a split result, with
+        cards or without, that has a line 'Step key done: KEY (SHA or #N)',
+        KEY being a step key this run claimed (a row of the claims file for
+        this worker, made since the run started), means main already has
+        the request: close the key with 'delegate --done KEY' once. True
+        when it did; False for any other result."""
         m = re.findall(r"(?m)^\s*Step key done: (dl-[0-9a-f]{8}) \((?:[0-9a-f]{7,40}|#[0-9]+)\)\s*$", res or "")
         if not m:
             return False
@@ -5842,6 +5896,10 @@ class Router:
                 head = f"P0 #{n}: split made 0 of {asked}: {'; '.join(parts)}"[:200]
             if refused:
                 self.twin_save(head, refused)  # #3550
+            if refused and not overlaps and all(t in self.twin_again for t, _ in refused):
+                # #4764: the kept row's item is the manager's question already
+                print(f"split #{n}: refused again from a kept row; no new p0 item")
+                return True
             if self.p0_open(head):  # #3471: one open item per title
                 print(f"split #{n}: p0 item already open")
                 return True

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "planner_starved",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0188",
+  "kind": "planner_starved",
+  "severity": 2,
+  "subject": "twin-refused draft filed again",
+  "text": "Draft refused as twin of #4221 was filed again by a later split as #4229 (card 4764)",
+  "evidence": "wiki/rca 0188: Draft refused as twin of #4221 was filed again by a later split as #4229 (card 4764)"
+ },
+ "expect": {
+  "kind": "planner_starved",
+  "owner": "planner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "planner"
+}

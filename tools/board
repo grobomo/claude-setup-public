@@ -449,6 +449,29 @@ def routed_worker(n):
     return str(row[0] or "worker") if row else ""
 
 
+def routed_cards():
+    """#4762: every card with a routes.db row (running or review).
+    Its route still sends runs to a worker, so the one-Now rule keeps
+    it in Now. ASSIGNMENT_SOURCE=tasklines (the #1424 rollback) gives
+    set(). Read-only; a missing or unreadable db gives set()."""
+    if os.environ.get("ASSIGNMENT_SOURCE", "routes") != "routes":
+        return set()
+    import sqlite3
+    path = os.environ.get("ROUTE_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/routes.db")
+    if not os.path.exists(path):
+        return set()
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = c.execute("SELECT card FROM routes").fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return set()
+    return {str(r[0]) for r in rows}
+
+
 def running_routes():
     """#1424 (S2 of 0124): {"N": WORKER} for every routes.db row in state
     running. Default is routes (S2 on, #4493); ASSIGNMENT_SOURCE=tasklines
@@ -786,6 +809,20 @@ class Board:
         return proj
 
     def items(self, rank=False, archived=False):
+        """#4770: a read with fewer cards than the board's totalCount is
+        retried once, then fails (exit 1): callers keep their old view.
+        The read itself is items_once.
+        """
+        try:
+            return self.items_once(rank, archived)
+        except ShortRead as e:
+            print(f"board: {e}: retrying once", file=sys.stderr)
+        try:
+            return self.items_once(rank, archived)
+        except ShortRead as e:
+            die(f"{e} twice: read failed, nothing saved")
+
+    def items_once(self, rank=False, archived=False):
         """All cards as {id, status, title, content: {number}}, 100 per query.
         rank (#145): also "prio" (Priority field, then P label, else 3)
         and "pin" (label "pinned"), for list order.
@@ -795,7 +832,7 @@ class Board:
         while True:
             page = self.project_query(
                 "items(first:100" + (",after:$a" if after else "")
-                + (",archivedStates:[ARCHIVED,NOT_ARCHIVED]" if archived else "") + "){pageInfo{hasNextPage endCursor}"
+                + (",archivedStates:[ARCHIVED,NOT_ARCHIVED]" if archived else "") + "){totalCount pageInfo{hasNextPage endCursor}"
                 " nodes{id updatedAt" + (" isArchived" if archived else "") + " content{...on Issue{number title state" + (" updatedAt" if rank else "") + (RANK_Q if rank else "") + "}"
                 " ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
@@ -814,6 +851,7 @@ class Board:
                     out[-1].update(rank_of(c), labels=labels_of(c),
                                    agent=(i.get("agent") or {}).get("name"))  # #297
             if not page["pageInfo"]["hasNextPage"]:
+                check_total(out, page)
                 return out
             after = page["pageInfo"]["endCursor"]
 
@@ -1620,7 +1658,7 @@ class Board:
         out, after = [], None
         while True:
             page = self.project_query(
-                "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
+                "items(first:100" + (",after:$a" if after else "") + "){totalCount pageInfo{hasNextPage endCursor}"
                 " nodes{id updatedAt content{...on Issue{number state updatedAt} ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
                 ' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
@@ -1633,6 +1671,7 @@ class Board:
                             "agent": (i.get("agent") or {}).get("name"),
                             "content": {"number": c.get("number")} if c.get("number") else {}})
             if not page["pageInfo"]["hasNextPage"]:
+                check_total(out, page)
                 return out
             after = page["pageInfo"]["endCursor"]
 
@@ -1684,7 +1723,7 @@ class Board:
             self._full_n = d.get("n_full") or len(d["items"])  # #824
             self.delta_stats = (len(light), len(stale))
             return out
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit, ShortRead):
             return None  # any trouble: the full fetch is the safe path
 
     def time_read(self):
@@ -1705,6 +1744,19 @@ class Board:
         cards and dispatch-queued-cards (each used to fetch the whole
         project); #751 `list` shares it too (cached_items)."""
         print(json.dumps([card_row(i) for i in self.cached_items() if i["content"]]))
+
+
+class ShortRead(Exception):
+    """#4770: the list ended with fewer cards than the board's totalCount."""
+
+
+def check_total(out, page):
+    """#4770: raise ShortRead when the last page says hasNextPage false but
+    the board's totalCount is higher than the cards read (a partial answer
+    must never pass as the whole board). No totalCount: nothing to check."""
+    total = page.get("totalCount")
+    if isinstance(total, int) and len(out) < total:
+        raise ShortRead(f"read {len(out)} cards, board says {total}")
 
 
 SHORT_RATIO = 0.8  # #824: a delta read under this share of the last full read is re-read in full
@@ -2316,8 +2368,9 @@ def grace_held(items, want):
     focus switch inside the grace period moves nothing (no flaps).
     BOARD_TIME (epoch) is the clock for tests."""
     grace = now_grace_s()
+    routed = routed_cards() - {str(n) for n in want}  # #4762
     if not grace:
-        return set()
+        return routed
     now = float(os.environ.get("BOARD_TIME") or time.time())
     try:
         with open(gone_path()) as f:
@@ -2340,7 +2393,7 @@ def grace_held(items, want):
             os.replace(p + ".tmp", p)
         except OSError:
             pass
-    return {n for n, t in gone.items() if now - t < grace}
+    return routed | {n for n, t in gone.items() if now - t < grace}
 
 
 def secretary_say(number, text, what):

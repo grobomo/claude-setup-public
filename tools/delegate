@@ -7,6 +7,9 @@ the same key (and modules/runner/collect-planner-feeds lists it once).
 TEXT of one word is refused (exit 2, no row, #3377).
 delegate --done KEY: append {key, t, done: true}; the feed then drops
 KEY (#3581). KEY must be "dl-" plus 8 hex digits, else exit 2, no row.
+delegate --done KEY --steps BODYFILE (#4774): a KEY whose text has a
+"Plan:" with numbered steps is refused (exit 2, no row) unless BODYFILE
+marks each step; see tools/delegate_steps.py.
 delegate --done KEY --why TEXT (#4626): also retire the open card whose
 title starts with "KEY:" (planner draft cards, tools/board plan_key_title)
 by running `board drop N "retired: TEXT"`, so no worker starts a job that
@@ -39,6 +42,10 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import delegate_steps  # noqa: E402  (#4774)
+import rca_system  # noqa: E402  (#4782)
+
 
 # #4005, decision 0276: RCA gate of decision 0038 (was in tools/ship).
 BUGWORD = re.compile(r"\b(fix|fixes|fixed|bug|bugfix)\b", re.I)
@@ -57,6 +64,9 @@ def rca_problem(text):
         return "" if len((m.group(2) or "").split()) >= 3 else '"RCA: none" needs a reason (3+ words)'
     if not os.path.isfile(os.path.join(ROOT, m.group(1))):
         return "RCA file %s does not exist" % m.group(1)
+    why = rca_system.file_problem(os.path.join(ROOT, m.group(1)))  # #4782
+    if why:
+        return "RCA file %s lacks the part: %s" % (m.group(1), why)
     return ""
 
 
@@ -209,12 +219,42 @@ def watch_note(text, key):
         print("delegate: watch note not opened: %s" % e, file=sys.stderr)
 
 
+def step_problems(key, bodyfile):
+    """#4774: a delegate with numbered Plan steps closes only when its
+    card's checklist (BODYFILE) marks every step."""
+    text = ""
+    try:
+        state = (os.environ.get("STATE_DIR")
+                 or os.path.expanduser("~/.local/state/claude-setup"))
+        for line in open(os.path.join(state, "delegate.jsonl"), encoding="utf-8"):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("key") == key and r.get("text"):
+                text = r["text"]
+    except OSError:
+        pass
+    if not delegate_steps.steps(text):
+        return []
+    if bodyfile is None:
+        return ["%s has numbered Plan steps: pass --steps BODYFILE, a card"
+                " body with one 'Step N: this card (PR #N) | card #N |"
+                " skip: REASON' line per step" % key]
+    try:
+        body = open(bodyfile, encoding="utf-8").read()
+    except OSError as e:
+        return ["cannot read --steps file: %s" % e]
+    return delegate_steps.problems(text, body)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY [--why TEXT]')
     ap.add_argument("text", nargs="?")
     ap.add_argument("--done", metavar="KEY")
     ap.add_argument("--why", metavar="TEXT")
+    ap.add_argument("--steps", metavar="BODYFILE")
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
@@ -227,11 +267,19 @@ def main(argv=None):
         if a.why is not None and not a.why.strip():
             print("delegate: --why needs a reason", file=sys.stderr)
             return 2
+        bad = step_problems(a.done, a.steps)
+        if bad:
+            for b in bad:
+                print("delegate: " + b, file=sys.stderr)
+            return 2
         append({"key": a.done, "t": int(time.time()), "done": True})
         print(a.done)
         if a.why:
             retire_card(a.done, a.why)
         return 0
+    if a.steps is not None:
+        print("delegate: --steps goes with --done", file=sys.stderr)
+        return 2
     if a.why is not None:
         print("delegate: --why goes with --done", file=sys.stderr)
         return 2

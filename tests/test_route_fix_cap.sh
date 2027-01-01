@@ -238,4 +238,15 @@ rm -f "$REVIEW_DIR"/*; setup "$W" 2; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"; sql "
 rv needs-main-review; pc "$H1" false; r
 chk "A12 .ok + needs-main-review past the cap: waits, no item" '[ -z "$SEC" ] && [[ $LOG != *start* && $OUT == *"approved; no alert"* ]]'
 rm -f "$REVIEW_DIR"/*
+# #4767: capped + conflicting: a new head that still conflicts gets
+# one new note (PR 3603 stayed silent 18 h); the same head gets none
+setup "$W" 2; sql "update fixes set head='$H1'"; sql "insert into rebases(pr,n) values('u/pull/12',3)"
+pq "$H1" conflict; r
+chk "A13 conflict cap hit on H1: one item" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
+rm -f "$T/sec.log"; : >"$T/log"; r
+chk "A14 same conflicting head: no note, no item" '[ -z "$SEC" ] && [[ $LOG != *"act note"* ]]'
+rm -f "$T/sec.log"; : >"$T/log"; pq "$H2" conflict; r
+chk "A15 new head H2 still conflicts: one note, one item" '[ "$(grep -c "act note" <<<"$LOG")" = 1 ] && [ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
+rm -f "$T/sec.log"; : >"$T/log"; r
+chk "A16 H2 again: no 2nd note" '[ -z "$SEC" ] && [[ $LOG != *"act note"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
