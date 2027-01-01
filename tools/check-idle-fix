@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""check-idle-fix: did a shipped idle-cause fix work? (#4778, part of #1728)
+
+  check-idle-fix [--dry-run]
+
+For each card in Verify whose merged PR has a "## Plan" that names an idle
+cause of tools/measure-worker-busy --causes (e.g. p0-standby/none-startable,
+merge-backlog/no-cards): once 4 h have passed since the merge, measure the
+cause's idle minutes (all workers summed) in the 3 h before the merge and
+in the 3 h from 1 h after it. Post both numbers on the card. If the cause
+did not fall by at least half (after > before / 2), move the card back to
+Queued. A card is judged once (state file). A measure that cannot be read
+posts nothing and moves nothing: it is tried again on the next run, never
+counted as a pass. A cause at 0 before the merge has nothing to fall: the
+numbers are posted and the card stays.
+
+Env (tests): CIF_CARDS_CMD (prints board cards-json), CIF_PR_CMD (CMD N
+prints JSON {"mergedAt": epoch, "body": TEXT} of the merged PR of card N,
+or nothing), CIF_MEASURE_CMD (CMD --json --causes --hours H; MEASURE_NOW
+is set), CIF_COMMENT_CMD (CMD N, text on stdin), CIF_MOVE_CMD (CMD N),
+CIF_NOW (epoch), CIF_STATE (state file).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from atomic_write import write_atomic  # noqa: E402
+WIN = 3 * 3600      # each measuring window
+GAP = 3600          # the after window starts 1 h after the merge
+CAUSE = re.compile(r"\b((?:p0-standby|merge-backlog|no-cards)/[a-z][a-z0-9-]*)")
+
+
+def plan_cause(body):
+    """The first cause named in the "## Plan" section of a PR body, else None."""
+    m = re.search(r"^##\s*Plan\b(.*?)(?=^##\s|\Z)", body or "", re.M | re.S)
+    c = CAUSE.search(m.group(1)) if m else None
+    return c.group(1) if c else None
+
+
+def repo():
+    try:
+        with open(os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+                "~/.config/claude-setup/board.env")) as f:
+            for ln in f:
+                if ln.startswith("REPO="):
+                    return ln.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def merged_pr(n):
+    """{"mergedAt": epoch, "body"} of the newest merged PR titled "#N ...",
+    else None (CIF_PR_CMD in tests)."""
+    if os.environ.get("CIF_PR_CMD"):
+        p = run("CIF_PR_CMD", "", [str(n)])
+        return json.loads(p.stdout) if p.returncode == 0 and p.stdout.strip() else None
+    p = subprocess.run(["gh", "pr", "list", "-R", repo(), "--state", "merged", "--limit", "20",
+                        "--search", f"{n} in:title", "--json", "title,mergedAt,body"],
+                       capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if p.returncode != 0:
+        return None
+    rows = [x for x in json.loads(p.stdout) if x["title"].startswith(f"#{n} ") and x.get("mergedAt")]
+    if not rows:
+        return None
+    x = max(rows, key=lambda r: r["mergedAt"])
+    t = time.mktime(time.strptime(x["mergedAt"], "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+    return {"mergedAt": t, "body": x["body"]}
+
+
+def run(env_name, default, args, inp=None, extra_env=None):
+    argv = shlex.split(os.environ.get(env_name) or default) + args
+    env = dict(os.environ, **(extra_env or {}))
+    return subprocess.run(argv, input=inp, capture_output=True, text=True,
+                          timeout=300, env=env, stdin=None if inp else subprocess.DEVNULL)
+
+
+def cause_minutes(cause, end):
+    """Idle minutes of CAUSE over the 3 h ending at END (epoch), all
+    workers summed; None if the meter cannot be read."""
+    try:
+        r = run("CIF_MEASURE_CMD", os.path.join(HERE, "measure-worker-busy"),
+                ["--json", "--causes", "--hours", "3"],
+                extra_env={"MEASURE_NOW": str(int(end))})
+        if r.returncode != 0:
+            return None
+        rows = json.loads(r.stdout)
+        if any(x.get("unreadable") or "causes" not in x for x in rows):
+            return None
+        return sum(x["causes"].get(cause, 0) for x in rows)
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+        return None
+
+
+def judge(before, after):
+    """(text, back): back when the cause did not fall by at least half."""
+    if before == 0:
+        return "the cause was 0 before the merge: nothing to fall", False
+    if after * 2 <= before:
+        return "fell by at least half: the fix worked", False
+    return "did NOT fall by at least half: the fix did not work", True
+
+
+def main(argv):
+    dry = "--dry-run" in argv
+    if [a for a in argv if a != "--dry-run"]:
+        print("usage: check-idle-fix [--dry-run]", file=sys.stderr)
+        return 2
+    now = float(os.environ.get("CIF_NOW") or time.time())
+    sp = os.environ.get("CIF_STATE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "check-idle-fix.json")
+    try:
+        with open(sp) as f:
+            done = json.load(f)
+    except (OSError, ValueError):
+        done = {}
+    r = run("CIF_CARDS_CMD", os.path.join(HERE, "board") + " cards-json", [])
+    if r.returncode != 0:
+        print("check-idle-fix: cannot read the board", file=sys.stderr)
+        return 1
+    cards = [c["number"] for c in json.loads(r.stdout)
+             if c.get("status") == "Verify" and c.get("number")]
+    for n in cards:
+        if str(n) in done:
+            continue
+        try:
+            pr = merged_pr(n)
+        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+            pr = None
+        cause = plan_cause(pr.get("body")) if pr else None
+        if not cause:
+            continue
+        t = float(pr["mergedAt"])
+        if now < t + GAP + WIN:
+            continue  # the after window is not over yet
+        b = cause_minutes(cause, t)
+        a = cause_minutes(cause, t + GAP + WIN)
+        if b is None or a is None:
+            print(f"#{n}: meter unreadable, tried again next run")
+            continue
+        verdict, back = judge(b, a)
+        text = (f"[L4 fix-worked] #{n} Plan names {cause}. Idle minutes of that cause, "
+                f"all workers: {b} in the 3 h before the merge, {a} in the 3 h from "
+                f"1 h after it: {verdict}."
+                + (" Back to Queued." if back else ""))
+        print(text)
+        if dry:
+            continue
+        c = run("CIF_COMMENT_CMD", "gh issue comment", [str(n), "-R", repo(), "-F", "-"], inp=text)
+        if c.returncode != 0:
+            print(f"#{n}: comment failed, tried again next run", file=sys.stderr)
+            continue
+        if back:
+            m = run("CIF_MOVE_CMD", os.path.join(HERE, "board") + " move", [str(n), "Queued"])
+            if m.returncode != 0:
+                print(f"#{n}: move failed", file=sys.stderr)
+        done[str(n)] = {"before": b, "after": a, "back": back}
+        os.makedirs(os.path.dirname(sp), exist_ok=True)
+        write_atomic(sp, json.dumps(done))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
