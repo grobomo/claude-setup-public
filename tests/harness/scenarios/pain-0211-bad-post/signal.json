@@ -1,0 +1,8 @@
+{
+ "source": "p0-log",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "P0 log post killed at its limit",
+ "text": "a P0 log post stopped at its unit time limit was not counted as failed",
+ "evidence": "wiki/rca 0211: a P0 log post stopped at its unit time limit was not counted as failed"
+}
