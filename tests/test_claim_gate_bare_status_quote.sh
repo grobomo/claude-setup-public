@@ -66,5 +66,5 @@ printf '%s\n' '$ gh pr view 4221 --json state -q .state' \
 mk "PR 4221 is merged" "PR 4221 is merged" 'PR 4221 is merged.'
 cc; r=$?
 ok "kept command failed (exit 1): refuse" '[ $r -ne 0 ]'
-echo "passed $pass, failed $fail"
+echo "passed $pass, failed $fail (last rc $r)"
 [ "$fail" -eq 0 ]
