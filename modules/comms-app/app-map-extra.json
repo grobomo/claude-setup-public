@@ -1,0 +1,12 @@
+[
+ {"id": "issue-details", "path": "/", "kind": "flow",
+  "steps": "open a card from the board; details must load"},
+ {"id": "receptionist-chat", "path": "/chat", "kind": "flow",
+  "steps": "open chat; history loads; send a test line"},
+ {"id": "status-lines", "path": "/", "kind": "flow",
+  "steps": "status lines update within 1 min"},
+ {"id": "approvals", "path": "/", "kind": "flow",
+  "steps": "open Needs approval; list loads"},
+ {"id": "new-issue-form", "path": "/", "kind": "flow",
+  "steps": "open the new issue form; do not submit"}
+]

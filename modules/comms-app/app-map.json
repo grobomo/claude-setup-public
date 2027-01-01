@@ -1,0 +1,315 @@
+{
+ "areas": [
+  {
+   "id": "/",
+   "path": "/",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/activity",
+   "path": "/activity",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/activity.js",
+   "path": "/activity.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/agents",
+   "path": "/agents",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/alerts",
+   "path": "/alerts",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/api/activity",
+   "path": "/api/activity",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/agents",
+   "path": "/api/agents",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/alerts",
+   "path": "/api/alerts",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/alerts-new",
+   "path": "/api/alerts-new",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/approvals",
+   "path": "/api/approvals",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/assign",
+   "path": "/api/assign",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/chat-unread",
+   "path": "/api/chat-unread",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/chat/notes",
+   "path": "/api/chat/notes",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/feed",
+   "path": "/api/feed",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/gsu-plan",
+   "path": "/api/gsu-plan",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/hub-status",
+   "path": "/api/hub-status",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/labels",
+   "path": "/api/labels",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/list",
+   "path": "/api/list",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/p0",
+   "path": "/api/p0",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/push-state",
+   "path": "/api/push-state",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/recent",
+   "path": "/api/recent",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/sched-runs",
+   "path": "/api/sched-runs",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/statrows",
+   "path": "/api/statrows",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/status",
+   "path": "/api/status",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/sysstats",
+   "path": "/api/sysstats",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/usage",
+   "path": "/api/usage",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/api/wiki-comments",
+   "path": "/api/wiki-comments",
+   "kind": "api",
+   "source": "route"
+  },
+  {
+   "id": "/app.css",
+   "path": "/app.css",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/app.js",
+   "path": "/app.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/chat",
+   "path": "/chat",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/chat.js",
+   "path": "/chat.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/deck.js",
+   "path": "/deck.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/help.js",
+   "path": "/help.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/hub-status",
+   "path": "/hub-status",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/live",
+   "path": "/live",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/live.jpg",
+   "path": "/live.jpg",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/live.js",
+   "path": "/live.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/live.json",
+   "path": "/live.json",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/push.js",
+   "path": "/push.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/schedule",
+   "path": "/schedule",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/scores",
+   "path": "/scores",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/sketch",
+   "path": "/sketch",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/sketch.js",
+   "path": "/sketch.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/stats",
+   "path": "/stats",
+   "kind": "page",
+   "source": "route"
+  },
+  {
+   "id": "/sw.js",
+   "path": "/sw.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "/top.js",
+   "path": "/top.js",
+   "kind": "asset",
+   "source": "route"
+  },
+  {
+   "id": "approvals",
+   "path": "/",
+   "kind": "flow",
+   "steps": "open Needs approval; list loads",
+   "source": "extra"
+  },
+  {
+   "id": "issue-details",
+   "path": "/",
+   "kind": "flow",
+   "steps": "open a card from the board; details must load",
+   "source": "extra"
+  },
+  {
+   "id": "new-issue-form",
+   "path": "/",
+   "kind": "flow",
+   "steps": "open the new issue form; do not submit",
+   "source": "extra"
+  },
+  {
+   "id": "receptionist-chat",
+   "path": "/chat",
+   "kind": "flow",
+   "steps": "open chat; history loads; send a test line",
+   "source": "extra"
+  },
+  {
+   "id": "status-lines",
+   "path": "/",
+   "kind": "flow",
+   "steps": "status lines update within 1 min",
+   "source": "extra"
+  }
+ ]
+}
