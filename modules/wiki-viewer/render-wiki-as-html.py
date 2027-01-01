@@ -144,7 +144,7 @@ def kind_of(rel, private):
 
 def topbar(kind, up):
     word, note = KINDS[kind]
-    return (f'<div id="topbar">{page_header("Wiki", home=up + "../")}'
+    return (f'<div id="topbar">{page_header("Wiki", home=up + "../", links=True)}'
             f'<div class="kind {kind}" role="note" data-kind="{kind}"><b>{word}</b>'
             f'<span>{note}</span></div></div>')
 

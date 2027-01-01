@@ -304,7 +304,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
 - `card_history.py`: card history view: milestone lines, people comments in full, bot notes folded (#4666). Test: `tests/test_card_history.py`.
-- `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
+- `page_header.py`: the one page header (home link "Claude todo", page name, optional wiki/sketch/chat row) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
 - `agents_view.py`: the agents page.
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
 - `route_quote.py`: accepts a ROUTE quote only when it is a substring of a user turn, and picks the request lines from it (#4217). Test: `modules/comms-app/tests/test_route_quote.py`.
