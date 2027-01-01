@@ -70,7 +70,7 @@ normal mover, so one admin card stays open.
    is always the manager's; a Queued
    card without them is a worker card
    (refused like worker-ok).
-   A card another worker is assigned to (`STATE/ASSIGN/WORKER`, #4163) and a card labeled tracking (#4184; labels read live, gh down: a warning, line set) are refused for everyone, `--take` too (exit 1, line unchanged). For a tracking card, give the task its own card: `board add Now "TASK (part of #N)" --manager`.
+   A card another worker is assigned to (`STATE/ASSIGN/WORKER`, #4163) and a card labeled tracking (#4184; labels read live, gh down: a warning, line set) are refused for everyone, `--take` too (exit 1, line unchanged). So is a step card of an assigned card (#4623): label `assign-of-P`, or "part of #P" / "from #P" in its title or body, where a worker is assigned to P ("doing: #N is a step of #P, assigned to W; refused"). For a tracking card, give the task its own card: `board add Now "TASK (part of #N)" --manager`.
    `board move N Done` closes an open
    card only if it is an unused ensure
    stub (by-claude, #417 body, no user
@@ -83,7 +83,7 @@ normal mover, so one admin card stays open.
    numbers not on the board, are as is.
    `tools/doing ""` clears it.
    File: `STATE/status/NAME.task`.
-   The task line is also the one source
+   The task line is also a source
    of the board's Now column (#219): the
    leading `#N` numbers of every fresh
    line (step line at most 15 min old)
@@ -92,6 +92,7 @@ normal mover, so one admin card stays open.
    the app applies the same rule when it
    draws the list. `board move N Now` is
    refused.
+   Since #4493 `board sync-now` also keeps every card with a `routes.db` row in state running in Now, line or not (default `ASSIGNMENT_SOURCE=routes`; `tasklines` is the rollback; a missing or unreadable db adds nothing). The app's list (`now_override` in serve-comms-app.py) still reads only the task lines, so such a card can show Queued there.
    Before that sync, `board promote N` moves only this line's card into Now (#4022, fast path: no other card leaves), so it shows even if the full sync times out. A timeout says `sync timed out after N s` (the board timer syncs later); only exit 75 or a rate-limit message says rate limit.
 2. Step line: set automatically. A
    PreToolUse hook
@@ -197,4 +198,4 @@ Test: `tests/test_doing.sh` cases 28-32.
 
 ## Who wrote the line (#4001)
 
-The task file keeps a `by` mark: empty = tools/doing (the manager's own words), `hand` = a secretary hand-off, `secretary` = the title line it sets, `timer` = the transcript timer. The hand-off text fits the item: `#N reading your comment`, `#N worker flag: TITLE`, `#M gsu run result: check failed` (M = the run's card; a closed or worker card is never named, `#700` is shown instead). The timer replaces a same-card phrase only when `by` is `timer` or `secretary`. Test: `tests/test_secretary_hand_off_line.sh`.
+The task file keeps a `by` mark: empty = tools/doing (the manager's own words), `hand` = a secretary hand-off, `secretary` = the title line it sets, `timer` = the transcript timer. The hand-off text fits the item: `#N reading your comment`, `#N worker flag: TITLE`, `#M gsu run result: check failed` (M = the run's card). Only an open manager card is named (#4708, RCA 0066); else the line names `SECRETARY_CARD` (env, else board.env; unset: `#700`): `#S gsu run result: ...`, `#S worker flag #N: TITLE`, `#S reply on #N`. The timer replaces a same-card phrase only when `by` is `timer` or `secretary`. Test: `tests/test_secretary_hand_off_line.sh`.

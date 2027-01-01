@@ -31,5 +31,5 @@ Evidence: OWNER/REPO#M" --test FILE
 It posts the answer, then runs `board verify N` with the steps in FILE. The card goes to Verify; no worker gets it. The reason needs an "Evidence:" line (the claim gate, #1607).
 
 Safety nets (#2179):
-- A plain answer starts "Answer to your FLAG:". route-start puts the newest one in the next worker's brief, inside the DATA fence, with "do not flag the same thing again".
+- A plain answer starts "Answer to your FLAG:". route-start puts the newest one in the next worker's brief, inside the DATA fence, with "do not flag the same thing again". Fix and wake runs get it too, as its own fenced DATA block (#4716, RCA 0172).
 - Two workers flag the same "can't do" and nobody answered: the router stops handing the card out (manager label) and raises ONE secretary item. An answer (any `answer-flag`) resets the count.

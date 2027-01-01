@@ -36,10 +36,12 @@ done N "reply" -> outbox
   `next` merges all waiting comments on that issue into ONE item,
   so the manager reads them all and answers once.
 - A pure worker status note (ends with `<!-- worker-note -->`; no question, FLAG, ask marker or send-back) is closed at collect with note "status note: auto-closed (#3940)", so it costs no manager turn. `secretary status-digest` lists the last 24 h of them.
-- `say` refuses a new ask while `SECRETARY_MAX_OPEN_ASKS` (15) asks are open. It counts from the local queue first and checks GitHub only at the cap, with at most `SECRETARY_ASK_GH_CALLS` (40) gh calls; an unchecked ask counts as open (#3846).
+- `say` refuses a new ask while `SECRETARY_MAX_OPEN_ASKS` (15) asks are open. It counts from the local queue first and checks GitHub only at the cap, with at most `SECRETARY_ASK_GH_CALLS` (40) gh calls; an unchecked ask counts as open (#3846). The refusal names `say --decided #N TEXT` and `say --withdraw #N TEXT` as ways to answer an open ask (#4610).
 - `say #N` refuses (exit 2, nothing queued) a reply while a chat item tagged new ("chat (new issue?): ") is in play, unless the user's own words in it name #N: open the new card with `tools/board add` and reply there. `--item ID` checks only that item; without it every given new-tagged chat is checked; a say with `--as` is not checked (#4148, RCA 0065).
 - An item stays "given" until the manager closes it: `done N "reply"`
   (posts the reply) or `defer N "why"`.
+- `done` and `defer` refuse (exit 2, nothing written) a note that names a dl- key which is not dl- plus 8 hex digits or which delegate.jsonl does not hold (#4629, RCA 0151), or a free key with no card in the rest band of the p0_step order (not a user or supply key), which may never run; add `wait-ok: REASON` to allow it (dl-5c007d7b, #4641, RCA 0156).
+- The hand-off line names the item's card only when it is an open manager card; else it names `SECRETARY_CARD` (env, else `SECRETARY_CARD=` in board.env; unset: card 700), e.g. "#S worker flag #N: TITLE" or "#S reply on #N". `status` ends with ", hand card #S closed" (or "not manager") when that card is wrong (#4708, RCA 0066).
 - GitHub is the source of truth: if replies cannot be posted for
   over 10 min, `next` refuses until GitHub works again.
 - Reminders: `secretary remind #N WHEN "text"` queues an item at

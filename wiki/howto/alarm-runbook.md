@@ -16,7 +16,7 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 
 - START FAILS (manager): starts for the card fail. Read the route log in `ROUTE_OUT`; fix the cause (login, exam, disk).
 - PR CAP (manager): the worker's PRs wait for review. Only fires when ROUTE_MAX_OPEN_PRS is set above 0; the default is no cap (#1174, decision 0108). Review them now ([review-worker-prs](review-worker-prs.md)).
-- STUCK PR (manager): fix runs used up. Read the failing check; take the PR over, send a sharper spec, or close it and re-spec the card (example: #844, diagnose first).
+- STUCK PR (manager): fix runs used up. Read the failing check; take the PR over, send a sharper spec, or close it and re-spec the card (example: #844, diagnose first). Under a P0 the router holds a non-P0 card's fix (#555), so those PRs show as one "held by P0: #C PR P, ... (fix waits for the P0 to end)" line that never fires (no master-log or pain item); STUCK PR returns after the P0 (#4585).
 - CRASHED (manager): process gone, router did not clean up. Check the route log; the router frees the row on its next run, else report a router bug.
 - HOST-BUSY (manager): the router holds a worker because load or memory is high; the line names the top 3 CPU users. Check they are expected (load test, CI); stop a stray burner by hand. The alarm never kills.
 - LONG / HUNG (manager): long run or no new step. Look at the worker's last steps; stop it only if it loops.
@@ -32,7 +32,7 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 
 ## PRs and deploys
 
-- OLD PR (manager): an UNREVIEWED worker PR open over 4 h. Review, send back, or close it today. Approved PRs waiting in the merge queue give no alarm (#1425).
+- OLD PR (manager): an UNREVIEWED worker PR open over 4 h. Review, send back, or close it today. Approved PRs waiting in the merge queue give no alarm (#1425). Under a P0 a plain non-P0 PR is skipped (#1838), but not one that touches a protected path (it waits on the manager's OK) or that an "After:" line of the P0 card or a `p0-of-N` card names; a failed lookup alerts (#4717).
 - MERGE STALLED (manager): the queue head is approved, CI green, and nothing merged for 90 min (ALARM_QUEUE_STALL_MIN). Check the merge train; the line names the PR (#1425).
 - STUCK APPROVED (manager, #4117, RCA 0043): a PR with an OK on its head has had a merge conflict for 60 min (`ALARM_STUCK_APPROVED_MIN`); one line per PR and head. Its conflict rebases are used up, so no run comes and the sweep logs "has a conflict, waits on the manager". Rebase it or close it.
 - deploy:* (manager, from `tools/deploy-main`; plan step 1): main could not be deployed to the live tree. Read the deploy log; fix the tree or the merge, never force.

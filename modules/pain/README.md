@@ -16,7 +16,7 @@ Nothing here is live yet. The dirs, drop-in and responder installers run as root
 
 ## Files
 
-- `catalog.json`: the one place that says what a pain `kind` means: `owner` (a role), `runbook`, `sensor` (null until step 4), `settle_s`, `deadline_min`, `severity` (1-3), `groupable`. The `rcas` table maps every wiki/rca page to a kind, with `fixes_cause` (y/n): "n" means the runbook would only hide the symptom, so that kind uses `diagnose-only`. A kind not in the catalog gets `unknown_kind` (owner manager, diagnose-only). `storm` holds the storm threshold (5 cases in 10 min).
+- `catalog.json`: the one place that says what a pain `kind` means: `owner` (a role), `runbook`, `sensor` (null until step 4), `settle_s`, `deadline_min`, `severity` (1-3), `groupable`. The `rcas` table (no longer in this file: `rcas_loader.catalog()` fills it from `rcas.d/`, #4480) maps every wiki/rca page to a kind, with `fixes_cause` (y/n): "n" means the runbook would only hide the symptom, so that kind uses `diagnose-only`. A kind not in the catalog gets `unknown_kind` (owner manager, diagnose-only). `storm` holds the storm threshold (5 cases in 10 min).
 - `rcas.d/`: one `NNNN.json` per wiki/rca page: its catalog row, signal, expected case and owner (#4480). Add one file per RCA; never put the row back in `catalog.json`.
 - `rcas_loader.py`: merges `rcas.d/` into the old maps (`catalog_rcas`, `signals`, `owners`, `catalog`). Every reader uses it.
 - `runbooks/`: one script per runbook name (#1785), each a thin wrapper for `runbook.py`. All are idempotent (tests run each twice). They only add hub tasks with an Idempotency-Key, write flag files under `PAIN_CTL_DIR` (`merges.frozen`, `slots`, `resync/`, `handoff/`: Phase 5 wires the readers), or (`restart-unit`) write a request file `restart/UNIT.req` for a validated unit name. The responder never calls systemctl: its dynamic user has no user manager (#2156). `apply_restarts.py`, run by a user timer of the main user (drafts `pain-restarts.service.draft`, `pain-restarts.timer.draft`, not installed), does `systemctl --user try-restart` for each valid, newer request, with no root. `restore-handoff` copies the newest journal entry of type `handoff` back to a file (exit 4 if none). Nothing is in live settings.
@@ -136,7 +136,7 @@ hook-denials      5m
 One line per tracked file. tests/test_readmes_name_their_parts.sh fails if one is missing here.
 
 Top level:
-- `catalog.json`: pain kinds, owners, runbooks, sensors, RCA table.
+- `catalog.json`: pain kinds, owners, runbooks, sensors (the RCA table is in `rcas.d/`, #4480).
 - `master_log_rules.py`: master-log rules layer (level 0-4, action, de-dupe).
 - `apply-master-log-rules`: master-log rules runner (cursor, pain-raise, kill switch).
 - `master-log-rules/jobs.json`: starter rules for the jobs part.

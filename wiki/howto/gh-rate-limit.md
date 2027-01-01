@@ -80,3 +80,11 @@ A rate limit clears by itself, so a job that runs every tick skips the pass inst
 ## Write guard: no writes from a temp HOME (#4080, RCA 0040)
 
 Both the gh shim and `gh_limit.run` refuse a write (exit 78, one stderr line "gh guard: refused ...", one row in `gh-limit/guard.tsv`) when HOME, STATE_DIR or XDG_STATE_HOME is under /tmp, /var/tmp or $TMPDIR and the gh to run is not itself under one. A write is a write verb (`issue create`, `pr merge`, `project item-edit`, ...) or a `gh api` call that is not GET (a graphql call only for a mutation). A fake gh in the test's temp dir still runs, so hermetic tests keep working ([lesson](../lessons/4080-guard-keys-on-real-binary.md)). No env var turns it off: a test fakes gh instead. Test: `bash tests/test_gh_shim_write_guard.sh`.
+
+## Pace per caller (#4586, RCA 0135)
+
+The gh shim and `gh_limit.run` (first try only) take one token from the caller's own bucket (`gh-limit/pace/CALLER`, flock) before each call: `GH_LIMIT_CALLER_PER_MIN` tokens a minute (default 150; 0 = off), at most one minute saved. No token: the call sleeps until its token, or, when that is over `GH_LIMIT_MAX_SLEEP` (120 s), fails with rc 75 and "gh paced: CALLER is over N gh calls a minute ...". So one runaway caller waits alone and never writes the shared block ([lesson](../lessons/4586-pace-before-the-shared-limit.md)). Each paced call adds a `paced` row to `gh-limit/hits.tsv`; `gh-limit-check --top` marks that caller "paced N", and the hit WARN does not count paced rows. Test: `bash tests/test_gh_limit_pacing.sh`.
+
+## Primary hit with nothing spent (#4577)
+
+After a primary-limit answer the tool reads `gh api rate_limit` and blocks each resource at 0 until its reset (#3560). When none shows as spent, only GraphQL is blocked, for `GH_LIMIT_UNSEEN_S` (900 s); REST keeps running (before, the shared block stopped everything). hits.tsv rows now end in `primary` or `secondary`, and the hit WARN counts each kind ([RCA](../rca/graphql-unseen-hit-blocks-rest.md)). Test: `bash tests/test_gh_limit.sh`.

@@ -86,7 +86,7 @@ Idle counts a beat only when its `queued_ok` list (the heartbeat) is not empty: 
     T=OWNER/NAME#N
     python3 -I $S $R/DATE $T
 
-One card per proposal (`## N. TITLE` in proposals.md) in "Queued", for the manager (decision 0069, #584): no user ask. Each ends "Manager decides: accept (spec it, worker-ok) or reject (close with a decision record)." Then one comment on the pinned issue: facts, patterns, card links, cost. Cards made are listed in DATE/cards.txt, so a retry after a failed comment makes no duplicates; DATE/posted stops a second post. Exit 0 ok, 2 error.
+One card per proposal (`## N. TITLE` in proposals.md) in "Queued", for the manager (decision 0069, #584): no user ask. Each ends "Manager decides: accept (spec it, worker-ok) or reject (close with a decision record)." Then one comment on the pinned issue: facts, patterns, card links, cost. Cards made are listed in DATE/cards.txt, so a retry after a failed comment makes no duplicates; DATE/posted stops a second post. A card that `board add` refuses goes in a "Not filed:" list at the end of the comment, as `- TITLE: REASON`; for an evidence gate refusal REASON is the gate's header plus its first reason line, not the header alone (#4563). Exit 0 ok, 2 error.
 
 ## Install (daily, 05:00 America/Chicago)
 

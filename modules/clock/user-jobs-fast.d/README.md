@@ -13,7 +13,7 @@ Hourly job `emit-stuck-card-lines` (#2936, part of #1728): `every: 60`, 120 s ca
 
 Format, pain lines and tests: the same as user-jobs.d. Each job names itself on its line 2 (`# Clock user job (#N): ...`); `tests/test_readmes_name_their_parts.sh` mode `jobs` checks it. To list them: `CLOCK_JOBS_DIR=modules/clock/user-jobs-fast.d python3 -I modules/clock/jobs.py --list-jobs`.
 
-Failure log (#3281, part of #1728): each detached launcher (brief-manager-pr, claude-flow, claude-route-now, deadline-tick, pain-restarts, planner-run, run-health-checks, run-master-log-rules, secretary, task-line-writer) passes `-p ExecStopPost=modules/clock/log-detached-result NAME` to systemd-run, so a failed or timed-out pass writes one `job.failed` line to the master log. Every run also writes `CLOCK_STATE_DIR/NAME.last` (planner-run since #3834). Test: tests/clock/test_fast_launchers_log_failure.py.
+Failure log (#3281, part of #1728): each detached launcher (brief-manager-pr, claude-flow, claude-route-now, deadline-tick, p0-file-cards, pain-restarts, planner-run, post-p0-action-log, run-health-checks, run-master-log-rules, secretary, summarize-held-card-topics, task-line-writer) passes `-p ExecStopPost=modules/clock/log-detached-result NAME` to systemd-run, so a failed or timed-out pass writes one `job.failed` line to the master log; recheck-refused-done gets the same from `../start-detached-job`. Every run also writes `CLOCK_STATE_DIR/NAME.last` (planner-run since #3834). Test: tests/clock/test_fast_launchers_log_failure.py.
 
 Stopping unit (#3806): claude-flow, claude-route-now, deadline-tick, pain-restarts, run-master-log-rules, secretary and task-line-writer read the state printed by `systemctl --user is-active` and skip the tick on active, activating, deactivating (and reloading), and start the pass with `systemd-run --no-block`, so a launcher never waits on a unit that is still stopping. `is-active -q` alone is false for deactivating.
 
@@ -53,3 +53,12 @@ Hourly job `score-user-messages` (#4528, part of #1728): `every: 60`, 10 s launc
 
 ## File cards (#4624)
 - `p0-file-cards`: `tools/route-start --file-cards` (p0_step.py file-cards: one Queued card per cardless user key) as its own transient unit (flock, RuntimeMaxSec 300; skipped while the last one runs), every 5 min, 10 s launcher. It used to be a detached child of route-start inside the router pass unit; systemd killed it with the unit's cgroup, so no card was filed (RCA 0147). Every run writes dated lines to planner-run/p0-step-file-cards.log, including each fail-open path. Test: tests/test_clock_job_p0_file_cards.sh.
+
+## Held-card topics (#4656)
+- `summarize-held-card-topics`: `every: 30`, 10 s launcher of transient unit `clock-summarize-held-card-topics-run` (RuntimeMaxSec 120; skipped while it runs). tools/extract-transcript-topics reads new transcript lines (no model call) and the summary is posted as "L4 service" on the card the manager's task line names; nothing new, no post. In this lane because the 15-min lane budget is full.
+
+## Refused DONE ALREADY (#4685)
+- `recheck-refused-done`: every minute (no manifest), started detached by `../start-detached-job` (RuntimeMaxSec 600). tools/recheck-refused-done checks the evidence of a refused DONE ALREADY row and verifies the card, or the first time sends it back to the worker; a second miss is left to the manager.
+
+## Secretary waits (#4579)
+- `journal-secretary-waits`: every minute (no manifest). tools/journal-secretary-waits journals open secretary items as manager_wait / manager_done rows (RCA 0037). A row the hub refuses (exit 1) is not a job failure; it is tried again next run.

@@ -4,6 +4,7 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
 
 - `show-claude-statusline.py`: status line `Opus 5.5 | 5h 2% | week 86% | high`
   (last part: the effort level, only when Claude Code sends `effort.level`, #2773);
+  then ` | P0 KEY` (the open P0 support key) or ` | P0 none` while a P0 signal is over its threshold, from `../continuous-work/p0-support.py --key`; nothing when calm (#4497);
   logs the limits (rate_limits from Claude Code, subscribers only) to
   ~/.local/state/claude-setup/usage-limits.csv, max every 10 min.
 - `report-claude-usage.py`: hourly; tokens per day from the session

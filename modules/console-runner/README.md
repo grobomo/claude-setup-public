@@ -33,7 +33,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   Test: tests/test_console_survey.sh
 - `providers/`: per-provider
   profiles (`fake-console.json`).
-- `gsu-console-step.sh` (#4315; called as `gsu-console-step.sh MODE`): the one root wrapper every live-run gsu steps file (`wiki/queue/dl-e1d9a3f2-*.steps`) calls. Steps files hold plain words only, so it reads the target address, customer lines and login from the root terminal (pattern-checked, one argument each) and runs the installed script. Never reads or prints the credential. Test: `bash tests/test_assisted_console_run_roles.sh`.
+- `gsu-console-step.sh` (#4315; called as `gsu-console-step.sh MODE`): the one root wrapper every live-run gsu steps file (`wiki/queue/dl-e1d9a3f2-*.steps`) calls. Steps files hold plain words only, so it reads the target address, customer lines and login from the root terminal (pattern-checked, one argument each) and runs the installed script. Never reads or prints the credential. Mode `provider` (#4619) asks for a profile name (`fake-console` is refused) and the absolute path of a private profile file (a symlink or non-regular file is refused), copies it to a temp file, checks the copy with `tools/check-console-provider` and installs it as `providers/NAME.json` (0644, root), printing `provider installed: NAME`. The survey step passes no `--render-consent`: `run_survey.py` uses the renderer installed next to it (#4671). Test: `bash tests/test_assisted_console_run_roles.sh`.
 - `survey_summary.py` (#3542): prints a survey session's target, page
   count and the line `survey ok ID HASH12` for the customer. Exit 2
   (no ok line) if the log chain is broken or does not end in
@@ -74,7 +74,8 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   installed copy can run a survey (#3465).
 - `uninstall-console-runner.sh` (#3531): root uninstall, the undo of
   `install-console-runner.sh`. Removes `/var/lib/console-runner`,
-  `/etc/console-runner`, `/usr/local/lib/console-runner` and the user
+  `/etc/console-runner`, `/usr/local/lib/console-runner`, the credential
+  folder `/dev/shm/cred-console-runner` (#4653) and the user
   `console-runner`. Idempotent. Refuses (exit 1, nothing removed) on a
   symlink at any of those paths or a parent, or while a
   `console-session-*` container runs or that cannot be checked (stop

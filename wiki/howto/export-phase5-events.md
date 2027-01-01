@@ -11,7 +11,7 @@ Sources, one per event type:
 - `ask_wait{item=oN}`: `secretary.db` outbox row N with no `item` and an `<!-- ask:` marker, at `sent_at`.
 - `ask_done{item=oN}`: the first `items` row on the same repo and issue created after that ask (the user answered). No such row: the wait stays open.
 - `switch_flip`, `break_glass`, `verdict_ok`, `merged`, `task_ready`, `lease_start` and the rest of `modules/phase5/metrics.py`: hub journal entries, task `phase5-events` (entry type = event name, body = data), posted by the units with `POST /journal`.
-- `manager_wait` / `manager_done` `{item=X}` (#4067, RCA 0037): the system waiting on the manager (X names the PR, flag or item; `manager_done` with the same item closes it). Only from hub journal entries (task `phase5-events`) so far; readers of review labels, merge-sweep alerts and flags are follow-ups. `modules/pain/detect-manager-wait` reads them.
+- `manager_wait` / `manager_done` `{item=X}` (#4067, RCA 0037): the system waiting on the manager (X names the PR, flag or item; `manager_done` with the same item closes it). Only from hub journal entries (task `phase5-events`). Writers: `tools/journal-flag-waits` (item `flag-N`, #4378), `tools/journal-secretary-waits` (item `sec-ID`, open secretary items, #4579) and the merge sweep (item `pr-N`: a worker PR refused for a protected path or by the auto-review; done when it merges or leaves the open list, #4655). `modules/pain/detect-manager-wait` reads them.
 
 The DB is opened read-only (`mode=ro`), never written. Path: `--db FILE`, else `$SECRETARY_DB`, else `STATE/secretary.db`. No DB: those events are skipped.
 

@@ -29,5 +29,7 @@ One page of rules for building a feature here. Most already exist elsewhere; thi
 - source: a cited source (bare `#N`, a doc URL, or command output).
 - size: at most 400 changed lines and 15 files, or `Size: one unit because REASON`.
 
+`--preflight` also refuses "part N" (or "part N of M") in the body's `## Plan` section when it names neither "(part of #N)" nor "(PR n of m)": add one of those two forms to the title, so a partial PR never verifies the whole card (#4511, RCA 0115).
+
 ## See also
 [how-worker-flow-works.md](how-worker-flow-works.md), [worker-notes.md](../worker-notes.md).

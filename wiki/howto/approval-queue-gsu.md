@@ -20,6 +20,7 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 - `secretary say` refuses even `--no-ask` while a card has an open ask marker (it would hide the buttons). `after` moves the card first and then tries the note; a refused note is one stderr line ("#N note not posted (open ask?)"), never a stop.
 - `plan` skips a card whose same section (title, steps, pinned file hashes) already passed in an earlier run under `$SUDO_LOG_DIR` ("#N skipped: already passed in run ID"). Change the steps file to force a rerun. If every card passed, `plan` exits 1 ("no plan"). `plan` only prints; it moves nothing.
 - `queue-ask` (#652) moves such a card to Queued itself, with the same note as `after` ("your steps passed"), and leaves it out of the ask. This covers an `after` that failed once (gh down) while the run was marked seen. If no card is left the ask is withdrawn: an ask never lists a card the staged plan does not hold. A failed move is one stderr line and is retried on the next run.
+- The "your steps passed" note (from `after` or `queue-ask`) posts once per card and run (#4512, RCA [0117](../rca/0117-steps-note-repeats-hourly.md)): each posted pair is one "N RUNID" line in `STATE_DIR/approval-queue-noted`, so a repeated pass over the same run posts nothing. A refused note is not recorded and is retried next pass.
 - Manual fallback: `tools/approval-queue after RUNID`.
 
 ## queue-ask stages the plan (#576)

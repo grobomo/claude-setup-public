@@ -38,7 +38,9 @@ date +%s
 ```
 
 ## Priority user keys go first
-`tools/delegate --priority user "TEXT"` marks the row `"priority": "user"`; collect-planner-feeds carries it into the feed row, and `p0_step.py pick` hands out free priority user keys before all others. Without one, keys go in feed order as before (#3868). Check: `python3 -I tests/runner/test_p0_step_priority.py`.
+`tools/delegate --priority user "TEXT"` marks the row `"priority": "user"`; collect-planner-feeds carries it into the feed row, and `p0_step.py pick` hands out free priority user keys before all others (#3868). Keys go in three stable bands, each in feed order: user keys, then supply keys (title or fact names p0-support:, start-planner-run, p0_step.py, route-cards-to-workers, route-start or check-claims; #4578, decision 0322), then the rest. Check: `python3 -I tests/runner/test_p0_step_priority.py` and `python3 -I tests/runner/test_p0_step_supply_first.py`.
+
+A user key at the claim limit or over 12 h old with no card gets one Queued card "KEY: request" from the clock job `p0-file-cards` (`p0_step.py file-cards`, outside `pick`; #4488, #4624), so a worker takes it (#4561). More: [modules/runner README](../../modules/runner/README.md).
 
 ## No feed, no free key: fail open
 No feed file, no free key, a picker error or a timeout gives no key line. The split runs as before. Run by hand with no feed and claims, `p0_step.py` exits 2; with no free key it prints nothing and exits 0.
