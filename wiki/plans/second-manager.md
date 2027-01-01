@@ -1,0 +1,47 @@
+# Plan: claude2 becomes a second manager, with its own lane (#4698)
+<!-- Index: Second manager plan (#4698) || claim with lease per secretary item, lanes file, failover; part of #1728 -->
+Topics: workers board-and-github
+
+Status: planned 2026-12-31. Part of #1728. Source: card #4698 (planner draft dl-3676ad31; replaces plan dl-ab91f2ce; user request held out of supply, #4447). Decision: [0330](../decisions/0330-second-manager-claim-and-lanes.md). Steps 2-6 are not built; each is a card listed below.
+
+## What the user asked
+A second manager is worth it "if it is clear who is doing what". Wanted: a clone of the manager, same hooks and memories if possible. Then: "let me know what could go wrong with that plan". So this page lists the risks first and builds nothing until the claim (step 3) exists.
+
+## Facts (read 2026-12-31)
+- The secretary inbox is `secretary.db`, mode 600, in the manager's home (tools/secretary:202). `delegate.jsonl` is in the same state dir (tools/delegate:136). A clone starts with an empty inbox and cannot read the manager's.
+- The manager memory files are not in git. The 16 hooks in settings.json come from repo scripts (modules/claude/continuous-work), so hooks clone cleanly; memory does not.
+- claude2 is a worker, about 57% busy over 3 h (fleet 49%). Taking it off the worker pool costs about one worker of supply.
+- The shared GitHub account hit its GraphQL limit on 2026-12-31; the manager user made 2252 of 2388 calls in one window (dl-415d177e). A second manager that polls like the first doubles this.
+- Not checked: whether claude2 uses the same Claude plan (usage limits would then be shared). A step-2 check, see below.
+
+## What could go wrong (the user's question)
+1. **Two managers answer the same flag.** Today nothing stops it: there is no claim. Fix: step 3.
+2. **Empty inbox / split state.** A cloned db would fork the truth. Fix: one db, shared, not copied (decision 0330).
+3. **Memory drift.** 101 memory files outside git: the clone either has none or a stale copy, and the two managers give different answers. Fix: one git-tracked source both read (step 2). No personal data in tracked files: the memory is scrubbed or split into "rules" (tracked) and "private" (stays out).
+4. **GraphQL budget.** Doubles the polling. Fix: dl-415d177e merges first (step 2).
+5. **Stale handoffs.** `handoff.md` is in one home. Fix: handoff goes into the shared state dir with an owner and a time; a reader older than 2 h treats it as a hint.
+6. **A "fine" watcher hides a dead manager.** A lease that nobody renews must read as dead, not fine (step 5).
+7. **Crossed lanes.** Both act on P0 or a direct chat. Fix: lanes file, one owner per kind (step 4); an item of an unlisted kind goes to the manager.
+8. **Rights.** claude2 manager needs a GitHub token with more rights than a worker. Never set by a worker: a Pending approval card (step 6, gsu).
+9. **Lost worker.** claude2 stops doing worker cards. Accepted: one of the workers; the scale-up logic adds one.
+
+## Design
+- **Claim with lease.** A table `claims(item_key PRIMARY KEY, owner, expires_at, state)` in the shared state dir. To act on an item a manager runs `claim ITEM OWNER TTL` in one `BEGIN IMMEDIATE` transaction: insert if free or expired, else refuse. The owner renews while working and releases (state done) when finished. The action (answer, delegate) is taken only by the holder; the answer write checks the lease again (a holder whose lease expired is refused). Default TTL 10 min.
+- **Shared state, one host.** A setgid group directory (group of both managers, umask 007) holds secretary.db, delegate.jsonl, handoff.md and the claims. SQLite locks work between two users on one host. Cross host (the standby of cross-host-recovery.md step 5) needs the hub lease instead; out of scope here.
+- **Lanes in a config file.** `modules/claude/second-manager/lanes.json`: kind -> owner. Start: claude2 takes the secretary inbox and worker flags; the manager keeps the planner, P0 and direct chats. A kind not listed is the manager's.
+- **Failover.** When the manager's lease (one row, renewed each tick) is expired, claude2 also takes the manager lane; when it renews, claude2 hands back at the next item. Shares the lease code of [cross-host-recovery.md](cross-host-recovery.md) step 5.
+- **Clone.** A second-claude-user module step installs the same hooks (repo scripts) and reads the memory source of step 2.
+
+## Steps (each is its own card; this PR is step 1)
+1. **Plan and decision record** (this PR). Rule 7 research asked on Reddit and read by a fresh subagent. Done when: this page and record 0330 are merged.
+2. **Prerequisites.** dl-415d177e merged; memory and the global CLAUDE.md in one git-tracked source, scrubbed of personal data; check whether claude2 shares the Claude plan. Done when: both managers read the same files and a scan finds no personal data.
+3. **Claim with lease** in tools/secretary and tools/delegate. Files: tools/secretary, tools/delegate, tests/. Done when: a test with two callers claiming the same 20 items acts on each item once, and an expired lease is refused on the answer write.
+4. **Lanes.** Config file and its reader. Done when: a test routes each kind to its owner and an unlisted kind to the manager.
+5. **Failover.** Done when: a test expires the manager lease and claude2 takes the lane, then gives it back on renewal.
+6. **Token and rights** on a Pending approval card (gsu). Never set by a worker.
+7. **Proof.** claude2 manager clears inbox items for 1 day with no double answer (from the claim log); the manager's hand-work count (dl-41487130) drops.
+
+Undo: set lanes.json to "all manager"; the claim layer stays harmless with one caller.
+
+## Community view (opinion, not docs)
+Reddit answers are requested in the PR (rule 7) and come back as a comment. The planner brief already found 5 threads: one claim record per task (the design above), stale handoffs, "fine" watchers hiding dead work; nobody reported cloned managers, so this is new ground and the first step is small.
