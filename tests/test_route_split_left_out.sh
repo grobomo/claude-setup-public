@@ -51,4 +51,7 @@ split_with "$(card 'Fix Foo'),$(card 'Fix Bar')"
 chk "L6 no-Card form: log names missing key" '[[ $LOG == *"plan item dl-c left out by the split run"* && $LOG != *"item dl-a left"* ]]'
 chk "L7 no-Card form: p0 item names key" '[[ $OUT == *"add-local p0"*"left out plan item dl-c"* ]]'
 chk "L8 not-filed line in the work log" '[[ $LOG == *"plan item dl-c not filed"* ]]'
+# #4790: every item ends as filed #N or "not filed: REASON" in the log
+chk "O1 filed items: filed #N line" '[[ $LOG == *"plan item dl-a filed #77"* && $LOG == *"plan item dl-b filed #77"* ]]'
+chk "O2 left-out item: reason" '[[ $LOG == *"plan item dl-c not filed: left out by the split run"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
