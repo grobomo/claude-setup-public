@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # #1199 (pin of #1199): a signed survey, then a signed change, on the fake
-# console that needs a login: both sessions sign in with the step 3 file,
+# console that needs a login: each session signs in with a credential file
+# of its own (the runner deletes the file at stop), so the change takes a
+# second intake (#4856),
 # change_summary accepts the sign-in block, no file holds the password.
 # Hermetic: temp dir, fake console on a free port, no network.
 # Usage: bash tests/test_console_signed_change_chain.sh
@@ -56,6 +58,12 @@ OK=$(py survey_summary.py --survey "$T/survey" --server-id $ID --ip $IP --hostna
 case $OK in "survey ok $ID "*) r=0;; *) r=1;; esac
 t "survey ok line printed" $r "$OK"
 
+tb "survey credential file is gone after the survey" ! -e "$CRED"
+CRED2=$T/cred2
+printf '%s\n' "$PW" | py credential_intake.py intake \
+  --path "$CRED2" --owner none --timer local --ttl 600 --log-file "$ILOG"
+t "second credential intake exits 0" $?
+
 LINE=$(py run_change.py --print-line --server-id $ID --pubkey-file "$T/key.pub")
 chg() { # OUT [EXTRA...]
   local o=$1; shift
@@ -66,11 +74,11 @@ chg() { # OUT [EXTRA...]
 }
 
 # a half pair is refused before any log
-chg "$T/half" --credential "$CRED"
+chg "$T/half" --credential "$CRED2"
 tb "--credential without --sign-in-user exits 2" $? = 2
 tb "half pair writes no log" ! -e "$T/half"
 
-chg "$T/change" --credential "$CRED" --sign-in-user alice
+chg "$T/change" --credential "$CRED2" --sign-in-user alice
 t "signed run_change exits 0" $? "$(head -c 300 "$T/chg.err")"
 ACTS=$(python3 -I -c '
 import json, sys
@@ -89,8 +97,9 @@ sed 's/^/Dec 27 10:00:00 loghost console-runner: /' "$SINK" >"$T/syslog"
 out=$(py log_sender.py check --local "$T/change/actions.jsonl" --received "$T/syslog")
 t "change log check exits 0" $? "$out"
 
-py credential_intake.py delete --path "$CRED" --why stop --log-file "$ILOG"
-tb "credential file is gone" ! -e "$CRED"
+tb "change credential file is gone after the change" ! -e "$CRED2"
+py credential_intake.py delete --path "$CRED2" --why stop --log-file "$ILOG"
+tb "second credential file is gone" ! -e "$CRED2"
 
 [ "$fails" = 0 ] && echo "all ok" || echo "$fails FAILED"
 exit $((fails>0))
