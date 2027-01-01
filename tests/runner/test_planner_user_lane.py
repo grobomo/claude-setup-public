@@ -104,7 +104,7 @@ class Tick(unittest.TestCase):
         os.chmod(p, 0o755)
         return p
 
-    def tick(self, rows, supply, workers=5, standby=0):
+    def tick(self, rows, supply, workers=5, standby=0, draft=None):
         d = self.d
         feed = os.path.join(d, "feed.jsonl")
         with open(feed, "w") as f:
@@ -126,7 +126,7 @@ class Tick(unittest.TestCase):
                    PLANNER_FEEDS_CMD=self.sh("feeds", f"echo {feed}"),
                    PLANNER_COMMENTS_CMD="echo",
                    PLANNER_MAIN_HEAD_CMD="echo 0123abc",
-                   PLANNER_DRAFT_CMD=self.sh(
+                   PLANNER_DRAFT_CMD=draft or self.sh(
                        "draft", f"touch {d}/drafted; echo '[]'"),
                    PLANNER_MAIN_LOG_CMD="echo",
                    PLANNER_POST_CMD=self.sh("post",
@@ -186,6 +186,47 @@ class Tick(unittest.TestCase):
         self.assertIn("dl-user", feed)
         self.assertNotIn("dl-norm", feed)
         self.assertIn("c0", feed)  # the open card titles
+
+    def fake_draft(self, body):
+        """A fake claude: gets the feed path as the last word of its
+        prompt argument through the env the planner builds; here it reads
+        the lane feed file itself."""
+        return self.sh("draft2", f"F={self.d}/st/planner-lane-feed.md\n" +
+                       body)
+
+    def tick2(self, rows, body, supply=9):
+        self.tick(rows, supply, draft=self.fake_draft(body))
+        return self.out
+
+    def test_bad_key_is_handed_on_after_two_fails(self):
+        body = ('if grep -q dl-aaa "$F"; then echo boom-stderr >&2; '
+                'exit 3; fi\n'
+                'echo \'[{"step":"dl-bbb","title":"t","files":"x",'
+                '"accept":"a"}]\'')
+        rows = [row("dl-aaa", 5, True, spec=False),
+                row("dl-bbb", 6, True, spec=False)]
+        out1 = self.tick2(rows, body)
+        self.assertIn("lane draft failed: dl-aaa (fail 1)", out1)
+        self.assertIn("boom-stderr", out1)  # the cause, not cut at 120
+        self.assertNotIn("dead-lettered", out1)
+        out2 = self.tick2(rows, body)
+        self.assertIn("lane draft failed: dl-aaa (fail 2)", out2)
+        self.assertIn("dl-aaa dead-lettered", out2)
+        with open(os.path.join(self.d, "gs", "delegate-cards.jsonl")) as f:
+            dead = [json.loads(x) for x in f]
+        self.assertEqual([r["key"] for r in dead], ["dl-aaa"])
+        self.assertEqual(dead[0]["state"], "dead")
+        out3 = self.tick2(rows, body)  # the next key is taken, aaa is out
+        self.assertNotIn("dl-aaa", out3.split("user lane:")[-1])
+
+    def test_zero_cards_three_runs_is_a_pain(self):
+        body = "echo '[]'"
+        rows = [row("dl-ccc", 5, True, spec=False)]
+        for n in (9, 10, 11):  # new card titles: new input each run
+            self.tick2(rows, body, supply=n)
+        with open(os.path.join(self.d, "st", "planner-pains.jsonl")) as f:
+            pains = [json.loads(x) for x in f]
+        self.assertTrue(any(p["key"] == "user-lane-zero" for p in pains))
 
 
 if __name__ == "__main__":

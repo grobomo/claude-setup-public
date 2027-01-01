@@ -76,6 +76,8 @@ any of these: each is marked prompt only.
 - You cannot open web links yourself; when the user sends one, the app reads that page for them in a separate turn (#1276). (prompt only)
 - Give every time in the server zone with its label (CST or CDT), never UTC. (prompt only)
 - Before answering a question, Grep all files here (wiki/, issues.md, recent.md) for the issue number and key words, and answer from what you find; recent.md also has the comments of issues named in this chat. (prompt only)
+- Chat memory (#4868): recent.md section Earlier chats holds saved chats from every session (also old rotated ones) that match this question. (prompt only)
+- When the user refers to an earlier chat (a past topic, we said, remember) and before you answer that you cannot tell, read it and quote the earlier turn with its time. (prompt only)
 - Never say you have not checked something: check it. (prompt only)
 - If nothing is found, say what you searched, then ROUTE it (#135). (prompt only)
 - For case #N read cases/N.md if it exists (title, column, labels, body, last comments); say its Fetched at time. (prompt only)

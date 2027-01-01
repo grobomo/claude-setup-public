@@ -37,4 +37,15 @@ echo "$s" | grep -q "OVER 60" && [ $rc = 1 ] && ok "over 60 min exits 1" || no "
 # SESSION FACTS shows the summary line (#4834)
 f=$(SESSION_HEADLESS=0 HOME=$T XDG_STATE_HOME=$T CLAUDE_PROJECT_DIR=$R PROJECT_DIR=$R sh "$R/modules/claude/continuous-work/show-session-facts.sh" 2>/dev/null)
 echo "$f" | grep -q '^- Delegate ledger: ' && ok "session facts line" || no "facts: $(echo "$f" | head -3)"
+# #4871: the facts line counts a card made by hand (board copy title) as carded
+T2=$(mktemp -d); trap 'rm -rf "$T" "$T2"' EXIT
+now=$(date +%s)
+printf '{"key":"dl-0000000a","t":%s,"text":"Plan: build A. Steps: 1. a"}\n{"key":"dl-0000000b","t":%s,"text":"Plan: build B. Steps: 1. b"}\n' $((now-7200)) $((now-3600)) > "$T2/delegate.jsonl"
+run_facts() { SESSION_HEADLESS=0 HOME=$T2 XDG_STATE_HOME=$T2 STATE_DIR=$T2 BOARD_CARDS_CACHE=$1 CLAUDE_PROJECT_DIR=$R PROJECT_DIR=$R sh "$R/modules/claude/continuous-work/show-session-facts.sh" 2>/dev/null | grep '^- Delegate ledger: '; }
+echo '{"items":[{"number":11,"title":"dl-0000000a: build A","state":"CLOSED"}]}' > "$T2/cache.json"
+f=$(run_facts "$T2/cache.json")
+echo "$f" | grep -q 'oldest pending [0-9]* min (dl-0000000b)' && ok "facts: hand-made card not pending" || no "facts cache: $f"
+echo '{"items":[]}' > "$T2/empty.json"
+f=$(run_facts "$T2/empty.json")
+echo "$f" | grep -q '(dl-0000000a)' && ok "facts: no card -> oldest pending" || no "facts empty: $f"
 exit $fail

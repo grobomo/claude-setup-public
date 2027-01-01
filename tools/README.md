@@ -112,7 +112,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `desk-quickfix`: the quick fixes the live issue desk may run
 - `delegate-ledger`: one state per delegate key (pending, carded, folded, dead) and the SESSION FACTS summary line (#4834)
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
-- `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834)
+- `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834); --clock: one board read, 5 adds, 60 s, keys under 24 h, run every 5 min by the fast clock lane (#4864)
 - `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
 - `delegate_ledger.py`: ledger logic behind `delegate-ledger` (states per key, SESSION FACTS line) (#4834)
 - `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log), `--check` flags a P0 day with no row (job check-p0-log); callers answer-flag, route-act, board, delegate (decision 0319, #4498, #4627)
@@ -179,6 +179,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `list-unenforced-memories`: print each feedback memory file with no 'Enforced by:' line (#4004)
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
+- `pin_word.py`: the one pin word rule, shared by secretary and the merge sweep (#4763)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
 - `cards-json-cached`: `board cards-json` that reads the shared copy (under 300 s old) first and makes no gh call on a hit (#4746, RCA 0178)

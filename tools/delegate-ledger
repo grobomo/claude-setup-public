@@ -5,10 +5,13 @@ pending [REASON], carded #N, folded [#N] done, dead REASON.
 Without a board read (the default) the state comes from delegate.jsonl
 and the filer's delegate-cards.jsonl only; --titles FILE adds board
 titles ("N<TAB>TITLE" lines) so a card made by hand also counts.
+--cards-cache FILE does the same from the board's saved copy (#4871).
 --summary: one SESSION FACTS line: dead count, oldest pending full-spec
 age (a pending with a reason, e.g. "planner: not a full spec", is not
 counted), and the re-queue command for the oldest dead key.
-Exit 0; 1 when a pending full-spec key is over PENDING_MAX_MIN (60).
+Keys older than FILE_MAX_AGE_H (24) are counted apart (the timer does not
+file them, #4864). Exit 0; 1 when a fresh pending full-spec key is over
+PENDING_MAX_MIN (60).
 """
 import argparse
 import os
@@ -24,6 +27,7 @@ def main(argv=None):
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--now", type=float)
     ap.add_argument("--titles")
+    ap.add_argument("--cards-cache")  # #4871: the board's saved copy (JSON)
     a = ap.parse_args(argv)
     now = a.now or time.time()
     titles = None
@@ -33,13 +37,27 @@ def main(argv=None):
             n, _, t = line.rstrip("\n").partition("\t")
             if n.strip().isdigit():
                 titles[n.strip()] = t
+    if a.cards_cache:
+        import json
+        try:
+            items = json.load(open(a.cards_cache)).get("items") or []
+            titles = dict(titles or {})
+            for c in items:
+                if c.get("number") and c.get("title"):
+                    titles[str(c["number"])] = c["title"]
+        except (OSError, ValueError, AttributeError):
+            pass  # no copy: same as no board read
     led = dl.ledger(titles)
     mx = float(os.environ.get("PENDING_MAX_MIN", "60"))
     late = [(k, e) for k, e in led.items()
             if e["state"].startswith("pending")
             and not e["state"].startswith("pending planner")]
-    late.sort(key=lambda x: x[1]["t"])
     age = lambda e: int((now - e["t"]) // 60)
+    # #4864: over MAX_AGE_H the filer leaves a key to the planner; it is
+    # counted here, and the 60 min alarm looks at the fresh ones only.
+    mah = float(os.environ.get("FILE_MAX_AGE_H", "24"))
+    stale = [x for x in late if age(x[1]) > mah * 60]
+    late = sorted((x for x in late if x not in stale), key=lambda x: x[1]["t"])
     over = bool(late) and age(late[0][1]) > mx
     if a.summary:
         dead = [k for k, e in led.items() if e["state"].startswith("dead")]
@@ -47,6 +65,8 @@ def main(argv=None):
         s += (", oldest pending %d min (%s)%s" % (
             age(late[0][1]), late[0][0], " OVER %d" % mx if over else "")
             if late else ", nothing pending")
+        if stale:
+            s += "; %d older than %d h (planner: fold or file)" % (len(stale), mah)
         if dead:
             s += "; re-queue: tools/file-delegate-cards --requeue " + dead[0]
         print(s)
