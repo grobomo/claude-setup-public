@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "planner_starved",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0190",
+  "kind": "planner_starved",
+  "severity": 2,
+  "subject": "done step key not closed",
+  "text": "step key dl-4a22fefc done on main but a split run that filed cards could not close it (card 4765)",
+  "evidence": "wiki/rca 0190: step key dl-4a22fefc done on main but a split run that filed cards could not close it (card 4765)"
+ },
+ "expect": {
+  "kind": "planner_starved",
+  "owner": "planner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "planner"
+}

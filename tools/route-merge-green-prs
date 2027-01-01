@@ -1264,6 +1264,37 @@ class Sweep:
         except sqlite3.Error:
             return False
 
+    def cap_record(self, n):
+        """#4767: name the open record for capped PR n, not claim one:
+        the planner backlog entry (late-rebase-prN-HEAD8, #4676) or an
+        open secretary item "PR N: fix cap hit" (#547); else say none.
+        Read-only; a missing file or db counts as none."""
+        d = state_dir()
+        path = env("PLANNER_BACKLOG", os.path.join(d, "backlog-planner.md"))
+        try:
+            with open(path, encoding="utf-8") as f:
+                keys = re.findall(rf"(?m)^## (late-rebase-pr{n}-\w+)\s*$", f.read())
+            if keys:
+                return f"planner entry {keys[-1]}"
+        except OSError:
+            pass
+        db = env("SECRETARY_DB", os.path.join(state_dir(), "secretary.db"))
+        if os.path.exists(db):
+            try:
+                c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+                try:
+                    row = c.execute(
+                        "SELECT id FROM items WHERE title LIKE ?"
+                        " AND closed_at IS NULL ORDER BY id DESC LIMIT 1",
+                        (f"% PR {n}: fix cap hit%",)).fetchone()
+                finally:
+                    c.close()
+                if row:
+                    return f"secretary item {row[0]}"
+            except sqlite3.Error:
+                pass
+        return "no open item or planner entry found"
+
     def late_left(self, n):
         """#4676: True if the router still has rebase-only runs left for
         this capped PR (late_rebases.n < 3, read-only; no row = 0 used).
@@ -1817,7 +1848,7 @@ class Sweep:
                     " rebase-only run starts when main moves (#4676, RCA 0162)")
             elif self.capped(n):
                 log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, no more runs unless a new changes review;"
-                    " a planner card has it (#4676; before: a manager item, #547)")
+                    f" {self.cap_record(n)} (#4676, #4767)")
             elif self.rebases_used(pr, n, head):
                 log(f"{who}: has a conflict, waits on the manager (approved, rebases"
                     " used up; RCA 0043, #4117)")

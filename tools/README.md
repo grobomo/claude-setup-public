@@ -108,6 +108,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
 - `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log), `--check` flags a P0 day with no row (job check-p0-log); callers answer-flag, route-act, board, delegate (decision 0319, #4498, #4627)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
@@ -187,6 +188,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `log-memory-hogs`: record who uses memory when RAM or swap runs low Also adds a master-log line (resource.swap or resource.ram, #2909).
 - `log-server-change`: add one row to the server changelog repo
 - `major_digest_rules.py`: the rule table of what counts as a major event
+- `manager-watch`: shared watch list of delegated open problems (`add`, `list`, `check ID|--due`, `key-done KEY`), #4747
 - `manager-off`: stop claude-wake from starting the manager for a while
 - `master-log`: the one writer of the master log (`add PART KIND LEVEL SUBJECT MSG [EV]`, jsonl, self-rotating; #2892)
 - `master-log-baseline`: learned baseline for the master log, shadow mode (#2894)
@@ -194,6 +196,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `measure-batch-ratio`: the merge batch train's landed/built ratio as JSON
 - `measure-cards-with-pr`: cards moved to Now per hour and the share that opened a PR
 - `measure-cpu-load`: where the CPU goes over a window: cgroup CPU, new procs by name, PSI, sys% (#4185)
+- `check-idle-fix`: for a Verify card whose Plan names an idle cause, measure the cause before and after the merge; back to Queued if it did not fall by half (#4778)
 - `measure-ci-per-merge`: CI minutes per merge
 - `measure-manager-actions`: how many manager actions happened in the worker path
 - `measure-merge-wait`: how long approved PRs wait to merge
@@ -296,6 +299,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
 - `snapshot-host-state`: `snap` lists users, groups, units, packages, /etc hashes and HOME entries; `diff [--keep FILE] BEFORE AFTER` shows what a quickstart run left (#4291)
+- `sort-pending-approval`: sort the Pending approval cards into buckets and write a record (#4773)
 - `run-runner-tests`: run each runner test file in its own process
 - `run-worker-exam`: run one worker exam item
 - `run-worker-start-prep`: the shared run-start housekeeping (heal, units, tmp, gzip) for local and remote worker runs

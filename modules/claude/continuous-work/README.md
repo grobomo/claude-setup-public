@@ -175,6 +175,7 @@ Scripts and data:
 - `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
 - `user-corrections.py`: library + CLI; a user correction needs an RCA page (`--facts`, `--open`), #4370.
 - `wake-idle-claude.sh`: wakes an idle Claude.
+- `watch_notes.py`: library; shared manager watch list notes (one JSON file each, atomic writes, closes only when its check exits 0), #4747.
 - `write-session-state.py`: writes a summary of the current session.
 - `write-stop-rules-bundle.sh`: joins `stop-rules/*.yaml` into one file.
 - `write-task-line-from-transcript.py`: sets the task line from the transcript.
@@ -231,6 +232,6 @@ Undo keeps the jobs folded into weekly-report (now `claude-usage-report`) and th
 `claude-wake.env` is read by systemd `EnvironmentFile=`, which only treats a whole line starting with `#` or `;` as a comment. `A=1  # note` sets A to `1  # note`. Put comments on their own line. `tools/lint-env-files` finds the env files from the units and flags such lines; the wake tick logs them as `env lint:` and the installer runs it at the end.
 
 ## Token monitor (#4745, part of #1728)
-- `watch-session-tokens.py` (plain script, no AI; run it from the wake timer): reads the newest transcript and writes `restart-wanted` in the state dir when 2+ compactions fall in the last 60 min or the context is near 150k tokens. One row per mark in `restart-wanted.log`.
+- `watch-session-tokens.py` (plain script, no AI; `wake-idle-claude.sh` runs it on every tick, #4766): reads the newest transcript and writes `restart-wanted` in the state dir when 2+ compactions fall in the last 60 min or the context is near 150k tokens. One row per mark in `restart-wanted.log`.
 - `precompact-save-state.py` (PreCompact hook): saves `precompact-state.md` and sets the same mark. Not yet registered in settings; the Stop-hook side that reads the mark waits for the card that edits `keep-working-on-stop.py` (dl-f7a31747).
 - `show-session-facts.sh` prints "Compactions per session-hour" and the mark. Test: `bash tests/test_watch_session_tokens.sh`.
