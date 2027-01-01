@@ -24,6 +24,7 @@ sh_ secretary 'echo "$*" >>"$RT/sec.log"
 [ "$1" = answer-of ] && [ -e "$RT/answer" ] && cat "$RT/answer"
 exit 0'
 chmod +x "$T"/bin/*
+export PAIN_CMD=true  # #4681: split_zero_streak raises pain
 export RT=$T
 echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
 printf 'Card #9: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4] Plan: one\n' >"$T/card.txt"
