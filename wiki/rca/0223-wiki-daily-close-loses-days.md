@@ -21,3 +21,7 @@ PR 4011 (pages for the 2026-12-30 merges) and PR 4242 (2026-12-31) were closed u
 
 ## Prevention
 A bot PR whose content is generated is repaired by generating it again, never by closing it; and a daily job reads "since the last success", not "today".
+
+## System that prevents it
+Enforced by: tests/test_clock_job_update-wiki-daily.sh and tests/test_clock_job_tend-wiki-daily-prs.sh (fixtures: missed day, open PR, conflict regenerates, regen with no change closes)
+Proof signal: the next wiki-daily PR names every merge since the previous merged one; closed-unmerged wiki-daily PRs per week: 0

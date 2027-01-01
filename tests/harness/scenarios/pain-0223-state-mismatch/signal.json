@@ -1,0 +1,8 @@
+{
+ "source": "rca.0223",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "wiki-daily PR closed on a conflict loses the day",
+ "text": "two wiki-daily PRs were closed unmerged on a rebase conflict and the job looked only at today, so 2 days of pages were lost",
+ "evidence": "wiki/rca 0223: two wiki-daily PRs were closed unmerged on a rebase conflict and the job looked only at today, so 2 days of pages were lost"
+}
