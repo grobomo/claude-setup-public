@@ -17,6 +17,9 @@ not a documented API: a missing field means "no signal", never a crash).
 import glob, json, os, sys, time
 from datetime import datetime
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
+from atomic_write import write_atomic
+
 
 def ts(v):
     try:
@@ -86,8 +89,7 @@ def main(argv):
     mark = os.path.join(st, "restart-wanted")
     if os.path.exists(mark):
         return 0  # one log row per restart: the mark is cleared by the restart
-    with open(mark, "w", encoding="utf-8") as f:
-        f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), why))
+    write_atomic(mark, "%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), why))
     with open(os.path.join(st, "restart-wanted.log"), "a", encoding="utf-8") as f:
         f.write("%s %s (%s)\n" % (int(now), why, os.path.basename(path)))
     return 0
