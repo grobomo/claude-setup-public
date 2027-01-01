@@ -4,7 +4,7 @@
 Question (user, #4413): "Check Reddit for Linux admin tips and agent monitoring tips too". Scope: research only; the guard is not changed here.
 
 ## What could and could not be checked
-- Reddit: one of three queries answered (r/selfhosted, see "Reddit (community opinion)"); it had no sandbox or egress content. The r/linuxadmin and r/sysadmin queries have no answer yet. Workers have no Reddit access.
+- Reddit: workers have no direct Reddit access. The source was the router's Reddit summaries posted on PR #4206: the quarantined reader (output wrapped as untrusted-data and screened), which is the tool the card requires. All three queries were answered there (r/selfhosted, r/linuxadmin, r/sysadmin), but only the r/selfhosted summary (three threads) is folded into this page, see "Reddit (community opinion)". It had no sandbox or egress content. The r/linuxadmin and r/sysadmin summaries are not yet used here (see "Not done").
 - Stack Exchange (Server Fault, Unix and Linux): NOT found. Two searches returned vendor docs, blogs and mailing lists, no SE thread. Gap, say so.
 - What follows is web-search material (vendor docs, vendor blogs, a mailing list): NOT community opinion. Counts below are recurrence across the few independent pages seen, weak evidence. Search snippets only; no page was read in full and no repo was opened.
 
@@ -23,23 +23,42 @@ Question (user, #4413): "Check Reddit for Linux admin tips and agent monitoring 
 ## Tip -> guard table
 Guard paths are under modules/monitoring/security-guard/.
 
-| Tip | Seen in | Guard | Status |
-|---|---|---|---|
-| Watch sudoers, sshd, gsu dir with auditd | S1 S2 S9 | claude-guard.rules:3-7 | have |
-| Hash-chain / off-host baseline | S9 | check-security-drift.py:219-234 | have |
-| File integrity baseline (AIDE-like) | S9 | manifest.json (16 entries) | partial: config only, not /usr/bin or /etc broadly |
-| List processes by account | S1 | check-agent-processes | have |
-| ps name can be faked; check /proc/PID/exe | S3 S4 | none (decision 0307 names it) | gap |
-| Log execve, not just ps snapshots | S1 S5 S6 | claude-guard.rules has file watches only | gap |
-| Alert on prctl name change | S5 | none | gap |
-| Log blocked tool attempts too | S10 | activity-rules/*.json read transcripts | partial: unknown if denied calls are read |
-| Tool-call sequence anomaly | S10 | rules are fixed patterns | gap (low) |
-| Sandbox must fail closed | S7 | manifest claude-settings hash | gap: no check that sandbox.failIfUnavailable is set |
-| Egress allowlist, block direct | S8 | firewall-zones entries | partial: no check of agent egress |
-| Listening ports baseline | S9 | manifest.json:72 | have |
-| Review auditd reports (aureport) | S9 | root-scan reads ausearch -k | have (one key) |
-| fail2ban, SSH hardening | S9 | sshd -T hash in root scan | partial: no failed-login count |
-| Rules rolled out per host by config mgmt | S2 | install-security-guard.sh | have |
+Each tip has an id (T1-T15). The short table fits a phone (38 columns); the legend below it has the long text.
+
+| Id  | Seen in  | Status  |
+|-----|----------|---------|
+| T1  | S1 S2 S9 | have    |
+| T2  | S9       | have    |
+| T3  | S9       | partial |
+| T4  | S1       | have    |
+| T5  | S3 S4    | gap     |
+| T6  | S1 S5 S6 | gap     |
+| T7  | S5       | gap     |
+| T8  | S10      | partial |
+| T9  | S10      | gap-low |
+| T10 | S7       | gap     |
+| T11 | S8       | partial |
+| T12 | S9       | have    |
+| T13 | S9       | have    |
+| T14 | S9       | partial |
+| T15 | S2       | have    |
+
+Legend (tip; guard file; note):
+- T1: watch sudoers, sshd, gsu dir with auditd; claude-guard.rules:3-7.
+- T2: hash-chain / off-host baseline; check-security-drift.py:219-234.
+- T3: file integrity baseline (AIDE-like); manifest.json (16 entries); config only, not /usr/bin or /etc broadly.
+- T4: list processes by account; check-agent-processes.
+- T5: ps name can be faked, check /proc/PID/exe; none (decision 0307 names it).
+- T6: log execve, not just ps snapshots; claude-guard.rules has file watches only.
+- T7: alert on prctl name change; none.
+- T8: log blocked tool attempts too; activity-rules/*.json read transcripts; unknown if denied calls are read.
+- T9: tool-call sequence anomaly; rules are fixed patterns.
+- T10: sandbox must fail closed; manifest claude-settings hash; no check that sandbox.failIfUnavailable is set.
+- T11: egress allowlist, block direct; firewall-zones entries; no check of agent egress.
+- T12: listening ports baseline; manifest.json:72.
+- T13: review auditd reports (aureport); root-scan reads ausearch -k; one key only.
+- T14: fail2ban, SSH hardening; sshd -T hash in root scan; no failed-login count.
+- T15: rules rolled out per host by config mgmt; install-security-guard.sh.
 
 ## Gap cards worth building
 1. Exe check in check-agent-processes: for each listed process read /proc/PID/exe and flag an agent whose exe is not the claude binary, or a claude-named process whose exe differs. Test: fake proc tree with a renamed shell; expect one finding; mutation: skip the exe compare, test fails. No install.
@@ -61,4 +80,4 @@ Query: r/selfhosted, sandboxing AI coding agents, egress limits. Three threads r
 No tool from these threads is recommended; none passed rule 6.
 
 ## Not done
-Reddit r/linuxadmin and r/sysadmin answers (pending), Stack Exchange review, user-history checks of commenters, "TOPIC github" second search beyond the one agent-monitoring query (it named projects in item 7, unverified).
+Fold in the r/linuxadmin and r/sysadmin summaries (posted on #4206, not used yet), Stack Exchange review, user-history checks of commenters, "TOPIC github" second search beyond the one agent-monitoring query (it named projects in item 7, unverified).
