@@ -4,6 +4,10 @@ Topics: deploy-and-services security
 
 Status: proposed 2026-12-31 (card #4884, part of #1950 and #1728). The manager answered that the old premise is stale: the hosted third watcher was removed in #2790 (wiki/howto/install-vps-restore.md:169), so no third watcher account or secret is needed. This page builds nothing: no script, no steps file, no secret. The manager picks an option in a decision record and files the build cards. Step 7 (the live drill) stays after the build.
 
+## Phases
+
+Doc-only plan, no buildable step on this card. After the manager picks an option in a decision record, the build cards are: 1. keys and authorized_keys lines (steps 1, 3); 2. clone and user units (steps 2, 4c); 3. daily preflight (step 6); 4. the live drill (step 7, quiet hour).
+
 ## 1. Every step of the how-to today
 
 Evidence for "done": a steps file retired after its run (git log, "Retire applied gsu steps"). A steps file still in wiki/queue/ is not counted as run. The server changelog is private and not readable by a worker, so no step is marked done on its word.
@@ -50,7 +54,7 @@ The manager runs one fixed script once on each host (key creation and the author
 
 ## 3. Research (rule 7)
 
-- Reddit: asked via broker. Reddit-query lines are in the PR body; the router posts the summary as a PR comment. No Reddit text is used below.
+- Reddit: two queries, tally 0 for, 0 against. The ssh forced-command query (r/sysadmin) and the restore-drill query (r/selfhosted) both came back with threads on other topics and no comments about forced-command keys, restore drills or dead man's switches. The only near hit was a listing title, "My n8n backup ran green for 9 months and saved nothing" (a backup cron copied the wrong folder, found by accident): no comments were read, so it is a title, not evidence. It fits the premise of step 7 (a backup is proven only by a restore), but it changes no option.
 - Stack Exchange: one search for serverfault and unix.stackexchange pages on forced-command backup keys returned no Stack Exchange hits (tally 0 for, 0 against). Non-SE sources, used as documentation, not as votes:
   - the sshd man page on `restrict` and `command=` (https://man.openbsd.org/sshd.8), already cited in the how-to;
   - borg serve docs: `command="borg serve --restrict-to-path ...",restrict` for an automated backup key (https://sources.debian.org/src/borgbackup2/2.0.0b20-4/docs/usage/serve.rst);
