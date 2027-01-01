@@ -18,3 +18,7 @@ So both were real failures in the PRs, not main.
 
 ## Fix
 Each hit line now starts "FAIL hit: FILE:LINE:TEXT" (grep -H). tests/test_retired_words_hit_lines.sh plants a word and requires that exact line.
+
+## System that prevents it
+Enforced by: tests/test_retired_words_hit_lines.sh (fails if a hit is not a FAIL line)
+Proof signal: retired-word CI failures with no hit line in the log: 0
