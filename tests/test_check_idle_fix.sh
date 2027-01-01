@@ -29,11 +29,13 @@ EOF2
 printf '#!/bin/sh\ncat >>%s/comments; echo "@@ $1" >>%s/comments\n' "$T" "$T" >"$T/comment"
 printf '#!/bin/sh\necho "$@" >>%s/moves\n' "$T" >"$T/move"
 chmod +x "$T"/*
-export CIF_CARDS_CMD=$T/cardscmd CIF_PR_CMD=$T/pr CIF_MEASURE_CMD=$T/meter \
-  CIF_COMMENT_CMD=$T/comment CIF_MOVE_CMD=$T/move CIF_NOW=$N CIF_STATE=$T/state.json
+# "sh FILE", not FILE: a temp dir mounted noexec (some CI hosts) cannot run a stub directly
+export CIF_CARDS_CMD="sh $T/cardscmd" CIF_PR_CMD="sh $T/pr" CIF_MEASURE_CMD="sh $T/meter" \
+  CIF_COMMENT_CMD="sh $T/comment" CIF_MOVE_CMD="sh $T/move" CIF_NOW=$N CIF_STATE=$T/state.json
 run() { rm -f "$T/comments" "$T/moves" "$T/state.json"; echo "${BEFORE:-197}" >"$T/before"; echo "$1" >"$T/after"; python3 -I "$D/tools/check-idle-fix" "${@:2}" >"$T/out" 2>&1; }
 
 run 197
+[ -s "$T/out" ] && sed 's/^/  tool: /' "$T/out"
 grep -q "197 in the 3 h before" "$T/comments" && grep -q "Back to Queued" "$T/comments" && ok "no fall: numbers posted" || no "no fall posted"
 grep -q "^1 Queued" "$T/moves" && ok "card 1 back to Queued" || no "card 1 not moved"
 [ "$(wc -l <"$T/moves")" = 2 ] && ok "only cards 1,2 judged (3,5 no Plan cause, 4 not Verify)" || no "judged wrong cards: $(cat $T/moves)"
