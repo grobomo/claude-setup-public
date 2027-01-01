@@ -294,7 +294,7 @@ chk "C2g cap 0 = unlimited" '[[ $LOG == *"start claude2 4"* && $OUT != *"wait fo
 
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
-chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
+chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 [handed back] claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
 # #1301: the note states the cause: rc, minutes, out size, last line
 chk "C3c no out file -> cause says rc ?, out none, empty" '[[ $LOG == *"rc ?, "*" min, out none, last message: empty; fresh PR lookup 3x: none);"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
