@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034
 . "$(dirname "$0")/../../../../tests/lib/hermetic-header.sh"
 # #4783: ask gate in the manager Stop hook: block questions to the user
 # unless they name a goal or a login; quoted questions pass; jsonl log.
