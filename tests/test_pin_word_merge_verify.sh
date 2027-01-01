@@ -1,11 +1,11 @@
 #!/bin/bash
-. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034,SC2154  # checks are eval strings
 # #4763: the pin word gate must not strand a merged card (PR 3857, #4288).
 # A: before merge the sweep sends a PR whose How to test says "pinned"
 #    back once; quoted words pass; a body edit clears it.
 # B: board verify (relayed worker steps) is not refused for the word,
 #    the manager's own secretary say still is.
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck source=lib/merge-green-setup.sh
 . "$(dirname "$0")/lib/merge-green-setup.sh"
 export SWEEP_NO_RECHECK_S=0
@@ -33,7 +33,7 @@ export RP_JSON='[{"number":12,"changes":false}]'
 
 # B: real secretary, board verify
 S=$D/tools/secretary; B=$D/tools/board
-export CLAUDE_AGENT=claude REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD= BOARD_SNAPSHOT=$T/snap
+export CLAUDE_AGENT=claude REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD='' BOARD_SNAPSHOT=$T/snap
 printf "#!/bin/sh\nexit 0\n" >"$T/bin/gh2"; chmod +x "$T/bin/gh2"
 printf 'REPO=o/r\nPUBLIC_REPO=o/code\n' >"$T/b.env"
 STEPS="How to test #5:
