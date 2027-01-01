@@ -900,6 +900,18 @@ def skeptic_reason(data):
         return ""
 
 
+def ask_reason(data):
+    """#4783: block reason of ask-check.py (ask the user only for goals or a
+    login); '' when fine or on any error (fail open)."""
+    try:
+        import subprocess
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "ask-check.py")],
+                           input=json.dumps(data), capture_output=True, text=True, timeout=10)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+
 def block(sid, kind, cards, reason):
     """#579: print a block. From the 3rd identical block in 10 min the
     reason gets a prefix that forces a decision. Still a block, never an
@@ -944,6 +956,11 @@ def main():
         if sk:  # #4709: agreement without a check; research without Checked:/Dissent:
             log(f"{sid} block: skeptic check ({sk[26:90]})")
             print(json.dumps({"decision": "block", "reason": sk}))
+            return 0
+        ask = ask_reason(data)
+        if ask:  # #4783: a question to the user that is not a goal or a login
+            log(f"{sid} block: ask gate")
+            print(json.dumps({"decision": "block", "reason": ask}))
             return 0
         firm = firm_restart_reason(data, sid)
         if firm:  # #334; #4744: before every items branch, or waiting items starve it
