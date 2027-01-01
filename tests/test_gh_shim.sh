@@ -132,5 +132,25 @@ check "S31 pr list (graphql) still runs during the core block" '[ $rc = 0 ] && [
 c0=$(wc -l < "$COUNT")
 out=$(PATH=$P gh run list 2>&1); rc=$?
 check "S32 run list (REST, #3609) during the core block: rc 75, real gh not called" '[ $rc = 75 ] && echo "$out" | grep -q "primary rate limit on core" && [ "$(wc -l < $COUNT)" = "$c0" ]'
+# #4912: the other way round: graphql spent, core free: REST gh keeps running
+cat > "$T/real/gh" <<'STUB'
+#!/bin/sh
+if [ "$1 $2" = "api rate_limit" ]; then
+  r=$(( $(date +%s) + 600 ))
+  echo "{\"resources\":{\"core\":{\"remaining\":50,\"reset\":$r},\"graphql\":{\"remaining\":0,\"reset\":$r}}}"; exit 0
+fi
+echo "$*" >> "$COUNT"
+[ "$1 $2" = "pr list" ] && { echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1; }
+echo ran
+STUB
+: > "$COUNT"; rm -f "$T/state/blocked-until" "$T/state/blocked-core" "$T/state/blocked-graphql"
+PATH=$P gh pr list >/dev/null 2>&1
+c0=$(wc -l < "$COUNT")
+out=$(PATH=$P gh issue list 2>&1); rc=$?
+check "S33 graphql spent: issue list rc 75 names graphql, real gh not called" '[ $rc = 75 ] && echo "$out" | grep -q "primary rate limit on graphql" && [ "$(wc -l < $COUNT)" = "$c0" ] && [ ! -e $T/state/blocked-core ] && [ ! -e $T/state/blocked-until ]'
+out=$(PATH=$P gh api repos/o/r/pulls 2>&1); rc=$?
+check "S34 REST api runs during the graphql block" '[ $rc = 0 ] && [ "$out" = ran ]'
+out=$(PATH=$P gh run list 2>&1); rc=$?
+check "S35 run list (REST) runs during the graphql block" '[ $rc = 0 ] && [ "$out" = ran ]'
 echo "passed $pass, failed $fail"
 [ $fail = 0 ]
