@@ -63,7 +63,7 @@ check("5 --done refused: verify retried once without it",
       len(rows) == 2 and "--done" in rows[0] and "--done" not in rows[1], rows)
 
 posted = []
-board.secretary_say = lambda n, text, what: posted.append(text)
+board.secretary_say = lambda n, text, what, relay=False: posted.append(text)
 
 
 def post(done_text):
