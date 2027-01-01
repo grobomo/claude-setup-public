@@ -18,5 +18,8 @@ The user (2026-12-31 22:06:37 CST): "youll forget about tje app problem if you s
 ## Not reused
 tools/follow-up posts to a card on GitHub; the card asks for no GitHub calls, so only its keep-output evidence is reused.
 
+## Research (rule 7)
+Not done: no answer came back. The broker query (r/sysadmin: "how do you track open incidents you delegated so they are not forgotten") got no reply before this PR, and a direct try on 2027-01-01 with `tools/reddit search sysadmin ...` failed: the reader is not installed for this worker user (`~/projects/reddit-reader/.venv/bin/python`: No such file). The design stays open to change once a research run answers; see PR #4238.
+
 ## Needs the manager
 Create the shared group directory and set `MANAGER_WATCH_DIR` for both accounts (sudo). Until then each account has its own list.
