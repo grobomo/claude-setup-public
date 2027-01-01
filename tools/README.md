@@ -148,6 +148,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `gh-shim/`: a stand-in `gh` for tests
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
+- `giveback.py`: the one list of router give-back comment markers; free-specced job skips a given-back card (#4775)
 - `hand-work-item-text.allow`: item texts check-item-text-no-hand-work lets pass (#4683)
 - `grade-worker-review`: record how a worker review was graded and say when a check is due (#4466)
 - `log-card-label-change`: append one JSON line per card label change so a relabel is traceable (#4668)
