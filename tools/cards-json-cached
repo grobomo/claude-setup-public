@@ -1,58 +1,16 @@
 #!/usr/bin/env python3
-"""cards-json-cached: `board cards-json` that reads the shared copy first (#4746).
+"""cards-json-cached: thin alias for `board cards-json` (#4746, #4913).
 
   tools/cards-json-cached            print the cards list (same JSON as board cards-json)
 
-Reads gh-limit/cards-v2.json (the copy tools/board saves). If it is younger than
-CARDS_CACHED_MAX_AGE seconds (default 300) and no board write has marked it stale,
-prints its rows and makes NO gh call. Otherwise runs `board cards-json`, which
-refreshes the copy. Readers that run every minute (state-mismatch, dispatch,
-check-queued-cards, assignments-board) use this instead of `board cards-json`
-(RCA 0147: 783 cold reads an hour used up the GraphQL budget).
-Env: BOARD_CARDS_CACHE (copy path), GH_LIMIT_DIR, CARDS_CACHED_MAX_AGE,
-CARDS_CACHED_BOARD (the board command, default tools/board).
-tools/board is not changed: this only reads its copy (#4705 edits it)."""
-import json, os, sys, time
+#4913 moved the copy-age rule into tools/board: `board cards-json` itself
+reuses the shared copy up to BOARD_CARDS_JSON_TTL (300 s) when no board write
+came after it. Kept so old callers keep working.
+Env: CARDS_CACHED_BOARD (the board command, default tools/board)."""
+import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = ("number", "status", "prio", "pin", "state", "labels", "agent", "updated", "title")
-
-
-def cache_path():
-    return os.environ.get("BOARD_CARDS_CACHE") or os.path.join(
-        os.environ.get("GH_LIMIT_DIR") or os.path.join(
-            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-            "claude-setup", "gh-limit"), "cards-v2.json")
-
-
-def fresh_rows(now=None, max_age=None):
-    """The copy's rows in cards-json shape, or None (missing, stale, old, bad)."""
-    p = cache_path()
-    if max_age is None:
-        max_age = float(os.environ.get("CARDS_CACHED_MAX_AGE", "300"))
-    try:
-        mt = os.path.getmtime(p)  # board sets mtime 0 on a copy a write made stale
-        if mt < 1 or (now or time.time()) - mt >= max_age:
-            return None
-        if os.path.exists(p + ".wrote") and os.path.getmtime(p + ".wrote") > mt:
-            return None
-        with open(p, encoding="utf-8") as f:
-            d = json.load(f)
-        if not isinstance(d, dict) or d.get("v") != 2:
-            return None
-        return [{k: r.get(k) for k in KEYS} for r in d["items"] if r.get("number")]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return None
-
-
-def main():
-    rows = fresh_rows()
-    if rows is not None:
-        print(json.dumps(rows))
-        return 0
-    board = os.environ.get("CARDS_CACHED_BOARD") or os.path.join(HERE, "board")
-    os.execv(board, [board, "cards-json"])
-
 
 if __name__ == "__main__":
-    sys.exit(main())
+    board = os.environ.get("CARDS_CACHED_BOARD") or os.path.join(HERE, "board")
+    os.execv(board, [board, "cards-json"])
