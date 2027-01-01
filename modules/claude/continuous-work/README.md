@@ -134,6 +134,7 @@ Hooks (Claude Code):
 - `guard-manager-ok.py`: guards the "Manager: OK" review.
 - `guard-protected-merge.py`: PreToolUse; a hand merge of a protected-path PR is denied.
 - `keep-working-on-stop.py`: Stop hook; tells Claude to go on.
+- `skeptic_stop.py`: loaded by `keep-working-on-stop.py` (#4715, dl-39e590a9); blocks once per turn when a reply agrees with a user claim with no checking tool after it, when "the user said" goes into a command with no earlier check, or when a community/web-based recommendation lacks `Checked:` and `Dissent:` lines.
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
 - `post-direct-chat.py`: UserPromptSubmit helper (#4000); posts a direct chat from the user as a card comment via `secretary say`.
 - `open-direct-chat-card.py`: UserPromptSubmit (#4589); a new direct chat opens a manager card and sets the task line; a follow-up within 30 min, the same text twice, opens none; a correction always gets its own card.
