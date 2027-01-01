@@ -1,4 +1,4 @@
-# Decision 0333: feeling records get a strength 0-5 and an optional cause word
+# Decision 0334: feeling records get a strength 0-5 and an optional cause word
 Topics: workers
 <!-- Index: Feeling strength and cause (#4707) || amends 0313: strength 0-5, closed cause list, change over time -->
 

@@ -14,7 +14,7 @@ Record: id, time, source, card, agent, score, strength (integer 0-5),
 cause (a word from tools/feeling-causes.conf, or ""), reason (100
 chars), quote (80 chars). A reply with strength outside 0-5 or not an
 integer is refused (no record, retried next run); a cause not on the
-list is dropped, the record is kept (decision 0332). Already scored ids are skipped. --max caps model
+list is dropped, the record is kept (decision 0334). Already scored ids are skipped. --max caps model
 calls per run (default 200).
 Model: $PLANNED_SCORE_CMD (tests) or `claude -p --model
 claude-haiku-5-5 --tools ""`; prompt on stdin, reply JSON

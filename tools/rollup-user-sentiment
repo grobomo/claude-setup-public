@@ -74,7 +74,7 @@ def signed(r):
 
 def per_card(recs):
     """Change over time per card: first and last signed value in time
-    order. Not an overall average (decision 0332)."""
+    order. Not an overall average (decision 0334)."""
     by = {}
     for r in sorted(recs, key=lambda r: str(r["time"])):
         if r.get("card"):
