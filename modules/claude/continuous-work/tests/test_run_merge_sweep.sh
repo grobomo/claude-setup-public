@@ -6,7 +6,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/run-merge-sweep.sh}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
-export STATE_DIR=$T/state PROJECT_DIR=$T/proj
+export SYNC_GATE=0 STATE_DIR=$T/state PROJECT_DIR=$T/proj
 export RETARGET_CMD=$T/retarget MERGE_CMD=$T/merge
 L=$STATE_DIR/claude-work.log
 printf '#!/bin/sh\necho retarget >> "%s/wo"\nexit "${RX:-0}"\n' "$T" > "$T/retarget"

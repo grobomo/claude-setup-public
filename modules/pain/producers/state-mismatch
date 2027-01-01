@@ -32,7 +32,7 @@ import json, os, pathlib, shlex, signal, subprocess, sys, time
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools")
 DEFAULT = {"PAIN_HUB_TASKS_CMD": ("print-hub-tasks", ""),
-           "PAIN_BOARD_CMD": ("board", " cards-json"),
+           "PAIN_BOARD_CMD": ("cards-json-cached", ""),  # #4746: copy first
            "PAIN_STATUS_BLOCKS_CMD": ("list-status-block-cards", "")}
 T = float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))
 BT = float(os.environ.get("PAIN_BOARD_TIMEOUT", "50"))
