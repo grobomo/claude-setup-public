@@ -51,6 +51,19 @@ OUT=$(cv "$K" "$PB"); chk "owner under 60 min, no card yet: quiet" 'grep -q "own
 rm -f "$T/state/delegate.jsonl"
 defer "$PB" "no key" "$(date -u -d @$((NOW-1800)) +%FT%TZ)"
 OUT=$(cv "$K" "$PB"); chk "deferred 30 min ago: quiet" 'grep -q recent <<<"$OUT"'
+# #4888: first-sorted key uncarded, a later one carded -> owner
+rm -f "$T/s.db"
+dl dl-11111111 $((NOW-5*3600)) "PR 4300 old"
+dl dl-22222222 $((NOW-2*3600)) "PR 4300 older"
+dl dl-99999999 $((NOW-9*3600)) "PR 4300 carded"
+echo '{"items":[{"title":"dl-99999999 plan","state":"OPEN","status":"Queued"}]}' >"$T/cards.json"
+OUT=$(cv "$K" "$PB"); chk "later carded key owns (#4888)" 'grep -q "owner.*dl-99999999" <<<"$OUT"'
+echo '{"items":[]}' >"$T/cards.json"
+OUT=$(cv "$K" "$PB"); chk "only uncarded: oldest named (#4888)" 'grep -q "nocard.*dl-99999999 has no card after 9 h" <<<"$OUT"'
+rm -f "$T/state/delegate.jsonl"
+dl dl-33333333 $((NOW-9*3600)) "earlier cases: 4300"
+OUT=$(cv "$K" "$PB"); chk "bare number mention: not owner (#4888)" '[ "$OUT" = None ]'
+rm -f "$T/state/delegate.jsonl"
 # escalate(): owned alert files nothing; uncarded owner files worded item
 es() { WATCHDOG_ESCALATE=1 python3 -I - "$S" <<'P'
 import importlib.util as u, sys
