@@ -21,7 +21,9 @@ ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
 SRC = os.path.join(ROOT, "modules/comms-app/serve-comms-app.py")
 EXTRA = os.path.join(ROOT, "modules/comms-app/app-map-extra.json")
 OUT = os.path.join(ROOT, "modules/comms-app/app-map.json")
-ROUTE = re.compile(r'if p (==|\.startswith\() ?\(?"(/[^"]*)"')
+# "if p == "/x"" and "if p.startswith("/x/")" (#4830: the old pattern
+# needed a space after p, so startswith routes never matched).
+ROUTE = re.compile(r'if p(?: (==) ?|(\.startswith)\()\(?"(/[^"]*)"')
 
 
 def kind_of(path):
@@ -39,11 +41,13 @@ def scan(text):
     body = text.split("def do_GET", 1)[1].split("def do_POST", 1)[0]
     areas = {}
     for m in ROUTE.finditer(body):
-        path = m.group(2)
+        path = m.group(3)
         if path == "/login":
             continue
         areas[path] = {"id": path, "path": path, "kind": kind_of(path),
                        "source": "route"}
+        if m.group(2):
+            areas[path]["prefix"] = True
     return areas
 
 

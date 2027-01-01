@@ -23,3 +23,6 @@ Thread: a Citrix app showed green monitors while it was unusable for 90 min; 3 t
 - Use a flagged test account, low privilege, purge its data. Adopt: the watchdog uses a test account only.
 - Prefer stable selectors (ids) over image matching. Adopt: part 2 uses DOM ids.
 - Tools named (Robotmk/Checkmk, AskUI): unvetted, one comment pair from AskUI looks promotional. Not used; rule 6 review needed first.
+
+## Research not done yet (#4830)
+The card also asks for Stack Exchange and a "synthetic browser monitoring github" search. Not done in #4286; this worker could not run them here. Do both before part 2 (the runner) picks a browser tool, and rule 6 review any project found. This card stays open for parts 2 and 3.
