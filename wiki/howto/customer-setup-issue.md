@@ -18,16 +18,16 @@ Undo: `gh repo delete OWNER/setup-CUSTOMER` (asks to confirm).
 
 2. Invite the customer:
 ```
-gh api -X PUT \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X PUT "$C"
 ```
 Check: the repo's Collaborators list shows USER as pending; the customer taps Accept on the e-mail or invite page.
 Undo: remove the invite or the collaborator:
 ```
-gh api -X DELETE \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X DELETE "$C"
 ```
 
 3. Open the setup issue in that repo with the text below, then send the customer its link. Check: the link opens for USER only (a signed-out browser shows 404). Undo: close the issue.
