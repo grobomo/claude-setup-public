@@ -24,4 +24,8 @@ t "runaway shows top tool" 'echo "$out" | grep -q "Bash=3"'
 t "day filter drops other day" '! echo "$out" | grep -q "in=999"'
 t "facts line" 'python3 -I "$R" --dir "$T" --day 2026-12-30 --facts | grep -q "^TOKENS day=2026-12-30 .* flags=2"'
 t "empty dir no flags" 'python3 -I "$R" --dir "$T/none" | grep -q "no flags"'
+# #4751: the report stays in the reporter list as a code report
+# with no "at": listed (runner + live map) but no hub task.
+J="$(dirname "$R")/../modules/phase5/report-tasks.json"
+t "listed in report-tasks, no at" 'python3 -I -c "import json,sys; r=[x for x in json.load(open(sys.argv[1]))[\"reports\"] if x.get(\"ref\")==\"tools/report-token-usage\"]; sys.exit(not (len(r)==1 and r[0][\"kind\"]==\"code\" and \"at\" not in r[0]))" "$J"'
 exit $fail
