@@ -236,20 +236,13 @@ STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 CARD_TITLES = []       # every title src_cards saw, any state (#3581)
 DROPPED_TEXT = {}      # key -> full delegate text of a feed-dropped key (#3947)
 CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
-# Two forms (#4031): "Why: planner draft KEY" and
-# "Why: planner draft STEP N (KEY)". Groups: STEP form, plain form.
-WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
-                    r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))",
-                    re.I | re.M)
+from planner_why import WHY_RE  # noqa: E402,F401  one parser (#4768)
 WHY_S = 15             # all per-card Why reads together (#4031)
 WHY_ONE_S = 5          # one per-card read
 BODYLESS = []          # card numbers whose cards-json row had no body
 
 
-def why_keys(text):
-    # First word after "planner draft", less one trailing . , ; : (#4113)
-    return [a.lower() or re.sub(r"[.,;:]$", "", b.lower())
-            for a, b in WHY_RE.findall(text or "")]
+from planner_why import why_keys  # noqa: E402  (#4113, #4768)
 
 OPEN_CARD_TITLES = []  # titles of the open ones (#3771)
 
@@ -908,12 +901,17 @@ def lookup_why(state, wanted):
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
+    # #4768: an empty entry from the old line-start parser may hide a
+    # mid-line Why; read it once more. "_v2" lists empties already
+    # read by the shared parser, so each is re-read at most once.
+    v2 = set(cache.get("_v2", []))
     end = time.monotonic() + WHY_S
     dirty = False
     for n in sorted(set(BODYLESS), reverse=True):
         if all(k in CARD_WHY for k in wanted):
             break
-        if str(n) not in cache:
+        if str(n) not in cache or (not cache[str(n)]
+                                   and str(n) not in v2):
             if time.monotonic() > end:
                 print("cards: why lookup skipped (time budget)",
                       file=sys.stderr)
@@ -922,6 +920,9 @@ def lookup_why(state, wanted):
                 cache[str(n)] = why_keys(run("WHY", cap=WHY_ONE_S,
                                              extra=[str(n)]))
                 dirty = True
+                if not cache[str(n)]:
+                    v2.add(str(n))
+                    cache["_v2"] = sorted(v2)
             except Exception as e:  # noqa: BLE001 -- go on without
                 print("cards: why lookup skipped (%s)" % e, file=sys.stderr)
                 break

@@ -181,6 +181,28 @@ class T(unittest.TestCase):
         k = self.keys()
         self.assertFalse([x for x in k if "544e6924" in x], k)
 
+    def test_old_empty_cache_entry_read_once_more_4768(self):
+        self.nobody({40: "x. Why: planner draft dl-58c6f9fc. Undo: y"})
+        os.makedirs(self.state, exist_ok=True)
+        cp = os.path.join(self.state, "why-cache.json")
+        with open(cp, "w") as f:
+            json.dump({"40": []}, f)  # written by the old parser
+        k = self.keys()
+        self.assertFalse([x for x in k if "58c6f9fc" in x], k)
+        with open(cp) as f:
+            self.assertEqual(json.load(f)["40"], ["dl-58c6f9fc"])
+
+    def test_new_empty_cache_entry_not_read_again_4768(self):
+        self.nobody({40: "no why here"})
+        self.keys()
+        log = os.path.join(self.d, "reads.txt")
+        sh = self.write("log.py", "import sys\n"
+                        "open(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")
+        self.env["PLANNER_FEED_WHY_CMD"] = "python3 %s %s" % (sh, log)
+        self.keys()
+        with open(log) as f:
+            self.assertNotIn("40", f.read().split())
+
     def test_why_lookup_failure_logs_and_goes_on_4031(self):
         self.nobody({})
         self.env["PLANNER_FEED_WHY_CMD"] = "false"
