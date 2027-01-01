@@ -237,6 +237,7 @@ check "5hl headless claude -p parent: no item, no block (#84)" '[ -z "$out" ]'
 out=$(js $'All done.' | "$T/claude" --print "x")
 check "5hl2 --print too: no block (#84)" '[ -z "$out" ]'
 check "5hl4 headless skip is logged (#84)" '[ "$(grep -c "skip: headless" "$T/.cache/claude-setup/work-hooks.log")" = 2 ]'
+rm -f "$STATE_DIR/secretary-items-shown"  # #4744: repeat items print one short line
 out=$(js $'All done.\nWAITING: user' | "$T/claude" "Fresh session")
 check "5hl3 interactive claude parent: item still handed over" '[[ "$out" == *"ITEM(S) FROM THE USER"* ]]'
 printf 'BLOCKED: a reply to #10 has not reached GitHub (HTTP 502)\n' > "$T/sec-out"; echo 3 > "$T/sec-rc"
@@ -530,6 +531,7 @@ check "22c 1-min flag + secretary item: item first" '[[ "$out" == *"ITEM 77"* &&
 fl 311 "starved" -1200 >> "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "22d 20-min flag + item: flags first" '[[ "$out" == *"WORKER FLAG"* && "$out" == *"#310"* && "$out" == *"#311"* && "$out" != *"ITEM 77"* ]]'
+rm -f "$STATE_DIR/secretary-items-shown"  # #4744
 out=$(stop "$(js 'working')")
 check "22e flag shown once: item next" '[[ "$out" == *"ITEM 77"* && "$out" != *"WORKER FLAG"* ]]'
 rm -f "$T/sec-out"
