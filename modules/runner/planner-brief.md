@@ -74,3 +74,4 @@ N with too few assign-of-N cards, give as many items per N as the
 prompt asks, each with `"assign_of": N`: a step of card N that the
 assigned worker can start alone (files, accept as above). The starter tags it; the router adds it with the label
 assign-of-N, not p0-of-1728.
+- A delegate row whose text has "Plan:" and numbered steps: put a checklist in the card, one line per step, from `python3 tools/delegate_steps.py --checklist FILE`; each line ends up "Step N: this card (PR #N)", "Step N: card #M" or "Step N: skip: REASON". `tools/delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774).
