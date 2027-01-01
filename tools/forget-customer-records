@@ -29,14 +29,22 @@ With --find TEXT --in DIR (alone) it only lists: every file under DIR (walked
 without following symlinks; symlinked files are skipped) whose bytes hold TEXT
 is printed, then "found N files". Nothing is changed. DIR must not be a symlink
 or inside this repo; TEXT must not be empty.
+A file that starts with the gzip bytes 1f 8b (checked by content, so .gz and
+.tar.gz alike) is searched in its decompressed stream, in 1 MiB chunks, up to
+FIND_GZIP_MAX bytes (default 268435456); a hit lists the archive path. A file
+that cannot be read in full (unreadable, bad or truncated gzip, over the cap)
+is printed as "PATH (cannot check: WHY)" and counted in "found N files", so
+exit 0 means every file was read in full and none holds TEXT.
 Exit: 0 done (--find: 0 = nothing found), 1 (--find only) files still hold
 TEXT, 2 refused. See wiki/howto/customer-deletion-request.md.
 """
+import gzip
 import json
 import os
 import re
 import shutil
 import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -128,6 +136,30 @@ def rewrite(path, keep):
     os.replace(tmp, path)
 
 
+class OverCap(Exception):
+    pass
+
+
+def stream_has(f, needle, cap):
+    """True if needle is in the stream f, read in 1 MiB chunks that overlap
+    by len(needle)-1. cap (bytes, or None) limits the bytes read: past it
+    with no hit raises OverCap."""
+    tail = b""
+    total = 0
+    keep = len(needle) - 1
+    while True:
+        chunk = f.read(1 << 20)
+        if not chunk:
+            return False
+        total += len(chunk)
+        buf = tail + chunk
+        if needle in buf:
+            return True
+        if cap is not None and total > cap:
+            raise OverCap()
+        tail = buf[len(buf) - keep:] if keep else b""
+
+
 def find(text, root):
     """Print the files under root that hold text; return the exit code."""
     if not text:
@@ -139,6 +171,10 @@ def find(text, root):
     if not os.path.isdir(root):
         return refuse("no such dir: %s" % root)
     needle = text.encode("utf-8", "surrogateescape")
+    try:
+        cap = int(os.environ.get("FIND_GZIP_MAX", 256 * 1024 * 1024))
+    except ValueError:
+        return refuse("FIND_GZIP_MAX is not a whole number")
     found = []
     for base, dirs, files in os.walk(root):
         dirs.sort()
@@ -148,11 +184,19 @@ def find(text, root):
                 continue
             try:
                 with open(path, "rb") as f:
-                    if needle in f.read():
-                        found.append(path)
-            except OSError:
-                print("forget-customer-records: cannot read %s" % path,
-                      file=sys.stderr)
+                    gz = f.read(2) == b"\x1f\x8b"
+                    f.seek(0)
+                    if gz:
+                        with gzip.GzipFile(fileobj=f) as g:
+                            hit = stream_has(g, needle, cap)
+                    else:
+                        hit = stream_has(f, needle, None)
+                if hit:
+                    found.append(path)
+            except (OSError, EOFError, zlib.error, OverCap) as e:
+                why = "over the FIND_GZIP_MAX cap" if isinstance(e, OverCap) \
+                    else "%s" % (e or type(e).__name__)
+                found.append("%s (cannot check: %s)" % (path, why))
     for path in found:
         print(path)
     print("found %d files" % len(found))
