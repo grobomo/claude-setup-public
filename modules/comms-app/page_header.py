@@ -36,8 +36,7 @@ LIST_ICONS = ('<span id="hicons"><button id="refresh" title="Refresh"><svg width
 # #4811: the list's status row (usage text, alarm chip) and the chat
 # icon, shared with the wiki. The list puts USAGE_ROW in its template,
 # TOP_JS at the top of app.js, CHAT_SVG in help.js's chat button.
-USAGE_ROW = ('<button id="usage" type="button" aria-expanded="false"'
-             ' aria-controls="sdet"></button>')
+USAGE_ROW = '<button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button>'  # noqa: E501
 CHAT_SVG = ('<svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h8v5h-5l-2.5 2v-2h-.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 5.5h3.5v5H14v2l-2.5-2H7v-1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span>chat</span>')
 
 # hdrUrow fills the #usage row from the api/usage text (ut), the

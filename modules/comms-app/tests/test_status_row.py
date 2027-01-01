@@ -9,6 +9,8 @@ Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 import os, re, sys
 H = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(H, "..", "serve-comms-app.py")).read()
+# #4811: USAGE_ROW and hdrUrow moved to page_header.py (served in the page)
+src += open(os.path.join(H, "..", "page_header.py")).read()
 fails = 0
 
 

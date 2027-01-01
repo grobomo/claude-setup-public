@@ -12,7 +12,7 @@ Run: tools/check-comms-app-browser --run THIS_FILE DIR
 (python3 -B THIS_FILE BASE_URL OUT inside the browser sandbox).
 Without Playwright it prints a skip line and exits 0.
 """
-import mimetypes, os, subprocess, sys, tempfile
+import atexit, mimetypes, os, shutil, subprocess, sys, tempfile
 from urllib.parse import urlparse
 
 FAILS = []
@@ -46,6 +46,8 @@ except ImportError:
 here = os.path.dirname(os.path.abspath(__file__))
 wv = os.path.join(here, "..", "..", "wiki-viewer")
 src, site = tempfile.mkdtemp(), tempfile.mkdtemp()
+atexit.register(shutil.rmtree, src, True)
+atexit.register(shutil.rmtree, site, True)
 open(os.path.join(src, "README.md"), "w").write("# R\n\n[a](a.md)\n")
 open(os.path.join(src, "a.md"), "w").write("# A\n\nhi\n")
 r = subprocess.run([sys.executable, os.path.join(wv, "render-wiki-as-html.py"),
