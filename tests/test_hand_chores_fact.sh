@@ -28,12 +28,12 @@ echo "Hand work 24h: 5 calls, 9 min; top board 40%; other-bash 0%" > $S/hand-cho
 echo 'raise SystemExit(1)' > $T/bad
 out=$(STATE_DIR=$S COUNT_CMD=$T/bad bash $J 2>&1); rc=$?
 ck "job: failing count exits 1 and keeps the old line" '[ $rc -eq 1 ] && grep -q "5 calls" $S/hand-chores.fact && [ -z "$(ls $S | grep XXXX)" ] && [ "$(ls $S | wc -l)" = 1 ]'
-echo 'pass' > $T/empty; 
+echo pass > $T/empty
 out=$(STATE_DIR=$S COUNT_CMD=$T/empty bash $J 2>&1); rc=$?
-ck "job: a count that prints nothing exits 1, old line kept" '[ $rc -eq 1 ] && grep -q "5 calls" $S/hand-chores.fact'
+ck "job: a count that prints nothing exits 1, old line kept" "[ $rc -eq 1 ] && grep -q \"5 calls\" $S/hand-chores.fact"
 # session facts
 F=modules/claude/continuous-work/show-session-facts.sh
-facts() { out=$(CLAUDE_WORK_SESSION=1 STATE_DIR=$S PACE_CMD= MEMHOGS_CMD= PROJECT_DIR=$T BOARD_CARDS_CACHE=$T/none sh $F </dev/null 2>&1 | grep "Hand work" || true); }
+facts() { out=$(CLAUDE_WORK_SESSION=1 STATE_DIR=$S PACE_CMD="" MEMHOGS_CMD="" PROJECT_DIR=$T BOARD_CARDS_CACHE=$T/none sh $F </dev/null 2>&1 | grep "Hand work" || true); }
 facts
 ck "facts: fresh line shown" '[ "$out" = "- Hand work 24h: 5 calls, 9 min; top board 40%; other-bash 0%" ]'
 touch -d "40 hours ago" $S/hand-chores.fact; facts
