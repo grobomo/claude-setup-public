@@ -184,7 +184,7 @@ try:
         if not os.path.exists(cred):
             open(cred, "w").write(PW + "\n")
             os.chmod(cred, 0o600)
-        lc = FakeConsole(pw=PW, require_login=True)
+        lc = FakeConsole(password=PW, require_login=True)
         stop = threading.Event()
 
         def appr():

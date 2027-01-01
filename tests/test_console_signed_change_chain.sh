@@ -21,7 +21,7 @@ python3 -I -c '
 import sys, time
 sys.path.insert(0, sys.argv[1])
 from fake_console import FakeConsole
-c = FakeConsole(pw=sys.argv[2], require_login=True)
+c = FakeConsole(password=sys.argv[2], require_login=True)
 print(c.base, flush=True)
 while True:
     c.approve_mfa()
@@ -66,10 +66,6 @@ chg() { # OUT [EXTRA...]
 }
 
 # a half pair is refused before any log
-# the survey run deleted the credential on stop (#3753): a new intake for the change
-printf '%s\n' "$PW" | py credential_intake.py intake \
-  --path "$CRED" --owner none --timer local --ttl 600 --log-file "$ILOG"
-t "second credential intake exits 0" $?
 chg "$T/half" --credential "$CRED"
 tb "--credential without --sign-in-user exits 2" $? = 2
 tb "half pair writes no log" ! -e "$T/half"

@@ -190,7 +190,7 @@ try:
     prov["sign_in"]["mfa_wait_s"] = 30  # approval is prompt; slack for a busy host
     pf = os.path.join(T, "p.json")
     json.dump(prov, open(pf, "w"))
-    lc = FakeConsole(pw=PW, require_login=True)
+    lc = FakeConsole(password=PW, require_login=True)
     stop = threading.Event()
 
     def appr():

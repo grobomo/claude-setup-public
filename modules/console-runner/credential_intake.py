@@ -113,10 +113,10 @@ def main(argv=None):
         return 0
     if not 1 <= a.ttl <= DEFAULT_TTL:
         raise SystemExit("refused: --ttl must be 1..%d seconds" % DEFAULT_TTL)
-    value = read_secret()
-    if not value:
+    secret = read_secret()
+    if not secret:
         raise SystemExit("refused: empty credential")
-    write_secret(a.path, value, a.owner if a.owner != "none" else None)
+    write_secret(a.path, secret, a.owner if a.owner != "none" else None)
     try:
         schedule(a.path, a.ttl, a.timer, a.log_file)
     except BaseException:
