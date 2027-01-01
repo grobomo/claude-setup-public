@@ -17,6 +17,10 @@ Order (each stage can only refuse; every error refuses):
 5. A fresh `claude -p` with wiki/howto/review-self-change-prs.md.
 Only then tools/approve-pr N --head SHA REASON runs (unchanged).
 --dry-run prints the verdict and approves nothing.
+A refusal (exit 1) is also posted on the PR as a send-back comment
+(last line "<!-- manager: changes -->", which route-prs turns into a
+fix run), once per head: a comment with "self-change-refused: HEAD"
+already there -> nothing posted (#4881). --dry-run posts nothing.
 
 Exit: 0 ok (approved), 1 refused, 2 error, 3 not a self-change PR,
 4 CI not green yet, 5 touches this reviewer.
@@ -146,6 +150,25 @@ def ask_claude(system, data):
     return None
 
 
+SEND_BACK = "<!-- manager: changes -->"
+
+
+def refuse(n, rp, head, text, dry):
+    """#4881: print the refusal and post it once per head."""
+    print(text)
+    if dry:
+        return 1
+    tag = f"<!-- self-change-refused: {head} -->"
+    c = json.loads(gh("pr", "view", n, "-R", rp, "--json", "comments"))
+    if any(tag in (x.get("body") or "") for x in c.get("comments") or []):
+        return 1
+    body = (f"Self-change review: changes at {head[:12]}\n{text}\n"
+            "Fix it and push; the reviewer runs again at the new head.\n"
+            f"{tag}\n{SEND_BACK}\n")
+    gh("pr", "comment", n, "-R", rp, "--body", body)
+    return 1
+
+
 def main(argv):
     dry = "--dry-run" in argv
     a = [x for x in argv if x != "--dry-run"]
@@ -166,16 +189,13 @@ def main(argv):
         return 3
     diff = gh("pr", "diff", n, "-R", rp)
     if len(diff) > MAX_DIFF:
-        print(f"refused: diff over {MAX_DIFF} chars, cannot review it all")
-        return 1
+        return refuse(n, rp, head, f"refused: diff over {MAX_DIFF} chars, cannot review it all", dry)
     hard = scan(diff)
     if hard:
-        print("refused: " + "; ".join(hard[:5]))
-        return 1
+        return refuse(n, rp, head, "refused: " + "; ".join(hard[:5]), dry)
     st = ci_state(d.get("statusCheckRollup"))
     if st == "bad":
-        print("refused: CI fails at head")
-        return 1
+        return refuse(n, rp, head, "refused: CI fails at head", dry)
     if st == "wait":
         print("CI not finished at head: run again later")
         return 4
@@ -186,11 +206,9 @@ def main(argv):
     v = ask_claude(system, f"PR title: {d.get('title','')}\n"
                    f"Files: {', '.join(files)}\n<diff>\n{diff}\n</diff>\n")
     if v is None:
-        print("refused: reviewer gave no usable answer")
-        return 1
+        return refuse(n, rp, head, "refused: reviewer gave no usable answer", dry)
     if v["verdict"] != "ok":
-        print("refused: " + "; ".join(str(r) for r in v["reasons"][:5]))
-        return 1
+        return refuse(n, rp, head, "refused: " + "; ".join(str(r) for r in v["reasons"][:5]), dry)
     print(f"ok at {head[:12]}")
     if dry:
         return 0
