@@ -14,3 +14,12 @@ Every 6 h (clock job, 24 ticks) one agent works about 1 h: take a slice, open ea
 
 ## Split
 1. This PR: map, generator, cursor, test. 2. Runner: browser step per area kind, timing and error capture, screenshot store. 3. Clock job and first live report.
+
+## Community research (Reddit, r/sysadmin; community opinion, not docs)
+Thread: a Citrix app showed green monitors while it was unusable for 90 min; 3 threads read, only 1 on topic (others: career post, patching). Ideas from one thread, so weak evidence:
+- Check the transaction (login, open a record, save, verify), not components. Matches "open each area in the real browser".
+- Alert only after a retry 60-90 s later or 2 failures in a row (3 comments agree). Adopt in part 3: a finding needs 2 failing runs, or a same-run retry.
+- Run the probe from where real users are, not the server. Part 2 runs on the host; noted as a limit.
+- Use a flagged test account, low privilege, purge its data. Adopt: the watchdog uses a test account only.
+- Prefer stable selectors (ids) over image matching. Adopt: part 2 uses DOM ids.
+- Tools named (Robotmk/Checkmk, AskUI): unvetted, one comment pair from AskUI looks promotional. Not used; rule 6 review needed first.

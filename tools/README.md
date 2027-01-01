@@ -28,6 +28,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `answer-flag`: answer a worker's FLAG on a card and hand it back to the workers
 - `approval-queue`: one gsu plan and run for every card waiting on a sudo step
 - `approve-pr`: the manager approves a PR's current head for the merge sweep
+- `app-watchdog-next`: print the next N areas of the app map and keep the resume cursor (#4812)
 - `as-claude2`: run one command as the claude2 user, logged
 - `as-worker`: run one command as a worker user, logged
 - `assignment`: wrapper that runs assignment.py
@@ -42,6 +43,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
+- `build-app-map.py`: build modules/comms-app/app-map.json, the list of areas the app watchdog cycles (#4812)
 - `build-decision-backpointers.py`: build or check wiki/decisions/superseded-by.md (which newer record changed an old one)
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
 - `build-wiki-index.py`: build or check wiki/INDEX.md from the pages
