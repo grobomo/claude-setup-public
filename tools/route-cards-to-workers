@@ -4356,7 +4356,7 @@ class Router:
                 self.post_review(card, url, head, num, now)  # an earlier post failed
             if done[0] == 3:
                 print(f"#{card}: auto-review PR {num} gave up after {done[4] or 1} runs"
-                      " (rc 3); review by hand")  # #588
+                      " (rc 3); see its .raw file")  # #588, #4785
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
         # #1509: a head with no review row yet is new: 5 min, not 1 h.

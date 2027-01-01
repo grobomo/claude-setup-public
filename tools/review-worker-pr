@@ -149,6 +149,35 @@ def log_refusal(path, why):
         pass
 
 
+def keep_raw(path, out, why):
+    """#4785: the refused model output, private (0600), never posted."""
+    try:
+        fd = os.open(path[:-3] + ".raw", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, (json.dumps({"why": clean(why)[:200], "out": out}) + "\n").encode())
+        finally:
+            os.close(fd)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def redact(out):
+    """#4785: cut the spans that trip the text check out of a refused
+    output, so a deterministic refusal still ends in a saved review."""
+    def cut(t):
+        if not isinstance(t, str):
+            return t
+        t = "".join(c if 32 <= ord(c) <= 126 else " " for c in t)
+        t = re.sub(r"(?:https?://|www\.)\S*", "[link]", t, flags=re.I)
+        return SECRET.sub("[redacted]", t)
+    if isinstance(out, dict):
+        if isinstance(out.get("fixes"), list):
+            out["fixes"] = [cut(f) for f in out["fixes"]]
+        for e in out.get("earlier") if isinstance(out.get("earlier"), list) else []:
+            if isinstance(e, dict):
+                e["evidence"] = cut(e.get("evidence"))
+
+
 def refuse(path, why):
     """#569: keep the reason (one line, ASCII) next to where the review
     would be, so the merge sweep can name it; then exit 3."""
@@ -659,11 +688,20 @@ def main(a):
         out = {"verdict": "changes", "fixes": det, "cut": 0, "resolved": [], "open": []} if det \
             else ask_claude(system, prompt)
         why = None if det else check(out, repo)
-        if why == TOO_LONG:
-            # #569: one more ask with the cap stated, before giving up.
-            out = ask_claude(system + f"\nEvery fix must be one non-empty line of at most {MAX_FIX} characters.\n",
-                             prompt)
+        if why:
+            # #4785: same input gives the same quote, so a blind retry
+            # fails again. Ask once more with the reason stated, keep
+            # the raw output privately, then redact the bad span.
+            keep_raw(path, out, why)
+            hint = (f"\nYour last answer was refused: {why}. Do not quote secrets, tokens,"
+                    " home paths or URLs in a fix; describe them in words."
+                    f" Every fix must be one non-empty line of at most {MAX_FIX} characters.\n")
+            out = ask_claude(system + hint, prompt)
             why = check(out, repo)
+            if why:
+                keep_raw(path, out, why)
+                redact(out)
+                why = check(out, repo)
         if why:
             refuse(path, why)
         gate_earlier(out, earlier)

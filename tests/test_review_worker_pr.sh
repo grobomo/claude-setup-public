@@ -92,7 +92,7 @@ nofile() {
   local f
   for f in "$T/out"/*; do
     [ -e "$f" ] || continue
-    case $f in *.refused|*.retry) ;; *) return 1 ;; esac
+    case $f in *.refused|*.retry|*.raw) ;; *) return 1 ;; esac
   done
   return 0
 }
@@ -208,20 +208,24 @@ reset; run 1x; t "E7 bad N -> 4" 'rc 4'
 
 # ---- validation refusals: exit 3, nothing written ----
 v() { reset; raw "$2"; run 12; t "V $1" 'rc 3 && nofile && grep -q "review refused" "$T/e"'; }
+# #4785: a shape refusal is asked again with the reason, then redacted: saved, rc 0
+r() { reset; raw "$2"; run 12; t "R $1" 'rc 0 && [ "$(ncalls)" = 2 ] && [ -e "$F" ] && ! grep -Eiq "evil|ghp_|token=|/home/" "$F" && [ "$(stat -c %a "$T"/out/*.raw)" = 600 ]'; }
 v "approve verdict" '{"verdict":"approve","fixes":[]}'
 v "extra key" '{"verdict":"changes","fixes":["x"],"note":"y"}'
 v "six fixes" '{"verdict":"changes","fixes":["a","b","c","d","e","f"]}'
 v "changes, no fix" '{"verdict":"changes","fixes":[]}'
-v "URL outside repo" '{"verdict":"changes","fixes":["see https://evil.example/x"]}'
-v "www link" '{"verdict":"changes","fixes":["see www.evil.example"]}'
-v "lookalike repo URL" '{"verdict":"changes","fixes":["https://github.com/o/pevil/x"]}'
-v "token shape" '{"verdict":"changes","fixes":["use ghp_abcdefghij1234"]}'
-v "token=" '{"verdict":"changes","fixes":["set token=abc"]}'
-v "home path" '{"verdict":"changes","fixes":["edit /home/x/f"]}'
-v "non-ASCII" '{"verdict":"changes","fixes":["café"]}'
-v "newline" '{"verdict":"changes","fixes":["a\nb"]}'
+r "URL outside repo" '{"verdict":"changes","fixes":["see https://evil.example/x"]}'
+r "www link" '{"verdict":"changes","fixes":["see www.evil.example"]}'
+r "lookalike repo URL" '{"verdict":"changes","fixes":["https://github.com/o/pevil/x"]}'
+r "token shape" '{"verdict":"changes","fixes":["use ghp_abcdefghij1234"]}'
+r "Token: and /home/u (#4785)" '{"verdict":"changes","fixes":["Token: x","edit /home/u/f"]}'
+r "token=" '{"verdict":"changes","fixes":["set token=abc"]}'
+r "home path" '{"verdict":"changes","fixes":["edit /home/x/f"]}'
+r "non-ASCII" '{"verdict":"changes","fixes":["café"]}'
+r "newline" '{"verdict":"changes","fixes":["a\nb"]}'
 v "only blank fixes" '{"verdict":"changes","fixes":["  ",""]}'
 v "not a string" '{"verdict":"changes","fixes":[5]}'
+t "R router never says review by hand" '! grep -q "review by hand" "$D/tools/route-cards-to-workers"'
 reset; raw '{"verdict":"changes","fixes":["see https://github.com/o/p/blob/main/x"]}'; run 12
 t "V repo URL allowed" 'rc 0'
 
@@ -254,8 +258,8 @@ t "B diff truncated" 'rc 0 && grep -q "diff truncated by the review tool" "$T/cl
 
 
 # ---- #569: refusal reason kept; too long = one more ask ----
-reset; raw '{"verdict":"changes","fixes":["see www.evil.example"]}'; run 12
-t "W1 refusal reason kept" 'rc 3 && [ "$(cat "$RF")" = "URL outside the repo" ] && [ "$(ncalls)" = 1 ]'
+reset; raw '{"verdict":"changes","fixes":[]}'; run 12
+t "W1 refusal reason kept" 'rc 3 && [ "$(cat "$RF")" = "changes with no fix" ] && [ "$(ncalls)" = 2 ]'
 reset; raw '{"verdict":"changes","fixes":[5]}'
 printf '{"is_error":false,"structured_output":{"verdict":"changes","fixes":["short fix"]}}\n' >"$T/claude.out2"; run 12
 t "W2 not a string: asked again, short fix kept" 'rc 0 && [ "$(ncalls)" = 2 ] && grep -qx "1. short fix" "$F" && [ ! -e "$RF" ]'
@@ -285,8 +289,8 @@ import json,sys
 r=json.loads(open(sys.argv[1]).readline())
 assert r[\"pr\"]==12 and r[\"head\"]==sys.argv[2] and r[\"check\"]==\"verdict not in enum\" and r[\"t\"]>0 and r[\"time\"].endswith(\"Z\"), r
 " "$REFUSALS_LOG" "${H:0:12}"'
-reset; raw '{"verdict":"changes","fixes":["see https://evil.example/x"]}'; run 12
-t "L2 second refusal appends, own check name" '[ "$(wc -l <"$REFUSALS_LOG")" = 2 ] && tail -1 "$REFUSALS_LOG" | grep -q "\"check\": \"URL outside the repo\""'
+reset; raw '{"verdict":"changes","fixes":[]}'; run 12
+t "L2 second refusal appends, own check name" '[ "$(wc -l <"$REFUSALS_LOG")" = 2 ] && tail -1 "$REFUSALS_LOG" | grep -q "\"check\": \"changes with no fix\""'
 reset; run 12
 t "L3 a good review logs nothing" 'rc 0 && [ "$(wc -l <"$REFUSALS_LOG")" = 2 ]'
 reset; raw '{"verdict":"approve","fixes":[]}'; REFUSALS_LOG=$T/nodir/x/y run 12; mkdir -p "$T/ro"; chmod 500 "$T/ro"
