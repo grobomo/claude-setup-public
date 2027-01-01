@@ -67,6 +67,15 @@ def main(argv=None):
             if late else ", nothing pending")
         if stale:
             s += "; %d older than %d h (planner: fold or file)" % (len(stale), mah)
+        # #4880: backlog the filer skips (drafts + keys over 24 h); the drain
+        # job (tools/drain-delegate-backlog) writes one {t,n} row per run.
+        hist = [r.get("n") for r in dl.rows_any("delegate-backlog.jsonl")
+                if isinstance(r.get("n"), int)]
+        if len(hist) >= 2 and hist[-1] > hist[-2]:
+            s += "; BACKLOG GROWING %d -> %d (drain: tools/drain-delegate-backlog)" % (
+                hist[-2], hist[-1])
+        elif hist:
+            s += "; backlog %d" % hist[-1]
         if dead:
             s += "; re-queue: tools/file-delegate-cards --requeue " + dead[0]
         print(s)

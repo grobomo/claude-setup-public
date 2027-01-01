@@ -44,6 +44,24 @@ def rows(name):
     return out
 
 
+def rows_any(name):
+    """Rows of a state log that carry no key (delegate-backlog.jsonl)."""
+    try:
+        lines = open(os.path.join(state_dir(), name), encoding="utf-8",
+                     errors="replace").read().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            out.append(r)
+    return out
+
+
 def full_spec(text):
     """A job the filer may card on its own: Plan:/Job: plus Steps or
     Done when."""
