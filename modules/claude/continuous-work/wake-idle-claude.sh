@@ -180,6 +180,9 @@ sync_now() {
   else python3 -I "$P/modules/claude/continuous-work/sync_now_gate.py" "$B" 20 >/dev/null 2>&1; fi
 }
 mkdir -p "$ST"
+# #4766: token monitor (#4745): plain script, writes STATE_DIR/restart-wanted; never blocks the tick
+WST=$P/modules/claude/continuous-work/watch-session-tokens.py
+[ -f "$WST" ] && timeout -k 2 10 python3 -I "$WST" >/dev/null 2>&1 || true
 M=${SNAP_MAX_MIN:-15}
 # #363: age = last FULL list (stamp file), not the snapshot's mtime:
 # tools/board snapshot_set rewrites the file on every move, so on a
