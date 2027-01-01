@@ -7,7 +7,8 @@ STATE_DIR:
                         {key,t,done:true})
   delegate-cards.jsonl  rows of the filer: {key,t,state,card,reason}
                         state = carded | retry | dead | requeue
-States: pending [REASON], carded #N, folded [#N] done, dead REASON.
+States: pending [REASON], carded #N, folded [#N] done, folded by KEY
+(a later delegate says "supersedes KEY", #4864), dead REASON.
 A board title "KEY: ..." (when titles are given) also means carded.
 """
 import json
@@ -17,6 +18,7 @@ import re
 FULL_HEAD = re.compile(r"^\s*(Plan|Job):", re.I)
 FULL_BODY = re.compile(r"\bSteps\b|\bDone when\b", re.I)
 KEY_RE = re.compile(r"^dl-[0-9a-f]{8}$")
+SUPERSEDES = re.compile(r"\bsupersedes (dl-[0-9a-f]{8})\b", re.I)
 
 
 def state_dir():
@@ -64,7 +66,7 @@ def ledger(titles=None):
         k = r["key"]
         e = led.setdefault(k, {"t": r.get("t", 0), "text": "", "done": False,
                                "card": None, "dead": None, "tries": 0,
-                               "last": 0})
+                               "last": 0, "folded_by": None})
         if r.get("done"):
             e["done"] = True
         elif r.get("text"):
@@ -87,12 +89,20 @@ def ledger(titles=None):
         m = re.match(r"(dl-[0-9a-f]{8}):", title or "")
         if m and m.group(1) in led and not led[m.group(1)]["card"]:
             led[m.group(1)]["card"] = n
+    # a later row that says "supersedes dl-X" folds X (#4864)
+    for k, e in led.items():
+        for x in SUPERSEDES.findall(e["text"]):
+            o = led.get(x)
+            if o and x != k and e["t"] > o["t"] and not o["folded_by"]:
+                o["folded_by"] = k
     for e in led.values():
         c = " #%s" % e["card"] if e["card"] else ""
         if e["done"]:
             e["state"] = "folded%s done" % c
         elif e["card"]:
             e["state"] = "carded" + c
+        elif e["folded_by"]:
+            e["state"] = "folded by " + e["folded_by"]
         elif e["dead"]:
             e["state"] = "dead " + e["dead"]
         elif not full_spec(e["text"]):
