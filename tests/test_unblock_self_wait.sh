@@ -1,6 +1,6 @@
 #!/bin/bash
-. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4705: unblock-cards lifts a card that waits on its own open PR.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)

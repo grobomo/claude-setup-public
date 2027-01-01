@@ -1,6 +1,6 @@
 #!/bin/bash
-. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4705: `board block N` refuses a wait on the card's own open PR or on #N.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
