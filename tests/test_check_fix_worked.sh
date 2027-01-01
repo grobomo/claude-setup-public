@@ -35,7 +35,7 @@ echo "\$*" >>"$T/board.log"
 G
 chmod +x "$T/gh" "$T/board"
 # shellcheck disable=SC2120
-run() { GH_BIN=$T/gh BOARD_BIN=$T/board FIX_WORKED_NOW=$NOW "$D/tools/check-fix-worked" "$@"; }
+run() { REPO=o/r GH_BIN=$T/gh BOARD_BIN=$T/board FIX_WORKED_NOW=$NOW "$D/tools/check-fix-worked" "$@"; }
 run >"$T/out" 2>&1
 t "failing signal is a miss" 'grep -q "^#1 miss" "$T/out"'
 t "failing signal is requeued" 'grep -qx "move 1 Queued" "$T/board.log"'

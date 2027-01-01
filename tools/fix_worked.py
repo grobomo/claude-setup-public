@@ -72,9 +72,12 @@ def main(argv):
         print(__doc__)
         return 2
     now = float(os.environ.get("FIX_WORKED_NOW") or datetime.datetime.now().timestamp())
-    rflag = ["-R", os.environ["REPO"]] if os.environ.get("REPO") else []
+    repo = os.environ.get("REPO") or os.environ.get("PUBLIC_REPO") or ""
+    if not repo:
+        print("no REPO or PUBLIC_REPO set")
+        return 2
     r = gh("issue", "list", "--state", "closed", "--limit", "300", "--json",
-           "number,body,closedAt,comments", *rflag)
+           "number,body,closedAt,comments", "-R", repo)
     if r.returncode:
         print("check-fix-worked: gh list failed: " + r.stderr.strip()[:200])
         return 1
@@ -101,7 +104,7 @@ def main(argv):
         print("#%d %s" % (n, verdict))
         if dry:
             continue
-        if gh("issue", "comment", str(n), "-b", body, *rflag).returncode:
+        if gh("issue", "comment", str(n), "-b", body, "-R", repo).returncode:
             bad = 1
             continue  # not noted: try again next day
         if verdict == "miss":

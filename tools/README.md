@@ -359,3 +359,4 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-receptionist-rules`: write wiki/howto/receptionist-rules.md from the comms app (#3434)
 - `check-org-chart-live`: list running units, cron lines and claude processes the org chart does not name; also gives the named parts to the chart test (#4420)
 - `check-fix-worked`: 3+ days after a prevention card closes, run its "Proof signal:" check; note pass/miss/unchecked once, requeue a miss via `board move` (#4859)
+- `fix_worked.py`: the code behind check-fix-worked (#4859)
