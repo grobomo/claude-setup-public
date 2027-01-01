@@ -22,3 +22,7 @@ A pinned source (its sha256 already equals the pin) is scanned with SECRET_VALUE
 
 ## Left open
 The fix cap still counts out-of-diff findings; a separate card if it recurs.
+
+## System that prevents it
+Enforced by: tests/test_review_worker_pr_source_scan.sh (a pinned source with code words must be approved; a literal token or key must be refused)
+Proof signal: auto-review fixes naming a file outside the PR diff: 0 per week
