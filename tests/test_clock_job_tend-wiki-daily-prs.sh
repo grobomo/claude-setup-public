@@ -3,7 +3,7 @@
 # Test (#4329): tend-wiki-daily-prs with a fake gh and a real temp repo.
 # A conflicting PR 2 h old is rebased and pushed once; one only behind main
 # (mergeStateStatus BEHIND) too; one 25 h old is closed with a reason; a clean
-# one gets nothing; a rebase that stops closes the PR; gh failing logs one line.
+# one gets nothing; a rebase that stops regenerates the PR (no close, #4947); gh failing logs one line.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 J=$R/modules/clock/user-jobs.d/tend-wiki-daily-prs
@@ -50,6 +50,8 @@ cat > "$T/open.json" <<JS
  {"number":45,"headRefName":"wiki-daily-cnf","createdAt":"$h2","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY"},
  {"number":46,"headRefName":"wiki-daily-behind","createdAt":"$h2","mergeable":"MERGEABLE","mergeStateStatus":"BEHIND"}]
 JS
+printf '#!/bin/bash\necho "$*" >> "$PRLOG.regen"\n' > "$T/regen"; chmod +x "$T/regen"
+export TEND_WIKI_DAILY_REGEN=$T/regen
 export GH=$T/gh TEND_WIKI_DAILY_REPO=$T/repo OPENFX=$T/open.json TMPDIR=$T
 bash "$J" > "$T/out" 2>&1
 [ "$(grep -cx refs/heads/wiki-daily-old "$PUSHLOG" 2>/dev/null)" = 1 ] && ok "conflicted 2 h PR: exactly one push" || no "pushes: $(cat "$PUSHLOG" 2>&1)"
@@ -62,7 +64,8 @@ grep '^pr close 42 ' "$T/pr.close" 2>/dev/null | grep -q -- '--delete-branch' &&
 grep -qE '^pr close (41|43|46) ' "$T/pr.close" 2>/dev/null && no "a young PR was closed" || ok "young PRs not closed"
 grep -qE 'wiki-daily-fine|#43' "$PUSHLOG" "$T/out" && no "clean PR touched" || ok "clean 2 h PR: no action"
 grep -q '^pr close 44 ' "$T/pr.close" 2>/dev/null && no "non-bot PR closed" || ok "non-bot PR ignored"
-grep '^pr close 45 ' "$T/pr.close" 2>/dev/null | grep -q 'conflict the rebase cannot fix' && ok "stopped rebase: closed with reason" || no "stopped rebase not closed"
+[ "$(cat "$T/pr.regen" 2>/dev/null)" = "--regen wiki-daily-cnf" ] && ok "stopped rebase: regenerated, once" || no "regen call: $(cat "$T/pr.regen" 2>&1)"
+grep -q '^pr close 45 ' "$T/pr.close" 2>/dev/null && no "conflicting PR closed" || ok "stopped rebase: not closed"
 grep -qx refs/heads/wiki-daily-cnf "$PUSHLOG" && no "stopped rebase pushed" || ok "stopped rebase: no push"
 git worktree list | grep -q rebase- && no "worktree left behind" || ok "no worktree left"
 OPENFAIL=1 bash "$J" > "$T/out5" 2>&1; rc=$?
