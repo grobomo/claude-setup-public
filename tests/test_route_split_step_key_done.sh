@@ -10,6 +10,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 sed -n '/^P=0/,/^export ROUTE_CARDBODY_CMD/p' "$D/tests/test_route_split_backoff.sh" >"$T/setup.sh"
 . "$T/setup.sh"
 echo "[]" >"$T/prfiles.json"; mkdir -p "$T/xdg/claude-setup" "$T/planner"
+export PAIN_CMD=true  # #4681: its empty splits now raise pain (not tested here)
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
 for w in claude2 claude3; do
   printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
