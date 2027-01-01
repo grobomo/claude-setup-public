@@ -20,6 +20,17 @@ ids = [a["id"] for a in m.build(src, [{"id": "flow-x", "path": "/"}])]
 sys.exit(0 if ids == ["/newthing", "flow-x"] else 1)
 PY
 chk "new route and extra area join; POST routes do not" "python3 -I '$T/t.py'"
+# #4830: a startswith route joins the map as a wiki area
+cat >"$T/s.py" <<PY
+import importlib.util, sys
+s = importlib.util.spec_from_file_location("m", "$D/tools/build-app-map.py")
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+src = 'def do_GET(self):\n  if p.startswith("/wiki/"):\n    pass\ndef do_POST(self):\n  pass\n'
+a = m.build(src, [])
+sys.exit(0 if len(a) == 1 and a[0]["kind"] == "wiki" and a[0]["id"] == "/wiki/" else 1)
+PY
+chk "startswith route joins the map as kind wiki" "python3 -I '$T/s.py'"
+chk "committed map has a wiki area" "grep -q '\"kind\": \"wiki\"' '$D/modules/comms-app/app-map.json'"
 printf '{"areas":[{"id":"a"},{"id":"b"},{"id":"c"}]}' >"$T/map.json"
 N="$D/tools/app-watchdog-next"
 r1=$(python3 -I "$N" "$T/map.json" "$T/cur" 2 | tr -d '\n')

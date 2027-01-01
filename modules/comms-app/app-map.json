@@ -85,6 +85,13 @@
    "source": "route"
   },
   {
+   "id": "/api/file/",
+   "path": "/api/file/",
+   "kind": "api",
+   "source": "route",
+   "prefix": true
+  },
+  {
    "id": "/api/gsu-plan",
    "path": "/api/gsu-plan",
    "kind": "api",
@@ -97,6 +104,13 @@
    "source": "route"
   },
   {
+   "id": "/api/img/",
+   "path": "/api/img/",
+   "kind": "api",
+   "source": "route",
+   "prefix": true
+  },
+  {
    "id": "/api/labels",
    "path": "/api/labels",
    "kind": "api",
@@ -107,6 +121,13 @@
    "path": "/api/list",
    "kind": "api",
    "source": "route"
+  },
+  {
+   "id": "/api/md/",
+   "path": "/api/md/",
+   "kind": "api",
+   "source": "route",
+   "prefix": true
   },
   {
    "id": "/api/p0",
@@ -275,6 +296,13 @@
    "path": "/top.js",
    "kind": "asset",
    "source": "route"
+  },
+  {
+   "id": "/wiki/",
+   "path": "/wiki/",
+   "kind": "wiki",
+   "source": "route",
+   "prefix": true
   },
   {
    "id": "approvals",
