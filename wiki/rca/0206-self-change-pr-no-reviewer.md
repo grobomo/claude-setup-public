@@ -14,7 +14,7 @@ Six worker PRs sat at needs-main-review on 2027-01-01 08:35 CST (4199, 4255, 426
 5. Why did the refiled key sit 6 h? It had no supply tag, so it stayed in the rest band (planner starved: 0 startable).
 
 ## Options (rule 7)
-Community opinion: none found (Reddit not reachable to workers; asked via PR body).
+Community opinion: asked r/devops (#3032); the 3 threads fetched (jq null checks, alert thresholds, cloud cost) do not cover a bot approving its own change. Only loosely related: validate output before shipping, human approval before agent actions. No community evidence for or against this design; it rests on the official branch-protection model.
 Docs: GitHub says PRs use CODEOWNERS from the base branch, so a PR cannot pick its own reviewer; an Actions bot approval should not be the only approval for CI changes (Palo Alto Cortex rule appsec-cicd-187); never run PR code where tokens are (securely-using-pull_request_target).
 1. Keep the manager. Breaks the user's ruling.
 2. Same reviewer approves itself. Breaks the two-person rule.
