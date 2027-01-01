@@ -545,9 +545,9 @@ class T(unittest.TestCase):
         self.assertIn("dl-bbbbbbbb", self.keys())
 
     def test_stable_keys_each_source(self):
-        subprocess.run([DELEGATE, "look at backups"], env=self.env, check=True,
+        subprocess.run([DELEGATE, "look at backups", "--draft"], env=self.env, check=True,
                        capture_output=True)
-        subprocess.run([DELEGATE, "look at backups"], env=self.env, check=True,
+        subprocess.run([DELEGATE, "look at backups", "--draft"], env=self.env, check=True,
                        capture_output=True)
         want = sorted(["plan-6.1", "plan-6.4", "card-10", "card-19",
                        "unit-backup.service", "unit-clock-x.service",
