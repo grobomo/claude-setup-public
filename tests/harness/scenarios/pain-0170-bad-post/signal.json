@@ -1,6 +1,6 @@
 {
  "source": "rca.0170",
- "kind": "state_mismatch",
+ "kind": "bad_post",
  "severity": 2,
  "subject": "receptionist answer",
  "text": "receptionist answered from notes without a rule check",

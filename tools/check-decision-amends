@@ -1,6 +1,6 @@
 #!/bin/bash
-# check-decision-amends [DIR]: a decision record that changes
 # shellcheck disable=SC2012,SC2013
+# check-decision-amends [DIR]: a decision record that changes
 # another record's rule says so with a line "Amends: NNNN[, NNNN]";
 # the older record's Index NOTE must then say "amended by THIS"
 # (#4703), so a reader of the old rule finds the change.
