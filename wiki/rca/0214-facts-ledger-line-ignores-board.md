@@ -18,3 +18,7 @@ A: run gh for titles in the hook (slow, breaks the budget). B: write a titles fi
 
 ## Fix
 `tools/delegate-ledger --cards-cache FILE`; show-session-facts.sh passes the copy it already uses (BOARD_CARDS_CACHE). A missing or unreadable copy means no board read, as before. Test: tests/test_delegate_ledger.sh, a key carded only by a closed board title is not pending.
+
+## System that prevents it
+Enforced by: tests/test_delegate_ledger.sh (a board-only card must not be pending in the facts line)
+Proof signal: false OVER 60 alarms from hand-made cards per week: 0
