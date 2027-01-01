@@ -10,6 +10,12 @@ KEY (#3581). KEY must be "dl-" plus 8 hex digits, else exit 2, no row.
 delegate --done KEY --steps BODYFILE (#4774): a KEY whose text has a
 "Plan:" with numbered steps is refused (exit 2, no row) unless BODYFILE
 marks each step; see tools/delegate_steps.py.
+Full spec only (#4759): a TEXT that start-planner-run's fast path would
+not post as is (modules/runner/delegate_spec.py: "Plan: TITLE. Step 1:
+.. Files: .. Done when: ..", a leading "p0-support:NAME " allowed) is
+refused (exit 2, no row); the message lists the missing parts and a
+template. --draft lets any other TEXT through to the planner's draft
+path; the row gets "draft": true.
 delegate --done KEY --why TEXT (#4626): also retire the open card whose
 title starts with "KEY:" (planner draft cards, tools/board plan_key_title)
 by running `board drop N "retired: TEXT"`, so no worker starts a job that
@@ -45,6 +51,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import delegate_steps  # noqa: E402  (#4774)
 import rca_system  # noqa: E402  (#4782)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                "..", "modules", "runner"))
+import delegate_spec  # noqa: E402  #4759: same rule as start-planner-run
 
 
 # #4005, decision 0276: RCA gate of decision 0038 (was in tools/ship).
@@ -250,7 +259,7 @@ def step_problems(key, bodyfile):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY [--why TEXT]')
+        prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] [--draft] | delegate --done KEY [--why TEXT]')
     ap.add_argument("text", nargs="?")
     ap.add_argument("--done", metavar="KEY")
     ap.add_argument("--why", metavar="TEXT")
@@ -258,6 +267,8 @@ def main(argv=None):
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
+    ap.add_argument("--draft", action="store_true",
+                    help="not a full spec: let the planner draft it")
     a = ap.parse_args(argv)
     if a.done is not None:
         if a.text is not None or not re.fullmatch(r"dl-[0-9a-f]{8}", a.done):
@@ -316,6 +327,14 @@ def main(argv=None):
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2
+    if not a.draft:
+        miss = delegate_spec.missing_parts(a.text)
+        if miss:
+            print("delegate: not a full spec, missing: " + ", ".join(miss)
+                  + "\n  template: " + delegate_spec.TEMPLATE
+                  + "\n  or add --draft to let the planner draft it",
+                  file=sys.stderr)
+            return 2
     for p in a.evidence:
         if not os.path.isabs(p) or not os.path.exists(p):
             print("delegate: evidence must be an absolute path that"
@@ -326,6 +345,8 @@ def main(argv=None):
          "evidence": a.evidence}
     if a.priority:
         d["priority"] = a.priority
+    if a.draft:
+        d["draft"] = True
     append(d)
     log_p0(a.text, key)
     if a.priority == "user":

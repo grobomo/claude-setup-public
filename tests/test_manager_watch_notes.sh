@@ -44,7 +44,7 @@ check "key-done" '$W key-done dl-0000000a && ! $W key-done dl-0000000b'
 $W check "$a" >/dev/null 2>&1
 check "check false keeps a open" '$W list | grep -q "^$a "'
 mkdir -p "$STATE_DIR"; printf '{"at": "2026-12-31 22:06:37 CST", "q": "please watch the broken app for me"}\n' >"$STATE_DIR/direct-chats.jsonl"
-k=$(python3 -I "$R/tools/delegate" "Fix the app outage, RCA: none user asked watch only" --priority user --quote-chat "2026-12-31 22:06:37 CST" 2>/dev/null)
+k=$(python3 -I "$R/tools/delegate" "Fix the app outage, RCA: none user asked watch only" --draft --priority user --quote-chat "2026-12-31 22:06:37 CST" 2>/dev/null)
 check "delegate user opens a note" '[ -n "$k" ] && $W list | grep -q "\[$k\].*key-done $k"'
 : "$out" "$sf" "$rc" "$ev" "$k"  # used in check strings (eval)
 [ $fail = 0 ] && echo "PASS test_manager_watch_notes" || { echo "FAIL test_manager_watch_notes"; exit 1; }

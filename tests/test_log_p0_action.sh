@@ -43,9 +43,9 @@ for _ in 1 2 3 4; do PAIN_CMD="$T/pain" POST_CMD="$T/bad" "$L" --post 2>/dev/nul
 [ "$(wc -l < "$T/pain.log")" = 1 ] || f "pain not raised exactly once"
 POST_CMD="$T/ok" "$L" --post; [ ! -f "$STATE_DIR/p0-actions.failed" ] || f "count not reset"
 rm -f "$STATE_DIR/p0-actions.tsv"
-k=$("$R/tools/delegate" "check the timer, part of #1728") || f delegate
+k=$("$R/tools/delegate" --draft "check the timer, part of #1728") || f delegate
 grep -q "$k" "$STATE_DIR/p0-actions.tsv" || f "delegate P0 not logged"
-"$R/tools/delegate" "check another timer" >/dev/null
+"$R/tools/delegate" --draft "check another timer" >/dev/null
 [ "$(wc -l < "$STATE_DIR/p0-actions.tsv")" = 1 ] || f "non-P0 logged"
 CLOCK_JOBS_DIR="$R/modules/clock/user-jobs-fast.d" python3 -I "$R/modules/clock/jobs.py" --list-jobs | grep -q "^post-p0-action-log.every=15.*timeout=10$" || f manifest
 echo PASS

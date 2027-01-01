@@ -12,17 +12,17 @@ fail=0
 ok() { echo "ok - $1"; }
 no() { echo "FAIL - $1"; fail=1; }
 rows() { wc -l < "$STATE_DIR/delegate.jsonl" 2>/dev/null || echo 0; }
-err=$(tools/delegate "PR 4045 is past its fix cap: fix the body stat. RCA: none because review findings only" 2>&1 >/dev/null); rc=$?
+err=$(tools/delegate --draft "PR 4045 is past its fix cap: fix the body stat. RCA: none because review findings only" 2>&1 >/dev/null); rc=$?
 [ $rc = 2 ] && ok "hand job refused" || no "hand job rc=$rc"
 case $err in *"leaves out 4"*) ok "says 4 missing";; *) no "msg: $err";; esac
 [ "$(rows)" = 0 ] && ok "no row" || no "row written"
-tools/delegate "a p0-support:fix-cap-takeover job with no number" 2>/dev/null; rc=$?
+tools/delegate --draft "a p0-support:fix-cap-takeover job with no number" 2>/dev/null; rc=$?
 [ $rc = 2 ] && ok "no PR N refused" || no "no PR rc=$rc"
 job=$(tools/takeover-job-text 4045)
-tools/delegate "$job" >/dev/null; rc=$?
+tools/delegate --draft "$job" >/dev/null; rc=$?
 [ $rc = 0 ] && ok "tool job accepted" || no "tool job rc=$rc"
-tools/delegate "PR 77 is past its fix cap: merge it. RCA: none because no findings open" >/dev/null; rc=$?
+tools/delegate --draft "PR 77 is past its fix cap: merge it. RCA: none because no findings open" >/dev/null; rc=$?
 [ $rc = 0 ] && ok "no open fix: no check" || no "pr77 rc=$rc"
-tools/delegate "write a doc page about logs" >/dev/null; rc=$?
+tools/delegate --draft "write a doc page about logs" >/dev/null; rc=$?
 [ $rc = 0 ] && ok "other job untouched" || no "other rc=$rc"
 exit $fail

@@ -9,7 +9,7 @@ export STATE_DIR=$D/s
 fail=0
 t() { local n=$1; shift
   if "$@"; then echo "ok - $n"; else echo "FAIL - $n"; fail=1; fi; }
-K=$("$X" "Build it. Plan: 1. copy steps to the card 2. check at close 3. backfill old cards")
+K=$("$X" "Build it. Plan: 1. copy steps to the card 2. check at close 3. backfill old cards" --draft)
 B=$D/body
 printf 'Step 1: this card (PR #12)\nStep 2: card #99\n' >"$B"
 err=$("$X" --done "$K" --steps "$B" 2>&1); rc=$?
@@ -26,10 +26,10 @@ t "this card without evidence refused ($rc)" [ "$rc" = 2 ]
 t "message says no evidence" grep -q "step 1 says this card but has no evidence" <<<"$err"
 "$X" --done "$K" 2>/dev/null; rc=$?
 t "no --steps on a stepped delegate refused ($rc)" [ "$rc" = 2 ]
-K2=$("$X" "Just one job, no steps here")
+K2=$("$X" "Just one job, no steps here" --draft)
 "$X" --done "$K2" >/dev/null; rc=$?
 t "no steps: closes without --steps ($rc)" [ "$rc" = 0 ]
-"$X" "a b" --steps "$B" 2>/dev/null; rc=$?
+"$X" "a b" --draft --steps "$B" 2>/dev/null; rc=$?
 t "--steps without --done rc 2 ($rc)" [ "$rc" = 2 ]
 printf '#!/bin/bash\ncat %s\n' "$B" >"$D/bodycmd"; chmod +x "$D/bodycmd"
 printf 'Step 1: card #1\n' >"$B"
