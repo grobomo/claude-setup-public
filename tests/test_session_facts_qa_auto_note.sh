@@ -25,6 +25,7 @@ facts() { QA_NOW=$NOW BOARD_CMD=$T/board PACE_CMD='' MEMHOGS_CMD='' FLEET_BUSY_C
 echo $((NOW - 600)) > "$T/st/write-qa-notes.last"
 echo '{"102":["bug:9"],"units":[]}' > "$T/st/write-qa-notes.alerted.json"
 out=$(facts)
+# shellcheck disable=SC2034 # read inside check eval
 next=$(date -d @$((NOW - 600 + 3300)) +%H:%M)
 check "no hand-write instruction" '[[ $out != *"write a short status"* && $out != *"board qa-note N"* ]]'
 check "clean card names the next auto run" '[[ $out == *"posts by itself at about $next (tools/write-qa-notes, next run): #101"* ]]'
