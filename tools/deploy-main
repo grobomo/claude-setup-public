@@ -37,6 +37,8 @@
 #    line can test that the units are gone.
 #  7h #3945: after-deploy notify LAST NEW: a stored manager follow-up whose
 #    PR is now live becomes ONE secretary item. Only warns.
+#  7i #4682: ensure-manager-hand-work-guard: re-adds the manager's
+#    hand-work hook to settings.json if it went missing. Only warns.
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -640,6 +642,11 @@ fi
 AFD=${AFTER_DEPLOY_FOLLOWUP_CMD:-$LIVE/tools/after-deploy}
 if [ -x "$AFD" ]; then
   STATE_DIR=$STATE_DIR REPO=$LIVE "$AFD" notify "$last" "$new" >>"$LOG" 2>&1 || log "WARN after-deploy notify failed"
+fi
+# ---- 7i #4682: the manager's hand-work guard hook is still installed; warn only ----
+EMG=${ENSURE_GUARD_CMD:-$LIVE/tools/ensure-manager-hand-work-guard}
+if [ -x "$EMG" ]; then
+  "$EMG" >>"$LOG" 2>&1 || log "WARN manager hand-work guard missing"
 fi
 echo "$new" >"$LAST"
 log "deployed $last -> $new"

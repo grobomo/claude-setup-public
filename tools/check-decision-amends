@@ -1,0 +1,30 @@
+#!/bin/bash
+# shellcheck disable=SC2012,SC2013
+# check-decision-amends [DIR]: a decision record that changes
+# another record's rule says so with a line "Amends: NNNN[, NNNN]";
+# the older record's Index NOTE must then say "amended by THIS"
+# (#4703), so a reader of the old rule finds the change.
+# Exit 0 = all back-links present, 1 = FAIL lines printed.
+set -u
+DIR=${1:-$(cd "$(dirname "$0")/.." && pwd)/wiki/decisions}
+fail=0
+for f in "$DIR"/[0-9][0-9][0-9][0-9]-*.md; do
+  [ -f "$f" ] || continue
+  me=$(basename "$f" | cut -c1-4)
+  line=$(grep -m1 -E '^Amends:' "$f") || continue
+  for old in $(grep -oE '[0-9]{4}' <<<"$line"); do
+    tgt=$(ls "$DIR/$old"-*.md 2>/dev/null | head -1)
+    if [ -z "$tgt" ]; then
+      echo "FAIL $me: Amends: $old, no such record"
+      fail=1; continue
+    fi
+    idx=$(grep -m1 '^<!-- Index:' "$tgt")
+    if ! grep -qE "amended by ([0-9]{4}, )*$me" <<<"$idx"; then
+      echo "FAIL $me amends $old: add 'amended by $me'" \
+        "to the Index NOTE of $(basename "$tgt")"
+      fail=1
+    fi
+  done
+done
+[ $fail = 0 ] && echo "ok   decision amends back-linked"
+exit $fail

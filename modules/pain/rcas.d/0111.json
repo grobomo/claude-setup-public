@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0111",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "pr review",
+  "text": "approve-pr posted the home dir in 22 public PR reviews",
+  "evidence": "wiki/rca 0111: approve-pr posted the home dir in 22 public PR reviews"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

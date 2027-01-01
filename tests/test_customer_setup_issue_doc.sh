@@ -43,6 +43,13 @@ chk "quickstart: I accept terms vN (terms page)" \
 chk "consent line in plan" grep -q 'I accept terms PROFILE vVERSION sha256:FIRST12' "$PLAN"
 chk "consent line on page" \
   grep -q '`I accept terms PROFILE vVERSION sha256:FIRST12`' "$PAGE"
+# #4569: the opening block links the quickstart and the terms
+chk "opening block: Quickstart: QUICKSTART_LINK line" \
+  grep -qx 'Quickstart: QUICKSTART_LINK' <<<"$open"
+chk "opening block: Terms: TERMS_LINK line" \
+  grep -qx 'Terms: TERMS_LINK' <<<"$open"
+chk "fill-in sentence: both words, fixed commit, never main" \
+  grep -q 'Replace QUICKSTART_LINK and TERMS_LINK.*fixed commit, never `main`' "$PAGE"
 stuck=$(block "## When the customer is stuck")
 chk "stuck form has step number" grep -q 'step N' <<<"$stuck"
 chk "stuck form has the message in words" grep -q 'in my words' <<<"$stuck"
@@ -98,6 +105,22 @@ chk "private-place part: invite box" grep -q 'collaborators/USER' <<<"$part"
 chk "private-place part: Check lines" bash -c '[ $(grep -c "^Check:" <<<"$1") -ge 2 ]' _ "$part"
 chk "private-place part: Undo removes collaborator" grep -q 'X DELETE' <<<"$part"
 chk "private-place part: before Opening text" bash -c 'a=$(grep -n "^## Give the customer" "$1"|cut -d: -f1); b=$(grep -n "^## Opening text" "$1"|cut -d: -f1); [ "$a" -lt "$b" ]' _ "$PAGE"
+# #4730: each gh api box passes the endpoint as ONE argument
+stub=$(mktemp -d)
+trap 'rm -rf "$stub"' EXIT
+printf '#!/bin/bash\nprintf "%%s\\n" "$@"\n' > "$stub/gh"
+chmod +x "$stub/gh"
+api_args() { # api_args METHOD: run the box with that method, print args
+  awk -v m="$1" '/^```/{if(b){b=0;if(hit)print buf;buf="";hit=0;next}b=1;next}
+    b{buf=buf $0 "\n"; if($0 ~ "^gh api -X " m " ")hit=1}' <<<"$part" |
+    env -i PATH="$stub:/usr/bin:/bin" bash
+}
+for m in PUT DELETE; do
+  want=$(printf 'api\n-X\n%s\nrepos/OWNER/setup-CUSTOMER/collaborators/USER' "$m")
+  chk "private-place part: $m endpoint is one argument" \
+    bash -c '[ "$1" = "$2" ]' _ "$(api_args "$m")" "$want"
+done
+rm -rf "$stub"
 chk "quickstart: accept the GitHub invite first" grep -q 'accept the GitHub invite' "$QS"
 chk "deletion how-to: setup issue not on the board" \
   bash -c '! grep -A2 "Setup issue" "$1" | grep -qi "board"' _ "$DEL"

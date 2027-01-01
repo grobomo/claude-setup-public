@@ -26,6 +26,18 @@ Needs a gsu run (the user): `wiki/queue/3512.steps`. Why: root, only in a gsu wi
 Check: `getent passwd console-runner` shows `/usr/sbin/nologin`; `/var/lib/console-runner` is `drwx------`.
 Undo: `sh uninstall-console-runner.sh` in a gsu window (`--dry-run` lists what it removes).
 
+### 2b. Install the provider profile
+
+```
+sh gsu-console-step.sh provider
+```
+
+It asks the profile name (not `fake-console`) and the absolute path of the checked private profile file (wiki/howto/console-provider-profile.md). It refuses a symlink or a file that is not a regular file, runs `check-console-provider` on a copy, and only then installs it root-owned, mode 0644, as `providers/NAME.json` under `/usr/local/lib/console-runner`.
+
+Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-1.steps` (first command line).
+Check: it prints `provider installed: NAME`; `ls -l /usr/local/lib/console-runner/providers/NAME.json` shows `-rw-r--r-- root root`.
+Undo: `rm /usr/local/lib/console-runner/providers/NAME.json` in a gsu window.
+
 ### 3. Take the credential
 
 ```
@@ -56,10 +68,11 @@ tools/record-consent-acceptance \
   --profile no-billing \
   --issue <setup-issue-ref> \
   --log <private-dir>/consent.log \
-  --line '<consent line>'
+  --from <customer-login>
 ```
 
-Check: exit 0 and one new JSON line in the log (profile, version, full sha256, issue); run again with the same line and it adds nothing. Exit 2 means the line differs from the rendered one or the log path is refused (a symlink, or inside the repo): nothing was written.
+The tool reads the setup issue's comments (gh api) and records only a comment by the customer's login whose trimmed text is exactly the consent line (#4740); a line you type yourself is not used.
+Check: exit 0 and one new JSON line in the log (profile, version, full sha256, issue, plus the login, comment_id and created_at of the customer's comment); run again and it adds nothing. Exit 1 means no comment by that login is the line (wait, or check the login): nothing was written. Exit 2 means a near miss (the text found and expected are printed), an unreadable issue, or a refused log path (a symlink, or inside the repo): nothing was written.
 Undo: take that customer's lines out of the private log (#3746): the dry run counts them, the second command deletes them, other issues' lines stay byte for byte. If the customer does not accept, stop here.
 
 ```
@@ -82,7 +95,6 @@ start-console-session.sh survey \
   --accepted '<consent line>' \
   --server-id <ID> --ip <IP> \
   --hostname <HOST> --base <URL> \
-  --render-consent <path> \
   --credential <tmpfs-dir>/cred \
   --sign-in-user <login>
 ```
@@ -187,7 +199,8 @@ Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-4.steps`. Why: root reads th
 Check: exit 0 and the last stdout line is `export ok SHA256` (SHA256 = the sha256 of the archive); the customer checks the file against it. Exit 2 (a broken chain, a symlink, a missing shot or an `--out` that exists) writes no file.
 Undo: remove the `--out` file; the session dir is never changed.
 Send: both export files, then this message.
-> Here are the two export files: <survey-file> (export ok <survey-sha256>) and <change-file> (export ok <change-sha256>). Check each file against its value: see customer-check-session-export.md. To change your provider password after the session, see customer-undo-assisted-session.md.
+> Here are the two export files: <survey-file> (export ok <survey-sha256>) and <change-file> (export ok <change-sha256>). Check each file against its value: see <export-check-link> (customer-check-session-export.md). To change your provider password after the session, see <undo-link> (customer-undo-assisted-session.md).
+Links: fill <export-check-link> and <undo-link> by the link rule of `wiki/howto/customer-setup-issue.md` (public repo, fixed commit, never `main`; open each in a signed-out browser first).
 Where: the customer's private setup issue (<setup-issue-link>), never the public repo.
 
 ### 12. Delete the credential
@@ -270,7 +283,7 @@ Undo: none for a stopped run; start the survey or change again (steps 5 and 8 gi
 ## Who runs what, and what each run prints (#4315)
 
 - claude6 (a worker) plans the run and reads the output. It never runs a root step, never types a value and never holds the credential.
-- The user runs each gsu steps file in a gsu window (wiki/howto/approval-queue-gsu.md), in this order, with the customer waits between them: file 1 (steps 3 and 5, after the customer's consent line came back), wait for the customer; file 2 (step 6), wait for the survey ok line and the change approval; file 3 (steps 8 and 9); the user's own fetch (step 10, first block); file 4 (steps 10 to 12); the vps-builder run (step 13, user's terminal); file 5 (steps 14 and 15). File 6 (step 16) only when a session must be stopped.
+- The user runs each gsu steps file in a gsu window (wiki/howto/approval-queue-gsu.md), in this order, with the customer waits between them: file 1 (steps 2b, 3 and 5, after the customer's consent line came back), wait for the customer; file 2 (step 6), wait for the survey ok line and the change approval; file 3 (steps 8 and 9); the user's own fetch (step 10, first block); file 4 (steps 10 to 12); the vps-builder run (step 13, user's terminal); file 5 (steps 14 and 15). File 6 (step 16) only when a session must be stopped.
 - Every file runs `modules/console-runner/gsu-console-step.sh MODE`. The target address, hostname, base URL, customer lines, key file path and login are typed at the root terminal when it asks, checked against a strict pattern and passed on as one argument each. They are never in a steps file or the repo. The credential is typed hidden by `credential_intake.py` (step 3) and never read or printed by the wrapper.
 - What a run prints: the called script's own pass/fail lines (`session dir ...`, `survey ok ID HASH12`, `change done ID HASH12`, `export ok SHA256`, `ok survey` ... or `FAIL PART: why`) and nothing typed back: no credential, no value you typed, no page text. gsu keeps that output in the run log; the queue result goes on the card (`QUEUE-RESULT N ok` or `FAILED` with the failing output). claude6 reads the card note, copies the lines it needs for the next step (the session dir name, the ok line) into the next message to the user, and plans from them. A step that prints `FAIL` is fixed before the next file is run.
 

@@ -78,7 +78,7 @@ def pending(rows):
         c = r.get("card")
         if r.get("kind") == "done" and r.get("refused"):
             todo[c] = r
-        elif r.get("kind") in ("retested", "retest-error"):
+        elif r.get("kind") in ("retested", "retest-error", "rechecked", "recheck-back"):  # #4685
             todo.pop(c, None)
     return list(todo)
 

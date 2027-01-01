@@ -155,6 +155,24 @@ How to read it:
 - Channel: HTTP on the WireGuard address
 - Level does: none of its own
 
+### score-user-messages (clock job)
+- Does: scores new user messages pain, neutral or pleasure with claude -p, then writes the day and week rollups into the private state dir (#4446)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 60 tick(s)); a 10 s launcher that starts the work detached (setsid, flock)
+- Restarts: not restarted: the next due tick runs it again (timeout 10 s, launcher only); a run still holding the lock skips the tick
+- Watched by: nothing on failure: the launcher always exits 0, so no job.failed line and no OnFailure= pain call; a scoring failure shows only in score-user-messages.log (#4576)
+- Reports to: private state files user-sentiment-day.txt and user-sentiment-week.txt (mode 600); errors to score-user-messages.log; nothing is pushed
+- Channel: none to the hub; the private log file only
+- Level does: no levels: a failure stays in the log file until someone reads it
+
+### p0-file-cards (clock job)
+- Does: files one Queued card per user key that has none, by running tools/route-start --file-cards (#4624)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher that starts its own transient unit (flock, 300 s cap)
+- Restarts: not restarted: the next due tick runs it again; a run still holding the lock skips the tick
+- Watched by: worker-alarm still_out (asks p0_step.py named); an empty p0-step-file-cards.log means it never ran
+- Reports to: dated lines in planner-run/p0-step-file-cards.log, including each fail-open path; new cards on the board
+- Channel: none to the hub; the log file and the board
+- Level does: no levels: a failure stays in the log file until the alarm names the key
+
 ### send-push-subs.service (unit)
 - Does: Copy push-subs.json to the VPS (decision 0171)
 - Starts: send-push-subs.path (a change to the file); also the send-push-subs clock job, hourly
@@ -661,6 +679,24 @@ How to read it:
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
 
+### post-p0-action-log (clock job)
+- Does: posts the P0 action rows the manager logged (tools/log-p0-action) as one comment on the manager-only P0 log card (#4498)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-fast runs this launcher every 15 min; it starts a detached unit (60 s cap)
+- Restarts: not restarted: the next tick posts the rows still unposted
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the P0 log card (one comment per run with new rows)
+- Channel: board comment via tools/secretary say
+- Level does: none of its own
+
+### check-p0-log (clock job)
+- Does: while a P0 is on and the manager logged no action row on the P0 log card in 24 h, writes one rule:p0-log line to manager-rules.log (#4498)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this (daily at 06:45 host time; timeout 60 s)
+- Restarts: not restarted: the next due tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: manager-rules.log, read by the office watchdog as a manager rule break
+- Channel: manager-rules.log file, counted by check-office
+- Level does: none of its own
+
 ### pain-rca-check (clock job)
 - Does: hand each pain case fingerprint seen in the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card. Live (a board card) only ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
@@ -786,6 +822,15 @@ How to read it:
 - Reports to: the master log (a job.failed line on failure); the tool it runs writes its own files
 - Channel: master log spool, then hub import as a pain signal (level 2+); journal of cleanups
 - Level does: level 1 is a note in the master log; level 2 adds a pain signal; level 3 adds a P2 card (master-log plan, section 3)
+
+### summarize-held-card-topics (clock job)
+- Does: every 30 min posts a short topic summary of the manager's new transcript lines on the card its task line names (#4656)
+- Starts: the fast lane (clock-user-fast) launches it every 30 min as a transient unit (120 s cap)
+- Restarts: not restarted: the next run reads from the saved mark
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts
+- Reports to: tools/secretary say (voice L4 service); nothing new -> no post
+- Channel: card comment on GitHub
+- Level does: level 2 posts the summary; none at level 0
 
 ### sweep-needs-you (clock job)
 - Does: the needs-you sweep, every tick = every 15 min (#1442, was hourly). Replaces sweep-needs-you.timer. Loads the comms-app.env values (e.g. COMMS_REPO) ...
@@ -1306,6 +1351,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
+
+### write-hand-chores-fact (clock job)
+- Does: saves the manager's daily hand-work count as one line for the session facts (#4688, RCA 0165)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 06:00 (timeout 120 s)
+- Restarts: not restarted: the next day's run tries again; a failed count keeps yesterday's line
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); show-session-facts marks the line STALE after 36 h
+- Reports to: the state file hand-chores.fact, read by show-session-facts.sh
+- Channel: session facts line
+- Level does: level 2 adds the count line; none at level 0
 
 ### detect-manager-wait (clock job)
 - Does: raises one pain signal per manager wait that lasts over MANAGER_WAIT_LONG_MIN (#4362)

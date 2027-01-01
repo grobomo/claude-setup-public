@@ -110,8 +110,19 @@ The DATA may end with "Earlier reviews of this head": findings E1, E2... that ea
 """
 
 
+RETRY_AT = None  # (n, head, out_dir) once the PR head is known (#4598)
+
+
 def die(msg, code=2):
     print(msg, file=sys.stderr)
+    if code == 2 and RETRY_AT:
+        # #4598: an exit 2 keeps its reason, one line, next to the reviews
+        n, head, out_dir = RETRY_AT
+        try:
+            with open(os.path.join(out_dir, f"pr-{n}-{head[:12]}.retry"), "w", encoding="utf-8") as f:  # plain-write: one-line reason
+                f.write(" ".join(msg.split())[:300] + "\n")
+        except OSError:
+            pass
     sys.exit(code)
 
 
@@ -233,6 +244,8 @@ def root_findings(n, head, files):
         for ln in b[1].decode("utf-8", "replace").splitlines():
             m = GSU_LINE.match(ln)
             if not m:
+                if ln.lstrip().lstrip("$").lstrip().startswith("gsu-file"):
+                    out.append(f"{sp}: unparsed gsu-file line: {clean(ln.strip())[:80]}")  # #4620
                 continue
             src, want = m.group(1), m.group(3)
             s = blob_at(head, src)
@@ -247,11 +260,11 @@ def root_findings(n, head, files):
     return out[:MAX_FIXES]
 
 
-def ci_results(n, head, out_dir):
+def ci_results(n, head, out_dir, repo):
     """#4369: the GitHub CI result at PR head. The PR's own code never
     runs here (the "pwn request" pattern): this account holds tokens.
     Returns a fix line or None; the result is kept next to the review."""
-    raw = gh("pr", "view", n, "--json", "headRefOid,statusCheckRollup")
+    raw = gh("pr", "view", n, "-R", repo, "--json", "headRefOid,statusCheckRollup")
     d = json.loads(raw)
     if d.get("headRefOid") != head:
         return "the PR head moved while reviewing; review again"
@@ -280,6 +293,9 @@ def drop_ok(n, out_dir):
         os.remove(f)
 
 
+GUARDED_REFUSALS = (5, 8)  # approve-pr rc: rca and one more gate (#4620); rc 7 (head moved) is a push race, not a worker fault
+
+
 def approve(n, head, out_dir, guarded):
     """Approve verdict. A guarded PR goes through tools/approve-pr
     (it also posts the review a protected merge needs); the rest write
@@ -292,7 +308,12 @@ def approve(n, head, out_dir, guarded):
                         f"Auto reviewer: no blocking findings; kept CI result {os.path.basename(log)}"],
                        capture_output=True, text=True)
     if r.returncode:
-        die(f"approve-pr refused (rc {r.returncode}): {r.stderr.strip()[:200]}", 3)
+        text = (r.stdout.strip() + "\n" + r.stderr.strip()).strip()  # approve-pr print()s to stdout
+        why = f"approve-pr refused (rc {r.returncode}): {text[:200]}"
+        if r.returncode in GUARDED_REFUSALS:
+            return why  # #4620: a send-back, not exit 3
+        die(why, 3)
+    return None
 
 
 def write_ok(n, head, out_dir):
@@ -577,6 +598,8 @@ def main(a):
     guard = guard_files(files)
     out_dir = os.environ.get("REVIEW_DIR") or os.path.join(RS.STATE, "auto-reviews")
     os.makedirs(out_dir, exist_ok=True)
+    global RETRY_AT
+    RETRY_AT = (n, head, out_dir)
     path = os.path.join(out_dir, f"pr-{n}-{head[:12]}-{body_tag(pr.get('body'))}.md")  # #635
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")  # a new try starts clean
@@ -631,7 +654,7 @@ def main(a):
         if auto_guard:
             det = root_findings(n, head, files)
             if not det:
-                t = ci_results(n, head, out_dir)
+                t = ci_results(n, head, out_dir, repo)
                 det = [t] if t else []
         out = {"verdict": "changes", "fixes": det, "cut": 0, "resolved": [], "open": []} if det \
             else ask_claude(system, prompt)
@@ -656,9 +679,21 @@ def main(a):
         drop_ok(n, out_dir)  # the router posts the send-back (3b-1)
     if (verdict == "no-blocking-findings" and pr.get("state") == "OPEN"
             and os.environ.get("AUTO_APPROVE", "1") != "0"):
-        approve(n, head, out_dir, auto_guard)
+        refusal = approve(n, head, out_dir, auto_guard)
+        if refusal:
+            # #4620: the OK tool refused: send the worker back with the
+            # refusal text as the fix, like any changes verdict.
+            verdict = "changes"
+            body = render(n, head, verdict, grade_lines, [clean(refusal)[:MAX_FIX]], 0, sent)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(body)
+            os.replace(path + ".tmp", path)
+            drop_ok(n, out_dir)
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")
+    retry = os.path.join(out_dir, f"pr-{n}-{head[:12]}.retry")
+    if os.path.exists(retry):
+        os.remove(retry)
     print(f"verdict: {verdict}\nfile: {path}")
     return 0
 

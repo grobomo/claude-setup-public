@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""pick-peer-verify (#4515, dl-43e022b1, part of #1728): drain the P0
+Verify backlog to idle workers.
+
+  pick-peer-verify --worker claudeN [--of 1728]   pick a job
+  pick-peer-verify --count                  print VERIFY-BACKLOG N only
+  pick-peer-verify --pass CARD --worker W [--note TEXT]
+  pick-peer-verify --fail CARD --worker W --run DIR [--note TEXT]
+
+Pick: the oldest open Verify card labelled p0-of-N (N: --of, default
+any) whose merged PR the worker did not build. A card built by the
+worker is skipped (a builder never verifies its own work). Output:
+  VERIFY-BACKLOG N          (open p0-of Verify cards; the watchdog reads it)
+  peer-verify job CARD worker W pr P
+or "peer-verify none: WHY". The job: run the card's test steps (a UI:
+tools/run-app-flow FLOW URL DIR), keep the run dir, then --pass or --fail.
+--pass and --fail refuse the builder of the card's PR (exit 3, no board
+call; a builder never verifies its own work). --pass moves the card to
+Done like a user ok. --fail files a Queued
+problem card p0-of-N naming the kept run DIR.
+
+Inputs (tests): PEER_VERIFY_CARDS (cards-json file), PEER_VERIFY_PRS
+(JSON list of {card, headRefName, number}); BOARD_CMD (default
+tools/board). A refused or unknown worker name: exit 2.
+"""
+import json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+WORKER_RE = re.compile(r"^claude\d*$")
+
+
+def board(*a):
+    cmd = os.environ.get("BOARD_CMD") or os.path.join(HERE, "board")
+    return subprocess.run([cmd, *a], capture_output=True, text=True, timeout=120)
+
+
+def load_cards():
+    f = os.environ.get("PEER_VERIFY_CARDS")
+    if f:
+        return json.load(open(f))
+    r = board("cards-json")
+    if r.returncode:
+        sys.exit("pick-peer-verify: board cards-json failed: " + r.stderr.strip()[:200])
+    return json.loads(r.stdout)
+
+
+def builder_of(card):
+    """Worker that built the card's PR: the branch prefix, else None."""
+    f = os.environ.get("PEER_VERIFY_PRS")
+    if f:
+        rows = [p for p in json.load(open(f)) if int(p.get("card", -1)) == card]
+    else:
+        r = subprocess.run(["gh", "pr", "list", "--state", "merged", "--search",
+                            f"#{card} in:title", "--json", "number,headRefName",
+                            "--limit", "5"], capture_output=True, text=True, timeout=60)
+        rows = json.loads(r.stdout or "[]") if r.returncode == 0 else []
+    for p in rows:
+        head = str(p.get("headRefName", ""))
+        if "/" in head and head.split("/")[0]:
+            return head.split("/")[0], p.get("number")
+    return None, (rows[0].get("number") if rows else None)
+
+
+def arg(name, default=None):
+    a = sys.argv
+    return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else default
+
+
+def p0_label(card, of):
+    for lb in card.get("labels") or []:
+        m = re.fullmatch(r"p0-of-(\d+)", str(lb))
+        if m and (not of or m.group(1) == of):
+            return m.group(1)
+    return None
+
+
+def is_builder(n, worker):
+    """True when worker built card n (PR branch prefix, else the card's agent)."""
+    b, _ = builder_of(int(n))
+    if not b:
+        b = next((c.get("agent") for c in load_cards() if str(c.get("number")) == str(n)), None)
+    return b == worker
+
+
+def backlog(of):
+    return [c for c in load_cards() if c.get("status") == "Verify" and p0_label(c, of)]
+
+
+def main():
+    if "--count" in sys.argv:
+        print(f"VERIFY-BACKLOG {len(backlog(arg('--of')))}")
+        return 0
+    worker = arg("--worker")
+    if not worker or not WORKER_RE.match(worker):
+        print("pick-peer-verify: --worker claudeN is required", file=sys.stderr)
+        return 2
+    note = arg("--note", "")
+    for flag in ("--pass", "--fail"):
+        n = arg(flag) if flag in sys.argv else None
+        if n and n.isdigit() and is_builder(n, worker):
+            print(f"pick-peer-verify: {worker} built #{n}: a builder cannot {flag[2:]} its own card",
+                  file=sys.stderr)
+            return 3
+    if "--pass" in sys.argv:
+        n = arg("--pass")
+        r = board("move", n, "Done")
+        print(f"peer-verify pass #{n} by {worker}: {note}".strip())
+        return r.returncode
+    if "--fail" in sys.argv:
+        n, run = arg("--fail"), arg("--run")
+        if not (n and n.isdigit() and run):
+            print("pick-peer-verify: --fail CARD --run DIR", file=sys.stderr)
+            return 2
+        of = next((p0_label(c, None) for c in load_cards() if str(c.get("number")) == n), None)
+        args = ["add", "Queued", f"Peer verify failed #{n} (part of #{of or n})",
+                f"{worker} ran the test steps of #{n} and they failed. Kept run: {run}. {note}",
+                "--label", f"p0-of-{of}"] if of else \
+               ["add", "Queued", f"Peer verify failed #{n}",
+                f"{worker} ran the test steps of #{n} and they failed. Kept run: {run}. {note}"]
+        r = board(*args)
+        print(f"peer-verify fail #{n} by {worker}: problem card filed, run {run}")
+        return r.returncode
+    of = arg("--of")
+    cards = backlog(of)
+    cards.sort(key=lambda c: (str(c.get("updated") or ""), int(c.get("number", 0))))
+    print(f"VERIFY-BACKLOG {len(cards)}")
+    refused = []
+    for c in cards:
+        n = int(c["number"])
+        b, pr = builder_of(n)
+        b = b or (c.get("agent") or None)
+        if b == worker:
+            refused.append(n)
+            continue
+        print(f"peer-verify job {n} worker {worker} pr {pr or 'unknown'}")
+        return 0
+    why = ("no open p0-of Verify card" if not cards else
+           "every Verify card was built by " + worker + ": " + ",".join(map(str, refused)))
+    print(f"peer-verify none: {why}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

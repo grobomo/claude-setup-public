@@ -45,3 +45,11 @@ Pacing (decision 0247): a job others wait on (planner, routing, review, replies)
 
 ## P0 card notes (#3685)
 - `p0-card-events`: tools/post-p0-card-events --p0 1728 as a detached transient unit (flock, skipped while the last one runs), every 15 min, 10 s launcher. The 15-min lane budget is full.
+
+Hourly job `score-user-messages` (#4528, part of #1728): `every: 60`, 10 s launcher; the scoring runs detached under flock. It sits here because the 15-min lane budget is full (lesson 3955).
+
+## P0 action log (#4498)
+- `post-p0-action-log`: tools/log-p0-action --post as a detached transient unit (60 s cap, skipped while the last one runs), `every: 15`, 10 s launcher. In this lane because the 15-min lane budget is exactly full (a new slow job fails tests/clock/test_user_jobs_budget.py under UTC).
+
+## File cards (#4624)
+- `p0-file-cards`: `tools/route-start --file-cards` (p0_step.py file-cards: one Queued card per cardless user key) as its own transient unit (flock, RuntimeMaxSec 300; skipped while the last one runs), every 5 min, 10 s launcher. It used to be a detached child of route-start inside the router pass unit; systemd killed it with the unit's cgroup, so no card was filed (RCA 0147). Every run writes dated lines to planner-run/p0-step-file-cards.log, including each fail-open path. Test: tests/test_clock_job_p0_file_cards.sh.

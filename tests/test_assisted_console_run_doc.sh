@@ -57,6 +57,12 @@ check_page() {
         { echo "FAIL step 11: quote lacks both 'export ok SHA256' values"; rc=1; }
       grep -q '^> .*customer-undo-assisted-session.md' "$step" ||
         { echo "FAIL step 11: quote lacks customer-undo-assisted-session.md"; rc=1; }
+      for fl in '<export-check-link>' '<undo-link>'; do
+        grep '^> ' "$step" | grep -qF -- "$fl" ||
+          { echo "FAIL step 11: quote lacks $fl"; rc=1; }
+      done
+      grep -q '^Links: .*customer-setup-issue.md' "$step" ||
+        { echo "FAIL step 11: no Links: line naming customer-setup-issue.md"; rc=1; }
     fi
     # root / credential steps
     if grep -qE 'start-console-session\.sh|credential_intake\.py|^sh install-console-runner\.sh$' "$step" &&
@@ -105,7 +111,7 @@ check_page() {
   # (#3717): each command line must be there, before log_sender in 10
   grep -q '^tools/record-consent-acceptance ' "$dir/s04" ||
     { echo "FAIL step 4: no record-consent-acceptance line"; rc=1; }
-  for fl in --profile --issue --log --line; do
+  for fl in --profile --issue --log --from; do
     grep -q -- "^  $fl " "$dir/s04" ||
       { echo "FAIL step 4: record line lacks $fl"; rc=1; }
   done
@@ -221,10 +227,14 @@ if [ -z "${PAGE:-}" ]; then
   neg "no Send: line in step 6" '/^### 6\./,/^### 7\./s/^Send: /Note: /'
   neg "no Send: line in step 11" '/^### 11\./,/^### 12\./s/^Send: /Note: /'
   neg "step 11 quote without the undo page" '/^### 11\./,/^### 12\./s/customer-undo-assisted-session.md/x.md/'
+  neg "step 11 quote without <export-check-link>" '/^### 11\./,/^### 12\./s/<export-check-link>/the page/'
+  neg "step 11 quote without <undo-link>" '/^### 11\./,/^### 12\./s/<undo-link>/the page/'
+  neg "step 11 without the Links: line" '/^### 11\./,/^### 12\./s/^Links: /Note: /'
   neg "no quote block in step 4" '/^### 4\./,/^### 5\./s/^> /  /'
   neg "no Where: line in step 7" '/^### 7\./,/^### 8\./s/^Where: /Note: /'
   neg "step 10 without the fetch line" '/^\.\.\/vps-builder\/fetch-received-log.sh /,/^  <dir>\/received.log/d'
-  neg "step 4 without the record line" '/^tools\/record-consent-acceptance /,/^  --line /d'
+  neg "step 4 without the record line" '/^tools\/record-consent-acceptance /,/^  --from /d'
+  neg "step 4 records a typed --line, not --from" '/^### 4\./,/^### 5\./s/^  --from <customer-login>/  --line x/'
   neg "step 5 without --sign-in-user" '/^### 5\./,/^### 6\./{/--sign-in-user/d}'
   neg "step 8 without --credential" '/^### 8\./,/^### 9\./{/--credential/d}'
   neg "step 14 without the clock job" 's#modules/clock/jobs.d/console-runner-prune#modules/clock/jobs.d/x#g'
@@ -242,7 +252,7 @@ if [ -z "${PAGE:-}" ]; then
   neg "step 13 without the deploy_user pass" '/^### 13\./,/^### 14\./{/--tags deploy_user/d}'
   neg "step 13 real run without -e ansible_user" '/^### 13\./,/^### 14\./s/^  site.yml -e ansible_user=deploy .*/  site.yml \\/'
   neg "step 13 dry run without -e ansible_user" '/^### 13\./,/^### 14\./{/^  site.yml --check --diff/{N;s/\n.*//}}'
-  neg "no Needs line on a root step" '0,/^Needs a gsu run (the user): .wiki.queue.3512/s/Needs a gsu run (the user)/Needs a person/'
+  neg "no Needs line on a root step" '/^### 2\./,/^### 3\./s/^Needs a gsu run (the user)/Needs a person/'
 fi
 echo "failures: $fails"
 [ "$fails" = 0 ]

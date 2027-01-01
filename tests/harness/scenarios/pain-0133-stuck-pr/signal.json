@@ -1,0 +1,8 @@
+{
+ "source": "rca.0133",
+ "kind": "stuck_pr",
+ "severity": 2,
+ "subject": "after hold outlives overlap",
+ "text": "A card whose PR shares no file with its After: PRs stayed held until those PRs ended",
+ "evidence": "wiki/rca 0133: A card whose PR shares no file with its After: PRs stayed held until those PRs ended"
+}

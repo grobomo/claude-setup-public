@@ -23,7 +23,7 @@ def check(name, ok, got=None):
 # Static part: runs anywhere, so the pre-push tests catch a regression.
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "serve-comms-app.py")).read()
 check("comments sit inside the #scr scroller",
-      '<div id="scr"><div id="comments"></div></div><div id="ask">' in src)
+      '<div id="scr"><div id="mwork"></div><div id="comments"></div></div><div id="ask">' in src)
 check("#box does not scroll", re.search(r"#box\{[^}]*overflow:hidden", src) is not None)
 check("#scr is the only scroll box (min-height 0, overflow-y auto)",
       re.search(r"#box>#scr\{[^}]*min-height:0;overflow-y:auto", src) is not None)

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Clock user job (#4498, part of #1728, decision 0319): once a day run
+# tools/log-p0-action --check: while a P0 is on and the log card got no
+# row in 24 h, write a rule:p0-log line to manager-rules.log.
+here=$(cd "$(dirname "$0")" && pwd)
+exec "$here/../../../tools/log-p0-action" --check

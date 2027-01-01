@@ -88,7 +88,7 @@ def labels_of(cards):
 
 
 def load_cards():
-    cmd = os.environ.get("ROUTE_CARDS_CMD") or os.path.join(HERE, "board") + " cards-json"
+    cmd = os.environ.get("ROUTE_CARDS_CMD") or os.path.join(HERE, "cards-json-cached")  # #4746
     try:
         r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=60)
         d = json.loads(r.stdout)

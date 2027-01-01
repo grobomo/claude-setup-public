@@ -4,6 +4,7 @@
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY|-F FILE] [--label L]... [--manager]
+            [--key dl-KEY]
                                     #1641: a likely twin of an open card
                                     (shared tools/... path in both bodies
                                     + 2 key title terms) is refused, exit
@@ -66,6 +67,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     of a manager card (#3274)
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 24)
+  board qa-stats                    #3260: read-only: Verify now / due past / no watch,
+                                    and qa-close cap hits in the last day
   board qa-close                    #167: due watches still in Verify (no reply):
                                     close with the no-response note, -> Done.
                                     Oldest due first; at most QA_CLOSE_PER_HOUR
@@ -201,7 +204,7 @@ FULL = False
 # #1167: sync-now skips its reads when one ended this recently with the same inputs
 SYNC_COALESCE = float(os.environ.get("BOARD_SYNC_COALESCE", "60")) if gh_limit.ENABLED else 0.0
 SYNC_STAMP = os.path.join(gh_limit.DIR, "sync-now.stamp")
-READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "log-issues", "--help", "-h")
+READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "qa-stats", "log-issues", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
 # #299: plus the workers, [L3 claude2] .. [L3 claude9].
@@ -447,10 +450,11 @@ def routed_worker(n):
 
 def running_routes():
     """#1424 (S2 of 0124): {"N": WORKER} for every routes.db row in state
-    running, when ASSIGNMENT_SOURCE=routes; else {} (default tasklines).
+    running. Default is routes (S2 on, #4493); ASSIGNMENT_SOURCE=tasklines
+    gives {} (the rollback).
     Read-only; a missing or unreadable db gives {} (the task lines still
     decide, so a broken db never empties Now)."""
-    if os.environ.get("ASSIGNMENT_SOURCE", "tasklines") != "routes":
+    if os.environ.get("ASSIGNMENT_SOURCE", "routes") != "routes":
         return {}
     import sqlite3
     path = os.environ.get("ROUTE_DB") or os.path.expanduser(
@@ -939,6 +943,9 @@ class Board:
                 and MANAGER_LABEL not in labels:
             ensure_label(repo, MANAGER_LABEL, "Held for the manager, never routed")
             labels = (*labels, MANAGER_LABEL)
+        off = assign_off_topic(title, body, labels)  # #4271
+        if off:
+            die(off, 2)
         # label by-claude: the secretary skips Claude's own issues
         ensure_by_claude(repo)  # #3444: once per repo (marker)
         labels = (*labels, *parent_p0_labels(repo, title, labels))  # #2310
@@ -1743,6 +1750,7 @@ WORKER_TAG = "{worker-ok}"
 BLOCKED_LABEL = "blocked"
 MANAGER_LABEL = "manager"  # #830/#838: held for the manager, never routed
 BLOCKED_TAG = "{blocked}"
+MANAGER_TAG = "{manager}"  # #4649
 PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
 FROM_RE = re.compile(r"\(from #(\d+)\)\s*$")  # #1208
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
@@ -1782,6 +1790,18 @@ def admin_close(b, keep):
             b.move(n, "Done", user_asked=True)
             done.append(n)
     return done
+
+
+def log_p0_action(card, did, why):
+    """#4498 (decision 0319): log a manager action on the P0 log card.
+    log-p0-action skips workers and the router; never fails the command."""
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     "log-p0-action"),
+                        "card #" + card, did, why[:200], "#" + card],
+                       check=False, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
 
 
 def manager_labels():
@@ -1856,6 +1876,27 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
 
 
 ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
+
+
+# #4271: card #1199 is the VPS-setup card. A card labelled assign-of-1199 must
+# show one of these words in its title or body (the one list of topic words).
+ASSIGN_TOPICS = {"1199": ("vps", "almalinux", "dnf", "provision", "ansible", "sshd",
+                       "firewalld", "selinux", "new server", "server setup")}
+
+
+def assign_off_topic(title, body, labels):
+    """#4271: a refusal message when a label assign-of-N names a
+    card that has a topic list and the title and body show none of its words;
+    "" otherwise."""
+    text = f"{title}\n{body or ''}".lower()
+    for l in labels:
+        m = re.fullmatch(r"(?:assign|pin)-of-(\d+)", l)  # retired-ok: old labels too
+        words = ASSIGN_TOPICS.get(m.group(1)) if m else None
+        if words and not any(w in text for w in words):
+            return (f"board: refused: {l} is for cards about VPS setup, and this "
+                    f"card shows none of: {', '.join(words)}. Drop the label "
+                    f"or name the topic in the title or body.")
+    return ""
 
 
 def label_marker(repo, name):
@@ -2081,6 +2122,31 @@ def qa_due():
         if now - since >= step:
             h = max(0, round((now - start) / 3600))
             print(f"#{n} QA note due ({h} h in): {note}".rstrip(": "))
+
+
+def qa_stats(items, rows, logs, loglines, now):
+    """#3260: read-only diagnostic of the Verify column: three lines.
+    Verify now = open Verify cards; due past = those whose QA watch is
+    over; no watch = those with no row (qa-close never closes them).
+    Cap hits = qa-close "left for later (cap)" lines in the last day."""
+    verify = {str(i["content"]["number"]) for i in items
+              if i.get("status") == "Verify" and i.get("state") == "OPEN"
+              and i.get("content", {}).get("number")} - set(logs)
+    watched = {r[0]: r[1] for r in rows}
+    due = sum(1 for n in verify if watched.get(n, "x").isdigit()
+              and int(watched[n]) <= now)
+    nowatch = sum(1 for n in verify if n not in watched)
+    hits = 0
+    for l in loglines:
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) .*qa-close: \d+ left for later \(cap\)", l)
+        if m:
+            try:
+                t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                continue
+            hits += t >= now - 86400
+    return [f"Verify now: {len(verify)}, due past {due}, no watch {nowatch}",
+            f"qa-close cap hits (1 day): {hits}"]
 
 
 def steps_on_main(number):
@@ -2322,6 +2388,9 @@ def snap_tags(item, p0=None):
     tag = " {%s}" % item["agent"] if item.get("agent") else ""
     tag += " " + WORKER_TAG if WORKER_LABEL in labels else ""
     tag += " " + BLOCKED_TAG if BLOCKED_LABEL in labels else ""
+    # #4649: the manager label shows in the line, so the Stop hook lists
+    # only cards the manager may take (workers get the rest, #1499).
+    tag += " " + MANAGER_TAG if MANAGER_LABEL in labels else ""
     # #385: p0-of-N sub-issues carry {p0-of-N}, so the Stop hook can
     # tell them from other cards while STATE/P0 is set.
     tag += "".join(" {%s}" % l for l in labels if P0_OF_RE.fullmatch(l))
@@ -2796,15 +2865,21 @@ def lint(b, days=None, now=None):
 
 NOT_TWIN = None  # #1641: set by add_args
 ADD_MANAGER = False  # #1689: set by add_args (--manager)
+ADD_KEY = None  # #4710: set by add_args (--key)
 
 
 def add_args(a):
     """#224: STATUS TITLE [BODY] [--label L]... -> (positional, labels),
     or None when the shape is wrong (then main prints usage)."""
     pos, labels, i, fpath = [], [], 0, None
-    global NOT_TWIN, ADD_MANAGER
-    NOT_TWIN, ADD_MANAGER = None, False
+    global NOT_TWIN, ADD_MANAGER, ADD_KEY
+    NOT_TWIN, ADD_MANAGER, ADD_KEY = None, False, None
     while i < len(a):
+        if a[i] == "--key":  # #4710: KEY goes first in the title
+            if i + 1 >= len(a) or not re.fullmatch(r"dl-[0-9a-f]{8}", a[i + 1]) or ADD_KEY:
+                return None
+            ADD_KEY = a[i + 1]; i += 2
+            continue
         if a[i] == "--not-twin":  # #1641: "#N: reason"
             if i + 1 >= len(a) or not re.match(r"#?\d+:\s*\S", a[i + 1]) or NOT_TWIN:
                 return None
@@ -2879,6 +2954,14 @@ COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "promote", "focus", "agent
                        "archive-done", "drop"}
 
 
+def key_title(title, key):
+    """#4710: --key dl-KEY puts 'dl-KEY: ' in the title; another key is refused."""
+    other = re.match(r"(dl-[0-9a-f]{8}):", title)
+    if other and other.group(1) != key:
+        die(f"title already has key {other.group(1)}, not {key}", 2)
+    return title if other else f"{key}: {title}"
+
+
 def plan_key_title(title, body):
     """#3472: a body line 'Why: planner draft KEY' puts KEY at the start of the title."""
     m = re.search(r"^Why: planner draft (\S+)[ \t]*$", body, re.M)
@@ -2943,6 +3026,10 @@ def main(a):
         duty("board-add")  # #1134
         body = pos[2] if len(pos) == 3 else ""
         pos[1] = plan_key_title(pos[1], body)  # #3472
+        if ADD_KEY:  # #4710: title key plus a hidden marker for lookups
+            pos[1] = key_title(pos[1], ADD_KEY)
+            marker = f"<!-- dl-key: {ADD_KEY} -->"
+            body = body if marker in body else (body + "\n\n" if body else "") + marker
         if NOT_TWIN:  # #1641: the override and its reason stay on the card
             body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"
         else:
@@ -2994,8 +3081,9 @@ def main(a):
         b.verify(a[1].lstrip("#"), note, steps, no_test, done)
     elif cmd == "block" and len(a) >= 3 and a[1].lstrip("#").isdigit() \
             and len([x for x in a[2:] if x != "--manual"]) == 1:
-        b.block(a[1].lstrip("#"), [x for x in a[2:] if x != "--manual"][0],
-                manual="--manual" in a[2:])
+        why = [x for x in a[2:] if x != "--manual"][0]
+        b.block(a[1].lstrip("#"), why, manual="--manual" in a[2:])
+        log_p0_action(a[1].lstrip("#"), "board block", why)
     elif cmd == "archive-done":
         rest, days = a[1:], 2
         if rest[:1] == ["--days"] and len(rest) > 1 and rest[1].isdigit():
@@ -3011,10 +3099,19 @@ def main(a):
         print("\n".join(sorted(log_issues(b.c["REPO"]), key=int)))
     elif cmd == "news" and len(a) == 1:
         news(b)
+    elif cmd == "qa-stats" and len(a) == 1:  # #3260
+        try:
+            with open(os.environ.get("LOG") or os.path.join(
+                    os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup"),
+                    "claude-work.log"), errors="replace") as f:
+                lines = f.readlines()[-20000:]
+        except OSError:
+            lines = []
+        print("\n".join(qa_stats(b.cached_items(), qa_rows(), log_issues(b.c["REPO"]), lines, time.time())))
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|drop|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|log-issues|news|lint (board --help)", 2)
+        die("usage: board now|add|drop|ensure|move|sync-now|agent|verify|block|qa-due|qa-stats|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|log-issues|news|lint (board --help)", 2)
     return 0
 
 

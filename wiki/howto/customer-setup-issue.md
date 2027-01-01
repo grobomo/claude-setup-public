@@ -18,16 +18,16 @@ Undo: `gh repo delete OWNER/setup-CUSTOMER` (asks to confirm).
 
 2. Invite the customer:
 ```
-gh api -X PUT \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X PUT "$C"
 ```
 Check: the repo's Collaborators list shows USER as pending; the customer taps Accept on the e-mail or invite page.
 Undo: remove the invite or the collaborator:
 ```
-gh api -X DELETE \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X DELETE "$C"
 ```
 
 3. Open the setup issue in that repo with the text below, then send the customer its link. Check: the link opens for USER only (a signed-out browser shows 404). Undo: close the issue.
@@ -36,17 +36,21 @@ gh api -X DELETE \
 Paste this as the first post of the issue:
 ```
 GitHub owner: OWNER
-Version: 1
+Version: 2
 
 Welcome. Follow the quickstart, one
 step at a time.
+Quickstart: QUICKSTART_LINK
 Before we start, read the terms and
 risks page.
+Terms: TERMS_LINK
 To accept, write one comment:
-I accept terms v1
+I accept terms v2
 (use the number after "Version:")
 ```
 The first line is the one the customer needs in step 10 of the quickstart: they replace the word OWNER there with this name.
+
+Replace QUICKSTART_LINK and TERMS_LINK, as with OWNER, by links to `wiki/howto/customer-quickstart.md` and `wiki/legal/terms-and-risks.md` in the public repo at a fixed commit, never `main` (a link to main can change under the customer). Take the terms page at a commit whose `Version:` line matches the block. Open both links in a signed-out browser first: each must show the page (#4569).
 
 ## Accepting the terms
 The customer copies the line under `To accept, write one comment:` and posts it unchanged as one comment, `I accept terms vN` (N is the number after "Version:"). The quickstart tells them to copy it, never to build it (#4201); `tests/test_customer_terms_line.sh` feeds that line to the recorder. For an assisted run with a consent profile, the acceptance line is `I accept terms PROFILE vVERSION sha256:FIRST12` (inline, because it is longer than a phone box). PROFILE is the profile name, VERSION the version number and FIRST12 the first 12 characters of the file hash, all as the consent page shows them. The private log keeps the profile, the version and the full hash.

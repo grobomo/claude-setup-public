@@ -303,3 +303,31 @@ Test: [test_details_scroll_pinned.py](../modules/comms-app/tests/test_details_sc
 The user read "Handed to the planner: dl-728e13b5: covered, the janitor delegate holds the restic check and the jsonl log" and said "I don't understand". Every relayed update and every receptionist answer says first what happens next for the user, names a card as #N (never a bare dl- key), and explains each jargon word (restic, jsonl, RCA, gsu, P0, delegate, planner, worker) once in a few words. A short Haiku rewrite does it (a word list cannot explain a new word); the raw note is the fallback, so a failed rewrite never hides news.
 
 Test: [test_relay_line.py](../modules/comms-app/tests/test_relay_line.py) (rewrite keeps no dl- key, falls back to the raw note on error, empty, non-ASCII or a leftover key). Mutation: dropping the dl- key check FAILS "fallback: key kept".
+
+## An overlay never scrolls the page behind it (#4521)
+<!-- Index: UX principle: an open overlay locks the page behind it -->
+
+The user swiped at the end of the chat and, after closing it, found the case list scrolled halfway down. Every overlay (detail sheet, settings, new issue, chat panel) now locks the page through one shared `lockPage(key)` / `unlockPage(key)` pair. The page is fixed while any overlay holds a key, so closing chat that was opened over the detail sheet keeps the page locked and the scroll position; the last close restores it. The chat panel also has `overscroll-behavior:contain` as a second guard ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/overscroll-behavior)). A new overlay must call the pair, not set the lock class by hand.
+
+Test: [test_overlay_locks_page.py](../modules/comms-app/tests/test_overlay_locks_page.py) (mutation: dropping the chat lock call FAILED).
+
+## One alarm, one bounded card (#4494)
+<!-- Index: UX principle: each alarm is its own bordered card with a short title -->
+
+The user said of the alarm list "I can't really tell where one ends and the next begins". Every alarm is its own bordered element with a gap, a title of at most 38 characters, the owner on line 2, details behind a tap, and a short link ("PR 3832", never a full URL). Repeats fold into one card with a count. Severity shows by a left border and a number, never by colour alone. The Stop all and P0 buttons sit outside the list and never cover it. Plan: [alarms-panel-phone](plans/alarms-panel-phone.md).
+
+Test: planned in build card 3 of the plan (browser test at 390x844: boxes do not overlap, gap at least 6 px, buttons visible; mutation: removing the gap must FAIL).
+
+## A group that does different work gets its own band, split by a thin divider (#4499)
+<!-- Index: UX principle: a different kind of work gets its own band in a shared list -->
+
+In the Now section the manager's cards (worker or Agent is the manager, or the manager label) are listed first, then one thin divider line, then the worker cards. Why: the two groups need different things from the user, and mixed together the manager's cards got lost between worker cards. Each group keeps its order. With no manager cards or no worker cards there is no divider (a divider with nothing on one side is noise). Screenshot at 390x844: [4499-now-band-0.png](shots/4499-now-band-0.png).
+
+Test: [test_now_manager_band.py](../modules/comms-app/tests/test_now_manager_band.py) (both groups: manager first and one divider; only workers; only manager). Mutation: always drawing the divider FAILS it (CAUGHT).
+
+## The details view shows what the worker on the card is doing (#4540)
+<!-- Index: UX principle: card details show the holding worker's live status block -->
+
+The user asked "when I'm viewing issue details I want to know if a worker is actively working on the card and what they're doing ... same format as the main page" (#4159). `/api/issue/N` carries `block`: the busy status block of the worker whose task line starts with `#N` (`card_block`, null when none holds it). The page draws it with the one builder `cblock` that the main page uses, above the conversation, with the worker's color; read-only (no stop or wake buttons). No second renderer.
+
+Test: test_serve_comms_app.sh IB1 (held card -> block equal to the one in /api/status; free card -> none) and IB2 (details view calls `cblock`); browser shot `3-thread-worker-block`. Mutation: dropping `block` from the reply FAILED IB1.

@@ -234,6 +234,19 @@ def named_paths(rows):
     return out
 
 
+SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
+                       r"route-cards-to-workers|route-start|check-claims")
+
+
+def supply_keys(rows):
+    """#4578: keys whose delegate rows carry the tag p0-support: or
+    name a part of the planner/router supply chain."""
+    return {r["key"] for r in rows
+            if r.get("kind") == "delegate" and r.get("key") and
+            SUPPLY_RE.search(" ".join(str(r.get(f, ""))
+                                      for f in ("title", "fact")))}
+
+
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
          max_claims=2, write=True):
     """write=False (#3737): return the free keys, touch no file."""
@@ -243,10 +256,11 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
         k = r.get("key")
         if r.get("kind") == "delegate" and k and k not in keys:
             keys.append(k)
-    # #3868: priority user keys first, else feed order (stable sort)
+    # #3868, #4578: three stable bands: user keys, supply keys, rest
     pri = {r.get("key") for r in rows if r.get("kind") == "delegate"
            and r.get("priority") == "user"}
-    keys.sort(key=lambda k: k not in pri)
+    sup = supply_keys(rows)
+    keys.sort(key=lambda k: 0 if k in pri else 1 if k in sup else 2)
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
     posted = posted_keys(ticks, now) | held_keys(claims)
@@ -416,10 +430,11 @@ def body_hit(key):
 
 
 def mark_carded(claims, key, now):
+    """CLAIMS.carded[key] = seconds, or a text ("twin of KEY", #4741)."""
     with open(claims + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         c = read_json(claims + ".carded")
-        c[key] = int(now)
+        c[key] = now if isinstance(now, str) else int(now)
         write_json(claims + ".carded", c)
         fcntl.flock(lock, fcntl.LOCK_UN)
 
@@ -461,6 +476,69 @@ def cardless_user_keys(feed, claims, main_log, now, titles, max_claims):
             continue
         out.append((k, req[k]))
     return out
+
+
+def cardless_retired_keys(feed, claims, main_log, titles, max_claims):
+    """#4741: ([(key, request)] to file, [(key, twin)] to skip) for
+    retired non-user keys (a CLAIMS.retired row of kind "retired") with
+    no card title, card body (checked by the caller), commit, built-keys
+    row or CLAIMS.carded entry naming them. A key whose request text
+    equals that of an already carded key is a twin: skipped."""
+    rows = read_jsonl(feed)
+    req = {}
+    for r in rows:
+        k = r.get("key")
+        if r.get("kind") == "delegate" and k and k not in req:
+            req[k] = " ".join(str(r.get(x) or "").strip()
+                              for x in ("title", "fact")).strip()
+    others = [(r.get("key"), str(r.get("title", "")) + " " +
+               str(r.get("fact", "")))
+              for r in rows if r.get("kind") not in ("delegate", "user-flag")]
+    try:
+        with open(main_log, encoding="utf-8", errors="replace") as f:
+            log_text = f.read()
+    except OSError:
+        log_text = ""
+    built = ""
+    try:
+        with open(os.environ.get("P0_STEP_BUILT") or os.path.join(
+                os.path.dirname(claims), "built-keys.txt"),
+                encoding="utf-8", errors="replace") as f:
+            built = f.read()
+    except OSError:
+        pass
+    counts = read_json(claims + ".counts")
+    carded = read_json(claims + ".carded")
+    retired, seen = [], set()
+    for r in read_jsonl(claims + ".retired"):
+        k = r.get("key")
+        if (r.get("kind") == "retired" and k and r.get("priority") != "user"
+                and k not in seen):
+            seen.add(k)
+            retired.append(k)
+    todo, twins = [], []
+    for k in retired:
+        n = counts.get(k)
+        if not (isinstance(n, int) and n >= max_claims) or k not in req:
+            continue
+        if k in carded or k in titles or k in log_text or k in built:
+            continue
+        if any(k in txt for rk, txt in others if rk != k):
+            continue
+        twin = next((j for j in list(carded) + [x for x, _ in todo]
+                     if j != k and req.get(j) and req[j] == req[k]), None)
+        if twin:
+            twins.append((k, twin))
+        else:
+            todo.append((k, req[k]))
+    return todo, twins
+
+
+def flog(msg):
+    """#4624: one dated log line on stderr (the filer's log file), so a
+    fail-open path is never silent."""
+    print("%s p0_step: %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ",
+          time.gmtime()), msg), file=sys.stderr)
 
 
 FILED_MARK = "A user request held out of supply with no card (#4447"
@@ -530,14 +608,25 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
     Returns the keys filed. Fail open (nothing filed on any error)."""
     titles = titles_text()
     if titles is None:
+        flog("file-cards: card titles unreadable, filed nothing")
         return []
     done = []
     label = p0_label()
-    for k, req in cardless_user_keys(feed, claims, main_log, now, titles,
-                                     max_claims):
+    todo = cardless_user_keys(feed, claims, main_log, now, titles,
+                              max_claims)
+    flog("file-cards: %d cardless user keys" % len(todo))
+    # #4741: retired non-user keys get a card too; a twin is marked
+    rtodo, twins = cardless_retired_keys(feed, claims, main_log, titles,
+                                         max_claims)
+    for k, twin in twins:
+        mark_carded(claims, k, "twin of %s" % twin)
+        flog("%s skipped: twin of carded %s" % (k, twin))
+    todo = todo + rtodo
+    for k, req in todo:
         # #4514: a card body that names the key is its card too
         hit = body_hit(k)
         if hit is None:
+            flog("file-cards: body search failed for %s, stopped" % k)
             break
         if hit:
             mark_carded(claims, k, now)
@@ -555,15 +644,17 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
                                capture_output=True,
                                text=True, timeout=120,
                                stdin=subprocess.DEVNULL)
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            flog("file-cards: board add for %s raised %s, stopped" %
+                 (k, type(e).__name__))
             break
         finally:
             os.unlink(f.name)
         if r.returncode != 0:
-            print("p0_step: card for %s failed" % k, file=sys.stderr)
+            flog("card for %s failed" % k)
             continue
         mark_carded(claims, k, now)
-        print("p0_step: %s card filed" % k, file=sys.stderr)
+        flog("%s card filed" % k)
         done.append(k)
     return done
 
@@ -571,7 +662,7 @@ def file_user_cards(feed, claims, main_log, now, max_claims, board):
 def main(argv):
     ap = argparse.ArgumentParser(prog="p0_step.py")
     ap.add_argument("cmd", choices=["pick", "free", "hold", "reset", "uncarded",
-                                     "file-cards"])
+                                     "file-cards", "named"])
     ap.add_argument("--open", default="")
     ap.add_argument("--hold", action="append", default=[])
     ap.add_argument("--titles", default="")
@@ -580,8 +671,9 @@ def main(argv):
     ap.add_argument("--claims", default=os.environ.get("P0_STEP_CLAIMS"))
     ap.add_argument("--ticks", default=os.environ.get("P0_STEP_TICKS", ""))
     ap.add_argument("--main-log", default="")
+    ap.add_argument("--keys", default="")
     a = ap.parse_args(argv)
-    if not a.claims or (not a.feed and a.cmd != "hold"):
+    if not a.claims or (not a.feed and a.cmd not in ("hold", "named")):
         print("need --feed and --claims (or P0_STEP_FEED/_CLAIMS)",
               file=sys.stderr)
         return 2
@@ -618,17 +710,26 @@ def main(argv):
         print(len(cardless_user_keys(a.feed, a.claims, a.main_log,
                                      time.time(), t, mx)))
         return 0
+    if a.cmd == "named":
+        # #4624: of --keys K,K the ones a card title or body (any board
+        # repo) or CLAIMS.carded names; a failed search names none.
+        t = titles_text() or ""
+        carded = read_json(a.claims + ".carded")
+        for k in [x for x in a.keys.split(",") if x]:
+            if k in t or k in carded or body_hit(k):
+                print(k)
+        return 0
     if a.cmd == "file-cards":
         board = os.environ.get("P0_STEP_BOARD")
         if not board:
+            flog("file-cards: no P0_STEP_BOARD, filed nothing")
             return 0
         # #4488: own non-blocking lock: a second run exits at once
         with open(a.claims + ".filecards.lock", "a") as lk:
             try:
                 fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
-                print("p0_step: file-cards already running",
-                      file=sys.stderr)
+                flog("file-cards already running")
                 return 0
             relabel_filed(p0_label())
             file_user_cards(a.feed, a.claims, a.main_log, time.time(), mx,

@@ -70,6 +70,7 @@ def facts(issues, now, days=1):
     counts = {t: {"open": 0, "new": 0, "closed": 0}
               for t in TYPES + ("none",)}
     reopened, unlabelled, col, ops = [], [], {}, {}
+    vexit, vunk, vknown = 0, 0, []  # #3260: Verify exits, start unknown
     for i in issues:
         o = ops.setdefault(opener(i), {"open": 0, "new": 0, "closed": 0})
         o["open"] += i["state"] == "OPEN"
@@ -90,18 +91,28 @@ def facts(issues, now, days=1):
                         == "ProjectV2ItemStatusChangedEvent"),
                        key=lambda e: e["createdAt"])
         start = ts(i["createdAt"])
+        first = True  # no earlier move seen: only createdAt to measure from
         for e in moves:
             t = ts(e["createdAt"])
             if t >= since and e.get("previousStatus"):
-                col.setdefault(e["previousStatus"], []).append(
-                    (t - start).total_seconds() / 3600)
-            start = t
+                h = (t - start).total_seconds() / 3600
+                col.setdefault(e["previousStatus"], []).append(h)
+                if e["previousStatus"] == "Verify":
+                    vexit += 1
+                    if first:
+                        vunk += 1
+                    else:
+                        vknown.append(h)
+            start, first = t, False
     hours = {s: round(statistics.median(v), 1)
              for s, v in sorted(col.items())}
     moved = {s: len(v) for s, v in col.items()}
     return {"days": days, "counts": counts, "reopened": reopened,
             "unlabelled": unlabelled, "median_hours": hours,
-            "moves": moved, "openers": ops}
+            "moves": moved, "openers": ops,
+            "verify": {"exits": vexit, "unknown": vunk,
+                       "median_known": round(statistics.median(vknown), 1)
+                       if vknown else None}}
 
 
 def markdown(f):
@@ -117,6 +128,13 @@ def markdown(f):
                    f"closed {c['closed']}")
     for s, h in f["median_hours"].items():
         out.append(f"Median hours in {s}: {h} ({f['moves'][s]} moves)")
+    v = f["verify"]
+    if v["exits"]:
+        mk = v["median_known"]
+        out.append(f"Verify exits: {v['exits']}, start unknown {v['unknown']}")
+        out.append("Median hours in Verify, start known only: "
+                   + (f"{mk} ({v['exits'] - v['unknown']} moves)"
+                      if mk is not None else "none"))
     ops = f["openers"]
     top = sorted(ops.items(), key=lambda kv: (-kv[1]["new"],
                  -kv[1]["closed"], kv[0]))

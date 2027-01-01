@@ -174,6 +174,11 @@ fi
 # sync-now first (#219): a missed Now update is fixed within 15 min.
 # Since 2026-12-06 22:40 tools/board uses narrow queries (~2 points),
 # so this limit is now a safety margin, not a necessity (Lesson 29).
+# #4746: sync-now only when its inputs changed (sync_now_gate.py); SYNC_GATE=0 = always (tests)
+sync_now() {
+  if [ "${SYNC_GATE:-1}" = 0 ]; then timeout -k 5 20 "$B" sync-now >/dev/null 2>&1
+  else python3 -I "$P/modules/claude/continuous-work/sync_now_gate.py" "$B" 20 >/dev/null 2>&1; fi
+}
 mkdir -p "$ST"
 M=${SNAP_MAX_MIN:-15}
 # #363: age = last FULL list (stamp file), not the snapshot's mtime:
@@ -185,7 +190,7 @@ T0=$(date +%s)
 if [ -s "$ST/board-snapshot.txt" ] &&
    [ -n "$(find "$SF" -mmin "-$M" 2>/dev/null)" ]; then
   :   # fresh enough
-elif timeout -k 10 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
+elif sync_now   # #219: Now = task lines
      timeout -k 10 20 "$B" list Now Next "Waiting on user" "Pending approval" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
   # #390: a list with no {tags} at all, over a tagged snapshot, means the
   # list lost its label data (2026-12-14: the Stop hook then claimed

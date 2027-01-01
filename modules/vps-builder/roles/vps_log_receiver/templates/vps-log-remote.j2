@@ -1,0 +1,16 @@
+# Managed by ansible (vps_log_receiver, #4752). Each received
+# console-runner log is rotated daily and rotated files are removed
+# after vps_log_retention_days, so a line never outlives the
+# consent retention even while later sessions keep writing to the
+# same file (find -mtime alone cannot do that).
+/var/log/remote/*/console-runner*.log {
+    daily
+    dateext
+    missingok
+    notifempty
+    rotate {{ vps_log_retention_days }}
+    maxage {{ vps_log_retention_days }}
+    postrotate
+        systemctl kill -s HUP rsyslog.service >/dev/null 2>&1 || true
+    endscript
+}

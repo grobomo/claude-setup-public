@@ -1,0 +1,40 @@
+#!/bin/bash
+# Clock user job (#4656, part of #1728): about every 30 min post
+# a short topic summary on the card the manager's task line names.
+# tools/extract-transcript-topics reads new transcript lines (no
+# model call); nothing new -> no post. Voice "L4 service".
+# Env (tests; POST_CMD set runs the pass inline): TRANSCRIPTS (files), STATE, POST_CMD.
+# Fast lane: the 15-min lane budget is full (UTC CI run), so the clock only
+# LAUNCHES the pass (under 10 s), like task-line-writer: a transient user unit
+# runs this file with --pass. Unit still running -> skip. RuntimeMaxSec 120.
+# SYSTEMD_RUN and SYSTEMCTL override the binaries (tests).
+here=$(cd "$(dirname "$0")" && pwd)
+T="$(cd "$here/../../.." && pwd)/tools"
+if [ "${1:-}" != --pass ] && [ -z "$POST_CMD" ]; then
+  export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+  unit=clock-summarize-held-card-topics-run
+  st=$("${SYSTEMCTL:-systemctl}" --user is-active "$unit.service" 2>/dev/null) && st=active
+  case $st in active|activating|deactivating|reloading) exit 0 ;; esac
+  exec "${SYSTEMD_RUN:-systemd-run}" --user -q --no-block --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result summarize-held-card-topics" --property=RuntimeMaxSec=120 /bin/bash "$here/summarize-held-card-topics" --pass
+fi
+S=${STATE:-$HOME/.cache/held-card-summary.json}
+mkdir -p "$(dirname "$S")"
+if [ -z "$TRANSCRIPTS" ]; then
+  TRANSCRIPTS=$(find "$HOME/.claude/projects" -maxdepth 2 \
+    -name '*.jsonl*' -mmin -40 2>/dev/null)
+fi
+# shellcheck disable=SC2086
+out=$("$T/extract-transcript-topics" --state "$S" $TRANSCRIPTS) \
+  || exit 0
+card=$(printf '%s\n' "$out" | sed -n 's/^Doing: #\([0-9]*\).*/\1/p')
+[ -n "$card" ] || exit 0
+if [ -n "$POST_CMD" ]; then
+  $POST_CMD "$card" "$out" || exit 1
+else
+  "$T/secretary" say --no-ask --as "L4 service" "#$card" "$out" \
+    || exit 1
+fi
+# shellcheck disable=SC2086
+"$T/extract-transcript-topics" --state "$S" --commit $TRANSCRIPTS \
+  >/dev/null
+exit 0

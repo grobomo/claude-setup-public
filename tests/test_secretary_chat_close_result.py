@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEC = os.path.join(ROOT, "tools", "secretary")
 T = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, T, True)
-ENV = dict(os.environ, SECRETARY_DB=os.path.join(T, "s.db"))
+ENV = dict(os.environ, STATE_DIR=T, SECRETARY_DB=os.path.join(T, "s.db"))
 fails = 0
 
 
@@ -33,6 +33,8 @@ def note(iid):
     return r
 
 
+with open(os.path.join(T, "delegate.jsonl"), "w") as f:  # #4629: the key must exist
+    f.write('{"key": "dl-02358a75", "t": "x", "text": "x", "evidence": ""}\n')
 for _ in range(5):
     run("add-local", "chat", "chat about #9", "hello")
 rc, out = run("done", "1")

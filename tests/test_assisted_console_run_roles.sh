@@ -63,6 +63,41 @@ o=$(run prune "$(printf 'no-billing\nmaybe')"); rc=$?
 ok "prune: any answer but yes is no (rc $rc)" '[ $rc = 0 ] && [ "$(printf "%s\n" "$o" | grep -c "^sh:")" = 1 ]'
 o=$(run prune "$(printf 'no-billing\nyes')"); rc=$?
 ok "prune: answer yes runs the real prune after the dry run (rc $rc)" '[ $rc = 0 ] && [ "$(printf "%s\n" "$o" | grep -c "^sh:")" = 2 ]'
+# provider mode (#4619): real python3 and the real checker
+mkdir -p "$R/usr/local/lib/console-runner/tools"; cp "$D/tools/check-console-provider" "$R/usr/local/lib/console-runner/tools/"
+PD=$R/usr/local/lib/console-runner/providers
+cp "$D/modules/console-runner/providers/fake-console.json" "$T/good.json"
+echo '{"provider": "x"}' > "$T/bad.json"; ln -s "$T/good.json" "$T/link.json"
+runp() { printf '%s\n' "$2" > "$R/tty"; CR_ROOT=$R sh "$W" $1 2>"$T/err"; }
+o=$(runp provider "$(printf 'real-one\n%s' "$T/good.json")"); rc=$?
+ok "provider: a checked profile is installed as providers/NAME.json, mode 0644 (rc $rc)" '[ $rc = 0 ] && [ -f "$PD/real-one.json" ] && [ "$(stat -c %a "$PD/real-one.json")" = 644 ] && cmp -s "$T/good.json" "$PD/real-one.json" && printf "%s" "$o" | grep -q "real-one"'
+o=$(runp provider "$(printf 'bad-one\n%s' "$T/bad.json")"); rc=$?
+ok "provider: a profile the checker refuses installs nothing (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/bad-one.json" ] && [ -z "$(ls -A "$PD" | grep "^\.new")" ]'
+o=$(runp provider "$(printf 'link-one\n%s' "$T/link.json")"); rc=$?
+ok "provider: a symlink profile is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/link-one.json" ]'
+o=$(runp provider "$(printf 'fake-console\n%s' "$T/good.json")"); rc=$?
+ok "provider: the name fake-console is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/fake-console.json" ]'
+ln -s "$T/good.json" "$PD/tgt-link.json"
+o=$(runp provider "$(printf 'tgt-link\n%s' "$T/good.json")"); rc=$?
+ok "provider: a symlink at the target is refused (rc $rc)" '[ $rc = 2 ]'
+o=$(runp provider "$(printf 'Bad_Name\n%s' "$T/good.json")"); rc=$?
+ok "provider: a bad name is refused (rc $rc)" '[ $rc = 2 ] && [ ! -e "$PD/Bad_Name.json" ]'
+ok "steps file 1: provider is the first command line" '[ "$(grep -v "^#" $D/wiki/queue/dl-e1d9a3f2-1.steps | grep -v "^gsu-file" | head -1)" = "/opt/claude-setup/modules/console-runner/gsu-console-step.sh provider" ]'
+# survey in the box (#4671): the real start-console-session.sh, a fake
+# podman and runuser log their argv; every absolute path handed to
+# run_survey.py must exist inside the box (/code /out /dev/log /run/console-cred)
+B=$T/box; mkdir -p "$B/usr/local/lib/console-runner/providers" "$B/etc/console-runner" "$B/var/lib/console-runner" "$B/dev/shm/cred-console-runner" "$B/bin" "$B/dev"
+cp "$D/modules/console-runner/start-console-session.sh" "$B/usr/local/lib/console-runner/"
+printf 'IMAGE=example.invalid/box@sha256:%064d\n' 0 > "$B/etc/console-runner/image.conf"
+python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$B/dev/log"
+echo x > "$B/dev/shm/cred-console-runner/cred"
+printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done > "%s/podman.argv"\n' "$B" > "$B/bin/podman"
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$B/bin/runuser"; chmod +x "$B/bin/podman" "$B/bin/runuser"
+printf '%s\n' 'S1' '203.0.113.9' 'host.example' 'https://c.example/x' 'fake-console' 'I accept terms no-billing v1 sha256:abcdef123456' 'root' > "$B/tty"
+CR_ROOT=$B PODMAN=$B/bin/podman RUNUSER=$B/bin/runuser PATH=$B/bin:$PATH sh "$W" survey >"$T/box.out" 2>"$T/box.err"; rc=$?
+ok "survey in the box: the real session script runs (rc $rc)" '[ $rc = 0 ] && [ -s "$B/podman.argv" ]'
+badp=$(sed -n '/run_survey.py/,$p' "$B/podman.argv" | grep '^/' | grep -vE '^(/code|/out|/dev/log|/run/console-cred)(/|$)')
+ok "survey in the box: no run_survey.py argument is a path outside the box [${badp:-}]" '[ -s "$B/podman.argv" ] && [ -z "$badp" ]'
 o=$(run nosuch ""); rc=$?
 ok "an unknown mode is refused (rc $rc)" '[ $rc = 2 ]'
 : "${out:-}" "${o:-}"  # read by the eval strings

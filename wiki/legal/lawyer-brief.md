@@ -32,7 +32,7 @@ Decide: the owner accepts the lawyer's wording, or limits the claim to what the 
 
 ## 6. Data the setup keeps
 What customer data do we hold or see (setup issue text, acceptance record, logs shared for help), for how long, and what do we owe the customer?
-Now: wiki/legal/terms-and-risks.md, part "What we keep": the setup issue, acceptance record and server IPs are kept until the customer asks for deletion; the action log and masked screenshots are kept for the consent profile retention_days, then deleted.
+Now: wiki/legal/terms-and-risks.md, part "What we keep": the setup issue, acceptance record and server IPs are kept until the customer asks for deletion; the action log and the page-text files are kept for the consent profile retention_days, then deleted.
 Decide: the owner picks the retention time and a deletion on request, and whether any privacy law applies.
 
 ## 7. Assisted console consent

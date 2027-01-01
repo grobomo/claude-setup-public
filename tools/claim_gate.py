@@ -34,6 +34,7 @@ TRIGGERS = re.compile(
 # #1646: a "How to test" block (board post_test_steps, PR bodies) is
 # instructions to the user ("Tap ok if it works"), not a claim. It runs
 # from its heading line to the next "## " heading or the end.
+QUOTE_LINE = re.compile(r"(?m)^>[ \t].*$")  # #4581: lines quoted with "> "
 HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
 # #4084: a "Plan:" spec (a line that starts with "Plan:" or "## Plan", after
 # an optional "[L4]" style tag) says what will be built: an instruction. A
@@ -269,6 +270,37 @@ def split(text):
     return text[:m.start()], entries
 
 
+EVREF = re.compile(r"(?i)\(evidence\s+(\d+)\)")
+NUMBERED = re.compile(r"^\s*(\d+)[.)](?:\s+(.*))?$")
+
+
+def dangling_refs(text):
+    """#4673: '(evidence N)' needs a non-blank entry N; '1. ' alone is refused."""
+    m = SECTION.search(text)
+    filled, out, n_plain = set(), [], 0
+    if m:
+        if m.group(2).strip():
+            n_plain = len(re.split(r"[\s,]+", m.group(2).strip()))
+        for line in text[m.end():].splitlines():
+            nm = NUMBERED.match(line)
+            if nm:
+                if (nm.group(2) or "").strip():
+                    filled.add(int(nm.group(1)))
+                else:
+                    out.append(f"entry {nm.group(1)} is blank: put the"
+                               " evidence on that line or drop it")
+            elif re.match(r"^\s*[-*]\s+\S", line):
+                n_plain += 1
+            elif line.strip():
+                break
+    body = text[:m.start()] if m else text
+    for n in sorted({int(r) for r in EVREF.findall(body)}):
+        if n not in filled and not (not filled and 1 <= n <= n_plain):
+            out.append(f"(evidence {n}) points to no entry {n}:"
+                       f" add '{n}. ENTRY' under Evidence:")
+    return out
+
+
 def _run(cmd, cwd=None):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=cwd).returncode
@@ -355,8 +387,12 @@ def check(text, poster):
     body, entries = split(text)
     tail = text[len(body):]  # the Evidence/Sources part and what follows it
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
+    body = QUOTE_LINE.sub(" ", body)  # #4581: quoted user chat is not our claim
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
     body = PLAN.sub(plan_residue, body)  # #4084/#4124: keep Plan results
+    dangling = dangling_refs(text)  # #4673: on every path
+    if dangling:
+        return [] if break_glass(poster) else dangling
     if not TRIGGERS.search(body):
         # #2707: no trigger word, but listed entries are still checked.
         # Only the model hook and the trigger rules are skipped.
@@ -382,19 +418,50 @@ def check(text, poster):
             f.flush()
             r = subprocess.run([hook, f.name], capture_output=True, text=True)
         if r.returncode:
-            return ["check-claims refused: " + (r.stdout + r.stderr).strip()[:500]]
+            # #4650: keep every line of the reasons (cut per line in require)
+            return ["check-claims refused: " + (r.stdout + r.stderr).strip()]
     return []
+
+
+LINE_MAX = 300  # #4650: cut each reason line, never the block
+EXAMPLE = (
+    "A passing post (lesson 3944):\n"
+    '  "first quoted line" (evidence 1)\n'
+    '  "second quoted line" (evidence 2)\n'
+    "  Evidence:\n"
+    "  1. OWNER/REPO#N\n"
+    "  2. path/to/file:LINE")
+UNCLEAR_HINT = ("evidence says unclear: quote words that appear in the entry, "
+                "or keep a command output that shows them (tools/keep-output)")
+
+
+def _cut(line, n=LINE_MAX):
+    """Cut a line at n chars on a word edge, with '...' when cut."""
+    if len(line) <= n:
+        return line
+    head = line[:n - 3]
+    if " " in head[n // 2:]:
+        head = head.rsplit(" ", 1)[0]
+    return head + "..."
+
+
+def refusal_lines(probs):
+    """Every reason, one per line, each line cut on its own."""
+    return [_cut(ln) for p in probs for ln in p.splitlines() if ln.strip()]
 
 
 def require(text, poster):
     """For posters: raise SystemExit(2) with the reasons if refused."""
     probs = check(text, poster)
-    if probs:
-        log("refused", poster=poster, n=len(probs),
-            reasons=[x[:300] for x in probs[:3]])
-        import sys
-        print("refused by the evidence gate (#1607):\n  - "
-              + "\n  - ".join(probs)
-              + "\nAdd 'Evidence: ENTRY ...' (URL, OWNER/REPO#N,"
-              " sha, path:line, or tools/keep-output file).", file=sys.stderr)
-        raise SystemExit(2)
+    if not probs:
+        return
+    log("refused", poster=poster, n=len(probs),
+        reasons=[x[:300] for x in probs[:3]])
+    import sys
+    lines = refusal_lines(probs)
+    extra = [UNCLEAR_HINT] if any("unclear" in x for x in lines) else []
+    print("refused by the evidence gate (#1607):\n  - "
+          + "\n  - ".join(lines + extra) + "\n" + EXAMPLE
+          + "\nAdd 'Evidence: ENTRY ...' (URL, OWNER/REPO#N,"
+          " sha, path:line, or tools/keep-output file).", file=sys.stderr)
+    raise SystemExit(2)

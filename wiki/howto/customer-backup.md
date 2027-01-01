@@ -51,7 +51,15 @@ Undo: none: a rebuild erases the disk. Do it only when step 5 cannot be done.
 
 ### 7. Start again from the right quickstart step
 
-After a restore from the snapshot of step 2: your VPS is as it was before step 10, so start again at step 10. After a rebuild: the new VPS has a new host key and none of your keys, so start again at step 5 (quickstart steps 3 and 4 are on the phone and stay as they are; step 6 copies the key again).
+After a restore from the snapshot of step 2: your VPS is as it was before step 10, so start again at step 10.
+
+After a rebuild: the new VPS has none of your keys, so do quickstart step 5 again (steps 3 and 4 are on the phone and stay as they are). Then paste this box. It makes the phone forget the old host key of this address:
+
+```
+ssh-keygen -R ${S#*@}
+```
+
+Then go on with quickstart step 6, which copies the key again. The rebuild is why the host key is new: at the ssh question, match the fingerprint with the one your provider's console shows, if it shows one.
 
 Check: the quickstart step you started at works as written there.
 Undo: nothing changed; this step only reads.
@@ -69,11 +77,16 @@ B=~/vps-$(date +%F).tgz
 echo "$B"
 ```
 
-Second box: copies your home folder over ssh. It prints nothing while it works; a big folder takes minutes.
+Second box: sets `T` to the ssh command with your key and `S`.
 
 ```
-ssh -i ~/.ssh/vps "$S" \
-  'tar czf - -C "$HOME" .' > "$B"
+T="ssh -i ~/.ssh/vps $S"
+```
+
+Third box: copies your home folder over ssh. It prints nothing while it works; a big folder takes minutes.
+
+```
+$T 'tar czf - -C "$HOME" .' > "$B"
 ```
 
 Check: paste `ls -l "$B"` and `tar tzf "$B" | head`: the size is above zero and the second box lists your files.
@@ -81,11 +94,25 @@ Undo: paste `rm -f "$B"` to delete the copy from the phone.
 
 ### 9. Put the copy back
 
-Log in again as in quickstart step 7, leave the VPS with `exit`, then on the phone paste this box. It writes the files into your home folder on the VPS and overwrites files of the same name:
+Log in again as in quickstart step 7, leave the VPS with `exit`, then on the phone paste these three boxes, in order. They work in a new terminal session too: nothing from step 8 needs to be left over.
+
+First box: sets `B` to the newest copy on the phone and prints its name. Check the date in the printed name: it must be the day of the copy you want back.
 
 ```
-ssh -i ~/.ssh/vps "$S" \
-  'tar xzf - -C "$HOME"' < "$B"
+B=$(ls -t ~/vps-*.tgz | head -1)
+echo "$B"
+```
+
+Second box: sets `T` again.
+
+```
+T="ssh -i ~/.ssh/vps $S"
+```
+
+Third box: writes the files into your home folder on the VPS and overwrites files of the same name:
+
+```
+$T 'tar xzf - -C "$HOME"' < "$B"
 ```
 
 Check: log in and run `ls ~`: your files are back.

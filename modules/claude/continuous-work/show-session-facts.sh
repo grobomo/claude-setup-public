@@ -68,20 +68,50 @@ MH=${MEMHOGS_CMD-$P/tools/log-memory-hogs}
 if [ -n "$MH" ] && mf=$(timeout 5 python3 -I "$MH" --fact 2>/dev/null) && [ -n "$mf" ]; then
   echo "- $mf"
 fi
+# Hand-work count (#4688, RCA 0165): the daily clock job
+# write-hand-chores-fact saves one line; shown while under 36 h old,
+# marked stale after that (a dead job must not look like a quiet day).
+HF=$ST/hand-chores.fact
+if [ -s "$HF" ]; then
+  if [ -n "$(find "$HF" -mmin +2160 2>/dev/null)" ]; then
+    echo "- $(head -n 1 "$HF") (STALE: over 36 h old, write-hand-chores-fact not running?)"
+  else
+    echo "- $(head -n 1 "$HF")"
+  fi
+fi
 # Count context compactions in this session (card #37): the Stop hook
 # suggests a fresh restart at the next logical break once it is >= 1.
 # Hook input (stdin JSON) has "source": startup|resume|clear|compact.
-src=""
+src=""; sid=""
 if [ ! -t 0 ]; then
-  src=$(timeout 2 cat 2>/dev/null | grep -o '"source" *: *"[a-z]*"' | grep -o '[a-z]*"$' | tr -d '"')
+  inp=$(timeout 2 cat 2>/dev/null)
+  sid=$(printf '%s' "$inp" | grep -o '"session_id" *: *"[^"]*"' | head -n 1 | sed 's/.*: *"//; s/"$//' | cut -c1-8)
+  src=$(printf '%s' "$inp" | grep -o '"source" *: *"[a-z]*"' | grep -o '[a-z]*"$' | tr -d '"')
 fi
 mkdir -p "$ST"
+# #4744: the count per session id (the Stop hook reads it); the global file stays
+if [ -n "$sid" ]; then
+  mkdir -p "$ST/compactions.d"
+  case "$src" in
+    startup|clear) echo 0 > "$ST/compactions.d/$sid" ;;
+    compact) echo $(( $(cat "$ST/compactions.d/$sid" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions.d/$sid" ;;
+  esac
+fi
 case "$src" in
   startup|clear) echo 0 > "$ST/compactions"
     # #712: a task line from before this session is not today's work
     STATE_DIR="$ST" python3 -I "$(dirname "$0")/record-claude-status.py" --session-start 2>/dev/null || : ;;
   compact) echo $(( $(cat "$ST/compactions" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions" ;;
 esac
+# #4745: compactions per session-hour (token monitor, dl-dad06338).
+# session-start = epoch of the last startup/clear; no line before one exists.
+[ "$src" = startup ] || [ "$src" = clear ] && date +%s > "$ST/session-start"
+if [ -s "$ST/session-start" ]; then
+  sh_=$(( $(date +%s) - $(cat "$ST/session-start") ))
+  cn=$(cat "$ST/compactions" 2>/dev/null || echo 0)
+  echo "- Compactions per session-hour: $(awk -v c="$cn" -v s="$sh_" 'BEGIN { printf "%.1f", (s < 360 ? c / 0.1 : c * 3600 / s) }') ($cn in $(( sh_ / 60 )) min)"
+fi
+[ -e "$ST/restart-wanted" ] && echo "- Restart wanted: $(head -c 120 "$ST/restart-wanted")"
 # Assign cards waiting on the manager (#4210, RCA 0072): an open card
 # labelled assign-of-N (or the retired worker label) AND manager was unlabelled by the router and
 # nothing else shows it. First idle-worker block. Reads the board's
@@ -90,19 +120,27 @@ PCC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limi
 [ -f "$PCC" ] && timeout 5 python3 -I -c '
 import json, sys
 ref = set()  # cards with a refused DONE ALREADY row (#4273)
+fl = set()   # cards whose newest flag/answer row is a flag (#4587)
 try:
     for ln in open(sys.argv[2]):
         try:
             r = json.loads(ln)
-        except ValueError:
+            n = int(r.get("card"))
+        except (ValueError, TypeError, AttributeError):
             continue
-        if r.get("kind") == "done" and r.get("refused"):
-            ref.add(r.get("card"))
+        k = r.get("kind")
+        if k == "done" and r.get("refused"):
+            ref.add(n)
+        elif k == "answer":
+            fl.discard(n)
+        elif k == "flag":
+            fl.add(n)
 except OSError:
     pass
 for c in json.load(open(sys.argv[1])).get("items") or []:
     labs = c.get("labels") or []
     if (c.get("state") == "OPEN" and c.get("number") and "manager" in labs
+            and "blocked" not in labs
             and any(str(l).startswith(("assign-of-", "pin-of-")) for l in labs)):  # retired-ok
         # #4273: only Queued or Now cards; Verify, Pending approval and
         # Waiting on user are waiting on someone else, not stuck
@@ -110,9 +148,20 @@ for c in json.load(open(sys.argv[1])).get("items") or []:
             continue
         if c.get("status") == "Queued" and c["number"] in ref:
             print("- assign card #%d: done claim refused: board verify %d" % (c["number"], c["number"]))
+        elif c["number"] in fl:
+            print("- assign card #%d: worker flag unanswered: read it, then tools/answer-flag %d TEXT or tools/board block %d WHY" % ((c["number"],) * 3))
         else:
             print("- assign card #%d waits on manager: tools/route-act relabel %d" % (c["number"], c["number"]))
 ' "$PCC" "${ROUTE_FLAGS:-$ST/worker-flags.jsonl}" 2>/dev/null | head -n 10
+# #4685: refused DONE ALREADY rows nobody answered for 30+ min (every one, not
+# only the new ones: a restarted session lost the one-time Stop-hook list).
+ROUTE_FLAGS=${ROUTE_FLAGS:-$ST/worker-flags.jsonl} STATE_DIR="$ST" timeout 5 python3 -I -c '
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("kw", sys.argv[1])
+m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+for r in m.stale_refused_done(None)[:10]:
+    print("- refused DONE ALREADY on #%s unanswered: tools/recheck-refused-done, or tools/answer-flag %s --done REASON --test FILE" % ((r.get("card"),) * 2))
+' "$(dirname "$0")/keep-working-on-stop.py" 2>/dev/null
 # #4292: a card a worker is assigned to (STATE_DIR/ASSIGN/WORKER) that still
 # has the manager label (assign-worker removes it; a later writer may add it).
 [ -f "$PCC" ] && [ -d "$ST/ASSIGN" ] && timeout 5 python3 -I -c '

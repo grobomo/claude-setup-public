@@ -67,6 +67,7 @@ class T(unittest.TestCase):
         # Never the real journal (#3958); tests set their own lookup.
         self.env["PLANNER_FEED_UNITFAIL_CMD"] = "true"
         self.env["PLANNER_FEED_SPLITLOG_CMD"] = "true"  # not the journal
+        self.env["PLANNER_FEED_COUNT_FROM"] = "0"  # #4687: no re-offer cut
         # Never the real master log (#3597).
         self.mlog = os.path.join(self.d, "mlog")
         self.env["MASTER_LOG_DIR"] = self.mlog
@@ -307,6 +308,68 @@ class T(unittest.TestCase):
                              want, state)
             self.assertEqual([r for r in rows
                               if r["kind"] == "feed-dropped"], [])
+
+    def test_split_skip_reader_takes_short_iso_lines_4687(self):
+        # journalctl -o short-iso puts a timestamp and host before the
+        # message; the overlap reader must still see key and PR number.
+        self.dl_rows({"key": "dl-aaaa0012", "text": "x"})
+        old = int(time.time() - 7200)
+        self.ticks(*({"t": old, "result": "posted",
+                      "keys": ["dl-aaaa0012"]},) * 2)
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
+            "2026-12-31T10:00:00+0000 host u[1]: split #5 claude3: "
+            "overlap with an open PR, skipped: Title x: a.py (PR 78) "
+            "[draft dl-aaaa0012]")
+        self.env["PLANNER_FEED_PRSTATE_CMD"] = "sh " + self.write(
+            "ST2", "echo '%s'\n" % json.dumps({"state": "OPEN"}))
+        rows = self.feed()
+        self.assertNotIn("dl-aaaa0012", [r["key"] for r in rows])
+        self.assertEqual([r for r in rows
+                          if r["kind"] == "feed-dropped"], [])
+
+    def test_posts_of_failed_splits_do_not_count_4687(self):
+        now = time.time()
+        self.dl_rows({"key": "dl-aaaa0010", "text": "x"})
+        self.ticks(*({"t": int(now - a), "result": "posted",
+                      "keys": ["dl-aaaa0010"]} for a in (9000, 8000)))
+        fail = time.strftime("%Y-%m-%dT%H:%M:%S%z",
+                             time.localtime(now - 7900))
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
+            "%s h u[1]: split #5 claude3: no usable JSON block "
+            "(IndexError); no cards" % fail)
+        rows = self.feed()
+        self.assertEqual([r for r in rows if r["kind"] == "feed-dropped"
+                          ], [], "one post voided, one counts: 1x")
+        self.ticks(*({"t": int(now - a), "result": "posted",
+                      "keys": ["dl-aaaa0010"]} for a in (9000, 8000, 7000)))
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "true"
+        self.assertEqual([r["key"] for r in self.feed()
+                          if r["kind"] == "feed-dropped"],
+                         ["feed-dropped-dl-aaaa0010"], "no failed split")
+
+    def test_two_posts_each_failed_split_not_dropped_4687(self):
+        now = time.time()
+        self.dl_rows({"key": "dl-aaaa0011", "text": "x"})
+        ages = (9000, 5000)
+        self.ticks(*({"t": int(now - a), "result": "posted",
+                      "keys": ["dl-aaaa0011"]} for a in ages))
+        lines = "".join(
+            "%s h u[1]: split #5 claude3: no usable JSON block "
+            "(IndexError); no cards\\n" % time.strftime(
+                "%Y-%m-%dT%H:%M:%S%z", time.localtime(now - a + 100))
+            for a in ages)
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "printf '%s'" % lines
+        rows = self.feed()
+        self.assertEqual([r for r in rows if r["kind"] == "feed-dropped"
+                          ], [], "both posts voided: 0x")
+        self.assertIn("dl-aaaa0011", [r["key"] for r in rows])
+
+    def test_posts_before_reoffer_cut_do_not_count_4687(self):
+        self.two_posts()
+        self.env["PLANNER_FEED_COUNT_FROM"] = str(time.time() + 3600)
+        k = self.keys()
+        self.assertIn("dl-aaaa1111", k)
+        self.assertNotIn("feed-dropped-dl-aaaa1111", k)
 
     def test_posted_hold_3751(self):
         now = time.time()

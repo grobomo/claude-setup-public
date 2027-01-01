@@ -57,6 +57,19 @@ t("#2086 opener tag", O["[L4 router]"] == {"open": 1, "new": 1, "closed": 0}
   and O["[L2 support]"]["closed"] == 1)
 t("#2086 missing body is untagged", O["untagged"]["open"] == 1)
 t("#2086 tag only on first line", c.opener({"body": "hi\n[L4 x]"}) == "untagged")
+# #3260: Verify exits; a first move has only createdAt to measure from
+V = [iss(10, [], "OPEN", "2026-12-01T00:00:00Z",
+         evs=[ev("2026-12-12T00:00:00Z", "Verify", "Done")]),
+     iss(11, [], "OPEN", "2026-12-01T00:00:00Z",
+         evs=[ev("2026-12-11T12:00:00Z", "Now", "Verify"),
+              ev("2026-12-12T02:00:00Z", "Verify", "Done")])]
+fv = c.facts(V, NOW, 1)["verify"]
+t("#3260 verify exits, unknown start left out",
+  fv == {"exits": 2, "unknown": 1, "median_known": 14.0})
+mv = c.markdown(c.facts(V, NOW, 1))
+t("#3260 verify lines", "Verify exits: 2, start unknown 1" in mv
+  and "Median hours in Verify, start known only: 14.0 (1 moves)" in mv)
+t("#3260 no verify line without exits", "Verify exits" not in m)
 t("#2086 markdown lines", "Opener [L4 router]: new 1, closed 0, open 1" in c.markdown(f)
   and "New issues under a named opener: 1 of 1" in c.markdown(f))
 t("bad args->2", c.main(["x"], lambda r: I, NOW) == 2)

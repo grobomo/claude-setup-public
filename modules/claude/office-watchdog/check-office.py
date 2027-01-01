@@ -791,6 +791,53 @@ def to_inbox(now, problems, streaks):
             event(now, event="inbox_failed", key=k, why=type(e).__name__)
 
 
+def known_lines(key, problem):
+    """#4573: "Known:" lines for an alert item: up to 3 wiki/rca pages
+    and 3 open cards naming the alarm's key word (an ALL-CAPS-HYPHEN
+    word of the problem text, else the key's last part), then a ready
+    `delegate` line. "" when nothing matches. Match = the word's first
+    part (4+ letters) in the RCA file name or title, or in a card."""
+    words = re.findall(r"\b[A-Z][A-Z0-9]+(?:-[A-Z0-9]+)+\b", problem) or [norm(key).split(":")[-1]]
+    stems = {w.split("-")[0].lower() for w in words if len(w.split("-")[0]) >= 4}
+    if not stems:
+        return ""
+    rcas, cards = [], []
+    rdir = os.path.join(HERE, "..", "..", "..", "wiki", "rca")
+    try:
+        names = sorted(os.listdir(rdir))
+    except OSError:
+        names = []
+    for n in names:
+        if n.endswith(".md") and len(rcas) < 3:
+            try:
+                with open(os.path.join(rdir, n), encoding="utf-8") as f:
+                    title = f.readline()
+            except OSError:
+                continue
+            if any(t in (n + title).lower() for t in stems):
+                rcas.append("wiki/rca/" + n)
+    cmd = env("KNOWN_CARDS_CMD", "gh issue list -R %s --state open --limit 100 --json number,title,body"
+              % shlex.quote(env("REPO", "")))
+    try:
+        r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=30)
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError, ValueError):
+        rows = []
+    for c in rows if isinstance(rows, list) else []:
+        if len(cards) < 3 and isinstance(c, dict) and any(
+                t in ("%s %s" % (c.get("title"), c.get("body"))).lower() for t in stems):
+            cards.append("#%s" % c.get("number"))
+    if not rcas and not cards:
+        return ""
+    ev = os.path.join(state_dir(), "claude-work.log")
+    out = ["Known:"]
+    out += ["Known RCA: " + x for x in rcas]
+    out += ["Known card: " + x for x in cards]
+    out.append("Ready: tools/delegate " + shlex.quote("ALARM: %s" % problem[:150])
+               + (" --evidence " + shlex.quote(ev) if os.path.isabs(ev) else ""))
+    return "\n".join(out)
+
+
 def escalate(now, problems, streaks, caps):
     """Run the ladder; return the new caps {"sent": {key: t}, "day": {...}}."""
     held = handoffs()
@@ -820,7 +867,8 @@ def escalate(now, problems, streaks, caps):
             event(now, event="would_escalate", key=k, action=a, card=card)
             rc = 0
         elif a == "item":
-            rc, out = send(["add-local", "alert", f"watchdog: {k}"[:200], text])
+            kn = known_lines(k, problems[k])
+            rc, out = send(["add-local", "alert", f"watchdog: {k}"[:200], text + ("\n" + kn if kn else "")])
         elif a == "comment":
             ref = full_ref(card)  # #768: never a bare #N (#761 refuses it)
             rc, out = (send(["say", "--no-ask", "--as", SPEAKER, ref, text]) if ref
@@ -859,9 +907,11 @@ def urgent_tier(now, on, problems, streaks, caps, today):
         if not on:
             event(now, event="would_escalate", key=k, action="urgent")
             continue
+        kn = known_lines(k, problems[k])
         rc, out = send(["add-local", "alert", f"watchdog urgent: {k}"[:200],
                         f"Office watchdog: {problems[k]} (key {k}, seen {streaks[k]['n']} runs "
-                        "in a row). See wiki/howto/alarm-runbook.md."])
+                        "in a row). See wiki/howto/alarm-runbook.md."
+                        + ("\n" + kn if kn else "")])
         event(now, event="escalated" if rc == 0 else "escalate_failed", key=k, action="urgent",
               **({} if rc == 0 else {"rc": rc, "out": out}))
         if rc == 0:

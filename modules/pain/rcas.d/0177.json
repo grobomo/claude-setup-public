@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "session_overrun",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0177",
+  "kind": "session_overrun",
+  "severity": 2,
+  "subject": "compaction loop items starve restart",
+  "text": "9 auto-compactions in 44 min; the restart ask never reached the stop hook output",
+  "evidence": "wiki/rca 0177: 9 auto-compactions in 44 min; the restart ask never reached the stop hook output"
+ },
+ "expect": {
+  "kind": "session_overrun",
+  "owner": "runner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "runner"
+}

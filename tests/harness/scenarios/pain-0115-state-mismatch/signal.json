@@ -1,0 +1,8 @@
+{
+ "source": "rca.0115",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "part-N PR verified whole card",
+ "text": "a lead-card PR titled part 1 moved its whole card to Verify, so the other parts of #4466 could not be started by workers",
+ "evidence": "wiki/rca 0115: a lead-card PR titled part 1 moved its whole card to Verify, so the other parts of #4466 could not be started by workers"
+}

@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""rollup-user-sentiment (#4446, dl-be03b976, part of #1728): nightly
+and weekly rollup of the private sentiment log, next to
+count-transcript-friction (decision 0303).
+
+usage: rollup-user-sentiment [--days N] [--top N] [--json]
+
+Reads STATE/user-sentiment.jsonl (see score-user-messages), keeps
+records of the last N days (default 1; the weekly run uses 7), prints
+counts and the top pain and pleasure moments with time, card, quote
+(38 columns). Also prints the model and the cost as an estimate in
+percent of the weekly limit ($SCORE_LIMIT_PCT_PER_CALL per model call,
+default 0.005); never dollars. Feeds the daily reflection (stage 1
+input) and ordering; it never closes or hides a case (decision 0212).
+Exit: 0 ok, 2 bad args.
+"""
+import argparse, datetime, json, os, sys, textwrap
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+
+def state_dir():
+    return os.environ.get("CLAUDE_SETUP_STATE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+
+
+def parse(t):
+    try:
+        return datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def load(st, days):
+    cut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+    p = os.path.join(st, "user-sentiment.jsonl")
+    recs = []
+    if os.path.exists(p):
+        for line in open(p, encoding="utf-8", errors="replace"):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            t = parse(str(r.get("time", "")))
+            if t is None:
+                continue
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=datetime.timezone.utc)
+            if t >= cut:
+                recs.append(r)
+    return recs
+
+
+def calls(st, days):
+    p = os.path.join(st, "user-sentiment-calls.log")
+    n, cut = 0, (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    if os.path.exists(p):
+        for line in open(p):
+            f = line.split()
+            if len(f) == 3 and f[0] >= cut and f[2].isdigit():
+                n += int(f[2])
+    return n
+
+
+def signed(r):
+    """pain -strength, pleasure +strength, neutral 0 (records without
+    a strength count as 0)."""
+    k = {"pain": -1, "pleasure": 1}.get(r.get("score"), 0)
+    st = r.get("strength")
+    return k * st if isinstance(st, int) and not isinstance(st, bool) else 0
+
+
+def per_card(recs):
+    """Change over time per card: first and last signed value in time
+    order. Not an overall average (decision 0334)."""
+    by = {}
+    for r in sorted(recs, key=lambda r: str(r["time"])):
+        if r.get("card"):
+            by.setdefault(str(r["card"]), []).append(signed(r))
+    return {c: {"n": len(v), "first": v[0], "last": v[-1], "change": v[-1] - v[0]}
+            for c, v in by.items()}
+
+
+def per_day(recs):
+    """Per day: counts and the signed sum, one row per day."""
+    days = {}
+    for r in recs:
+        d = days.setdefault(str(r["time"])[:10], {"pain": 0, "neutral": 0,
+                                                  "pleasure": 0, "signed": 0})
+        if r.get("score") in d:
+            d[r["score"]] += 1
+        d["signed"] += signed(r)
+    return dict(sorted(days.items()))
+
+
+def moment(r):
+    return "%s #%s %s" % (str(r["time"])[5:16], r.get("card") or "-", r["quote"])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--days", type=float, default=1)
+    ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    st = state_dir()
+    recs = load(st, a.days)
+    cnt = {k: sum(1 for r in recs if r.get("score") == k)
+           for k in ("pain", "neutral", "pleasure")}
+    pain = [r for r in recs if r.get("score") == "pain"][-a.top:]
+    joy = [r for r in recs if r.get("score") == "pleasure"][-a.top:]
+    pct = calls(st, a.days) * float(os.environ.get("SCORE_LIMIT_PCT_PER_CALL", "0.005"))
+    if a.json:
+        print(json.dumps({"days": a.days, "counts": cnt, "pain": pain,
+                          "pleasure": joy, "cards": per_card(recs),
+                          "daily": per_day(recs), "model": "claude-haiku-5-5",
+                          "limit_pct": round(pct, 2)}))
+        return
+    out = ["user mood, last %g d" % a.days,
+           "pain %d  neutral %d  pleasure %d" % (cnt["pain"], cnt["neutral"], cnt["pleasure"]),
+           "haiku-5-5 ~%.2f%% of limit" % pct]
+    out.append("by day pain/neutral/pleasure sum:")
+    for d, v in per_day(recs).items():
+        out.append("%s %d/%d/%d %+d" % (d[5:], v["pain"], v["neutral"],
+                                        v["pleasure"], v["signed"]))
+    out.append("by card (first>last):")
+    for c, v in per_card(recs).items():
+        out.append("#%s %+d>%+d (%+d) n%d" % (c, v["first"], v["last"],
+                                              v["change"], v["n"]))
+    out.append("top pain:")
+    for title, rows in (("", pain), ("top pleasure:", joy)):
+        if title:
+            out.append(title)
+        for r in rows or [None]:
+            out.extend(textwrap.wrap("- " + (moment(r) if r else "none"), 38,
+                                     subsequent_indent="  "))
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()

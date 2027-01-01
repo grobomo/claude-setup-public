@@ -91,7 +91,7 @@ while IFS= read -r it; do
 done <<<"$items"
 grep -q 'tools/forget-customer-records' wiki/legal/README.md && ok "8 legal README lists tool" || bad "8 README"
 grep -q 'tools/forget-customer-records.*tests/test_forget_customer_records.sh' tools/local-tests.d/forget-customer-records-1199.conf && ok "8 conf maps" || bad "8 conf"
-for k in 'Action log' 'Masked screenshots' 'Server IPs'; do
+for k in 'Action log' 'Page-text files' 'Server IPs'; do
   awk -v it="- **$k**" '$0==it{f=1;next} /^- \*\*|^## /{f=0} f' "$H" | grep -q 'forget-customer-records --find' && ok "10 how-to $k gives --find" || bad "10 how-to $k"
 done
 # #4542: two customers, both with setup issue number 1, in different repos
@@ -117,4 +117,57 @@ awk '/^- \*\*Setup issue list\*\*/{f=1;next} /^- \*\*|^## /{f=0} f' "$D" >"$T/it
 grep -q 'Check:' "$T/item" && grep -q 'Undo:' "$T/item" && ok "12 list item has Check and Undo" || bad "12 item"
 lf=$(grep -o '\$HOME/\.config/claude-setup/[a-z-]*\.txt' modules/clock/user-jobs-fast.d/planner-run | head -1 | sed 's|^\$HOME|~|')
 [ -n "$lf" ] && grep -qF "$lf" "$T/item" && ok "12 item names the planner list file" || bad "12 list path $lf"
+# 13 setup issue list (--issue-list FILE, #4677)
+L="$T/list"
+mkl() { rm -f "$L"; printf '# customers\no/setup-a#7 100\no/setup-a#77 101\n\no/setup-b#7 102\no/setup-a#7 103\n' >"$L"; chmod 600 "$L"; }
+mkl; cp "$L" "$T/l0"
+$F --dry-run --issue 'o/setup-a#7' --issue-list "$L" >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx "removed 2 lines from $L" "$T/out" && cmp -s "$L" "$T/l0" && ok "13 dry-run: count 2, file same" || bad "13 dry-run: $(cat "$T/out")"
+$F --issue 'o/setup-a#7' --issue-list "$L" >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx "removed 2 lines from $L" "$T/out" && ok "13 removes both #7 lines" || bad "13 real: $(cat "$T/out")"
+printf '# customers\no/setup-a#77 101\n\no/setup-b#7 102\n' | cmp -s - "$L" && ok "13 #77, other repo, comment, blank kept byte for byte" || bad "13 content: $(cat "$L")"
+[ "$(stat -c %a "$L")" = 600 ] && ok "13 mode 0600" || bad "13 mode"
+compgen -G "$L.forget.*" >/dev/null && bad "13 temp left" || ok "13 no temp left"
+$F --issue 'o/setup-a#7' --issue-list "$L" >"$T/out" 2>&1
+grep -qx "removed 0 lines from $L" "$T/out" && ok "13 rerun removes 0" || bad "13 rerun"
+mkl; mk; $F --issue 'o/setup-a#7' --issue-list "$L" --log "$A" >"$T/out" 2>&1
+[ "$(grep -c '^removed 1 lines' "$T/out")" = 1 ] && [ "$(grep -c '^removed 2 lines' "$T/out")" = 1 ] && ok "13 joins --log" || bad "13 join"
+mkl; cp "$L" "$T/l0"
+$F --issue-list "$L" >/dev/null 2>&1; [ $? = 2 ] && cmp -s "$L" "$T/l0" && ok "13 needs --issue" || bad "13 no issue"
+$F --issue 'o/setup-a#7' --issue-list "$T/none" >/dev/null 2>&1; [ $? = 2 ] && ok "13 missing: exit 2" || bad "13 missing"
+ln -s "$L" "$T/llink"; $F --issue 'o/setup-a#7' --issue-list "$T/llink" >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && cmp -s "$L" "$T/l0" && ok "13 symlink: exit 2" || bad "13 symlink"
+cp "$L" .fcr-test-log; chmod 600 .fcr-test-log
+$F --issue 'o/setup-a#7' --issue-list .fcr-test-log >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && cmp -s .fcr-test-log "$T/l0" && ok "13 in repo: exit 2" || bad "13 in repo"
+for m in 664 622 666; do
+  chmod $m "$L"; $F --issue 'o/setup-a#7' --issue-list "$L" >/dev/null 2>&1; rc=$?
+  [ $rc = 2 ] && cmp -s "$L" "$T/l0" && ok "13 mode $m: exit 2, unchanged" || bad "13 mode $m"
+done
+chmod 600 "$L"; mk; cp "$A" "$T/a0"
+$F --issue 'o/setup-a#7' --issue-list "$T/none" --log "$A" >/dev/null 2>&1
+cmp -s "$A" "$T/a0" && ok "13 bad list leaves the log unchanged" || bad "13 log changed"
+D=wiki/howto/customer-deletion-request.md
+awk '/^- \*\*Setup issue list\*\*/{f=1;next} /^- \*\*|^## /{f=0} f' "$D" | grep -q -- '--issue-list' && ok "13 doc item uses --issue-list" || bad "13 doc"
+# 14 --find reads inside gzip and tar.gz (#4749)
+GD="$T/gz"; rm -rf "$GD" "$T/gsrc"; mkdir -p "$GD" "$T/gsrc/d"
+echo "visit cust.example/x today" >"$T/gsrc/d/page.txt"
+tar -czf "$GD/a.tar.gz" -C "$T" gsrc
+echo "log cust.example/x" | gzip -c >"$GD/b.log.gz"
+$F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 1 ] && grep -qx "$GD/a.tar.gz" "$T/out" && grep -qx "$GD/b.log.gz" "$T/out" && grep -qx 'found 2 files' "$T/out" && ok "14 tar.gz and .gz hits listed, exit 1" || bad "14 hits: $(cat "$T/out")"
+rm -rf "$GD"; mkdir -p "$GD"
+tar -czf "$T/full.tgz" -C "$T" gsrc; head -c 40 "$T/full.tgz" >"$GD/cut.tar.gz"
+echo "nothing here" | gzip -c >"$GD/clean.gz"
+$F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "^$GD/cut.tar.gz (cannot check: " "$T/out" && ! grep -q clean.gz "$T/out" && grep -qx 'found 1 files' "$T/out" && ok "14 truncated: cannot check, exit 1" || bad "14 truncated: $(cat "$T/out")"
+rm -f "$GD/cut.tar.gz"
+$F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx 'found 0 files' "$T/out" && ok "14 .gz without the text: found 0 files, exit 0" || bad "14 clean: $(cat "$T/out")"
+head -c 5000 /dev/zero | tr '\0' 'a' | gzip -c >"$GD/big.gz"
+FIND_GZIP_MAX=100 $F --find 'cust.example/x' --in "$GD" >"$T/out" 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "^$GD/big.gz (cannot check: over the FIND_GZIP_MAX cap)" "$T/out" && ok "14 over the cap listed" || bad "14 cap: $(cat "$T/out")"
+FIND_GZIP_MAX=x $F --find 'cust' --in "$GD" >/dev/null 2>&1; [ $? = 2 ] && ok "14 bad cap: exit 2" || bad "14 bad cap"
+( head -c $((1048576-3)) /dev/zero | tr '\0' 'a'; printf 'NEEDLE'; echo ) | gzip -c >"$GD/edge.gz"
+$F --find 'NEEDLE' --in "$GD" >"$T/out" 2>&1; grep -q "edge.gz$" "$T/out" && ok "14 text across a chunk edge found" || bad "14 edge: $(cat "$T/out")"
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

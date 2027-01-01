@@ -13,6 +13,7 @@ export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
 export ROUTE_ENABLED=1 ROUTE_WORKERS="w5 w6"
 export ALARM_ENV_FILE=$T/no-wake.env ALARM_PRS_CMD="echo []"
 export ALARM_BUSY_CMD="echo" REVIEW_DIR=$T/rv ALARM_MERGED_CMD="echo []"
+export ALARM_FREE_KEYS_CMD=true  # #4523: no real feed or git
 export ROUTE_WORKER_TICKS=$T/ticks.jsonl ROUTE_HISTORY=$T/none
 export PAIN_CMD=true MASTER_LOG_CMD=true
 NOW=1000000
@@ -50,4 +51,16 @@ with open(sys.argv[1], "a") as f:
 PY
 run
 chk "P4 a busy tick 2 min ago breaks the run: no line" '! has P0-STANDBY'
+reset; ticks 16 in-review; ALARM_VERIFY_CMD="echo VERIFY-BACKLOG 7" run
+chk "P5 the line shows the Verify backlog from the picker" 'has "P0-STANDBY w6" && has "Verify backlog 7"'
+reset; ticks 16 in-review; ALARM_VERIFY_CMD="false" run
+chk "P6 picker failure: line stays, no backlog text" 'has "P0-STANDBY w6" && ! has "Verify backlog"'
+reset; ticks 16 in-review; grep -v '"w": "w5"' "$ROUTE_WORKER_TICKS" >"$T/t2"; mv "$T/t2" "$ROUTE_WORKER_TICKS"; python3 - "$ROUTE_WORKER_TICKS" "$NOW" <<'PY'
+import json, sys
+with open(sys.argv[1], "a") as f:
+    for t in range(int(sys.argv[2]) - 16 * 60, int(sys.argv[2]) + 1, 60):
+        f.write(json.dumps({"t": t, "w": "w5", "state": "p0-standby", "why": "G", "sub": "in-review", "queued_ok": 5}) + "\n")
+PY
+: >"$T/calls"; ALARM_VERIFY_CMD="bash -c 'echo x >>$T/calls; echo VERIFY-BACKLOG 7'" run
+chk "P7 two standby workers: both lines, picker called once" 'has "P0-STANDBY w5" && has "P0-STANDBY w6" && [ "$(wc -l <"$T/calls")" = 1 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
