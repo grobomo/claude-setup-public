@@ -33,7 +33,7 @@ CSS = ("#apphdr{min-width:0;flex-wrap:wrap}"
 def links_row(home="./"):
     """#4776: the wiki/sketch/chat row, the same code on the list and on
     wiki pages. home: href of the app root."""
-    h = html.escape(home)
+    h = html.escape("" if home == "./" else home)
     return (f'<nav id="links"><a id="wikilink" href="{h}wiki/">wiki</a> '
             f'<a id="sketchlink" href="{h}sketch">sketch</a> '
             f'<a id="chatlink" href="{h}chat">chat</a></nav>')
