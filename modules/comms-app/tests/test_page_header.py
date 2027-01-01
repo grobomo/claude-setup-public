@@ -21,6 +21,7 @@ APP = os.path.join(H, "..")
 SRC = os.path.join(APP, "serve-comms-app.py")
 WIKI = os.path.join(APP, "..", "wiki-viewer", "render-wiki-as-html.py")
 sys.path.insert(0, APP)
+import page_header as _ph  # noqa: E402
 from page_header import page_header  # noqa: E402
 import importlib.util  # noqa: E402
 _sp = importlib.util.spec_from_file_location("srv", SRC)
@@ -103,7 +104,7 @@ try:
         check(f"{path}: header equals page_header({name!r})",
               hdr in body and body.count("<h1") == 1)
     body = get("/")
-    hdr = page_header(icons=_srv.LIST_ICONS, links=True)
+    hdr = page_header(icons=_ph.LIST_ICONS, links=True)
     check("/ (list): header equals page_header(icons=LIST_ICONS, "
           "links=True)", hdr in body and body.count("<h1") == 1)
     # #4776: no page has a theme button; the list's Settings switch is
@@ -164,7 +165,9 @@ for f, home in WIKI_FILES:
     except OSError:
         t = r.stderr
     check(f"wiki {f}: top bar holds page_header('Wiki', home={home!r})",
-          '<div id="topbar">' + page_header("Wiki", home=home, links=True) in t)
+          '<div id="topbar">' + page_header("Wiki", home=home, icons=_ph.LIST_ICONS, links=True) in t)
+    check(f"wiki {f}: same top block as the list (refresh, +, P0 bar) (#4796)",
+          all(x in t for x in ('id="refresh"', 'id="new"', 'id="p0bar"')))
     check(f"wiki {f}: no theme button (#4776)", 'id="theme"' not in t)
 
 print(f"failed {fails}")
