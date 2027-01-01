@@ -107,6 +107,7 @@ chk "private-place part: Undo removes collaborator" grep -q 'X DELETE' <<<"$part
 chk "private-place part: before Opening text" bash -c 'a=$(grep -n "^## Give the customer" "$1"|cut -d: -f1); b=$(grep -n "^## Opening text" "$1"|cut -d: -f1); [ "$a" -lt "$b" ]' _ "$PAGE"
 # #4730: each gh api box passes the endpoint as ONE argument
 stub=$(mktemp -d)
+trap 'rm -rf "$stub"' EXIT
 printf '#!/bin/bash\nprintf "%%s\\n" "$@"\n' > "$stub/gh"
 chmod +x "$stub/gh"
 api_args() { # api_args METHOD: run the box with that method, print args
