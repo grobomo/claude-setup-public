@@ -18,6 +18,9 @@ than that Blocked: comment, the reason was already used: the label
 is a fresh `board block` whose reason is still in the secretary
 outbox (about 90 s). Leave it blocked until the new reason posts,
 else the old reason lifts the new block.
+#4705: a ref to the card itself or to its own open PR (title starts
+#N) is no blocker: all refs self -> lifted with "Unblocked: self-wait
+(...)" and the line "self-wait: #N PR M"; mixed -> the self ref is ignored.
 #1336: then each OPEN Queued card WITHOUT the label whose body has a
 line starting "After:" (any case) naming #N / PR N: if any is not
 done (same rule), run `board block N "After: REFS"` once; unblock
@@ -48,6 +51,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import board_repo  # noqa: E402  (B9b, #1691)
 from tail_error import error_tail  # noqa: E402  (#2068)
+import block_refs  # noqa: E402  (#4705)
 from block_refs import REF, refs, split_evidence  # noqa: E402,F401  (#1675: shared with board block)
 GH = shlex.split(os.environ.get("GH") or "gh")
 SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
@@ -335,6 +339,19 @@ def main(argv):
     return rc
 
 
+def self_of(n, iss, prs, public, pcache):
+    """#4705: (self issues, self PRs) of card N among its refs. The open
+    PR list is read once per pass, and only if a PR ref exists."""
+    if prs and "prs" not in pcache:
+        try:
+            pcache["prs"] = open_prs(public)
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError,
+                subprocess.SubprocessError):
+            pcache["prs"] = {}  # unreadable: no self refs; the normal checks decide
+    titles = {p: v[0] for p, v in pcache.get("prs", {}).items()}
+    return block_refs.self_refs(n, iss, prs, titles)
+
+
 def unblock(todo, status, repo, public, dry):
     try:
         comments = blocked_comments(repo)
@@ -354,6 +371,21 @@ def unblock(todo, status, repo, public, dry):
             ign = cycle_prs(n, titles.get(n, ""), prs, public, pcache) \
                 if is_after_reason(comments[n]) else set()
             prs = [p for p in prs if p not in ign]
+            # #4705: a ref to the card itself or its own open PR is no blocker
+            selfi, selfp = self_of(n, iss, prs, public, pcache)
+            iss = [i for i in iss if i not in selfi]
+            prs = [p for p in prs if p not in selfp]
+            if selfi or selfp:
+                sname = ", ".join(["#%d" % i for i in selfi] + ["PR %d" % p for p in selfp])
+                if not iss and not prs:
+                    if dry:
+                        print(f"#{n}: would unblock (self-wait {sname})")
+                        continue
+                    sh(GH + ["issue", "edit", str(n), "-R", repo, "--remove-label", LABEL])
+                    sh(SEC + ["say", "--as", "L4 router", board_repo.full_ref(n) or f"{repo}#{n}",
+                              f"Unblocked: self-wait ({sname} is this card's own)"])
+                    print(f"self-wait: #{n} {sname}")
+                    continue
             # #915: a card in Verify/Done is done without a gh lookup
             board = [i for i in iss if status.get(i) in DONE_STATUS]
             lifted = False

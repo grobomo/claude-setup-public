@@ -49,3 +49,15 @@ def _reason(why, manual):
     if REF.search(why):
         return why
     return f"{why} (manual unblock)" if manual else None
+
+
+def self_refs(n, iss, prs, titles):
+    """#4705: refs that are the card's own: '#n' itself, or a PR in
+    TITLES ({open PR number: title}) whose title starts with #n (as
+    card_blocked.card_of reads it). Returns (self issues, self PRs).
+    A card cannot wait on its own PR: the sweep skips a blocked card's
+    PR, and unblock-cards lifts only when that PR merges."""
+    from card_blocked import card_of
+    n = int(n)
+    return ([i for i in iss if i == n],
+            [p for p in prs if p in titles and card_of(titles[p]) == str(n)])
