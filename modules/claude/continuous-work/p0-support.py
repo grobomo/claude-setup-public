@@ -151,11 +151,34 @@ def user_only(c, rec, upd):
         and isinstance(r.get("sorted_at"), (int, float)) and upd <= r["sorted_at"]
 
 
+def autosort(cards, rec):
+    """#4773: run tools/sort-pending-approval when a Pending approval card
+    has no record row or was edited after it (P0_AUTOSORT=0 turns it off)."""
+    if os.environ.get("P0_AUTOSORT") == "0":
+        return rec
+    for c in cards:
+        if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
+            r = rec.get(str(c.get("number")))
+            try:
+                upd = datetime.fromisoformat(str(c.get("updated") or c.get("status_at")).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+            if not isinstance(r, dict) or not isinstance(r.get("sorted_at"), (int, float)) or upd > r["sorted_at"]:
+                tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "sort-pending-approval")
+                try:
+                    subprocess.run([sys.executable, "-I", tool], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                return sort_record()
+    return rec
+
+
 def approval(now):
     del INFO[:]
     try:
-        old, silent, rec = [], [], sort_record()
-        for c in fresh_cards(now) or []:
+        cards = fresh_cards(now) or []
+        old, silent, rec = [], [], autosort(cards, sort_record())
+        for c in cards:
             if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
                 since = c.get("status_at") or c.get("updated")  # the move, else any edit
                 t = datetime.fromisoformat(str(since).replace("Z", "+00:00")).timestamp()
