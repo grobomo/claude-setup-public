@@ -320,11 +320,12 @@ run; check "S4 old log, prefixed prompt then Script done: typed-input text" 'gre
 
 # --- #4781: failed cards already in the restaged plan: no item ---
 export GSU_PLANS_DIR=$T/plans; mkdir -p "$T/plans"
-printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "$*" >> "$Q.a"\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
 printf '# Approval queue: 1 card(s)\n## #8 x\n' > "$T/plans/450-approval-queue.md"
 : > "$T/q"
 mk 49991231-100000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
 run; check "W40 failed card in restaged plan: no gsu-fail item" '! grep -q gsu-fail "$T/q" && grep -q 49991231-100000 "$T/st/gsu-watch-seen"'
+check "W42 restaged: one short note on the approval issue" 'grep -c "already restaged" "$Q.a" | grep -qx 1'
 printf '# Approval queue: 1 card(s)\n## #9 x\n' > "$T/plans/450-approval-queue.md"
 mk 49991231-110000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
 run; check "W41 failed card not in next plan: one item" 'grep -q "gsu-fail|gsu run 49991231-110000 failed" "$T/q"'

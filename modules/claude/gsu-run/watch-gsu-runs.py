@@ -447,6 +447,18 @@ def main():
             print(f"watch-gsu-runs: {run} failed ({bad}); cards {issues} "
                   "are in the restaged plan: no gsu-fail item")
             seen.add(run + "queued")
+            first = issues.split()[0]  # the approval issue: one short note
+            ref = full_ref(first)
+            if ref and run + "restaged" not in seen:
+                r = run_sec("say", "--no-ask", *VOICE, ref,
+                            f"gsu run failed ({bad}). The approval queue "
+                            "already restaged the next plan for these "
+                            "cards: no manager item.")
+                if r.returncode == 0:
+                    seen.add(run + "restaged")
+                elif r.returncode != 2:  # 2 = refused (open ask/gate): skip
+                    print("watch-gsu-runs: restaged note failed:", first,
+                          r.stderr.strip(), file=sys.stderr)
         if run + "queued" not in seen:  # #2226: a gsu-done retry never re-queues
             r = run_sec("add-local", "gsu-fail", f"gsu run {run} failed: {bad}", body)
             if r.returncode != 0:
