@@ -1,0 +1,7 @@
+{"key": "dl-00000001", "kind": "delegate", "fact": "Plan: make the check loud. Done when: a test shows the alarm line."}
+{"key": "dl-00000002", "kind": "delegate", "fact": "Plan: cut the slow timer. Steps: 1. read the unit. 2. shorten it. Files: modules/x/unit.timer. Done when: the timer test passes."}
+{"key": "dl-00000003", "kind": "delegate", "fact": "Plan: add a count. Step 1: write the count. Files: modules/x/count.py."}
+{"key": "dl-00000004", "kind": "delegate", "fact": "[L4] Plan: add a count. Facts: none counted. Step 1: write it. Step 2: test it. Files: [modules/x/count.py](https://example.test/a), tests/x/test_count.py (new). Done when: the count test passes."}
+{"key": "dl-00000005", "kind": "delegate", "fact": "p0-support:fleet-busy Plan: feed idle workers. Step 1: post specs. Files: modules/x/feed.py. Done when: a tick posts."}
+{"key": "dl-00000006", "kind": "delegate", "fact": "check the backup timer and say why it is late"}
+{"key": "dl-00000007", "kind": "delegate", "fact": "Plan: one step. Step 1: do it. Files: a.py. Done when: ok."}

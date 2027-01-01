@@ -834,7 +834,8 @@ def known_lines(key, problem):
     out += ["Known RCA: " + x for x in rcas]
     out += ["Known card: " + x for x in cards]
     out.append("Ready: tools/delegate " + shlex.quote("ALARM: %s" % problem[:150])
-               + (" --evidence " + shlex.quote(ev) if os.path.isabs(ev) else ""))
+               + (" --evidence " + shlex.quote(ev) if os.path.isabs(ev) else "")
+               + " --draft")  # #4759: an alarm is not a full spec
     return "\n".join(out)
 
 

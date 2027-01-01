@@ -114,6 +114,18 @@ class Replay(unittest.TestCase):
         self.assertEqual(it["accept"], "test dl-1 passes.")
         self.assertIn("Step 2: build the fix.", it["approach"])
 
+    def test_real_rows_fixture(self):
+        """#4759: rows in the real delegate format (text cut), not the
+        synthetic SPEC: the rule must accept some and reject the
+        old-format ones that starved the fast path (0 of 108)."""
+        with open(os.path.join(HERE, "fixtures", "delegate-rows.jsonl")) as f:
+            rows = [json.loads(x) for x in f if x.strip()]
+        ok = [r["key"] for r in rows
+              if self.m.spec_item(r["key"], r["fact"])]
+        print(f"fixture: {len(ok)} of {len(rows)} rows parse")
+        self.assertGreater(len(ok), 0, "0 real rows parse: fast path idle")
+        self.assertEqual(ok, ["dl-00000004", "dl-00000005", "dl-00000007"])
+
     def test_not_a_spec(self):
         for fact in ("fix the thing", "[L4] Plan: x. Files: a.py. "
                      "Done when: ok.", "Plan: x. Step 1: y. Files: a.py."):
@@ -162,6 +174,7 @@ class Replay(unittest.TestCase):
             row = json.loads(f.read())
         self.assertEqual((row["result"], row["keys"]), ("posted", ["dl-abc"]))
         self.assertNotIn("draft_s", row)
+        self.assertEqual(row["spec"], 1)  # #4759
 
 
 if __name__ == "__main__":

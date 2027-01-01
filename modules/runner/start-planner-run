@@ -74,6 +74,8 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools"))
+sys.path.insert(0, HERE)
+import delegate_spec  # noqa: E402  #4759: the full-spec rule
 from atomic_write import write_atomic  # noqa: E402
 import worker_card  # noqa: E402  #2709: the router's parent rule
 import claim_gate  # noqa: E402  #2758: kept-output dir
@@ -883,9 +885,6 @@ def cut_delegate_rows(body, feeds, path):
     head = body.split("\n# Feeds\n", 1)[0]
     rest = body.split("\n# Feeds\n", 1)[1][len(feeds.strip()):]
     return head + "\n# Feeds\n" + "\n".join(lines) + rest, n
-SPEC_LABELS = re.compile(r"(?:^|\s)(Facts|Step \d+|Files|Done when|Why|Undo"
-                         r"|Proof signal named on the card):\s")
-MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 SPEC_HOLD_S = 3600  # like PLANNER_POSTED_HOLD_S of p0_step (#3751)
 
 
@@ -902,35 +901,7 @@ def feed_rows(text):
     return out
 
 
-def spec_item(key, fact):
-    """dl-aa70087f: a delegate text that is a full spec ('Plan:'
-    title, Step N, Files and Done when parts) as an item, else None."""
-    body = MD_LINK.sub(r"\1", " ".join(str(fact or "").split()))
-    m = re.match(r"(?:\[L\d\] )?Plan: ", body)
-    if not m:
-        return None
-    marks = list(SPEC_LABELS.finditer(body))
-    if not marks:
-        return None
-    parts, steps = {}, []
-    for i, mk in enumerate(marks):
-        end = marks[i + 1].start() if i + 1 < len(marks) else len(body)
-        txt = body[mk.end():end].strip()
-        if mk.group(1).startswith("Step "):
-            steps.append(f"{mk.group(1)}: {txt}")
-        else:
-            parts.setdefault(mk.group(1), txt)
-    files = [f.replace("(new)", "").strip()
-             for f in parts.get("Files", "").rstrip(".").split(",")]
-    files = [f for f in files if f]
-    head = body[m.end():marks[0].start()].strip()
-    title = re.split(r"(?<=[.?!])\s", head)[0][:160].rstrip(".")
-    if not (title and steps and files and parts.get("Done when")):
-        return None
-    return {"step": key, "title": title, "problem": head,
-            "found": parts.get("Facts") or head,
-            "approach": " ".join(steps), "files": files,
-            "accept": parts["Done when"]}
+spec_item = delegate_spec.spec_item  # #4759: shared with tools/delegate
 
 
 def recent_posted(state_dir, now):
@@ -1036,7 +1007,7 @@ def note_refused(res, dropped, reasons):
 
 
 def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
-            now=None, draft_s=None, input_key="", ask=None, refused=None):
+            now=None, draft_s=None, input_key="", ask=None, refused=None, spec=None):
     """#3348: one planner-ticks.jsonl row per tick; draft_s (#3546) on
     every row that ran a draft."""
     os.makedirs(state_dir, exist_ok=True)
@@ -1051,6 +1022,8 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
         row["item_s"] = int(draft_s / len(keys))  # #4039: s per posted item
     if input_key:
         row["input"] = input_key
+    if spec is not None:
+        row["spec"] = int(spec)  # #4759: items posted by the fast path
     if refused:
         row["refused"] = refused  # #4588: dropped key -> gate reasons
     with open(os.path.join(state_dir, "planner-ticks.jsonl"), "a",
@@ -1309,7 +1282,8 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
               out=None):
     """Runs one tick and writes its one tick row (not on --dry-run)."""
     res = {"result": "error", "why": "", "keys": [], "adopted": [],
-           "tokens": None, "draft_s": None, "input": "", "ask": None}
+           "tokens": None, "draft_s": None, "input": "", "ask": None,
+           "spec": 0}
     try:
         return _tick(p0, state_dir, dry, now, res, chain, draft_s)
     except StepTimeout as e:
@@ -1329,7 +1303,9 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
                     res["adopted"], res["tokens"], now, res["draft_s"], res["input"],
-                    res["ask"], refused=res.get("refused"))
+                    res["ask"], refused=res.get("refused"),
+                    spec=min(res["spec"], len(res["keys"]))
+                    if res["result"] == "posted" else 0)
 
 
 KEPT_MARK = "planner-kept-post"
@@ -1464,6 +1440,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
         print(f"{len(spec)} full-spec delegate(s), no draft: "
               + ", ".join(it["step"] for it in spec))
         items = spec
+        res["spec"] = len(spec)
     elif n_ask:
         print(f"asking for at most {n_ask} item(s)")
         cap = max(1, (draft_s or DRAFT_TIMEOUT_S) - int(lane_s))
