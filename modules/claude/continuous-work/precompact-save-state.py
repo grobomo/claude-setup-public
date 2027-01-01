@@ -71,7 +71,53 @@ def task_now(st):
         return ""
 
 
+def newest_transcript():
+    """Newest *.jsonl under ~/.claude/projects (restart path, no hook input)."""
+    best, bt = "", -1
+    root = os.path.expanduser("~/.claude/projects")
+    for dp, _, fs in os.walk(root):
+        for n in fs:
+            fp = os.path.join(dp, n)
+            try:
+                if n.endswith(".jsonl") and os.path.getmtime(fp) > bt:
+                    best, bt = fp, os.path.getmtime(fp)
+            except OSError:
+                pass
+    return best
+
+
+def write_handoff_fields(st, transcript, now):
+    """#4832/#4844: the four fixed fields -> STATE/handoff-fields.md, only
+    when all four are there; else the reasons go to handoff-fields.log.
+    Returns the problems ([] = written)."""
+    fields = transcript_fields(transcript)
+    fields["current task"] = task_now(st)
+    probs = handoff_problems(fields)
+    if probs:
+        with open(os.path.join(st, "handoff-fields.log"), "a", encoding="utf-8") as f:
+            f.write("%s refused: %s\n" % (now, "; ".join(probs)))
+    else:
+        write_atomic(os.path.join(st, "handoff-fields.md"), "written: %s\n" % now + format_handoff(fields))
+    return probs
+
+
+def fields_only():
+    """Restart path: precompact-save-state.py --fields-only [TRANSCRIPT]. Best
+    effort: refused fields are logged, never block the restart (exit 0)."""
+    st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    try:
+        os.makedirs(st, exist_ok=True)
+        t = (sys.argv[2] if len(sys.argv) > 2 else "") or newest_transcript()
+        probs = write_handoff_fields(st, t, time.strftime("%Y-%m-%d %H:%M:%S"))
+        print("handoff fields: " + ("written" if not probs else "refused: " + "; ".join(probs)))
+    except OSError as e:
+        print("handoff fields: error %s" % e)
+    return 0
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--fields-only":
+        return fields_only()
     try:
         d = json.load(sys.stdin)
         if not isinstance(d, dict):
@@ -87,14 +133,7 @@ def main():
                          now, str(d.get("trigger", ""))[:20], str(d.get("session_id", ""))[:60],
                          str(d.get("transcript_path", ""))[:300]))
         # #4832: fixed handoff fields; written only when all four are there.
-        fields = transcript_fields(d.get("transcript_path"))
-        fields["current task"] = task_now(st)
-        hf = os.path.join(st, "handoff-fields.md")
-        if handoff_problems(fields):
-            with open(os.path.join(st, "handoff-fields.log"), "a", encoding="utf-8") as f:
-                f.write("%s refused: %s\n" % (now, "; ".join(handoff_problems(fields))))
-        else:
-            write_atomic(hf, "written: %s\n" % now + format_handoff(fields))
+        write_handoff_fields(st, d.get("transcript_path"), now)
         mark = os.path.join(st, "restart-wanted")
         if not os.path.exists(mark):
             write_atomic(mark, "%s PreCompact (%s)\n" % (now, str(d.get("trigger", ""))[:20]))
