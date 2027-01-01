@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2016,SC1091
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests for tools/report-token-usage (#4736): fixture day, loop + runaway.
 set -u
