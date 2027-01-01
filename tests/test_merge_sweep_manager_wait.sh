@@ -46,6 +46,8 @@ printf '#!/bin/sh\nexit 0\n' >"$T/bin/sec"
 cat >"$T/bin/merge" <<G
 #!/bin/sh
 [ -e $T/ok ] && exit 0
+[ -e $T/nmr ] && { echo "not merged: self-review: needs-main-review (see /x)"; exit 1; }
+[ -e $T/red ] && { echo "not merged: CI red"; exit 1; }
 echo "not merged: protected path tools/x"; exit 1
 G
 chmod +x "$T/bin/"*
@@ -68,5 +70,12 @@ mklist none; sweep
 t "gone after done: nothing more" '[ "$(n)" = 2 ]'
 rm "$T/ok"; mklist "$HA"; sweep; mklist none; sweep
 t "refused then closed: wait then done" '[ "$(n)" = 4 ]'
+# #4879: the needs-main-review verdict waits too; losing it clears the wait
+rm -f "$T/posted"; : >"$T/posted"; rm -rf "$T/st"/*; touch "$T/nmr"; mklist "$HA"; sweep
+t "needs-main-review: one manager_wait pr-7" '[ "$(n)" = 1 ] && has manager_wait'
+sweep
+t "needs-main-review again: nothing" '[ "$(n)" = 1 ]'
+rm "$T/nmr"; touch "$T/red"; sweep
+t "verdict lost (CI red): one manager_done" '[ "$(n)" = 2 ] && has manager_done'
 echo "pass $pass fail $fail"
 [ "$fail" = 0 ]
