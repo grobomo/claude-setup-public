@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0172",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "FLAG answer in a fix run",
+  "text": "fix run brief had no FLAG answer",
+  "evidence": "wiki/rca 0172: fix run brief had no FLAG answer"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}
