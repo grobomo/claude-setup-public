@@ -3800,13 +3800,15 @@ class Router:
         return bool(self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                    (w,)).fetchone())
 
-    def orphan_sendback(self, w, now, cards=()):
+    def orphan_sendback(self, w, now, cards=(), sendback_only=False):
         """#1542: under P0 a p0-standby worker also runs the send-back fix
         of its OWN orphan PR (open PR on its branch, card has no route
         row), as #1524 does for routed rows. #1649: also the rebase of
         an approved, conflicting orphan PR whose card is Queued with
         worker-ok (oldest PR first). Makes the route row so the
-        normal review/fix flow takes over. Returns the card or 0."""
+        normal review/fix flow takes over. Returns the card or 0.
+        #4873: sendback_only (a worker about to start a new card) skips
+        the #1649 adopt path: only a changes verdict goes first."""
         cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
         routed = {c for (c,) in self.c.execute("SELECT card FROM routes")}
         queued = {c.get("number") for c in cards if c.get("status") == "Queued"
@@ -3821,7 +3823,7 @@ class Router:
                       and x.get("number") == o.get("number")), None)
             if not p:
                 continue
-            adopt = (p.get("fix") == "conflict" and card in queued
+            adopt = (not sendback_only and p.get("fix") == "conflict" and card in queued
                      and (p.get("ok_head") or self.has_ok(p["url"], p.get("head") or "")))
             # #1791: a send-back that also conflicts gets its fix run
             # (rebase first, then the review items); red CI stays held
@@ -6686,6 +6688,15 @@ class Router:
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
                 self.p0_sub(v, cards, p0)  # #1572
                 continue
+            # #4873 (RCA 0216): its own orphan PR with a changes verdict
+            # gets the fix run before any new card, P0 or not; before,
+            # this ran only in p0-standby, so a busy worker starved it
+            if assign is None and not self.has_running(w):
+                oc = self.orphan_sendback(w, now, cards, sendback_only=True)
+                if oc:
+                    v["state"] = "busy"
+                    v["why"] = f"own PR fix first: orphan PR #{oc}"
+                    continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
             v["state"] = "start-fails"
