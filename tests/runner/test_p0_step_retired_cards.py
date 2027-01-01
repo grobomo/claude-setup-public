@@ -3,7 +3,9 @@
 a carded key is skipped and its carded row says so; keys a title, a
 commit, a built-keys row or another row names get none."""
 import json
+import atexit
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -14,6 +16,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "modules", "runner"))
 import p0_step  # noqa: E402
 
 d = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, d, True)
 now = time.time()
 feed = os.path.join(d, "feed.jsonl")
 claims = os.path.join(d, "claims.jsonl")
