@@ -17,5 +17,5 @@ From card #4768 (evidence the router read): dl-08e79dff was filed on #4257 (crea
 One parser, tools/planner_why.py, with no line-start anchor (only no word character or "-" before "Why:"), used at all three sites (lesson 2513). tests/test_planner_why_midline.py feeds the real #4257 line to each site; the old anchor as a mutant fails it.
 
 ## Left open
-- Empty why-cache entries are never read again, so the 54 old issues stay unfound until their cache entry is dropped. A follow-up card should re-read empty entries once.
+- Fixed here too (review): the feed re-reads each empty why-cache entry once with the shared parser (cache field `_v2` lists the empties already re-read), so the 54 old issues are found.
 - board add could also move a mid-line Why onto its own line; with the shared parser this is cosmetic.
