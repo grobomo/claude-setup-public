@@ -47,8 +47,8 @@ what already exists and prints one actionable line per problem:
                sub-cards, gsu queue, Verify, planner split).
                The router no longer borrows (#4453, 0314)
   RETIRED-KEY  a delegate key was retired (or a user key was claimed
-               past the limit) with no card, last ALARM_RETIRED_H (48)
-               h; from p0-step-claims.jsonl.retired in
+               past the limit) with no card, until a card or commit
+               names it (#4741, no age limit); from p0-step-claims.jsonl.retired in
                PLANNER_STATE_DIR (dl-f956ce9d, part of #1728)
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
@@ -1082,21 +1082,18 @@ def still_out(keys, d):
 
 def retired_keys(now):
     """dl-f956ce9d: RETIRED-KEY from modules/runner/p0_step.py's
-    CLAIMS.retired rows younger than ALARM_RETIRED_H (48) h. {} when
-    the file is missing or has no young row."""
+    CLAIMS.retired rows until a card or commit names the key (#4741: no
+    age window; still_out drops the named). {} when the file is missing
+    or has no row."""
     d = env("PLANNER_STATE_DIR", os.path.expanduser("~/.local/state/planner-run"))
     p = env("P0_STEP_RETIRED", os.path.join(d, "p0-step-claims.jsonl.retired"))
-    try:
-        win = float(env("ALARM_RETIRED_H", "48")) * 3600
-    except ValueError:
-        win = 48 * 3600
     keys = {}
     try:
         with open(p, encoding="utf-8", errors="replace") as f:
             for ln in f:
                 try:
                     r = json.loads(ln)
-                    if isinstance(r, dict) and now - float(r["t"]) <= win:
+                    if isinstance(r, dict) and "t" in r:
                         keys[str(r["key"])] = r.get("priority") == "user"
                 except (ValueError, KeyError, TypeError):
                     continue
