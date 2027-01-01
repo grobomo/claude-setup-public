@@ -17,3 +17,7 @@ dl-3924fc08 ("PR 4199 (#4693)") sat 2 h in the rest band. P0_FACT in collect-pla
 src_cards records every card with a p0-of-* label (P0_CARDS). supply_key also returns true when the text holds #N or "PR N" for a number in that set. The label is the fact; the text is only a pointer. Test: tests/runner/test_collect_planner_feeds_p0_number.py.
 
 Limit: a PR number that equals no card is ignored; a PR number equal to a P0 card number would match (numbers share one space on GitHub, so this cannot clash).
+
+## System that prevents it
+Enforced by: tests/runner/test_collect_planner_feeds_p0_number.py
+Proof signal: delegate keys naming a p0-of-* card by number found in the rest band of a planner feed, target 0 per day
