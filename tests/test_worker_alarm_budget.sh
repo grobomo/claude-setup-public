@@ -15,7 +15,11 @@ S0=$(date +%s)
 ALARM_TOTAL_S=20 ALARM_DRIFT_S=2 run show
 EL=$(( $(date +%s) - S0 ))
 chk "B1 board stub 30 s, drift cap 2 s: run ends under 10 s" '[ "$EL" -lt 10 ]'
-chk "B2 normal run: no budget alarm" '! has "ALARM-BUDGET"'
+chk "B1b slow board: visible alarm names it" 'has "ALARM-BUDGET" && has "slow-board"'
+chk "B1c alarm lists call timings" 'has "calls (s): slow-board=2"'
+printf '#!/bin/sh\necho []\n' >"$T/fast-board"; chmod +x "$T/fast-board"
+ALARM_BOARD_CMD="$T/fast-board" run show
+chk "B2 normal run, fast board: no budget alarm" '! has "ALARM-BUDGET"'
 
 echo "== a skipped check is a visible failure"
 ALARM_TOTAL_S=0.1 ALARM_PRS_CMD="sleep 3" run

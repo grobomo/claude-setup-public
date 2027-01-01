@@ -177,9 +177,18 @@ def env(k, d):
 # failed call) and named in one line at the end of the run.
 DEADLINE = [None]
 SKIPPED = []
+TIMES = []  # #4836: (name, seconds) of each call, shown in the budget alarm
 
 
 def trun(cmd, timeout, **kw):
+    t0 = time.monotonic()
+    try:
+        return trun_1(cmd, timeout, **kw)
+    finally:
+        TIMES.append((os.path.basename(str(cmd[0])), time.monotonic() - t0))
+
+
+def trun_1(cmd, timeout, **kw):
     left = None if DEADLINE[0] is None else DEADLINE[0] - time.monotonic()
     if left is not None and left <= 0.2:
         name = os.path.basename(str(cmd[0]))
@@ -1166,6 +1175,12 @@ def drift_alarm(workers):
                            timeout=float(env("ALARM_DRIFT_S", "12")),
                            env=dict(os.environ, ROUTE_WORKERS=" ".join(workers)))
         rows = json.loads(r.stdout)
+    except subprocess.TimeoutExpired:
+        # #4836: a capped board pull must not drop DRIFT silently
+        name = os.path.basename(cmd[0])
+        if name not in SKIPPED:
+            SKIPPED.append(name)
+        return {}
     except (OSError, ValueError, subprocess.SubprocessError):
         return {}
     return {f"flow:drift:{x['worker']}": (0, f"DRIFT: {x['worker']} runs #{x['card']}, "
@@ -1650,7 +1665,10 @@ def run(a, sp):
         # #4836: a skipped check is an alarm (exit 1 on check), not a
         # quiet trailing line: missing STUCK/OLD PR alarms must show
         cur["alarm:budget"] = (0, "ALARM-BUDGET: out of time (ALARM_TOTAL_S), "
-                                  "checks skipped: " + " ".join(SKIPPED))
+                                  "checks skipped: " + " ".join(SKIPPED)
+                                  + "; calls (s): " + " ".join(
+                                      f"{n}={t:.1f}" for n, t in
+                                      sorted(TIMES, key=lambda x: -x[1])[:4]))
     # an alarm that cleared ends its episode; old acks expire
     for k, v in st["seen"].items():
         if k not in cur and v.get("shown"):  # printed before: log the clear
