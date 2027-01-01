@@ -1,0 +1,8 @@
+{
+ "source": "rca.0205",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "worker-alarm out of time",
+ "text": "worker-alarm skipped gh and board checks when its time budget ran out, with no alarm",
+ "evidence": "wiki/rca 0205: worker-alarm skipped gh and board checks when its time budget ran out, with no alarm"
+}

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0203",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "p0 key named by number",
+ "text": "a delegate naming a P0 card by number sat 2 h in the rest band",
+ "evidence": "wiki/rca 0203: a delegate naming a P0 card by number sat 2 h in the rest band"
+}

@@ -247,6 +247,7 @@ Env (tests and config):
                   ROUTE_ADMISSION_STATE). ROUTE_MAX_RUNNING_CAP: ceiling
                   of auto (unset = number of workers in the roster, #816),
                   never above the queued worker-ok cards.
+  ROUTE_REVIEW_MAX_DEFER (1800 s; #4820: most a review waits on load)
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
   CHECK_MIN_MB (800) ROUTE_BROWSER_CMD CARD (route-start --browser):
@@ -323,6 +324,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
 import giveback  # noqa: E402  #4775: the give-back comment marker
+from atomic_write import write_atomic  # noqa: E402  #1102
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -4352,7 +4354,7 @@ class Router:
             else:
                 print(f"#{card}: auto-review waits (1 per card per hour)")
             return
-        why = limits_or_local_busy(now)
+        why = usage_high(now) or self.review_load_gate(url, head, now, num)
         if why or os.path.exists(stop_file()):
             print(f"#{card}: auto-review not now ({why or 'STOP-ALL set'})")
             return
@@ -4389,6 +4391,59 @@ class Router:
             row = self.c.execute("SELECT rc, verdict, posted_at, at, tries FROM reviews"
                                  " WHERE pr=? AND head=?", (url, head)).fetchone()
             self.review_collect(card, url, head, num, row, now)
+
+    def review_load_gate(self, url, head, now, num):
+        """#4820: the load gate (host_busy) may defer a review for at
+        most ROUTE_REVIEW_MAX_DEFER seconds (default 1800; 0 = no cap).
+        The first deferral of (url, head) is stored; past the cap one
+        review runs anyway, one at a time (a pending review row blocks
+        a second), and a pain is raised once per PR head. Low memory is
+        never overridden. Returns the busy reason, or None to go on."""
+        why = host_busy()
+        path = os.path.join(env("STATE_DIR", STATE), "review-deferred.json")
+        try:
+            with open(path) as f:
+                seen = {str(k): float(v) for k, v in json.load(f).items()}
+        except (OSError, ValueError, AttributeError):
+            seen = {}
+        key = f"{url}#{head}"
+        if not why:
+            if key in seen and not self.dry:
+                seen.pop(key)
+                self.save_deferred(path, seen)
+            return None
+        cap = float(env("ROUTE_REVIEW_MAX_DEFER", "1800"))
+        if key not in seen:
+            seen[key] = now
+            if not self.dry:
+                self.save_deferred(path, seen)
+        age = now - seen[key]
+        if not cap or age < cap or "memory" in why:
+            return why
+        busy = self.c.execute("SELECT count(*) FROM reviews WHERE verdict='pending'"
+                              " AND at>?", (now - REVIEW_TIMEOUT - 120,)).fetchone()[0]
+        if busy:
+            return why + "; one forced review already runs"
+        if not self.dry:
+            try:
+                subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "idle_with_work", "--source", "rca.0200",
+                                "--severity", "2", "--subject", f"review of PR {num} deferred by load",
+                                "--key", f"review-deferred-{num}-{head[:12]}", "--retry-s", "0",
+                                "--text", f"auto-review deferred {int(age // 60)} min by the load gate; ran anyway",
+                                "--evidence", f"PR {num}: {why}, cap {int(cap)} s"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30, check=False)
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"review: pain not raised: {e}")
+        print(f"PR {num}: review deferred {int(age)} s by load; running it anyway")
+        return None
+
+    @staticmethod
+    def save_deferred(path, seen):
+        try:
+            write_atomic(path, json.dumps(seen))
+        except OSError:
+            pass
 
     def review_collect(self, card, url, head, num, row, now):
         """#1487: the background review of (url, head) has a "pending"
