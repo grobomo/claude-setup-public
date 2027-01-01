@@ -27,5 +27,5 @@ t "bucket 1 logged" 'grep -q "#1 bucket 1" <<<"$out"'
 rm -f "$T/board.log"
 bash "$J" >/dev/null
 t "retry after earlier sort: dropped again" 'grep -q "^drop 3 " "$T/board.log"'
-t "job file is hourly" 'grep -q "\"every\": 1" "$J.json"'
+t "job file is hourly (every 4 x 15 min tick)" 'grep -q "\"every\": 4" "$J.json"'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
