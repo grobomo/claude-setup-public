@@ -372,24 +372,19 @@ def unblock(todo, status, repo, public, dry):
             selfi, selfp = self_of(n, iss, prs, public, pcache)
             iss = [i for i in iss if i not in selfi]
             prs = [p for p in prs if p not in selfp]
+            selfwait = False
             if selfi or selfp:
                 sname = ", ".join(["#%d" % i for i in selfi] + ["PR %d" % p for p in selfp])
-                if not iss and not prs:
-                    if dry:
-                        print(f"#{n}: would unblock (self-wait {sname})")
-                        continue
-                    sh(GH + ["issue", "edit", str(n), "-R", repo, "--remove-label", LABEL])
-                    sh(SEC + ["say", "--as", "L4 router", board_repo.full_ref(n) or f"{repo}#{n}",
-                              f"Unblocked: self-wait ({sname} is this card's own)"])
-                    print(f"self-wait: #{n} {sname}")
-                    continue
+                selfwait = not iss and not prs
             ign = cycle_prs(n, titles.get(n, ""), prs, public, pcache) \
                 if is_after_reason(comments[n]) else set()
             prs = [p for p in prs if p not in ign]
             # #915: a card in Verify/Done is done without a gh lookup
             board = [i for i in iss if status.get(i) in DONE_STATUS]
             lifted = False
-            if not all_done(iss, prs, status, repo, public):
+            if selfwait:
+                pass
+            elif not all_done(iss, prs, status, repo, public):
                 # #4582: an After: hold ends once our own PR shares no file
                 if not (is_after_reason(comments[n])
                         and lift_after(n, iss, prs, status, repo, public, pcache)):
@@ -407,13 +402,18 @@ def unblock(todo, status, repo, public, dry):
             if lifted:
                 note = (f"Unblocked: {', '.join(names)} still open, but this"
                         " card's own PR shares no file with them.")
+            if selfwait:
+                note = f"Unblocked: self-wait ({sname} is this card's own)"
             if dry:
-                print(f"#{n}: would unblock ({', '.join(names)} done)")
+                print(f"#{n}: would unblock ({'self-wait ' + sname if selfwait else ', '.join(names) + ' done'})")
                 continue
             sh(GH + ["issue", "edit", str(n), "-R", repo, "--remove-label", LABEL])
             sh(SEC + ["say", "--as", "L4 router", board_repo.full_ref(n) or f"{repo}#{n}",
                       note])
-            print(f"#{n}: unblocked ({', '.join(names)} done)")
+            if selfwait:
+                print(f"self-wait: #{n} {sname}")
+            else:
+                print(f"#{n}: unblocked ({', '.join(names)} done)")
         except subprocess.TimeoutExpired:  # #3523: hold this card, go on
             print(f"#{n}: held (blocker lookup timed out)")
         except (RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
