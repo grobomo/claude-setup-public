@@ -47,9 +47,8 @@ if command -v logrotate >/dev/null 2>&1; then
   chmod 0644 "$W/conf"
   echo "old line" > "$W/remote/host1/console-runner.log"
   logrotate -f -s "$W/state" "$W/conf" >"$W/out" 2>&1
-  n=$(ls "$W/remote/host1" | grep -c '^console-runner\.log-[0-9]\{8\}$')
   check "6 logrotate -f leaves one dated file and an empty live file" \
-    '[ "$n" = 1 ] && [ ! -s "$W/remote/host1/console-runner.log" ] && [ "$(cat "$W"/remote/host1/console-runner.log-*)" = "old line" ]'
+    '[ "$(find "$W/remote/host1" -name "console-runner.log-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]" | wc -l)" = 1 ] && [ ! -s "$W/remote/host1/console-runner.log" ] && [ "$(cat "$W"/remote/host1/console-runner.log-*)" = "old line" ]'
   rm -rf "$W"
 else
   echo "SKIP  6 logrotate is not installed"
