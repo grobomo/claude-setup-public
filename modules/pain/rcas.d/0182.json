@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0182",
+  "kind": "guard_refused",
+  "severity": 2,
+  "subject": "twin check refused a follow-up of merged work",
+  "text": "the board twin check refused follow-ups of cards in Verify or on the QA watch list, so the manager answered not-twin by hand",
+  "evidence": "wiki/rca 0182: the board twin check refused follow-ups of cards in Verify or on the QA watch list, so the manager answered not-twin by hand"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
