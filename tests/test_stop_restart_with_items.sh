@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # #4744: waiting items must not starve the restart ask; repeat items are one short line.
+# shellcheck disable=SC2016,SC2034,SC1091  # eval-style checks, as in test_work_hooks.sh
 . "$(dirname "$0")/lib/hermetic-header.sh"
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,9 +28,9 @@ check "3 same items again: one short line" '[[ "$out" == *"items 11,12 still ope
 echo 5 > "$STATE_DIR/compactions"   # another session's global count
 out=$(stop)
 check "4 global count of another session ignored" '[[ "$out" != *"RESTART NOW"* ]]'
-out=$(IDLE_RESTART_TOKENS= CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000 python3 -I -c "
+lim=$(unset IDLE_RESTART_TOKENS; CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000 python3 -I -c "
 import importlib.util as u
 s=u.spec_from_file_location('h','$S'); m=u.module_from_spec(s); s.loader.exec_module(m)
 print(m.idle_restart_default())")
-check "5 idle limit 60% of the window" '[ "$out" = 72000 ]'
+check "5 idle limit 60% of the window" '[ "$lim" = 72000 ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
