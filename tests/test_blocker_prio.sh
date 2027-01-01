@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # Unit tests for tools/blocker_prio.py (#4927). The router side is in
 # tests/lib/route-parts/part-blocker-prio.sh.
 D=$(cd "$(dirname "$0")/.." && pwd)
