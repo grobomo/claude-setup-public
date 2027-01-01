@@ -1,0 +1,8 @@
+{
+ "source": "rca.0215",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "watchdog owner card vs pr number",
+ "text": "Office watchdog named board card #4287 as owner of PR 4287: a bare #N matched a PR number; no test had two keys on one number. Fix: match PR N only.",
+ "evidence": "wiki/rca 0215: Office watchdog named board card #4287 as owner of PR 4287: a bare #N matched a PR number; no test had two keys on one number. Fix: match PR N only."
+}
