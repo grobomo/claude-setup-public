@@ -175,7 +175,8 @@ now = int(time.time())
 o.split_mem(9, {"plan": o.plan_hash(9), "t": now, "item": None})
 o.card_texts = {}  # #3613: drop the setup read from the per-run cache
 open(r.os.environ["RT"] + "/reads", "w").close()
-o.split_start([{"number": 9, "state": "OPEN", "status": "Now", "labels": []}], {"card": 9, "when": 1000}, now)
+# #4810: a recent P0, so the 30 min starve rule does not fire
+o.split_start([{"number": 9, "state": "OPEN", "status": "Now", "labels": []}], {"card": 9, "when": now}, now)
 PYEND
 }
 cnt; plan seven
