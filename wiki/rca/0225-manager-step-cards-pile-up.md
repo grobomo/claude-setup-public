@@ -25,3 +25,7 @@ Tests cover verify with steps and verify with `--no-test` for routers. None asks
 ## Prevention
 - tests/test_board_close_step.sh with mutations (empty evidence, wrong card kind).
 - Card 5 of the chore plan uses the command; a count of open manager-step cards belongs in its health line.
+
+## System that prevents it
+Enforced by: tests/test_board_close_step.sh (refuses a card that is not a manager step, a missing or empty evidence file, a blank proof; mutations caught)
+Proof signal: open "Manager step from PR N" cards whose step is done: 0 older than 3 days
