@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "guard_refused",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0167",
+  "kind": "guard_refused",
+  "severity": 2,
+  "subject": "manager hand-work guard",
+  "text": "the guard hook was merged but never installed in the manager settings",
+  "evidence": "wiki/rca.0167: the guard hook was merged but never installed in the manager settings"
+ },
+ "expect": {
+  "kind": "guard_refused",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

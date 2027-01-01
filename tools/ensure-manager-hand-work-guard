@@ -1,0 +1,17 @@
+#!/bin/sh
+# ensure-manager-hand-work-guard (#4682): drift check. If the manager's
+# settings.json lacks the hand-work guard hook, install it again.
+# deploy-main runs it after every deploy (step 7i); idempotent.
+# Prints "ok: guard present" or "fixed: guard re-installed".
+# Exit 1 if the guard is still missing after the install.
+# Env: CLAUDE_SETTINGS (default ~/.claude/settings.json), INSTALLER.
+set -eu
+T=$(cd "$(dirname "$0")/.." && pwd)
+SET=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
+INST=${INSTALLER:-$T/modules/claude/manager-hand-work-guard/install-manager-hand-work-guard.sh}
+has() { [ -f "$SET" ] && [ "$(grep -c deny-manager-hand-work "$SET")" -ge 1 ]; }
+if has; then echo "ok: guard present"; exit 0; fi
+CLAUDE_SETTINGS=$SET sh "$INST" install >/dev/null
+if has; then echo "fixed: guard re-installed"; exit 0; fi
+echo "FAIL: guard still missing in $SET" >&2
+exit 1
