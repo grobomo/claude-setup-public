@@ -38,7 +38,7 @@ from atomic_write import write_atomic  # noqa: E402  (#4138: nav.js is shared by
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "comms-app"))
-from page_header import page_header  # noqa: E402 #3913: one header for app and wiki
+from page_header import page_header, LIST_ICONS  # noqa: E402 #3913: one header for app and wiki
 SITE = "claude-setup wiki"
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; "
        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'")
@@ -144,7 +144,7 @@ def kind_of(rel, private):
 
 def topbar(kind, up):
     word, note = KINDS[kind]
-    return (f'<div id="topbar">{page_header("Wiki", home=up + "../", links=True)}'
+    return (f'<div id="topbar">{page_header("Wiki", home=up + "../", icons=LIST_ICONS, links=True)}'
             f'<div class="kind {kind}" role="note" data-kind="{kind}"><b>{word}</b>'
             f'<span>{note}</span></div></div>')
 

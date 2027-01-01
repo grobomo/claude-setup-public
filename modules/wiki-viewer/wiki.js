@@ -224,3 +224,12 @@
     nav.appendChild(h); nav.appendChild(ul);
   });
 })();
+
+// #4796: the shared top block (page_header.LIST_ICONS) on a wiki page:
+// refresh reloads, + opens the app's list (new issue is made there).
+(function () {
+  var r = document.getElementById("refresh"), n = document.getElementById("new");
+  var home = document.getElementById("home");
+  if (r) r.addEventListener("click", function () { location.reload(); });
+  if (n && home) n.addEventListener("click", function () { location.href = home.getAttribute("href"); });
+})();
