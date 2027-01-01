@@ -67,6 +67,15 @@ if printf '%s\n' "${files[@]}" \
     exit 1
   fi
 fi
+# #4782: a new RCA page names the system that prevents a repeat.
+if printf '%s\n' "${files[@]}" | grep -qE '^wiki/rca/[0-9]{4}-' \
+   && [ -x "$ROOT/tools/check-rca-system" ]; then
+  if ! sout=$("$ROOT/tools/check-rca-system" 2>&1); then
+    printf '%s\n' "$sout" | head -20 >&2
+    echo "pre-push: RCA page lacks 'System that prevents it', push refused." >&2
+    exit 1
+  fi
+fi
 export RUN_LOCAL_TESTS_WAIT=${RUN_LOCAL_TESTS_WAIT:-600}
 LOCK=${RUN_LOCAL_TESTS_LOCK:-/tmp/run-local-tests.lock}
 if [ -e "$LOCK" ] && command -v flock >/dev/null && ! flock -n "$LOCK" true 2>/dev/null; then

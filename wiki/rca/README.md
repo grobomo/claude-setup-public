@@ -51,6 +51,19 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
     ## Fix          what changed, which test pins it
     ## Prevention   test, alarm or rule so this class can't recur;
                     each item done (link) or a board card
+    ## System that prevents it   (#4782, pages from 0193 on)
+    Enforced by: tools/X or tests/X or dl-xxxxxxxx   (what makes a repeat fail)
+    Proof signal: METRIC: TARGET, e.g. "repeats per week: 0"
+
+## The system that prevents a repeat (#4782, RCA 0193)
+
+Ask after every mistake: what system stops it next time? "Be careful" is
+not a system. Every page from 0193 on has a section `## System that
+prevents it` with `Enforced by:` (a repo path such as tools/..., tests/...,
+or a dl- key) and `Proof signal:` (a metric and a target with a number).
+`tools/check-rca-system` lints it (pre-push hook when a push touches
+wiki/rca); `tools/delegate` refuses "RCA: wiki/rca/X" when X lacks it.
+Older pages are not checked.
 
 ## Closing a user correction (#4370)
 
@@ -98,3 +111,4 @@ is `0166-manager-skipped-reddit-check.md`.
 - [0028: stop-all did not save a remote worker's work](0028-remote-work-not-saved-on-stop.md)
 - [0031: stacked gh shims looped, OOM took down the web app](0031-gh-shim-loop-oom.md)
 - [0110: new RCA pages missed the pain rows and scenario](0110-rca-scaffold-missed.md)
+- [0193: manager did chores by hand, asked the user after the rule](0193-manager-did-chores-by-hand.md)
