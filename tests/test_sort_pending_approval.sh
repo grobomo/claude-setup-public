@@ -74,4 +74,8 @@ cards 1:200
 out=$(P0_AUTOSORT=1 facts)
 t "autosort: missing record is written by p0-support" '[ -s "$T/s/pending-approval-sort.json" ]'
 t "autosort: user-only card then waits silently" '! grep -q "none for approval-age" <<<"$out"'
+rm -f "$T/s/pending-approval-sort.json" "$T/board.log"
+cards 3:200
+out=$(P0_AUTOSORT=1 facts)
+t "autosort never closes a bucket 3 card" '[ ! -s "$T/board.log" ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

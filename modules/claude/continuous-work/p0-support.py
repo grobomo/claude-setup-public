@@ -153,7 +153,8 @@ def user_only(c, rec, upd):
 
 def autosort(cards, rec):
     """#4773: run tools/sort-pending-approval when a Pending approval card
-    has no record row or was edited after it (P0_AUTOSORT=0 turns it off)."""
+    has no record row or was edited after it (P0_AUTOSORT=0 turns it off).
+    Read-only watch: --no-close, so it never drops a card."""
     if os.environ.get("P0_AUTOSORT") == "0":
         return rec
     for c in cards:
@@ -166,7 +167,7 @@ def autosort(cards, rec):
             if not isinstance(r, dict) or not isinstance(r.get("sorted_at"), (int, float)) or upd > r["sorted_at"]:
                 tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "sort-pending-approval")
                 try:
-                    subprocess.run([sys.executable, "-I", tool], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+                    subprocess.run([sys.executable, "-I", tool, "--no-close"], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
                 except (OSError, subprocess.SubprocessError):
                     pass
                 return sort_record()
