@@ -21,4 +21,10 @@ b): `skeptic_stop.py`, called from `keep-working-on-stop.py`. Three checks, each
 Wording heuristics are crude (false positives are possible), so the block only asks once and offers the way out: say plainly it is unchecked. The cost of a wrong block is one extra line; the cost of silent agreement is a wrong decision.
 
 ## Research (rule 7)
-Reddit: asked via broker (see the PR body). Not yet checked: community counts. Open: tune the word list from the hook log.
+Community opinion, not official docs (Reddit via broker, 2 queries, 3 threads each, #3032):
+- r/ClaudeAI "Stop hook to verify claims": one commenter (Sun77177, score 1-2, a single source) runs a Stop hook that sends the turn back on a non-zero exit, and treats a timeout as red. Same shape as choice b). Three commenters (score 1 each) converge on a failing repro or fixture first; our fixture test does that.
+- "How do we know the data supports this?" (OHotDawn, score 1) is the human form of the Checked: line. Dissent in the same thread (muchstuff, score 0): failures are not AI-specific. Weak evidence, noted.
+- A hook beats a setting: in the attribution thread (score 82) the in-tool setting failed and a git hook caught it (shoumikgoswami, score 13). That supports enforcing in code, not in a memory note.
+- r/LocalLLaMA sycophancy query: off target (no thread on sycophancy); no count drawn from it.
+- No seller or bot accounts seen. Counts are low (1-2 sources per idea), so they support the choice but do not prove it.
+No change to the design. Open: tune the word list from the hook log.
