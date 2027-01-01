@@ -1355,7 +1355,7 @@ class Sweep:
 
     def alert_no_route(self, who, n, card, head):
         key = f"noroute:{n}"
-        log(f"{who}: conflict, no route: manager must unhold the card or close"
+        log(f"{who}: conflict, no route: card has no route row: move it to Queued or close the PR (#4873)"
             + ("; already alerted on this commit" if self.seen.get(key) == head else ""))
         if self.dry or self.seen.get(key) == head:
             return

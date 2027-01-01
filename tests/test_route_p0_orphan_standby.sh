@@ -86,4 +86,14 @@ setup claude2 true conflict; r
 chk "C1 changes + conflict -> fix run + log" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $OUT == *"standby-fix orphan PR 12 (#5): conflict and changes"* ]]'
 setup claude3 true conflict; r
 chk "C2 changes + conflict, other worker -> no run" '[[ $LOG != *--fix* && $OUT != *standby-fix* ]]'
+# #4873: worker has a startable P0 card AND its own orphan PR has changes + conflict
+# -> the fix run goes first, the new card waits
+q9='[{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]'
+setup claude2 true conflict; printf '%s' "$q9" >"$T/cards.json"; r
+chk "F1 new P0 card + own PR changes+conflict -> fix run first" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $LOG != *"start claude2 9"* ]]'
+# no P0 at all: same rule
+setup claude2 true ""; rm -f "$STATE_DIR/P0"; printf '%s' "${q9/\"prio\":0/\"prio\":2}" >"$T/cards.json"; r
+chk "F2 no P0, new card + own PR changes -> fix run first" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $LOG != *"start claude2 9"* ]]'
+setup claude2 false "ci: tests"; printf '%s' "$q9" >"$T/cards.json"; r
+chk "F3 own PR only red CI -> new card starts" '[[ $LOG == *"start claude2 9"* && $LOG != *--fix* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
