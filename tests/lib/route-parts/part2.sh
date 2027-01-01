@@ -107,6 +107,30 @@ chk "V3 head after a changes verdict: waits 5 min" '[[ $LOG != *review* ]] && [[
 rvage5; r
 chk "V3 ... after a changes verdict, 10 min: reviewed (#506)" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:changes"* ]]'
 # a plain re-push (earlier verdict not "changes", no fix run) keeps the 1 h gap
+# #4820: load gate defers a review at most ROUTE_REVIEW_MAX_DEFER s
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+rm -rf "$T/proc/45"; : >"$T/log"; rm -f "$STATE_DIR/review-deferred.json"
+printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"","pending":false}]' >"$T/prs/5"
+printf '#!/bin/sh\necho "pain $*" >>"%s/log"\n' "$T" >"$T/bin/pain"; chmod +x "$T/bin/pain"
+export PAIN_CMD=$T/bin/pain ROUTE_MAX_LOAD=8
+host 1000000 11; r; r
+chk "V30 load 11 > 8, first deferral: no review, time kept" '[[ $LOG != *review* ]] && [ -z "$(rv)" ] && [[ $OUT == *"load high"* ]] && [ -s "$STATE_DIR/review-deferred.json" ]'
+python3 -I -c 'import json,sys,time
+p=sys.argv[1]; d=json.load(open(p))
+json.dump({k: time.time()-2000 for k in d}, open(p,"w"))' "$STATE_DIR/review-deferred.json"
+r
+chk "V31 deferred past 1800 s: review runs, pain raised" '[[ $LOG == *"review 12"* ]] && [[ $LOG == *"pain --kind idle_with_work"* ]]'
+rm -f "$T/proc"/*.x; host 1000000 0.5
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+rm -rf "$T/proc/45"; : >"$T/log"; printf '{}' >"$STATE_DIR/review-deferred.json"
+printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"","pending":false}]' >"$T/prs/5"
+host 20000 11; r; r
+python3 -I -c 'import json,sys,time
+p=sys.argv[1]; d=json.load(open(p))
+json.dump({k: time.time()-2000 for k in d}, open(p,"w"))' "$STATE_DIR/review-deferred.json"
+r
+chk "V32 low memory is never overridden" '[[ $LOG != *review* ]] && [[ $OUT == *"low on memory"* ]]'
+host 1000000 0.50; unset PAIN_CMD ROUTE_MAX_LOAD
 # #798: checks pending -> held; red -> fix run, no review; green -> reviewed
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"
