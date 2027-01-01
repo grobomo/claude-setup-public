@@ -1,6 +1,6 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# Offline tests for #4874 (RCA 0215): a worker assigned to N whose open PRs
+# Offline tests for #4874 (RCA 0217): a worker assigned to N whose open PRs
 # are all held (fix cap spent) has each hold named and may start a P0 card;
 # one PR the fix flow can still move, or no PR, keeps the old behaviour.
 # S=path overrides the router (mutations).

@@ -3851,7 +3851,7 @@ class Router:
         return 0
 
     def pr_holds(self, w, n, cards):
-        """#4874 (RCA 0215): [(pr number, reason)] for each open PR of worker
+        """#4874 (RCA 0217): [(pr number, reason)] for each open PR of worker
         w on n or an assign-of-n card. Reason is why no run will move it:
         fix cap spent, Reddit question open,
         approved and waiting; "" when the fix flow can still move it. []

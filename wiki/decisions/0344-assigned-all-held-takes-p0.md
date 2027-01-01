@@ -1,11 +1,11 @@
 # 0344: an assigned worker whose PRs are all held may take P0 cards (#4874)
-<!-- Index: 0344 Assigned worker, all PRs held -> P0 cards || accepted, narrows 0315, consistent with 0314; RCA 0215 -->
+<!-- Index: 0344 Assigned worker, all PRs held -> P0 cards || accepted, narrows 0315, consistent with 0314; RCA 0217 -->
 Topics: workers
 
 Status: accepted 2027-01-01. Narrows 0315. Part of #1728.
 
 ## Context
-RCA 0215: claude6 sat 982 min "assigned to #1199" while its only PR was held. 0314 ended borrowing because it hid P0 starvation.
+RCA 0217: claude6 sat 982 min "assigned to #1199" while its only PR was held. 0314 ended borrowing because it hid P0 starvation.
 
 ## Options
 1. Drop ASSIGN when held: loses the user's assignment.
