@@ -187,6 +187,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `log-memory-hogs`: record who uses memory when RAM or swap runs low Also adds a master-log line (resource.swap or resource.ram, #2909).
 - `log-server-change`: add one row to the server changelog repo
 - `major_digest_rules.py`: the rule table of what counts as a major event
+- `manager-watch`: shared watch list of delegated open problems (`add`, `list`, `check ID|--due`, `key-done KEY`), #4747
 - `manager-off`: stop claude-wake from starting the manager for a while
 - `master-log`: the one writer of the master log (`add PART KIND LEVEL SUBJECT MSG [EV]`, jsonl, self-rotating; #2892)
 - `master-log-baseline`: learned baseline for the master log, shadow mode (#2894)

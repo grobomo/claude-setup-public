@@ -195,6 +195,20 @@ def log_p0(text, key):
         pass
 
 
+def watch_note(text, key):
+    """#4747: a user-priority job opens a manager watch note; its check
+    passes once KEY is marked done. Fails open (prints why)."""
+    try:
+        subprocess.run([os.path.join(ROOT, "tools", "manager-watch"), "add",
+                        "--quote", " ".join(text.split())[:400],
+                        "--at", time.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                        "--owner", key, "--check",
+                        "tools/manager-watch key-done " + key],
+                       stdout=subprocess.DEVNULL, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print("delegate: watch note not opened: %s" % e, file=sys.stderr)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="delegate", usage='delegate "TEXT" [--evidence PATH]... [--priority user] | delegate --done KEY [--why TEXT]')
@@ -266,6 +280,8 @@ def main(argv=None):
         d["priority"] = a.priority
     append(d)
     log_p0(a.text, key)
+    if a.priority == "user":
+        watch_note(a.text, key)
     print(key)
     return 0
 
