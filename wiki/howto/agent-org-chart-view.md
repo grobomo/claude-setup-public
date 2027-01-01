@@ -76,6 +76,7 @@ Each part sits under the part that starts it (the Starts field); its restarter f
     - pain-diagnose (clock job) [restart: not restarted]
     - post-p0-action-log (clock job) [restart: not restarted]
     - check-p0-log (clock job) [restart: not restarted]
+    - sort-pending-approval-close (clock job) [restart: not restarted]
     - pain-rca-check (clock job) [restart: not restarted]
     - post-daily-briefing (clock job) [restart: not restarted]
     - post-assign-progress (clock job) [restart: not restarted]
@@ -233,6 +234,7 @@ Parts grouped by their first named watcher (the Watched by field).
 - pain-diagnose
 - post-p0-action-log
 - check-p0-log
+- sort-pending-approval-close
 - pain-rca-check
 - post-daily-briefing
 - post-assign-progress
