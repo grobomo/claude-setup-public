@@ -1,8 +1,8 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034
 . "$(dirname "$0")/../../../../tests/lib/hermetic-header.sh"
 # #4709: skeptic check in the manager Stop hook: agreement without a check,
 # "the user said X" into a delegate, research without Checked:/Dissent:.
-# shellcheck disable=SC2016,SC2034
 set -u
 export SESSION_HEADLESS=0 MARK_HEADLESS=0 DIRECT_CHAT=0
 D=$(cd "$(dirname "$0")/.." && pwd)
