@@ -276,4 +276,9 @@ check "T63 clean tree: scan ok, marker suite runs" '[ $rc = 0 ] && grep -q "^ok 
 printf '#!/bin/bash\n%s --user verify x.service\n' "$SA" > "$U/q/bad.sh"
 RT=$U/tools/run-local-tests LOCAL_TESTS_CONF=$T/confu r --list q/f
 check "T64 --list does not run the scan" '[ $rc = 0 ] && ! grep -q unsafe "$T/o"'
+# T65 (#4876): a failing unittest shows its AssertionError message, not just "FAIL: test"
+printf 'import unittest\nclass C(unittest.TestCase):\n    def test_x(self): self.fail("budget: 4 jobs, sum 2400s NUMBERS-SHOWN")\nunittest.main()\n' > "$T/ut.py"
+printf 'u/\tpython3 -I %s/ut.py\n' "$T" > "$T/confut"
+LOCAL_TESTS_CONF=$T/confut r u/f
+check "T65 failing unittest: the assertion message is in the FAIL output" '[ $rc = 1 ] && grep -q "NUMBERS-SHOWN" "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

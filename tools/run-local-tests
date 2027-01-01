@@ -477,7 +477,10 @@ def run_one(c, tlog):
                 if l.startswith("skip ")]
         return 0, out
     lines = text.splitlines()
-    keep = [l for l in lines if l.startswith("FAIL") or "out:" in l]
+    # #4876: a failing unittest prints "FAIL: test" and then its message on
+    # an "AssertionError" line; keep both, else the numbers are lost.
+    keep = [l for l in lines if l.startswith(("FAIL", "AssertionError"))
+            or "out:" in l]
     # always say why: exit code, and the output tail if no marker line
     out.append(f"       exit {rc}")
     out += ["       " + l[:200] for l in (keep or lines[-5:])]
