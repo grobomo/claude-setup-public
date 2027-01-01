@@ -149,6 +149,7 @@ start-console-session.sh change \
   --sign-in-user <login>
 ```
 
+Before: take a fresh credential (step 3 again). The survey deleted the step 3 file when it stopped, and a kept file would sit on disk through the customer's wait. The steps file runs the intake first: type the credential again, hidden (#4858).
 Needs a gsu run (the user): `wiki/queue/dl-e1d9a3f2-3.steps`. Why: root, and the live credential from step 3 is in use.
 Check: exit 0 and a last audit line that ends the change; exit 2 means a wrong line or survey: nothing clicked or typed.
 Undo: the customer removes the key and the access by hand: [customer-undo-assisted-session.md](customer-undo-assisted-session.md).
