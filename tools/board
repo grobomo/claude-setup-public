@@ -448,6 +448,29 @@ def routed_worker(n):
     return str(row[0] or "worker") if row else ""
 
 
+def routed_cards():
+    """#4762: every card with a routes.db row (running or review).
+    Its route still sends runs to a worker, so the one-Now rule keeps
+    it in Now. ASSIGNMENT_SOURCE=tasklines (the #1424 rollback) gives
+    set(). Read-only; a missing or unreadable db gives set()."""
+    if os.environ.get("ASSIGNMENT_SOURCE", "routes") != "routes":
+        return set()
+    import sqlite3
+    path = os.environ.get("ROUTE_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/routes.db")
+    if not os.path.exists(path):
+        return set()
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = c.execute("SELECT card FROM routes").fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return set()
+    return {str(r[0]) for r in rows}
+
+
 def running_routes():
     """#1424 (S2 of 0124): {"N": WORKER} for every routes.db row in state
     running. Default is routes (S2 on, #4493); ASSIGNMENT_SOURCE=tasklines
@@ -2344,8 +2367,9 @@ def grace_held(items, want):
     focus switch inside the grace period moves nothing (no flaps).
     BOARD_TIME (epoch) is the clock for tests."""
     grace = now_grace_s()
+    routed = routed_cards() - {str(n) for n in want}  # #4762
     if not grace:
-        return set()
+        return routed
     now = float(os.environ.get("BOARD_TIME") or time.time())
     try:
         with open(gone_path()) as f:
@@ -2368,7 +2392,7 @@ def grace_held(items, want):
             os.replace(p + ".tmp", p)
         except OSError:
             pass
-    return {n for n, t in gone.items() if now - t < grace}
+    return routed | {n for n, t in gone.items() if now - t < grace}
 
 
 def secretary_say(number, text, what):
