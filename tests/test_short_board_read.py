@@ -66,6 +66,18 @@ check("complete read passes", len(o.items_light()) == 1)
 o.project_query = lambda body, args=(): {"items": {"pageInfo": {"hasNextPage": False}, "nodes": [node]}}
 check("no totalCount: no check", len(o.items_light()) == 1)
 
+# 1b delta_items: a short light read -> None (caller does a full read)
+import time
+b.CARDS_CACHE = tmp + "/cards.json"
+json.dump({"v": b.CACHE_V, "full": time.time(), "status": ["Now"], "n_full": 1,
+           "items": [{"number": 1, "updated": "t", "iu": None, "prio": 0,
+                      "pin": 0, "labels": [], "title": "x"}]}, open(b.CARDS_CACHE, "w"))
+o.project_query = short_page
+check("delta_items short read -> None", o.delta_items() is None)
+o.project_query = lambda body, args=(): {"items": {"totalCount": 1, "pageInfo": {
+    "hasNextPage": False}, "nodes": [node]}}
+check("delta_items complete read -> list", o.delta_items() is not None)
+
 # 2 router
 rc = load("rcmod", "route-cards-to-workers")
 rc.alive = lambda *a: True
