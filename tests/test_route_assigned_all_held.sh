@@ -44,6 +44,7 @@ echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
 export ASSIGN_STEP_AFTER_MIN=10 ASSIGN_STEP_RETRY_MIN=60 ROUTE_ASSIGN_STEP=off
 TK=$STATE_DIR/router-worker-ticks.jsonl
 echo 20 >"$STATE_DIR/ASSIGN/claude2"
+# shellcheck disable=SC2034 # LOG is read in chk strings
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 reset() { rm -rf "$T/routes.db" "$T/proc"/* "$T/out"/* "$T/prs"/* "$T/open.json" "$STATE_DIR/P0"; : >"$T/log"; : >"$TK"; }
 p0() { echo "{\"card\":50,\"when\":\"$(date -u +%FT%TZ)\"}" >"$STATE_DIR/P0"; }
