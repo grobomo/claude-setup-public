@@ -172,5 +172,57 @@ for n in sign_in.py check_run_done.py export_session.py survey_summary.py change
   else bad "symlink at $n: refused, nothing written"; fi
 done
 
+# Loading a sha256-checked image tar (#4814).
+mkdir "$T/fk"
+DG=sha256:$(printf 'x' | sha256sum | cut -d' ' -f1)
+cat > "$T/fk/runuser" <<'XEOF'
+#!/bin/sh
+[ "$1" = -u ] && shift 2; [ "$1" = -- ] && shift
+exec "$@"
+XEOF
+cat > "$T/fk/podman" <<XEOF
+#!/bin/sh
+echo "\$*" >> "$T/fk/calls"
+[ "\$1" = image ] && echo "$DG"
+exit 0
+XEOF
+chmod +x "$T/fk/runuser" "$T/fk/podman"
+printf 'tar' > "$T/img.tar"
+GOOD=$(sha256sum < "$T/img.tar" | cut -d' ' -f1)
+ZERO=$(printf '0%.0s' $(seq 64))
+ti() { : > "$T/fk/calls"; CR_ROOT=$1 PODMAN=$T/fk/podman RUNUSER=$T/fk/runuser sh "$S" "${@:2}" >"$T/out" 2>"$T/err"; }
+mkdir "$T/t1"; inst "$T/t1"; h=$(tree_hash "$T/t1")
+if ! ti "$T/t1" --image-tar "$T/img.tar" --image-sha256 "$ZERO" --image-name localhost/box &&
+  [ ! -s "$T/fk/calls" ] && [ "$h" = "$(tree_hash "$T/t1")" ]
+then ok "wrong sha256: exit 1, no podman call, image.conf unchanged"
+else bad "wrong sha256: exit 1, no podman call, image.conf unchanged"; fi
+if ti "$T/t1" --image-tar "$T/img.tar" --image-sha256 "$GOOD" --image-name localhost/box &&
+  grep -q "^load -i $T/img.tar\$" "$T/fk/calls" &&
+  [ "$(grep -c '^IMAGE=' "$T/t1/etc/console-runner/image.conf")" = 1 ] &&
+  grep -qx "IMAGE=localhost/box@$DG" "$T/t1/etc/console-runner/image.conf"
+then ok "right sha256: load, one IMAGE=NAME@digest line"
+else bad "right sha256: load, one IMAGE=NAME@digest line"; fi
+ln -s "$T/img.tar" "$T/link.tar"
+mkdir "$T/t2"
+for a in "--image-tar rel.tar" "--image-tar $T/link.tar" "--image-tar $T/none.tar" "--image-sha256 ABC" "--image-name localhost/box:v1" "--image-name x@sha256:aa"; do
+  case $a in
+    "--image-tar "*) set -- $a --image-sha256 "$GOOD" --image-name localhost/box ;;
+    "--image-sha256 "*) set -- --image-tar "$T/img.tar" $a --image-name localhost/box ;;
+    *) set -- --image-tar "$T/img.tar" --image-sha256 "$GOOD" $a ;;
+  esac
+  ti "$T/t2" "$@"; rc=$?
+  if [ $rc = 2 ] && [ ! -s "$T/fk/calls" ] && [ -z "$(ls -A "$T/t2")" ]
+  then ok "bad flag ($a): exit 2, nothing done"; else bad "bad flag ($a): exit 2, nothing done (rc $rc)"; fi
+done
+printf '#!/bin/sh\necho sha256:short\n' > "$T/fk/podman2"; chmod +x "$T/fk/podman2"
+mkdir "$T/t3"
+if ! CR_ROOT=$T/t3 PODMAN=$T/fk/podman2 RUNUSER=$T/fk/runuser sh "$S" --image-tar "$T/img.tar" --image-sha256 "$GOOD" --image-name localhost/box >/dev/null 2>&1 &&
+  [ -z "$(ls -A "$T/t3")" ]
+then ok "bad digest from podman: refused, nothing written"; else bad "bad digest from podman: refused, nothing written"; fi
+mkdir "$T/t4"
+if ti "$T/t4" --dry-run --image-tar "$T/img.tar" --image-sha256 "$GOOD" --image-name localhost/box &&
+  grep -q "podman load" "$T/out" && [ ! -s "$T/fk/calls" ] && [ -z "$(ls -A "$T/t4")" ]
+then ok "dry run names the planned load, calls nothing"; else bad "dry run names the planned load, calls nothing"; fi
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
