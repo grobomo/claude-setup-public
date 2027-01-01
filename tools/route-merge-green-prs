@@ -155,6 +155,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+import pin_word  # #4763: the pin word rule, shared with tools/secretary
 import merge_lock  # #1363: one lock shared by every merger
 import refresh_slot  # #1563: the refresh slot, shared with hand-merge-pr
 import ci_state as ci_state_mod  # #3942: shared CI-state reader (ci_state() is a gate here)
@@ -563,6 +564,7 @@ def test_section(body):
             or section_of(body, TEST_HEADING, skip_empty=True))
 
 
+PIN_ASK = "the How to test section says pin"  # #4763: marks our send-back retired-ok
 TEST_HEADING = r"(?:tests?|testing)\s*:?\s*$"
 
 
@@ -1699,6 +1701,8 @@ class Sweep:
         passes every check. Code failures never clear this way. The
         Fixes: list is not read: it is always there."""
         text = str(ask or "")
+        if PIN_ASK in text:  # #4763: our own send-back; a body edit clears it retired-ok
+            return not self.pin_in_steps_now(n)
         if "[auto-review] changes (PR " not in text:
             return False
         g = re.search(r"(?m)^\s*grade \d+/\d+: (.*)$", text)
@@ -1875,6 +1879,8 @@ class Sweep:
         if not back and self.queued_sendback(n, head):
             log(f"{who}: send-back queued in the secretary outbox, not merging (RCA 0099)")
             return
+        if self.pin_in_steps(who, n, head):
+            return
         def pr_files():
             rc, out = call(self.gh, "pr", "view", n, "--json", "files",
                            "--jq", ".files[].path", *(["-R", self.repo] if self.repo else []))
@@ -1967,6 +1973,47 @@ class Sweep:
                 self.alert_ok_comment(who, n, head)
                 self.alert_refused(who, n, head, reason(out))
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")
+
+    def test_steps(self, n):
+        """#4763: the How to test text of PR n's body ('' if unreadable)."""
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
+        try:
+            return test_section(json.loads(out).get("body")) if rc == 0 else ""
+        except (ValueError, AttributeError):
+            return ""
+
+    def pin_in_steps_now(self, n):
+        return pin_word.has_pin_word(self.test_steps(n))
+
+    def pin_in_steps(self, who, n, head):
+        """#4763: True if the PR's How to test holds the word "pin" (the
+        rule of secretary's no_pin_word, tools/pin_word.py): send it
+        back once per text, so the worker fixes the body while it can.
+        Else the word gate would refuse the post-merge board verify
+        (PR 3857, #4288). Unreadable body: no check, merge goes on."""
+        steps = self.test_steps(n)
+        if not pin_word.has_pin_word(steps):
+            return False
+        key = hashlib.sha1(steps.encode("utf-8", "replace")).hexdigest()[:12]
+        sent = self.seen.setdefault("pinsent", {})
+        if sent.get(n) == key:
+            log(f"{who}: How to test holds the word pin; already sent back")
+            return True
+        log(f"{who}: How to test holds the word pin; sending back once")
+        if self.dry:
+            return True
+        src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
+                      f"{self.repo}#{n}",
+                      f"Merge sweep: not merged at commit {head[:7]}: {PIN_ASK}"  # retired-ok
+                      ", pinned or unpin. Say assign"
+                      " (assigned, unassign) instead, or put the word inside"
+                      " backticks or double quotes. Edit the PR body; I check"
+                      " again at the next tick.\n<!-- manager: changes -->")
+        if src:
+            log(f"{who}: pin word comment failed (rc {src}); will retry next tick")
+        else:
+            sent[n] = key
+        return True
 
     lock_busy_seen = False  # set after the first full wait in a pass
     wait_until = None  # monotonic time after which lock() waits 0
@@ -2356,7 +2403,7 @@ class Sweep:
             self.heal_part_of()
             self.scan_steps()
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert", "mwait")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "pinsent", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert", "mwait")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("nocard:") and k[7:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
