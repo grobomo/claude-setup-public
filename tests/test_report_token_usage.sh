@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # Tests for tools/report-token-usage (#4736): fixture day, loop + runaway.
-# compaction loop and one runaway worker is named in the report.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 R=${REPORT:-$D/tools/report-token-usage}
