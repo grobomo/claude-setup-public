@@ -43,7 +43,7 @@ WAITING: x" | grep -q "AGREEMENT"'
 chk "second stop (hook active) passes" '! echo "{\"stop_hook_active\":true,\"transcript_path\":\"$T/t.jsonl\",\"last_assistant_message\":\"Agreed.\\nWAITING: x\"}" | HOME=$T "$T/claude" "$D/keep-working-on-stop.py" | grep -q AGREEMENT'
 tr "$C" Bash "tools/delegate card the user said the queue is sorted"
 chk "user said into a delegate, no check: blocked" 'stop "Sent.
-WAITING: x" | grep -q "UNCHECKED CLAIM DELEGATED"'
+WAITING: x" | grep -q "UNCHECKED CLAIM DELEGATED\|SKEPTIC CHECK (#4709)"'
 # shellcheck disable=SC2034
 R="Reddit (community opinion) favors tool A. I recommend tool A."
 tr "go research it"

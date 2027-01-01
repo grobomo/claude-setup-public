@@ -703,7 +703,7 @@ DOING_REASON = ("DOING LINE {} but this turn you {} (#586). Set it for the card 
                 "work on, so the board shows it: tools/doing \"#N phrase\". Asked once.")
 
 
-def skeptic_reason(data):
+def skeptic_stop_reason(data):
     """#4715: load skeptic_stop.py by path (python3 -I has no script dir on sys.path)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("skeptic_stop", os.path.join(HERE, "skeptic_stop.py"))
@@ -964,7 +964,7 @@ def main():
             log(f"{sid} block: firm restart ask")
             print(json.dumps({"decision": "block", "reason": firm}))
             return 0
-        why = skeptic_reason(data)
+        why = skeptic_stop_reason(data)
         if why:  # #4715: agreement or research without evidence
             log(f"{sid} block: skeptic ({why.split('(')[0].strip()})")
             print(json.dumps({"decision": "block", "reason": why}))
