@@ -40,6 +40,12 @@ SNAP=${SNAPSHOT_LOG:-$HOME/.cache/claude-setup/config-snapshot.log}
 
 echo "SESSION FACTS ($(date '+%Y-%m-%d %H:%M %Z'))"
 echo "- Mode: assume the user is away; keep working until interrupted."
+# #4747: the shared watch list shows first (open problems, overdue first).
+WL=$(timeout 5 python3 -I "$P/tools/manager-watch" list 2>/dev/null)
+if [ -n "$WL" ]; then
+  echo "- WATCH LIST (open problems; tools/manager-watch check ID):"
+  printf '%s\n' "$WL" | head -10 | sed 's/^/  /'
+fi
 
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 # Weekly usage pace (#783, decision 0083): one line + the mode's rule.
