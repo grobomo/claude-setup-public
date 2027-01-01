@@ -3966,7 +3966,11 @@ class Router:
                 # item for this head was already sent, only re-note it
                 if not self.dry:
                     self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
-            elif not noted:
+            elif not noted or (cap_head and cap_head != head
+                               and p.get("fix") == "conflict"):
+                # #4767: a new head that still conflicts is a new alert
+                # (once per head: cap_head is set below); before, noted
+                # reset only on a clean flip, so it stayed silent (PR 3603)
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
                 if not self.dry and p.get("fix") == "conflict" and self.main_head() is not None:
