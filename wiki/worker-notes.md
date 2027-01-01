@@ -59,3 +59,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-30 #2663: a PR held for another card becomes a draft
 - Wrong: PR 2278 was held (03:22) until a later card shipped; it stayed a normal open PR for 6.5 h, so the scorecard and the OLD PR alarm counted it as a stalled PR (8.2 h, limit 4).
 - Rule: when a review says "hold until X", run `gh pr ready --undo N` and say so in the comment. The scorecard and OLD PR alarm skip drafts; the merge sweep already does. Un-draft (`gh pr ready N`) when X is done.
+
+## 2027-01-01 #4869: a "Fix"/"Fix-worked" title needs an RCA line, and extra files need a reason
+- Wrong: PR 4317 (#4859) had "Fix-worked" in the title but no `RCA:` line, so the rca check failed; it also touched tests/claim-gate-posters.txt (a new poster must be listed or run-local-tests fails) without saying why, and never showed run-local-tests passing after the send-back.
+- Rule: a title with fix/bug needs `RCA: wiki/rca/NNNN-name.md` or `RCA: none WHY` (3+ words) in the body. Name each file the card did not list and why it is needed, and paste the run-local-tests result.
