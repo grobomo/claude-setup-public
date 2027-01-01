@@ -5105,6 +5105,7 @@ class Router:
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
+        self.split_outcomes(n, items, filed, plan_txt)  # #4790
         if replaced and not self.dry and not refused \
                 and not cut:  # #4228: every item filed
             repo = public_repo()
@@ -5346,6 +5347,28 @@ class Router:
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: left-out p0 item not queued ({e})")
 
+    def split_outcomes(self, n, items, filed, plan_txt=None):
+        """#4790 (part of #1728): one log line per numbered Plan item, so
+        the planner feed (collect-planner-feeds) counts a post only when a
+        split read it: "split #N: plan item KEY filed #W" or "... KEY not
+        filed: REASON" (twin of #W, dropped by the split run, left out)."""
+        if plan_txt is None:
+            plan_txt = self.plan_text(n)
+        norm = lambda t: " ".join(str(t).replace(f"(part of #{n})", "").lower().split())
+        got = {norm(t): v for t, v in filed.items()}
+        named = [norm(it.get("title")) for it in items if isinstance(it, dict)]
+        for key, title in plan_lines(plan_txt):
+            v = got.get(norm(title))
+            if isinstance(v, str):
+                out = f"filed {v}"
+            elif v:
+                out = f"not filed: twin of #{v[1]}"
+            elif any(norm(title) == t or (key.lower() in t.split()) for t in named):
+                out = "not filed: dropped by the split run (duplicate, overlap, keep timer or cap)"
+            else:
+                out = "not filed: left out by the split run"
+            print(f"split #{n}: plan item {key} {out}")
+
     def split_event_once(self, card, event):
         """#3801: True the first time (card, event) is seen; the key is
         remembered in STATE/split-event-notes.json. Dry runs never write."""
@@ -5406,9 +5429,8 @@ class Router:
                 filed_any = True
             elif v:
                 rows.append(f"{title}: not filed (twin of #{v[1]})")
-            else:  # #4687: every item ends in an outcome
+            else:  # #4687: every item ends in an outcome (logged: split_outcomes)
                 rows.append(f"{title}: not filed (no card made)")
-                print(f"split #{n}: plan item {key} not filed")
         if not filed_any:
             return
         path = os.path.join(env("STATE_DIR", STATE), "split-map-note.json")
