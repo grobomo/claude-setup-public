@@ -21,3 +21,7 @@ tool_calls(since, until): skips denied ids and lines with ts > until; rule_break
 
 ## Limit
 A call whose result is not yet written at scan time counts as run. Hook denials return at once, so the window is small.
+
+## System that prevents it
+Enforced by: tests/test_office_rule_gate.py (tests m, n, o)
+Proof signal: rule:root rows in manager-rules.log with no matching allowed sudo call in the transcript, 24 h after merge: 0
