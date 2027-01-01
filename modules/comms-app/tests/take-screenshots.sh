@@ -132,6 +132,7 @@ python3 -I "$H/test_snap_live_app.py" || rc=1
 # #3415: chat jump button (browser part needs the fake-data app)
 python3 -I "$H/test_chat_jump_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_details_scroll_pinned.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+python3 -I "$H/test_details_text_room.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_now_manager_band.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_chat_scroll_pinned.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 python3 -I "$H/test_overlay_locks_page.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
