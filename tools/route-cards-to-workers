@@ -3329,6 +3329,10 @@ class Router:
                 # alone (the one-Now rule) never stops it: put it back.
                 say(card, worker, "fix run, card not in Now -> back to Now, kept")
                 self.act("now", card, worker)
+            # A plain run (no PR yet) is still stopped after the grace
+            # and 2 misses (D5): the one-Now rule no longer moves a
+            # routed card (tools/board, #4762), so a move here is a
+            # person taking the card back, and the run must end.
             elif state == "running" and x is not None and x.get("status") != "Now":
                 if now - started >= GRACE_S and miss >= 1:
                     moved = True
