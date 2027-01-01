@@ -12,18 +12,36 @@ Doc-only plan, no buildable step on this card. After the manager picks an option
 
 Evidence for "done": a steps file retired after its run (git log, "Retire applied gsu steps"). A steps file still in wiki/queue/ is not counted as run. The server changelog is private and not readable by a worker, so no step is marked done on its word.
 
-| Step | What | State | Evidence |
-|------|------|-------|----------|
-| 1 | Three ed25519 keys (ship-backup, deadman-ping, takeback) | left | No steps file creates them. `install-deadman-ping-key` needs `~/.ssh/deadman-ping.pub` to exist (wiki/queue/1970.steps:1). |
-| 2 | VPS clone, state dirs, tokens file | left | No applied steps file. The tokens file is a secret by hand. |
-| 3 | Forced-command lines, 3 keys | partly queued | deadman-ping line: in wiki/queue/1970.steps (step 1 there), file still queued, so not confirmed run. ship-backup and takeback lines: left. |
-| 4a | Main-host system units: clock drop-in, jobs dirs, clock.timer | done | wiki/queue/2146.steps, retired 2026-12-22 (commit 75183ad21). |
-| 4b | `/etc/clock/jobs.env` from the private values file | done | wiki/queue/2842.steps, retired 2026-12-25 (commit a43b4e3e1). The private values file itself is the manager's. |
-| 4c | VPS user units (`install-vps-user-units.sh`) and `enable-linger` | left | Runs as the VPS user, no sudo; linger needs root on the VPS. |
-| 5 | Hosted third watcher | obsolete | Removed in #2790 (wiki/howto/install-vps-restore.md:169). |
-| 6 | Daily preflight | left | Needs 2 first; the daily timer comes with 4c. |
-| 7 | Real drill | after the build | tests/live/restore-drill.sh; a quiet hour; post alert delay, restore minutes, event ids on #1728. |
-| - | Deadman VPS secrets (GitHub token, push signing key) | queued | wiki/queue/1970.steps; not part of the restore. |
+- Step 1: Three ed25519 keys (ship-backup, deadman-ping, takeback)
+  - State: left
+  - Evidence: No steps file creates them. `install-deadman-ping-key` needs `~/.ssh/deadman-ping.pub` to exist (wiki/queue/1970.steps:1).
+- Step 2: VPS clone, state dirs, tokens file
+  - State: left
+  - Evidence: No applied steps file. The tokens file is a secret by hand.
+- Step 3: Forced-command lines, 3 keys
+  - State: partly queued
+  - Evidence: deadman-ping line: in wiki/queue/1970.steps (step 1 there), file still queued, so not confirmed run. ship-backup and takeback lines: left.
+- Step 4a: Main-host system units: clock drop-in, jobs dirs, clock.timer
+  - State: done
+  - Evidence: wiki/queue/2146.steps, retired 2026-12-22 (commit 75183ad21).
+- Step 4b: `/etc/clock/jobs.env` from the private values file
+  - State: done
+  - Evidence: wiki/queue/2842.steps, retired 2026-12-25 (commit a43b4e3e1). The private values file itself is the manager's.
+- Step 4c: VPS user units (`install-vps-user-units.sh`) and `enable-linger`
+  - State: left
+  - Evidence: Runs as the VPS user, no sudo; linger needs root on the VPS.
+- Step 5: Hosted third watcher
+  - State: obsolete
+  - Evidence: Removed in #2790 (wiki/howto/install-vps-restore.md:169).
+- Step 6: Daily preflight
+  - State: left
+  - Evidence: Needs 2 first; the daily timer comes with 4c.
+- Step 7: Real drill
+  - State: after the build
+  - Evidence: tests/live/restore-drill.sh; a quiet hour; post alert delay, restore minutes, event ids on #1728.
+- Step -: Deadman VPS secrets (GitHub token, push signing key)
+  - State: queued
+  - Evidence: wiki/queue/1970.steps; not part of the restore.
 
 Left, in short: the non-root ssh and user work on the VPS and the main-host user (keys, clone, authorized_keys lines, user units, preflight), plus the one VPS-target secret. The how-to's own text ("Nothing here is installed yet", its Gaps section) is partly stale and should be refreshed by the chosen build.
 
