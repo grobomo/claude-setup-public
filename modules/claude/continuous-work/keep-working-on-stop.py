@@ -706,10 +706,14 @@ DOING_REASON = ("DOING LINE {} but this turn you {} (#586). Set it for the card 
 def skeptic_stop_reason(data):
     """#4715: load skeptic_stop.py by path (python3 -I has no script dir on sys.path)."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("skeptic_stop", os.path.join(HERE, "skeptic_stop.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.reason(data)
+    try:
+        spec = importlib.util.spec_from_file_location("skeptic_stop", os.path.join(HERE, "skeptic_stop.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.reason(data) or ""
+    except Exception as e:  # a broken check must never crash the Stop hook
+        log(f"skeptic_stop error: {type(e).__name__}: {e}")
+        return ""
 
 
 def turn_commands(path):
