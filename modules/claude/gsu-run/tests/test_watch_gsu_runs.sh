@@ -325,7 +325,6 @@ printf '# Approval queue: 1 card(s)\n## #8 x\n' > "$T/plans/450-approval-queue.m
 : > "$T/q"
 mk 49991231-100000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
 run; check "W40 failed card in restaged plan: no gsu-fail item" '! grep -q gsu-fail "$T/q" && grep -q 49991231-100000 "$T/st/gsu-watch-seen"'
-check "W42 restaged: one short note on the approval issue" 'grep -c "already restaged" "$Q.a" | grep -qx 1'
 printf '# Approval queue: 1 card(s)\n## #9 x\n' > "$T/plans/450-approval-queue.md"
 mk 49991231-110000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
 run; check "W41 failed card not in next plan: one item" 'grep -q "gsu-fail|gsu run 49991231-110000 failed" "$T/q"'

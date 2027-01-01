@@ -14,6 +14,5 @@ Item 9366 (run 20261230-132131) told the manager to write the next round's sudo 
 ## Fix
 watch-gsu-runs reads the restaged plan (GSU_PLANS_DIR, file 450-approval-queue.md). When every failed card is a "## #N" section there, no item is queued; the card notes from close_covered still go out. One failed card missing from the plan still gives an item.
 
-The failed run also posts one short note on the first failed card (the approval issue), once per run (mark RUN+restaged).
 
 Proof signal: 0 gsu-fail items in 7 days when the restaged plan covers the failed cards.
