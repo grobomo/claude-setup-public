@@ -22,3 +22,7 @@ Rule: a bare number ("earlier cases: 4073", as in dl-0c98f15f) is not ownership.
 
 ## Replay
 Not replayed here: the 15 live alert items are in the secretary database, which a worker clone does not read. Expected by the card's count: 6 owner, 9 nocard.
+
+## System that prevents it
+Enforced by: modules/claude/office-watchdog/tests/test_pr_owner.sh
+Proof signal: owned PR alerts worded as supply failure per week: 0
