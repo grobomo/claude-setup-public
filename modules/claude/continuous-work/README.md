@@ -53,7 +53,7 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
 - planned handoff restarts (`restart-claude-work.sh` touches `RESTART-HANDOFF`) are tagged `handoff` in
   `claude-work.starts` and do not count as crashes; they have their own cap of 8 per hour
   (`MAX_HANDOFF_STARTS`, alert text says "handoff restarts"); a marker older than 10 minutes is ignored;
-- after a planned restart (#3876): the restart schedules two starts (20 s and 90 s, `DELAY`/`DELAY2`) and writes the ended pid into `RESTART-HANDOFF`; while the old session still holds the lock, the keeper waits up to `HANDOFF_WAIT` (120) s, and after `KILL_AFTER` (60) s sends SIGKILL to that one pid only, if it (or its `cl` parent) still holds the lock. A hand start does not wait;
+- after a planned restart (#3876): the restart schedules two starts (1 s and 90 s, `DELAY`/`DELAY2`) and writes the ended pid into `RESTART-HANDOFF`; while the old session still holds the lock, the keeper waits up to `HANDOFF_WAIT` (120) s, and after `KILL_AFTER` (60) s sends SIGKILL to that one pid only, if it (or its `cl` parent) still holds the lock. A hand start does not wait;
 - Now stays filled while the session is down (#1631): the restart sets the task line to "admin restart session" and a fresh start to "admin fresh session started" (`tools/doing`, today's admin card, best effort, 40 s cap);
 - after 3 crash starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
   it). Log: `~/.local/state/claude-setup/claude-work.log`.
