@@ -1,0 +1,8 @@
+{
+ "source": "rca.0226",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "steps source scan flagged code words outside the diff",
+ "text": "auto review refused pinned gsu-file sources for code words like password =, so PR 4285 burned 5 fix runs (card 4895)",
+ "evidence": "wiki/rca 0226: auto review refused pinned gsu-file sources for code words like password =, so PR 4285 burned 5 fix runs (card 4895)"
+}
