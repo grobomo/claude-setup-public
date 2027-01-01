@@ -16,7 +16,9 @@ mkdir -p "$T/bin"
 cat >"$T/bin/gh" <<G
 #!/bin/bash
 case "\$*" in
+  *"--json comments"*) cat "$T/comments.json" 2>/dev/null || echo '{"comments":[]}' ;;
   "pr view"*) cat "$T/view.json" ;;
+  "pr comment"*) printf '%s\n' "\$*" >>"$T/posted.log" ;;
   "pr diff"*) cat "$T/diff.txt" ;;
   *) exit 1 ;;
 esac
@@ -79,6 +81,18 @@ view tools/review-self-change-pr SUCCESS; run; t "own files need a person" '[ $r
 view tools/approve-pr SUCCESS
 head -c 70000 /dev/zero | tr '\0' 'a' >>"$T/diff.txt"; run
 t "oversize diff refused" '[ $rc = 1 ]'
+# #4881: a refusal is posted once per head as a send-back
+rm -f "$T/posted.log" "$T/comments.json"
+printf '%s\n' 'diff --git a/tools/approve-pr b/tools/approve-pr' '+x || true' >"$T/diff.txt"
+view tools/approve-pr SUCCESS; run
+t "refusal posted as send-back" '[ $rc = 1 ] && grep -q "self-change-refused: $H" "$T/posted.log" && grep -q "manager: changes" "$T/posted.log"'
+printf '{"comments":[{"body":"x <!-- self-change-refused: %s -->"}]}' "$H" >"$T/comments.json"
+: >"$T/posted.log"; run
+t "same head: not posted again" '[ $rc = 1 ] && [ ! -s "$T/posted.log" ]'
+rm -f "$T/comments.json"; run --dry-run
+t "dry run posts nothing" '[ $rc = 1 ] && [ ! -s "$T/posted.log" ]'
+echo "$harmless" >"$T/diff.txt"; view tools/approve-pr ""; run
+t "CI wait posts nothing" '[ $rc = 4 ] && [ ! -s "$T/posted.log" ]'
 # PR code never runs: no marker is written by a planted script
 t "no planted marker" '[ ! -e "$T/marker" ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

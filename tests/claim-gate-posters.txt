@@ -11,6 +11,7 @@ tools/write-qa-notes|exempt|fixed 24 h QA note, machine text, posts with the L4 
 tools/route-prs|mention|reads only; posts nothing
 tools/route-start|exempt|two_processes: fixed router text, no result claim
 tools/route-act|exempt|fixed "[auto-review] changes" text built by the script
+tools/review-self-change-pr|exempt|fixed self-change refusal send-back, machine text built by the script (#4881)
 tools/deploy-main|exempt|fixed deploy notes, machine text
 tools/post-major-digest|exempt|fixed twice-daily digest, posts with the L4 service voice (#1823)
 tools/build-merge-batch|exempt|gh pr create with fixed batch body
