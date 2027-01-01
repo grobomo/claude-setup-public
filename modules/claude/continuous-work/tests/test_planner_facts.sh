@@ -18,7 +18,7 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 run() { out=$(sh "$F" </dev/null 2>&1); rc=$?; line=$(printf '%s\n' "$out" | grep 'Planner 24h' || true); }
 
 run
-check "1 all files missing: unknown parts" '[ "$line" = "- Planner 24h: P0 cards unknown (planner unknown, manager unknown, adopted unknown); delegate open unknown; last tick unknown" ]'
+check "1 all files missing: unknown parts" '[ "$line" = "- Planner 24h: P0 cards unknown (planner unknown, manager unknown, adopted unknown); fast path unknown; delegate open unknown; last tick unknown" ]'
 check "2 all files missing: hook exits 0" '[ "$rc" = 0 ]'
 
 now=$(date +%s)
@@ -36,15 +36,16 @@ printf '{"t": %s}\n{"t": %s}\n{"t": %s}\n' $((now-100)) $((now-90000)) $((now-5)
 # real writers: tools/delegate rows and start-planner-run log_row rows
 DEL=$HERE/../../../tools/delegate
 SPR=$HERE/../../runner/start-planner-run
-k1=$(STATE_DIR=$STATE_DIR python3 "$DEL" "job one") || exit 1
-k2=$(STATE_DIR=$STATE_DIR python3 "$DEL" "job two") || exit 1
+k1=$(STATE_DIR=$STATE_DIR python3 "$DEL" --draft "job one") || exit 1
+k2=$(STATE_DIR=$STATE_DIR python3 "$DEL" --draft "job two") || exit 1
 python3 - "$SPR" "$PLANNER_STATE_DIR" "$now" <<'PY'
 import sys, importlib.machinery, importlib.util
 ld = importlib.machinery.SourceFileLoader("spr", sys.argv[1])
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("spr", ld)); ld.exec_module(m)
 n = int(sys.argv[3])
 m.log_row(sys.argv[2], "skipped", now=n - 3000)
-m.log_row(sys.argv[2], "posted", keys=["plan-key-aa"], now=n - 60)
+m.log_row(sys.argv[2], "posted", keys=["plan-key-aa", "plan-key-bb", "plan-key-cc"], now=n - 60, spec=2)
+m.log_row(sys.argv[2], "posted", keys=["old"], now=n - 90000, spec=1)
 PY
 # card 9 (closed) names k2 in its title: only k1 is open
 python3 - "$T/cards.json" "$k2" <<'PY'
@@ -54,7 +55,7 @@ d["items"].append({"number": 9, "state": "CLOSED", "title": "#9 Do it " + sys.ar
 json.dump(d, open(sys.argv[1], "w"))
 PY
 run
-want="- Planner 24h: P0 cards 1 (planner 1, manager 0, adopted 2); delegate open 1 (oldest 0m); last tick posted at $(date -d @$((now-60)) '+%H:%M %Z')"
+want="- Planner 24h: P0 cards 1 (planner 1, manager 0, adopted 2); fast path 2 of 3 keys 24h; delegate open 1 (oldest 0m); last tick posted at $(date -d @$((now-60)) '+%H:%M %Z')"
 check "3 all files: full line" '[ "$line" = "$want" ]'
 check "4 all files: exit 0" '[ "$rc" = 0 ]'
 

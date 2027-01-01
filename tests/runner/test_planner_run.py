@@ -412,7 +412,7 @@ class T(unittest.TestCase):
         self.assertEqual(self.tick().returncode, 1)   # error
         res = [x["result"] for x in self.rows()]
         self.assertEqual(res, ["posted", "empty", "not-starved", "error"])
-        base = {"t", "result", "why", "keys", "adopted", "tokens"}
+        base = {"t", "result", "why", "keys", "adopted", "tokens", "spec"}  # #4759: spec on every row
         for x in self.rows():  # #3546: draft_s only where a draft ran
             ran = x["result"] == "posted"
             extra = ({"draft_s", "input"} if ran or x["result"] == "empty" else set())

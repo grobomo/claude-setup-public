@@ -90,7 +90,7 @@ def file(pr, card, body, repo, state_dir, delegate=None, call=run,
         if i in done:
             continue
         msg = f"{text} (part of #{card}, split from PR {url}) {RCA_NOTE}"
-        if call([delegate, msg]):
+        if call([delegate, msg, "--draft"]):  # #4759: not a full spec
             log(f"PR {pr}: split line {i} not filed (delegate failed)")
             continue
         done.add(i)
