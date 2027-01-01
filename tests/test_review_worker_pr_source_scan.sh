@@ -56,7 +56,7 @@ t "code words in a pinned source: approved" '[ $rc = 0 ] && grep -qx "verdict: n
 printf 'k = "ghp_abcdefghij1234"\n' >"$T/g/modules/a.sh"; pin; H=$(head_of tok)
 run "$H"
 t "literal token in a pinned source: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
-printf -- '-----BEGIN RSA PRIVATE KEY-----\n' >"$T/g/modules/a.sh"; pin; H=$(head_of key)
+printf -- '%s RSA PRIVATE KEY-----\n' '-----BEGIN' >"$T/g/modules/a.sh"; pin; H=$(head_of key)
 run "$H"
 t "private key in a pinned source: changes" 'grep -qx "verdict: changes" "$T/o"'
 echo 'echo hi' >"$T/g/modules/a.sh"; printf 'password = x\n# gsu-file modules/a.sh /opt/x/a.sh\n' >"$T/g/wiki/queue/9.steps"; H=$(head_of steps)
