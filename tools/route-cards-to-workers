@@ -6126,9 +6126,23 @@ class Router:
         # #2047: the cheap idle test first: split_backoff runs read-card
         # on the P0 card (41 s for a long thread).
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
+        starved = False
         if not idle:
-            print(f"split #{n}: no worker in p0-standby; wait")
-            return
+            # #4810: with no standby worker for hours no Plan was split (6 h,
+            # 23 Plans). Past ROUTE_SPLIT_STARVE_S since the last split start
+            # the split runs on any free worker (the pick below), k >= 1.
+            last = self.c.execute("SELECT max(started) FROM splits").fetchone()[0]
+            last = last or to_epoch(p0.get("when")) or now
+            try:
+                lim = int(env("ROUTE_SPLIT_STARVE_S", "1800"))
+            except ValueError:
+                lim = 1800
+            if now - last < lim:
+                print(f"split #{n}: no worker in p0-standby; wait")
+                return
+            starved = True
+            print(f"split #{n}: no split for {int(now - last) // 60} min and no"
+                  " worker in p0-standby: starved split (#4810)")
         if self.split_backoff(n, now, cards):  # #1745
             if getattr(self, "split_read_failed", False):  # #2489
                 print(f"split #{n}: the Plan comment read failed; wait for the floor")
@@ -6153,6 +6167,8 @@ class Router:
         # #1593: target startable >= free + SPARE, so a worker that frees
         # up next finds a card waiting; capped by the hourly card cap.
         k = min(len(idle) + SPLIT_SPARE - supply, left)
+        if starved:
+            k = max(k, min(1, left))  # #4810: file the Plan even with supply
         if k < 1:
             print(f"split #{n}: no room: {len(idle)} standby, {supply} startable p0 cards")
             return
