@@ -1,0 +1,8 @@
+{
+ "source": "rca.0170",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "receptionist answer",
+ "text": "receptionist answered from notes without a rule check",
+ "evidence": "wiki/rca 0170: receptionist answered from notes without a rule check"
+}
