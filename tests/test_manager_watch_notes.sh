@@ -27,7 +27,7 @@ check "overdue listed first" '$W list | head -1 | grep -q "^$a .*OVERDUE"'
 # the hook's main() with headless() off (this test may run under claude -p)
 out=$(echo '{"session_id":"s1","last_assistant_message":"done"}' | BOARD_CMD=/bin/true python3 -I -c 'import sys,importlib.util as u;s=u.spec_from_file_location("h",sys.argv[1]);h=u.module_from_spec(s);s.loader.exec_module(h);h.headless=lambda:False;h.main()' "$M/keep-working-on-stop.py")
 check "stop hook blocks on overdue" 'printf %s "$out" | grep -q "WATCH LIST: 1 open"'
-sf=$(SESSION_HEADLESS=0 PACE_CMD= PROJECT_DIR=$R sh "$M/show-session-facts.sh" 2>/dev/null)
+sf=$(SESSION_HEADLESS=0 PACE_CMD='' PROJECT_DIR=$R sh "$M/show-session-facts.sh" 2>/dev/null)
 check "session facts show it first" 'printf "%s\n" "$sf" | sed -n 3p | grep -q "WATCH LIST" && printf %s "$sf" | grep -q "$a"'
 # 3. failing check stays open; passing check closes with evidence
 $W check "$a" >/dev/null 2>&1; rc=$?
@@ -46,4 +46,5 @@ check "check false keeps a open" '$W list | grep -q "^$a "'
 mkdir -p "$STATE_DIR"; printf '{"at": "2026-12-31 22:06:37 CST", "q": "please watch the broken app for me"}\n' >"$STATE_DIR/direct-chats.jsonl"
 k=$(python3 -I "$R/tools/delegate" "Fix the app outage, RCA: none user asked watch only" --priority user --quote-chat "2026-12-31 22:06:37 CST" 2>/dev/null)
 check "delegate user opens a note" '[ -n "$k" ] && $W list | grep -q "\[$k\].*key-done $k"'
+: "$out" "$sf" "$rc" "$ev" "$k"  # used in check strings (eval)
 [ $fail = 0 ] && echo "PASS test_manager_watch_notes" || { echo "FAIL test_manager_watch_notes"; exit 1; }
