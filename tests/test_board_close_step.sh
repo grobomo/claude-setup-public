@@ -5,7 +5,7 @@
 # no ok|problem ask. Refuses a missing or empty evidence file, a blank
 # proof, and a card that is not a manager step (nothing posted, no move).
 # Fake gh (python) and fake secretary, no network.
-# shellcheck disable=SC2016,SC2034  # vars are read inside eval
+# shellcheck disable=SC2016,SC2034,SC2154  # vars are read inside eval
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
