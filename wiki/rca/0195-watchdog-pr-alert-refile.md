@@ -1,5 +1,5 @@
-# RCA 0194: watchdog PR alerts re-file to the manager after a defer (#4802)
-<!-- Index: RCA 0194: watchdog PR alert re-file || OLD PR / STUCK PR items come back minutes after a defer -->
+# RCA 0195: watchdog PR alerts re-file to the manager after a defer (#4802)
+<!-- Index: RCA 0195: watchdog PR alert re-file || OLD PR / STUCK PR items come back minutes after a defer -->
 
 ## Symptom
 In 24 h to 2027-01-01 00:59 CST the office watchdog filed 239 PR alert items over 34 PRs (192 deferred, 31 done, 16 waiting). Three PRs had 28-30 items each. Items 10572, 10573, 10577 were deferred at 00:53-00:57 and re-filed as 10603-10605 by 00:59. Each item is a manager turn, which feeds the compaction loop.
