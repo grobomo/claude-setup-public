@@ -81,4 +81,22 @@ t 4000 4000
 chk "A4 last split 66 min ago -> starved split runs" '[[ $LOG == *"--split 9"* ]]'
 ROUTE_SPLIT_STARVE_S=9000 t 4000
 chk "A5 ROUTE_SPLIT_STARVE_S raises the limit" '[[ $LOG != *"--split"* ]]'
+# #4810 fix 3: every worker busy (host load high) -> the next free
+# worker is held for the split instead of taking a Queued card.
+echo "99 99 99 1/200 999" >"$T/loadavg"
+t 4000
+chk "A6 all busy, starved -> reserve set, no split" '[[ $(cat "$STATE_DIR/split-reserve" 2>/dev/null) == "9 "* && $LOG != *"--split"* ]]'
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"
+rm -f "$STATE_DIR/ASSIGN/claude2" "$STATE_DIR/ASSIGN/claude3"
+sed -i 's/\]$/,{"number":301,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok","p0-of-9"]}]/' "$T/cards.json"
+OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log")
+chk "A7 load drops: claude2 held, split runs on it, claude3 takes #301" '[[ $OUT == *"claude2: held for the starved split"* && $LOG == *"claude2 --split 9"* && $LOG == *"claude3"*"301"* && ! -e $STATE_DIR/split-reserve ]]'
+# #4810 fix 2: no split for 2 h while the planner posted -> p0 item
+printf '[comment by a]\nPlan:\n- step A\n' >"$T/card.txt"; : >"$T/sec.log"
+echo "99 99 99 1/200 999" >"$T/loadavg"
+t 9000 9000
+chk "A8 no split 150 min, a Plan posted -> p0 item with counts" '[[ $(cat "$T/sec.log") == *"split starved"*"1 new Plan"*"busy"* ]]'
+t_keep() { OUT=$(python3 -I "$S" 2>&1); }
+: >"$T/sec.log"; t_keep
+chk "A9 same window -> no second item" '[[ ! -s $T/sec.log ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
