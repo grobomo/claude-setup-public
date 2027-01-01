@@ -529,10 +529,18 @@ def read_p0_card():
         return None
 
 
+def budget_spent():
+    """#4870: the run deadline (#4537) has passed, so a TimeoutExpired came
+    from our own budget, not from a failing gh."""
+    return DEADLINE[0] is not None and DEADLINE[0] - time.monotonic() <= 0.2
+
+
 def card_in_p0(n, p0):
     """#1838: card n is the P0 card or has label p0-of-P0.
     ALARM_CARD_LABELS_CMD (CMD N prints labels) or gh. Unknown (lookup
-    fails): True, so a failure never hides an alert."""
+    fails): True, so a failure never hides an alert. Our own run budget
+    spent (#4870): None = unknown, check next run; callers raise no alert,
+    since the skipped call says nothing about the card."""
     if n == p0:
         return True
     cmd = shlex.split(env("ALARM_CARD_LABELS_CMD", "gh issue view")) + [str(n)]
@@ -544,7 +552,9 @@ def card_in_p0(n, p0):
     try:
         r = trun(cmd, capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return None if budget_spent() else True
+    except OSError:
         return True
     return r.returncode != 0 or f"p0-of-{p0}" in r.stdout.split()
 
@@ -654,8 +664,11 @@ def old_prs(now):
                 # (#4717) a PR that waits on the manager's OK (protected
                 # path) or that a P0 card's After: line names: the P0
                 # does not hold those steps.
-                if (p0 is not None and m and not ok
-                        and not card_in_p0(int(m.group(2)), p0)):
+                inp0 = (card_in_p0(int(m.group(2)), p0)
+                        if p0 is not None and m and not ok else True)
+                if inp0 is None:
+                    continue  # #4870: budget spent, unknown: next run
+                if p0 is not None and m and not ok and not inp0:
                     if after is None:
                         after = p0_after_prs(p0)
                     if (after is not None and p["number"] not in after
@@ -1531,7 +1544,10 @@ def active(now, seen=None, mode="check"):
         if state == "review" and pr and n_fix >= MAX_FIXES and noted:
             # dl-f45b72ce: under a P0 the router holds a non-P0 card's fix
             # (#555): one held line, no alert; STUCK PR returns after the P0
-            if p0 is not None and not card_in_p0(int(card), p0):
+            inp0 = card_in_p0(int(card), p0) if p0 is not None else True
+            if inp0 is None:
+                continue  # #4870: budget spent, unknown: next run
+            if p0 is not None and not inp0:
                 held.append(f"#{card} PR {pr}")
                 continue
             a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still needs a fix "
