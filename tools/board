@@ -4,6 +4,7 @@
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY|-F FILE] [--label L]... [--manager]
+            [--key dl-KEY]
                                     #1641: a likely twin of an open card
                                     (shared tools/... path in both bodies
                                     + 2 key title terms) is refused, exit
@@ -2855,15 +2856,21 @@ def lint(b, days=None, now=None):
 
 NOT_TWIN = None  # #1641: set by add_args
 ADD_MANAGER = False  # #1689: set by add_args (--manager)
+ADD_KEY = None  # #4710: set by add_args (--key)
 
 
 def add_args(a):
     """#224: STATUS TITLE [BODY] [--label L]... -> (positional, labels),
     or None when the shape is wrong (then main prints usage)."""
     pos, labels, i, fpath = [], [], 0, None
-    global NOT_TWIN, ADD_MANAGER
-    NOT_TWIN, ADD_MANAGER = None, False
+    global NOT_TWIN, ADD_MANAGER, ADD_KEY
+    NOT_TWIN, ADD_MANAGER, ADD_KEY = None, False, None
     while i < len(a):
+        if a[i] == "--key":  # #4710: KEY goes first in the title
+            if i + 1 >= len(a) or not re.fullmatch(r"dl-[0-9a-f]{8}", a[i + 1]) or ADD_KEY:
+                return None
+            ADD_KEY = a[i + 1]; i += 2
+            continue
         if a[i] == "--not-twin":  # #1641: "#N: reason"
             if i + 1 >= len(a) or not re.match(r"#?\d+:\s*\S", a[i + 1]) or NOT_TWIN:
                 return None
@@ -2938,6 +2945,14 @@ COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "promote", "focus", "agent
                        "archive-done", "drop"}
 
 
+def key_title(title, key):
+    """#4710: --key dl-KEY puts 'dl-KEY: ' in the title; another key is refused."""
+    other = re.match(r"(dl-[0-9a-f]{8}):", title)
+    if other and other.group(1) != key:
+        die(f"title already has key {other.group(1)}, not {key}", 2)
+    return title if other else f"{key}: {title}"
+
+
 def plan_key_title(title, body):
     """#3472: a body line 'Why: planner draft KEY' puts KEY at the start of the title."""
     m = re.search(r"^Why: planner draft (\S+)[ \t]*$", body, re.M)
@@ -3002,6 +3017,10 @@ def main(a):
         duty("board-add")  # #1134
         body = pos[2] if len(pos) == 3 else ""
         pos[1] = plan_key_title(pos[1], body)  # #3472
+        if ADD_KEY:  # #4710: title key plus a hidden marker for lookups
+            pos[1] = key_title(pos[1], ADD_KEY)
+            marker = f"<!-- dl-key: {ADD_KEY} -->"
+            body = body if marker in body else (body + "\n\n" if body else "") + marker
         if NOT_TWIN:  # #1641: the override and its reason stay on the card
             body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"
         else:
