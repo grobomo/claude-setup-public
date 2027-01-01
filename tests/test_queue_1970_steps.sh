@@ -31,7 +31,7 @@ M=modules/deadman
 G=$M/write-deadman-config; I=$M/install-deadman-ping-key; W=$M/write-deadman-github-token; C=$M/copy-push-signing-key
 out=$(plan good); rc=$?
 ok "plan builds (rc $rc)" '[ $rc = 0 ]'
-[ $rc = 0 ] || printf '%s\n' "$out" | sed 's/^/  plan: /' | tail -40
+[ $rc = 0 ] || printf '%s\n' "$out" | sed 's/^/FAIL: plan: /' | tail -40
 for f in $G $I $W $C; do
   h=$(sha256sum "$D/$f" | cut -d' ' -f1)
   ok "$f pinned at its own hash" 'grep -q "^gsu-file $f .* $h$" "$D/$S"'
