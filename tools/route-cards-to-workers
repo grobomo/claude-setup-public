@@ -313,6 +313,7 @@ def keep_timer_named(title):
     return ""
 sys.path.insert(0, HERE)
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
+import planner_why  # noqa: E402  #4768: one Why parser (board, feed, router)
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
 import ci_state  # noqa: E402  #3942: shared CI-state reader
 from tail_error import error_tail  # noqa: E402  (#2068)
@@ -405,6 +406,11 @@ def twin_key(title):
     'N: ' counter dropped."""
     t = " ".join(str(title or "").lower().split())
     return re.sub(r"^\d+: ", "", t)
+
+
+def twin_base(title):
+    """#4764: a draft title without its "(part of #N)" / "(assign-of-N)" tag."""
+    return twin_key(re.sub(r"\s*\((?:part of #|assign-of-|pin-of-)\d+\)\s*$", "", str(title or "")))  # retired-ok
 
 
 TWIN_MAX_AGE = 48 * 3600  # #3550: a kept twin row older than this is dropped
@@ -2021,11 +2027,6 @@ FULL_MAX = 20000  # #352: sanity cap for the stored whole flag text
 LINK_RX = r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+"
 
 
-# #4228: "Why: planner draft KEY" or "... STEP N (KEY)" in a split item body
-WHY_KEY_RX = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
-                        r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))", re.I | re.M)
-
-
 def clean(res, limit=500, keep=()):
     """Worker-shaped text made safe for a card note: 500 chars, no
     links, @ mentions or hidden markers. #2866: a link stays only when
@@ -2712,6 +2713,7 @@ class Router:
     def __init__(self, dry):
         self.card_by_num = {}  # #3801: number -> card, set each tick
         self.twin_kept = {}  # #3550: title -> (body, labels)
+        self.twin_again = set()  # #4764: titles refused again from a kept row
         self.card_texts = {}  # #3613: card -> read-card text, per run
         self.dry = dry
         self.exam_now = ""  # #756: worker whose exam started in this tick
@@ -3344,6 +3346,14 @@ class Router:
             # the PR's conflicts and fixes still go back to its worker.
             gone = x is None or x.get("state") != "OPEN" or (
                 state != "review" and not for_workers(x))
+            if x is None and state == "running" and not (miss >= 1):
+                # #4770: absent from one list may be a short board read: stop
+                # only when it was absent on the previous tick too. A card
+                # seen as CLOSED still stops at once.
+                gone = False
+                say(card, worker, "card absent from the list; route kept one tick")
+                if not self.dry:
+                    self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
             if gone or moved:
                 if x is not None and x.get("state") == "OPEN" and not for_workers(x):
                     # #1046: the manager took a routed card: loud, not silent
@@ -5013,6 +5023,21 @@ class Router:
                 print(f"split #{n}: duplicate title dropped: {title}")
                 continue
             have.add(title.lower())
+            # #4764: the board refused this title as a twin of a card that is
+            # still open (row kept in twin-refused.json): refuse it again, no
+            # new secretary item (split_nothing sees the row already kept)
+            row = next((r for r in self.twin_load()
+                        if twin_base(r.get("title")) == twin_base(title)
+                        and any(isinstance(c, dict) and c.get("state", "OPEN") == "OPEN"
+                                and str(c.get("number")) == str(r.get("twin"))
+                                for c in cards)), None)
+            if row:
+                print(f"split #{n}: refused again as twin of #{row['twin']}: {title}")
+                refused.append((title, row["twin"]))
+                filed[title[:-len(suffix)]] = ("twin", row["twin"])
+                self.twin_kept[title] = (row.get("body"), row.get("labs"))
+                self.twin_again.add(title)
+                continue
             if plan_txt is None:
                 plan_txt = self.plan_text(n)
             # #2866: links the newest Plan itself holds survive clean()
@@ -5036,8 +5061,8 @@ class Router:
             if hit:  # #1593: two PRs in one file = a merge conflict later
                 # #4444: file the item as a card that waits on each PR
                 # (tools/unblock-cards blocks it until they end), not a skip
-                wm = WHY_KEY_RX.search(it["body"])  # #4228: the hold reads this key
-                dk = (wm.group(1) or wm.group(2)).rstrip(".,;:") if wm else ""
+                # #4228: the hold reads this key; #4768: one shared parser
+                dk = planner_why.first_key(it["body"])
                 prs = sorted({pr for pr, fs in mine.items()
                               if plan_files.overlap(plan_files.plan_files(body), fs)})
                 body = body.rstrip() + "\n\n" + "\n".join(f"After: PR {pr}" for pr in prs)
@@ -5125,6 +5150,12 @@ class Router:
             out = run("gh", "issue", "list", "-R", repo, "--state", "open", "--limit", "300",
                       "--json", "number,labels")
         on = {x.get("number") for x in cards}
+        # #4770: a running route's card missing from the list means the list
+        # is short: every card would look like an orphan. Skip the pass.
+        for (rc,) in self.c.execute("SELECT card FROM routes WHERE state='running'").fetchall():
+            if rc not in on:
+                print(f"label orphans: running #{rc} not in the list (short read?): pass skipped")
+                return []
         p = os.path.join(env("STATE_DIR", STATE), "label-orphans.json")
         try:
             with open(p, encoding="utf-8") as f:
@@ -5146,8 +5177,12 @@ class Router:
             if self.dry:
                 continue
             try:
-                run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
-                done.add(n)
+                got = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
+                if "already on the board" in (got or ""):
+                    # #4770: the card was on the board: the list was short, not the card an orphan
+                    print(f"  #{n} already on the board: not marked done")
+                else:
+                    done.add(n)
             except RuntimeError as e:
                 print(f"  WARNING: adopt #{n} failed: {e}; retry next tick")
         if not self.dry:
@@ -5861,6 +5896,10 @@ class Router:
                 head = f"P0 #{n}: split made 0 of {asked}: {'; '.join(parts)}"[:200]
             if refused:
                 self.twin_save(head, refused)  # #3550
+            if refused and not overlaps and all(t in self.twin_again for t, _ in refused):
+                # #4764: the kept row's item is the manager's question already
+                print(f"split #{n}: refused again from a kept row; no new p0 item")
+                return True
             if self.p0_open(head):  # #3471: one open item per title
                 print(f"split #{n}: p0 item already open")
                 return True

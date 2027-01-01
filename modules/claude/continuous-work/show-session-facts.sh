@@ -411,8 +411,39 @@ if [ -n "$B" ]; then
   qa=$(timeout 5 "$B" qa-due 2>/dev/null)
   if [ -n "$qa" ]; then
     echo "- QA watch (due: auto-closes via board qa-close; never close it yourself, #167;"
-    echo "  note due: write a short status to FILE, then board qa-note N -F FILE):"
+    echo "  note due: tools/write-qa-notes posts it by itself, #4777):"
     printf '%s\n' "$qa" | head -n 10 | cut -c1-100 | sed 's/^/    /'
+    # #4777: no hand line for a clean card; name the next auto run, the
+    # alerted cards (the only hand notes), or a stale write-qa-notes.
+    printf '%s\n' "$qa" | QA_NOW=${QA_NOW:-$(date +%s)} timeout 5 python3 -I -c '
+import json, os, re, sys, time
+st, now = sys.argv[1], float(os.environ["QA_NOW"])
+due = [m.group(1) for m in (re.match(r"#(\d+) QA note due", l) for l in sys.stdin) if m]
+if not due:
+    sys.exit(0)
+try:
+    last = float(open(st + "/write-qa-notes.last").read().strip())
+except (OSError, ValueError):
+    last = 0
+try:
+    al = json.load(open(st + "/write-qa-notes.alerted.json"))
+except (OSError, ValueError):
+    al = {}
+hm = lambda t: time.strftime("%H:%M", time.localtime(t))
+if now - last > 7200:
+    print("    write-qa-notes stale since " + (hm(last) if last else "never")
+          + ": file that fault, do not write the notes by hand")
+else:
+    clean = [n for n in due if n not in al]
+    if clean:
+        print("    posts by itself at about " + hm(max(now, last + 3300))
+              + " (tools/write-qa-notes, next run): "
+              + " ".join("#" + n for n in clean))
+for n in due:
+    if n in al:
+        f = ", ".join(al[n]) if isinstance(al[n], list) else str(al[n])
+        print(("    needs the manager: #%s: %s (alerted)" % (n, f))[:100])
+' "$ST" 2>/dev/null
   fi
 fi
 # #2815: "Manager step from PR" cards in Queued untouched for 24 h+,

@@ -230,10 +230,10 @@ chk "E4 run ended while down: found on return, review" '[[ "$(rows)" == "5:claud
 # card closed while the host is down: no stop possible, row kept
 reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-down"; r
 chk "E5 card closed while host down: row kept, nothing freed" '[ "$(rows)" = "5:claude5:running:5005:111" ] && [[ $LOG != *"act release"* ]]'
-rm -f "$T/ssh-down"; r
+rm -f "$T/ssh-down"; r; r  # #4770: absent once is kept, absent twice stops
 chk "E6 host back: stop sent, then freed" '[[ $SSH == *"vps2 stop claude5 5"* ]] && [ -z "$(rows)" ]'
 
-reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-stop-down"; r
+reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-stop-down"; r; r  # #4770: second absent tick stops
 chk "E7 host drops during stop: run may live, row kept, not freed" '[[ $OUT == *"not stopped"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ] && [[ $LOG != *"act release"* ]]'
 
 # F: start whose answer is lost (timeout): maybe started
