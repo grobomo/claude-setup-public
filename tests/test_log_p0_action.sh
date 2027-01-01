@@ -43,10 +43,10 @@ for _ in 1 2 3 4; do PAIN_CMD="$T/pain" POST_CMD="$T/bad" "$L" --post 2>/dev/nul
 [ "$(wc -l < "$T/pain.log")" = 1 ] || f "pain not raised exactly once"
 POST_CMD="$T/ok" "$L" --post; [ ! -f "$STATE_DIR/p0-actions.failed" ] || f "count not reset"
 # #4813: a post killed at its time limit counts as failed; 3 in a row raise one pain call
-printf '#!/bin/bash\nsleep 5\n' > "$T/slow"; chmod +x "$T/slow"
+printf '#!/bin/bash\nsleep 30\n' > "$T/slow"; chmod +x "$T/slow"
 rm -f "$STATE_DIR/p0-actions.failed" "$T/pain.log"; : > "$T/pain.log"
 "$L" "saw 5" "did 5" "why 5" "#5"
-for _ in 1 2 3; do PAIN_CMD="$T/pain" POST_CMD="$T/slow" timeout -s KILL 1 "$L" --post 2>/dev/null; done
+for _ in 1 2 3; do PAIN_CMD="$T/pain" POST_CMD="$T/slow" timeout -s KILL 4 "$L" --post 2>/dev/null; done
 [ "$(wc -l < "$T/pain.log")" = 1 ] || f "killed posts: pain not raised exactly once"
 [ "$(cat "$STATE_DIR/p0-actions.failed")" = 3 ] || f "killed posts not counted"
 POST_CMD="$T/ok" "$L" --post; [ ! -f "$STATE_DIR/p0-actions.failed" ] || f "count not cleared after killed"
