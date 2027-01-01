@@ -1,0 +1,5 @@
+{
+ "kind": "storm",
+ "owner": "manager",
+ "runbook": "diagnose-only"
+}
