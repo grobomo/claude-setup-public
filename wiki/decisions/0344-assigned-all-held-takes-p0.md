@@ -13,7 +13,7 @@ RCA 0217: claude6 sat 982 min "assigned to #1199" while its only PR was held. 03
 3. Keep ASSIGN, name the holds, allow P0 cards only while every open PR of N is held (chosen).
 
 ## Choice
-Option 3. Holds: fix cap spent, sent back with no push, Reddit question open, approved and waiting. With no open PR the assign-step path is unchanged. Under no P0 nothing changes.
+Option 3. Holds: fix cap spent (a PR sent back with no push ends here), Reddit question open, approved and waiting. With no open PR the assign-step path is unchanged. Under no P0 nothing changes.
 
 ## Why
 The worker's own card cannot move, so idle time helps nobody. P0 work is what 0314 wants; DRIFT already allows it.
