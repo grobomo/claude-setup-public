@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "planner_raised",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0179",
+  "kind": "planner_raised",
+  "severity": 2,
+  "subject": "manager forgets delegated problem",
+  "text": "Manager delegates a problem, starts the next item and forgets the delegated problem; session handoff also lost the train of thought",
+  "evidence": "wiki/rca 0179: Manager delegates a problem, starts the next item and forgets the delegated problem; session handoff also lost the train of thought"
+ },
+ "expect": {
+  "kind": "planner_raised",
+  "owner": "planner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "planner"
+}
