@@ -22,7 +22,7 @@ The guard denies `tools/approve-pr` for the manager, unchanged. PRs that change 
 A drift check is the "system that compares live with wanted" the RCA found missing. It is small and idempotent. Community advice: Reddit asked via broker (see PR); no other source needed for a three-line check.
 
 ## Community opinion (Reddit, r/ClaudeAI; not official docs)
-Asked how people keep hooks installed and detect drift. No comment covered cross-machine drift directly. Related points: enforce with a real hook, not a setting (commit-msg, shoumikgoswami, score 13); a repo that sets its own `core.hooksPath` silently ignores a global hook, the drift problem in small form (OP, Michael_Jeffords); move checks into code, not model reasoning (Havlir, norviking). This supports a code drift check run by deploy. No change to the design.
+Asked how people keep hooks installed and detect drift. No comment covered cross-machine drift directly. Related points: enforce with a real hook, not a setting (one commenter, score 13); a repo that sets its own `core.hooksPath` silently ignores a global hook, the drift problem in small form (the OP); move checks into code, not model reasoning (two commenters). This supports a code drift check run by deploy. No change to the design.
 
 ## Undo
 Revert the PR. `install-manager-hand-work-guard.sh remove` takes the hook out; step 7i would put it back, so revert first.
