@@ -31,6 +31,13 @@ One tick:
    an item as is (spec_items); a starved tick with such rows posts up
    to NEED of them, oldest first, with no draft (no draft_s, so the
    _fit_cap ask cap does not apply); else the draft runs as before;
+   #4797, user lane: an open user-priority delegate row with no card
+   and no standby worker to take it (the first STANDBY user rows, oldest
+   first, are p0_step's) is filed even when not starved: at most
+   LANE_MAX (3) per tick, apart from NEED, first in the post; a full
+   spec as is, other rows via a small draft (planner-lane-feed.md: only
+   those rows and the open card titles). spec_items lists user rows
+   first, oldest first;
  5 a pain item goes to planner-pains.jsonl, never posted. "adopt": N
    is kept only if N is a card row of the feed, else dropped and
    logged. An item needs files and an acceptance line (or a kept

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0194",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "planner user lane missing",
+ "text": "A user-priority delegate key waited 4.5 days for a card: the planner tick never read priority and the #4447 counter was dead",
+ "evidence": "wiki/rca 0194: A user-priority delegate key waited 4.5 days for a card: the planner tick never read priority and the #4447 counter was dead"
+}
