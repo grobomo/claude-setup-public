@@ -1,0 +1,8 @@
+{
+ "source": "rca.0172",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "FLAG answer in a fix run",
+ "text": "fix run brief had no FLAG answer",
+ "evidence": "wiki/rca 0172: fix run brief had no FLAG answer"
+}
