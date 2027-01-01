@@ -23,4 +23,5 @@ Docs: GitHub says PRs use CODEOWNERS from the base branch, so a PR cannot pick i
 ## Fix
 Option 3: tools/review-self-change-pr, rubric wiki/howto/review-self-change-prs.md, decision 0342 supersedes 0302 point 2. Tests: tests/test_review_self_change_pr.sh.
 ## System that prevents it
-Pain scenario: a PR that edits the reviewer must get a verdict with no human; the test fixture pair (removes a check: refused; harmless: ok) fails if either path regresses.
+Enforced by: tests/test_review_self_change_pr.sh
+Proof signal: self-change PRs waiting at needs-main-review over 2 h: 0
