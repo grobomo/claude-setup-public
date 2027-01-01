@@ -116,23 +116,41 @@ def fast_lane_problems(jobs_dir, grandfathered=None):
     return bad
 
 
-def check_budget(jobs_dir, limit):
+def budget_line(jobs_dir, limit):
+    """(fits, one line with the numbers)."""
     s, mx, n = worst_tick(jobs_dir)
     est = s / PARALLEL + mx
-    print("budget: %d jobs, sum %gs, /%d + max %gs = %gs, limit %gs (%.0f%%)"
-          % (n, s, PARALLEL, mx, est, limit, 100.0 * est / limit))
-    return est <= limit
+    return est <= limit, (
+        "budget: %d jobs, sum %gs, /%d + max %gs = %gs, limit %gs (%.0f%%)"
+        % (n, s, PARALLEL, mx, est, limit, 100.0 * est / limit))
+
+
+# #4876: one line, no newline: run-local-tests shows the AssertionError
+# line of a failing test cut at 200 chars, and drops stdout.
+HINT = " | fix: 10 s launcher (lessons 3955, 2633), not a bigger timeout"
+
+
+def check_budget(jobs_dir, limit):
+    ok, line = budget_line(jobs_dir, limit)
+    print(line)
+    return ok
+
+
+def assert_fits(case, jobs_dir, limit):
+    ok, line = budget_line(jobs_dir, limit)
+    if not ok:
+        case.fail(line + HINT)
 
 
 class Budget(unittest.TestCase):
     def test_real_dir_fits(self):
-        self.assertTrue(check_budget(JOBS_D, runner_timeout()))
+        assert_fits(self, JOBS_D, runner_timeout())
 
     def test_timeout_parsed(self):
         self.assertEqual(runner_timeout(), 1500)
 
     def test_fast_dir_fits(self):
-        self.assertTrue(check_budget(FAST_D, runner_timeout(name="clock-user-fast")))
+        assert_fits(self, FAST_D, runner_timeout(name="clock-user-fast"))
 
     def test_fast_timeout_parsed(self):
         self.assertEqual(runner_timeout(name="clock-user-fast"), 360)
@@ -187,6 +205,21 @@ class Budget(unittest.TestCase):
                     json.dump({"every": 1, "timeout": 600}, f)
             # 2400/4 + 600 = 1200 > 900
             self.assertFalse(check_budget(d, 900))
+
+    def test_over_budget_message_has_numbers(self):
+        # #4876: the failure text carries the numbers and the hint, and
+        # fits the 200 chars the runner shows.
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(4):
+                with open(os.path.join(d, "j%d.json" % i), "w") as f:
+                    json.dump({"every": 1, "timeout": 600}, f)
+            with self.assertRaises(AssertionError) as c:
+                assert_fits(self, d, 900)
+            m = str(c.exception)
+            self.assertIn("4 jobs, sum 2400s", m)
+            self.assertIn("limit 900s", m)
+            self.assertIn("lessons 3955, 2633", m)
+            self.assertLess(len(m) + len("AssertionError: "), 200, m)
 
     def test_busiest_at_slot_counts(self):
         with tempfile.TemporaryDirectory() as d:

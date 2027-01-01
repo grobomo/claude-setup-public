@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0220",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "budget test hides its numbers",
+  "text": "The clock budget test printed its numbers to stdout and failed with an empty message; the runner shows only FAIL lines, so fix runs of card #4837 burned 3 tries. Fix: numbers in the assertion message, runner keeps AssertionError lines.",
+  "evidence": "wiki/rca 0220: The clock budget test printed its numbers to stdout and failed with an empty message; the runner shows only FAIL lines, so fix runs of card #4837 burned 3 tries. Fix: numbers in the assertion message, runner keeps AssertionError lines."
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

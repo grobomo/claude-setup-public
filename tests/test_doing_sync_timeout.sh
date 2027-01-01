@@ -12,7 +12,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export STATE_DIR=$T/state CLAUDE_STATUS_NAME=tester
 export CLAUDE_AGENT=claude DOING_SYNC_TIMEOUT=1 CALLS=$T/calls
 mkdir "$T/bin"
-printf '#!/bin/sh\nexit 0\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
+printf '#!/bin/sh\ncase "$*" in *"issue view"*) echo label:manager ;; esac\nexit 0\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
 export PATH=$T/bin:$PATH BOARD_CMD=$T/board
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1))
@@ -77,7 +77,7 @@ check "8 admin TEXT, no number yet: old line kept, no card filed" \
 sleep 22
 # an open issue with the title is adopted, not duplicated
 areset
-printf '#!/bin/sh\n[ "$1 $2" = "issue list" ] && echo 555\nexit 0\n' >"$T/bin/gh"
+printf '#!/bin/sh\n[ "$1 $2" = "issue list" ] && echo 555\ncase "$*" in *"issue view"*) echo label:manager ;; esac\nexit 0\n' >"$T/bin/gh"
 afake
 "$ROOT/tools/doing" "" >/dev/null 2>&1; sleep 2
 check "9 existing open issue: adopt, no ensure" \
