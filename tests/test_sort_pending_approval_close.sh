@@ -18,7 +18,8 @@ chmod +x "$T/cardsjson" "$T/board"
 printf '3 9\n' > "$T/q/superseded.txt"
 printf '# x\n# needs-input: paste\nx\n' > "$T/q/2.steps"
 J=$D/modules/clock/user-jobs.d/sort-pending-approval-close
-out=$(bash "$J") # shellcheck disable=SC2034
+# shellcheck disable=SC2034,SC2016
+out=$(bash "$J")
 t "superseded card dropped naming newer" 'grep -q "^drop 3 superseded by #9" "$T/board.log"'
 t "only bucket 3 dropped" '[ "$(wc -l < "$T/board.log")" = 1 ]'
 t "bucket 1 logged" 'grep -q "#1 bucket 1" <<<"$out"'
