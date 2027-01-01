@@ -1,6 +1,6 @@
 #!/bin/bash
-. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034  # eval strings; rc read in them
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #4693: the root scan flags only lines new since the base.
 # #4620: a malformed gsu-file line is a finding, not skipped.
 set -u
