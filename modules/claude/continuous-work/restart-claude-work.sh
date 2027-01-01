@@ -70,6 +70,12 @@ if [ -n "${SESSION_TRANSCRIPT:-}" ]; then T="--transcript $SESSION_TRANSCRIPT"; 
 python3 -I "$HERE/write-session-state.py" $T --out "$ST/session-state.md" >/dev/null \
   || { log "ERROR: could not write session state"; exit 1; }
 
+# #4844: the four fixed handoff fields (same writer as the PreCompact
+# hook), so a planned restart keeps the resume point. Best effort: a
+# refused field is logged in handoff-fields.log, the restart goes on.
+# shellcheck disable=SC2086
+log "$(python3 -I "$HERE/precompact-save-state.py" --fields-only ${SESSION_TRANSCRIPT:-} 2>&1 | head -c 400)"
+
 # #4735: marker first, then the start, then SIGTERM. The start used to be
 # scheduled before a 40 s tools/doing call: it ran before the marker
 # existed, saw a live lock, exited "nothing to do", and the next try was

@@ -39,4 +39,12 @@ check "6 refusal logged" 'grep -q "current task" "$STATE_DIR/handoff-fields.log"
 printf 'written: now\ncurrent task: x\nopen ask: y\nlast finding: \nnext command: z\n' > "$STATE_DIR/handoff-fields.md"
 facts
 check "7 file with an empty field is not shown" '! printf "%s" "$out" | grep -q "RESUME HERE"'
+# #4844: the planned-restart path writes the same file (--fields-only)
+echo '{"task": "#77 fixing the widget"}' > "$STATE_DIR/status/tester.task"; rm -f "$STATE_DIR/handoff-fields.md"
+out=$(python3 -I "${PRE:-$HERE/precompact-save-state.py}" --fields-only "$T/t.jsonl")
+check "8 restart path writes handoff-fields.md" 'grep -q "^next command: python3 -m pytest" "$STATE_DIR/handoff-fields.md"'
+echo '{"task": ""}' > "$STATE_DIR/status/tester.task"; rm -f "$STATE_DIR/handoff-fields.md"
+out=$(python3 -I "${PRE:-$HERE/precompact-save-state.py}" --fields-only "$T/t.jsonl"); rc=$?
+check "9 restart path: empty field refused, logged, exit 0" '[ $rc = 0 ] && [ ! -e "$STATE_DIR/handoff-fields.md" ] && [[ $out == *refused*"current task"* ]]'
+check "10 restart-claude-work.sh calls it" 'grep -q "precompact-save-state.py\" --fields-only" "${RESTART:-$HERE/restart-claude-work.sh}"'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
