@@ -85,10 +85,12 @@ SELF_GUARD = re.compile(r"^(tools/(review-worker-pr|approve-pr)$|wiki/howto/revi
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
                     r"|/home/|/root/|/Users/", re.I)
-# #4772: a pinned SOURCE file is code: "password = ..." is a variable and
-# /home/runner a container user. Only hard secret shapes and real homes.
+# #4772: a pinned SOURCE file is code: "password = var" is a variable and
+# /home/runner a container user. Hard secret shapes, real homes and a
+# keyword set to a quoted literal (8+ chars) are still refused.
 SRC_SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                         r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN"
+                        r"|(token|password|secret)\w*\s*[=:]\s*[\"'][^\"'\s$]{8,}"
                         r"|/home/(?!runner\b)|/root/|/Users/", re.I)
 SCHEMA = {"type": "object", "additionalProperties": False,
           "required": ["verdict", "fixes"],

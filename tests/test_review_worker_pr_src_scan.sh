@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # eval strings; rc read in them
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# #4620: a malformed gsu-file line is a finding, not skipped.
+# #4772: a pinned source may name a password variable, never hold a literal one.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RV=$D/tools/review-worker-pr
@@ -51,14 +51,17 @@ run_noci() { rm -f "$T/ci.json"; (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); r
 fx() { grep -h "" "$REVIEW_DIR"/pr-12-*.md 2>/dev/null; }
 pin() { sha256sum "$T/g/modules/a.sh" | cut -d' ' -f1; }
 sp() { printf 'gsu-file modules/a.sh /opt/x/a.sh %s\n' "$(pin)" >"$T/g/wiki/queue/9.steps"; }
-printf 'WORKDIR /home/runner\npassword = "fake-pass"\n' >"$T/g/modules/a.sh"; sp; H=$(head_of code)
+printf 'WORKDIR /home/runner\npassword = os.environ[K]\n' >"$T/g/modules/a.sh"; sp; H=$(head_of code)
 run "$H"
-t "source with password var and /home/runner: approved" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
+t "source with password variable and /home/runner: approved" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
 printf 'p=/home/alice/x\n' >"$T/g/modules/a.sh"; sp; H=$(head_of home)
 run "$H"
 t "source with a real home path: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
 printf 'k=ghp_abcdefghij1234\n' >"$T/g/modules/a.sh"; sp; H=$(head_of tok)
 run "$H"
 t "source with a token shape: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+printf 'password = "hunter2hunter2"\n' >"$T/g/modules/a.sh"; sp; H=$(head_of lit)
+run "$H"
+t "source with a literal password: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
 echo "passed $pass failed $fail"
 [ "$fail" = 0 ]
