@@ -19,4 +19,7 @@ A: cache labels for some minutes (more state, stale labels). B: one batched gh c
 ## Fix
 - tools/worker-alarm: budget_spent(); card_in_p0 returns None after a timeout with the deadline passed; OLD PR and STUCK PR skip on None. A real gh error or a real 20 s timeout still returns True (alert).
 - tests/test_worker_alarm_budget_p0.sh: budget spent gives no line; a real error still alerts; both paths. Mutant (always True) fails P1 and P4.
-- Proof signal: OLD PR for non-P0 PRs no longer appears in runs that also print "out of time".
+
+## System that prevents it
+Enforced by: tests/test_worker_alarm_budget_p0.sh
+Proof signal: OLD PR or STUCK PR alerts for non-P0 cards in runs that print "out of time": 0 per week
