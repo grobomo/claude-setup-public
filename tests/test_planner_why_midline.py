@@ -54,4 +54,16 @@ for p in ("tools/board", "tools/route-cards-to-workers",
     src = open(os.path.join(ROOT, p)).read()
     check(f"{p}: no own copy of a line-start Why regex",
           not re.search(r'\^\[?[ \\t\]*]*Why: ?\[?', src))
+
+# #4768 review: the feed finds tools/planner_why.py on its own (no
+# sys.path help from the caller), run as a fresh isolated process.
+import subprocess  # noqa: E402
+r = subprocess.run([sys.executable, "-I", "-c",
+    "import importlib.machinery as m,sys;"
+    "l=m.SourceFileLoader('f',sys.argv[1]);import importlib.util as u;"
+    "mod=u.module_from_spec(u.spec_from_loader('f',l));l.exec_module(mod);"
+    "print(mod.why_keys('a. Why: planner draft dl-1. b'))",
+    os.path.join(ROOT, "modules/runner/collect-planner-feeds")],
+    capture_output=True, text=True, cwd="/")
+check("feed imports planner_why without help", r.stdout.strip() == "['dl-1']")
 sys.exit(1 if fails else 0)
