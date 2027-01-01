@@ -99,4 +99,13 @@ chk "A8 no split 150 min, a Plan posted -> p0 item with counts" '[[ $(cat "$T/se
 t_keep() { OUT=$(python3 -I "$S" 2>&1); }
 : >"$T/sec.log"; t_keep
 chk "A9 same window -> no second item" '[[ ! -s $T/sec.log ]]'
+# #4810 review fix 3: an early return (card cap) frees the held worker
+echo "9 1" >"$STATE_DIR/split-reserve"
+ROUTE_CARD_CAP=0 t 9000 9000
+chk "A10 card cap return clears split-reserve" '[[ $OUT == *"card cap reached"* && ! -e $STATE_DIR/split-reserve ]]'
+# same fix, backoff return: the Plan read fails inside the floor
+echo "9 1" >"$STATE_DIR/split-reserve"
+printf '{"9":{"plan":"x","t":%s}}' "$(date +%s)" >"$STATE_DIR/split-empty.json"
+ROUTE_CARDBODY_CMD=false OUT=$(python3 -I "$S" 2>&1)
+chk "A11 backoff return clears split-reserve" '[[ $OUT == *"Plan comment read failed"* && ! -e $STATE_DIR/split-reserve ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

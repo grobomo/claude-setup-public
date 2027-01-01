@@ -6152,6 +6152,7 @@ class Router:
                 print(f"split #{n}: the Plan comment read failed; wait for the floor")
             else:
                 print(f"split #{n}: the last split found nothing, same Plan comment; wait")
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
@@ -6161,6 +6162,7 @@ class Router:
             print(f"split #{n}: card cap reached ({self.card_cap()} per {CARD_WINDOW}s); wait")
             if self.card_cap():
                 self.split_cap_item(n, key, now, CARD_WINDOW)
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1568: supply = startable Queued p0-of-N cards (assign's pool test).
         # Now cards are not counted: a Now card is on a busy worker (not idle)
