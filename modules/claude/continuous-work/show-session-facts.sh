@@ -482,6 +482,10 @@ cg=$(timeout 8 python3 -I "$(dirname "$0")/user-corrections.py" --facts 2>/dev/n
 # fails. Env (tests): PLANNER_FACTS (empty = off).
 PF=${PLANNER_FACTS-$(dirname "$0")/planner-facts.py}
 [ -n "$PF" ] && timeout 5 python3 -I "$PF" "$ST" "$CC" 2>/dev/null
+# User key with no card (#4797): an open user-priority delegate key with no
+# card after 60 min. Local files. Env (tests): USER_KEY_FACTS (empty = off).
+UK=${USER_KEY_FACTS-$(dirname "$0")/user-key-facts.py}
+[ -n "$UK" ] && timeout 5 python3 -I "$UK" 2>/dev/null
 # P0 support (#4497, decision 0318): a P0 signal over its threshold shows the
 # open delegate key that covers it, or "none" + a rule break. Local files.
 # Env (tests): P0_SUPPORT_CMD (empty = off).

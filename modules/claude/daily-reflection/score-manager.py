@@ -293,13 +293,19 @@ def starved_line(lines, since, now, lim):
 
 
 def uncarded_line(now):
-    """#4447: user keys older than 12 h (or at the claim limit) with no
+    """#4447: user keys older than 1 h (or at the claim limit) with no
     card, from p0_step.py uncarded; target 0."""
     d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser(
         "~/.local/state/planner-run")
-    feed = os.environ.get("P0_STEP_FEED") or os.path.join(
-        d, "planner-feed.jsonl")
-    if not os.path.exists(feed):
+    feed = os.environ.get("P0_STEP_FEED")
+    if not feed:  # #4797: the feed file is named by planner-feed.path
+        try:
+            with open(os.path.join(d, "planner-feed.path"),
+                      encoding="utf-8") as f:
+                feed = f.read().strip()
+        except OSError:
+            feed = ""
+    if not feed or not os.path.exists(feed):
         return "- no data: user keys with no card (no feed)"
     env = dict(os.environ)
     env.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
@@ -312,7 +318,7 @@ def uncarded_line(now):
         n = int(r.stdout.strip())
     except (OSError, ValueError, subprocess.SubprocessError):
         return "- no data: user keys with no card"
-    return line(n > 0, f"user keys older than 12 h with no card: {n}; "
+    return line(n > 0, f"user keys older than 1 h with no card: {n}; "
                 "target 0")
 
 
