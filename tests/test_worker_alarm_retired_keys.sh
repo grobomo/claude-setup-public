@@ -21,3 +21,10 @@ case "$out" in *"RETIRED-KEY: 1 "*dl-00000009*) echo "PASS old row still alarms"
 echo "#5 Build dl-00000009" > "$T/titles"
 out=$(run)
 [ -z "$out" ] && echo "PASS a card names it, alarm clears" || { echo "FAIL still alarms: $out"; exit 1; }
+# a twin row in CLAIMS.carded ("twin of KEY", #4741) names the key too
+: > "$T/titles"
+out=$(run)
+case "$out" in *dl-00000009*) ;; *) echo "FAIL setup: no alarm before twin row: $out"; exit 1;; esac
+echo '{"dl-00000009": "twin of dl-00000001"}' > "$T/p0-step-claims.jsonl.carded"
+out=$(run)
+[ -z "$out" ] && echo "PASS a carded twin row clears the alarm" || { echo "FAIL twin still alarms: $out"; exit 1; }
