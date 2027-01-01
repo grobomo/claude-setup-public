@@ -74,8 +74,8 @@ and keeps ONE ask there (created with `board add`, posted with
 carries <!-- queue-ask:HASH -->; same cards -> no new comment; cards
 changed -> a new ask; queue empty -> one "withdrawn" comment (no ask
 marker, so the app's buttons go away); rebuilt plan already ran ->
-one "already ran" withdraw (mark used-HASH, once per plan) and exit 1
-(#2223). Each card has a kind (below).
+one "already ran" withdraw (mark used-HASH, once per plan) and exit 0,
+a logged hold (#2223, #4827). Each card has a kind (below).
 Per-card asks are untouched (follow-up).
 
 Kinds (#550): "gsu" if wiki/queue/N.steps is in REF; "deploy" if
@@ -1555,7 +1555,10 @@ def queue_ask(run_url):
                      f"This plan already ran{w}: no gsu needed now.\n"
                      "The ask is withdrawn; a new ask follows when a card "
                      f"gets new steps.\n<!-- {QMARK}{u} -->\n")
-        die(f"no ask: {used}")
+        # #4827: a plan that already ran and waits on new steps is a known
+        # hold, not a failure: exit 0 so run-queue-ask logs ok, no #0 alert.
+        print(f"hold: no ask, {used}")
+        return 0
     p = say_text(repo, issue, text)
     err = (p.stderr or p.stdout).strip()
     if p.returncode != 0 and "already asked and answered" in err:
