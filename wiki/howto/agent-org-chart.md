@@ -1406,6 +1406,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: board cards in Queued
 - Level does: no level; it only files cards
 
+### drain-delegate-backlog (clock job)
+- Does: takes the 5 oldest delegate-backlog keys the filer skips (drafts, full specs over 24 h with no card); marks dead ones, logs carded ones, promotes the rest to a new full-spec delegate (#4880)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher
+- Restarts: not restarted: the next run in 5 min tries again; it changes nothing when the board read fails
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); delegate-ledger --summary shows "BACKLOG GROWING" when the count rises
+- Reports to: its own log; the promoted delegate is carded by the existing filer
+- Channel: delegate entries (the filer then files board cards)
+- Level does: no level; it only promotes backlog keys
+
 ## What the test checks and what it cannot see
 
 Two checks guard this page, in plain words.

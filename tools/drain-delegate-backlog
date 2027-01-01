@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""drain-delegate-backlog [--now EPOCH] [--max N] [--dry-run] (#4880, part
+of #4834): the owner of the delegate keys the filer skips (decision 0346).
+Backlog = a key with no card, not dead, not folded, and either a draft
+("pending planner: not a full spec") or a full spec older than FILE_MAX_AGE_H.
+Per run the N oldest (default 5, env DRAIN_MAX) get one verdict:
+  dead  "superseded by KEY"     a newer live key has the same title
+  dead  "card #N closed"        a board card titled "KEY:" is closed
+  dead  "cited cards closed"    every #N the text cites is a closed card
+  dead  "too short to spec"     under 30 chars of text
+  carded #N                     an open board card titled "KEY:" exists
+  promote                       else: a new delegate row "Plan: TITLE.
+        supersedes KEY. Done when ..." with the old text quoted; the old key
+        becomes "folded by NEW" and the filer (fresh key) files it.
+A run ends with one row in delegate-backlog.jsonl {t,n} for the facts alarm
+(tools/delegate-ledger --summary: backlog grew run over run).
+The board is read once (`board cards-json`, env DELEGATE_CARDS_CMD). A failed
+read changes nothing (exit 1, fail closed). Kill switch: remove the clock job.
+Last line: "drain: dead D carded C promoted P left L".
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import delegate_ledger as dl  # noqa: E402
+
+
+def read_cards():
+    cmd = os.environ.get("DELEGATE_CARDS_CMD") or os.path.join(HERE, "board")
+    r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
+                       timeout=90)
+    got = json.loads(r.stdout)
+    if r.returncode != 0 or not isinstance(got, list):
+        raise ValueError("cards-json failed")
+    return {str(c["number"]): c for c in got
+            if isinstance(c, dict) and c.get("number") is not None}
+
+
+def backlog(led, now, mah):
+    out = []
+    for k, e in led.items():
+        s = e["state"]
+        if s.startswith("pending planner") or (
+                s.startswith("pending") and now - e["t"] > mah * 3600):
+            out.append((k, e))
+    out.sort(key=lambda x: x[1]["t"])
+    return out
+
+
+def verdict(key, e, led, cards):
+    """(kind, detail): dead, carded or promote."""
+    text = e["text"] or ""
+    # "supersedes KEY" rows are already folded by the ledger (not backlog);
+    # what is left is the same job filed again: a newer key, same title.
+    title = dl.title_of(text).lower().rstrip(".!? ")
+    later = [k for k, o in led.items() if o["t"] > e["t"] and k != key
+             and not o["state"].startswith("dead")
+             and dl.title_of(o["text"]).lower().rstrip(".!? ") == title and title]
+    if later:
+        return "dead", "superseded by " + later[0]
+    mine = [(n, c) for n, c in cards.items()
+            if str(c.get("title") or "").startswith(key + ":")]
+    if mine:
+        n, c = mine[0]
+        if str(c.get("state") or "").upper() == "CLOSED":
+            return "dead", "card #%s closed" % n
+        return "carded", n
+    if len(" ".join(text.split())) < 30:
+        return "dead", "too short to spec"
+    cited = set(re.findall(r"#(\d+)\b", text))
+    if cited and all(n in cards and str(cards[n].get("state") or "").upper()
+                     == "CLOSED" for n in cited):
+        return "dead", "cited cards closed"
+    return "promote", ""
+
+
+def promote(key, e, now):
+    new = "dl-" + hashlib.sha1((key + "drain").encode()).hexdigest()[:8]
+    text = ("Plan: %s supersedes %s. Done when: the work the draft below asks"
+            " for is done and its card is closed with evidence. Steps: 1. read"
+            " the draft and the code it names. 2. do it in one PR.\n\n"
+            "Draft %s: %s" % (dl.title_of(e["text"]).rstrip("."), key, key,
+                              " ".join(e["text"].split())))
+    with open(os.path.join(dl.state_dir(), "delegate.jsonl"), "a",  # plain-write: append-only log
+              encoding="utf-8") as f:
+        f.write(json.dumps({"key": new, "t": int(now), "text": text}) + "\n")
+    return new
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="drain-delegate-backlog")
+    ap.add_argument("--now", type=float)
+    ap.add_argument("--max", type=int,
+                    default=int(os.environ.get("DRAIN_MAX", "5")))
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    now = a.now or time.time()
+    mah = float(os.environ.get("FILE_MAX_AGE_H", "24"))
+    try:
+        cards = read_cards()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as x:
+        print("drain-delegate-backlog: board read failed, nothing changed: %s" % x,
+              file=sys.stderr)
+        return 1
+    led = dl.ledger()
+    todo = backlog(led, now, mah)
+    cnt = dict(dead=0, carded=0, promoted=0)
+    for key, e in todo[:max(a.max, 0)]:
+        kind, why = verdict(key, e, led, cards)
+        print("%s %s %s" % (key, kind, why))
+        if a.dry_run:
+            continue
+        if kind == "dead":
+            dl.log(key, "dead", now, reason=why)
+            cnt["dead"] += 1
+        elif kind == "carded":
+            dl.log(key, "carded", now, card=why)
+            cnt["carded"] += 1
+        else:
+            print("%s promoted as %s" % (key, promote(key, e, now)))
+            cnt["promoted"] += 1
+    if not a.dry_run:
+        left = len(backlog(dl.ledger(), now, mah))
+        with open(os.path.join(dl.state_dir(), "delegate-backlog.jsonl"), "a",  # plain-write: append-only log
+                  encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(now), "n": left}) + "\n")
+    else:
+        left = len(todo)
+    print("drain: " + " ".join("%s %d" % kv for kv in cnt.items()) + " left %d" % left)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
