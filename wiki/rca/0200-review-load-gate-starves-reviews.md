@@ -20,3 +20,7 @@ Found: 2026-12-31, planner draft dl-845a0f5c. Part of #1728.
 
 ## Fix
 route-cards-to-workers: review_load_gate stores the first deferral per PR head; past ROUTE_REVIEW_MAX_DEFER (1800 s) one review runs, a pending review blocks a second, low memory is never overridden, and a pain (idle_with_work) is raised once per head. Tests V30-V32 in tests/lib/route-parts/part2.sh; mutation (cap check forced true) is caught by V31.
+
+## System that prevents it
+Enforced by: tests/lib/route-parts/part2.sh (V30-V32) and the pain signal review-deferred
+Proof signal: reviews deferred past 30 min per day: 0
