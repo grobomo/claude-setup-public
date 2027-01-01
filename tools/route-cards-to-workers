@@ -6688,7 +6688,7 @@ class Router:
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
                 self.p0_sub(v, cards, p0)  # #1572
                 continue
-            # #4873 (RCA 0215): its own orphan PR with a changes verdict
+            # #4873 (RCA 0216): its own orphan PR with a changes verdict
             # gets the fix run before any new card, P0 or not; before,
             # this ran only in p0-standby, so a busy worker starved it
             if assign is None and not self.has_running(w):
