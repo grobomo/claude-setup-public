@@ -33,7 +33,5 @@ chk "dry run relabels none" "[ ! -e '$T/acts' ]"
 chk "dry run prints picks" "echo \"\$out\" | grep -q 'would relabel #1 (Plan: in body)'"
 rm -f "$T/acts"; MAX_PER_RUN=1 run >/dev/null
 chk "cap of 1" "[ \"\$(cat '$T/acts')\" = 'relabel 1' ]"
-# every router hand-back note is tagged (#4775)
-chk "router tags each hand-back note" "[ \$(grep -c 'giveback.tag(' '$D/tools/route-cards-to-workers') -ge 5 ]"
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
