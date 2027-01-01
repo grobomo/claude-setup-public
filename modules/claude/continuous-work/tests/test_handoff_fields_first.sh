@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-. "$(dirname "$0")/../../../../tests/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034
+. "$(dirname "$0")/../../../../tests/lib/hermetic-header.sh"
 # #4832 (part of #1728): a restart in the middle of a task shows the task and
 # the open ask first in SESSION FACTS; a handoff with an empty field is refused.
 # Usage: bash modules/claude/continuous-work/tests/test_handoff_fields_first.sh
@@ -25,7 +25,7 @@ cat > "$T/t.jsonl" <<'J'
 {"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}
 J
 hook "$T/t.jsonl"; facts
-first=$(printf '%s\n' "$out" | sed -n 3p)
+first=$(printf "%s\n" "$out" | sed -n 3p)
 check "1 RESUME block is the first fact" '[ "${first#- RESUME HERE}" != "$first" ]'
 check "2 shows task" 'printf "%s" "$out" | grep -q "current task: #77 fixing the widget"'
 check "3 shows open ask verbatim with time" 'printf "%s" "$out" | grep -q "open ask: (2026-12-31T22:04:51) please make the widget faster"'
