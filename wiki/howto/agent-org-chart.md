@@ -164,6 +164,15 @@ How to read it:
 - Channel: none to the hub; the private log file only
 - Level does: no levels: a failure stays in the log file until someone reads it
 
+### p0-file-cards (clock job)
+- Does: files one Queued card per user key that has none, by running tools/route-start --file-cards (#4624)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 5 tick(s)); a 10 s launcher that starts its own transient unit (flock, 300 s cap)
+- Restarts: not restarted: the next due tick runs it again; a run still holding the lock skips the tick
+- Watched by: worker-alarm still_out (asks p0_step.py named); an empty p0-step-file-cards.log means it never ran
+- Reports to: dated lines in planner-run/p0-step-file-cards.log, including each fail-open path; new cards on the board
+- Channel: none to the hub; the log file and the board
+- Level does: no levels: a failure stays in the log file until the alarm names the key
+
 ### send-push-subs.service (unit)
 - Does: Copy push-subs.json to the VPS (decision 0171)
 - Starts: send-push-subs.path (a change to the file); also the send-push-subs clock job, hourly

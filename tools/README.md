@@ -87,6 +87,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-wiki-numbers`: fail when two records share a number prefix
 - `check-workflow-images`: fail if a CI workflow pulls an image from Docker Hub
 - `check-workflow-push-triggers`: fail if a workflow runs twice for one PR push
+- `chore-playbooks-stop-hook`: Stop hook wrapper: blocks once if a chore kind has no playbook page (#4692)
 - `ci-only-tests.txt`: test files that run in CI only
 - `ci-pick-jobs`: pick the test-modules jobs for a CI run
 - `ci_state.py`: one shared reader of gh's statusCheckRollup: the newest run of a check name wins (#3942)
@@ -330,6 +331,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `worker-alarm`: alarm when a worker sits idle or stuck
 - `worker_card.py`: checks on a card before a worker takes it
 - `write-browser-tar-env`: print the browser pin file check-comms-app-browser reads
+- `write-chore-playbooks`: one wiki page per manager chore kind; --missing for the Stop hook (#4686)
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
