@@ -247,9 +247,16 @@ from planner_why import why_keys  # noqa: E402  (#4113, #4768)
 OPEN_CARD_TITLES = []  # titles of the open ones (#3771)
 
 
+P0_CARDS = set()       # numbers of cards with a p0-of-* label (#4835)
+
+
 def src_cards(_):
     out = []
     for c in json.loads(run("CARDS")):
+        if (c.get("number") is not None
+                and any(str(lb).startswith("p0-of-")
+                        for lb in c.get("labels") or [])):
+            P0_CARDS.add(int(c["number"]))
         CARD_TITLES.append(c.get("title") or "")
         CARD_WHY.extend(why_keys(c.get("body")))
         if "body" not in c and c.get("number") is not None:
@@ -694,9 +701,18 @@ SUPPLY_WORDS = ("p0-support:", "follow-up of #4434", "start-planner-run",
 P0_FACT = re.compile(r"\bp0-of-[0-9]+|\bp0 (?:of|card) #[0-9]+", re.I)
 
 
+# #4835: a number (#N or PR N) whose board card carries a p0-of-* label.
+NUM_REF = re.compile(r"(?:#|\bpr )(\d+)", re.I)
+
+
+def names_p0_card(t):
+    return any(int(n) in P0_CARDS for n in NUM_REF.findall(t))
+
+
 def supply_key(r):
     t = str(r.get("fact", "")).lower()
-    return any(w in t for w in SUPPLY_WORDS) or bool(P0_FACT.search(t))
+    return (any(w in t for w in SUPPLY_WORDS) or bool(P0_FACT.search(t))
+            or names_p0_card(t))
 
 
 def feed_rank(r):
