@@ -4427,7 +4427,7 @@ class Router:
         if not self.dry:
             try:
                 subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")),
-                                "--kind", "idle_with_work", "--source", "rca.0164",
+                                "--kind", "idle_with_work", "--source", "rca.0200",
                                 "--severity", "2", "--subject", f"review of PR {num} deferred by load",
                                 "--key", f"review-deferred-{num}-{head[:12]}", "--retry-s", "0",
                                 "--text", f"auto-review deferred {int(age // 60)} min by the load gate; ran anyway",
