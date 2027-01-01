@@ -703,6 +703,19 @@ DOING_REASON = ("DOING LINE {} but this turn you {} (#586). Set it for the card 
                 "work on, so the board shows it: tools/doing \"#N phrase\". Asked once.")
 
 
+def skeptic_stop_reason(data):
+    """#4715: load skeptic_stop.py by path (python3 -I has no script dir on sys.path)."""
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location("skeptic_stop", os.path.join(HERE, "skeptic_stop.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.reason(data) or ""
+    except Exception as e:  # a broken check must never crash the Stop hook
+        log(f"skeptic_stop error: {type(e).__name__}: {e}")
+        return ""
+
+
 def turn_commands(path):
     """#586: Bash commands of this turn: tool calls after the last
     user text (the user's prompt or a Stop hook's feedback; a
@@ -954,6 +967,11 @@ def main():
         if firm:  # #334
             log(f"{sid} block: firm restart ask")
             print(json.dumps({"decision": "block", "reason": firm}))
+            return 0
+        why = skeptic_stop_reason(data)
+        if why:  # #4715: agreement or research without evidence
+            log(f"{sid} block: skeptic ({why.split('(')[0].strip()})")
+            print(json.dumps({"decision": "block", "reason": why}))
             return 0
         why = doing_reason(data, sid)
         if why:  # #586: the board shows no manager card for this work

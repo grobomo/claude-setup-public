@@ -15,6 +15,9 @@ Who reads them: the judge cannot list a folder, so ../write-stop-rules-bundle.sh
 - `05-questions-at-end.yaml`: a question to the user that does not end the reply as a short numbered list.
 - `06-board-matches-work.yaml`: a stop while the board still shows cards in Now that are not running, with its listed exceptions.
 
+## Checks in code, not here
+The skeptic checks (agreement without a tool call, research without `Checked:`/`Dissent:`) need the transcript, which the Haiku judge cannot read, so they run in `../skeptic_stop.py` from the Stop hook (#4715). Test: `bash ../tests/test_skeptic_stop_rules.sh`.
+
 ## Add a rule
 1. New file `NN-short-name.yaml` with three keys: `name`, `check` (a yes/no question for the judge; yes = broken) and `action` (what Claude must do then).
 2. A name that starts with `_` is disabled: the bundle skips it.
