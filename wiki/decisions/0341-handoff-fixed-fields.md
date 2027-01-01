@@ -1,5 +1,5 @@
-# 0340: the session handoff has four fixed fields
-<!-- Index: 0340 Handoff has four fixed fields || #4832, part of #1728 -->
+# 0341: the session handoff has four fixed fields
+<!-- Index: 0341 Handoff has four fixed fields || #4832, part of #1728 -->
 Topics: workers
 
 Status: accepted.
