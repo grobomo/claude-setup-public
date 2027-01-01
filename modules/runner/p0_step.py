@@ -67,7 +67,7 @@ or main commit names it, and prints those keys.
   python3 -I p0_step.py uncarded [--feed F] [--claims F] [--main-log F]
 
 #4447 (part of #1728): prints how many user keys are older than
-P0_STEP_USER_AGE_H (12) h, or at the claim limit, with no card (the
+P0_STEP_USER_AGE_H (1, #4797; was 12) h, or at the claim limit, with no card (the
 scorecard line). With env P0_STEP_BOARD set (route-start sets it to
 tools/board), `file-cards` (#4488: not `pick`; route-start runs it as a
 detached child after pick returned, so a slow board never delays the
@@ -355,9 +355,9 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
 
 def user_age_s():
     try:
-        return float(os.environ.get("P0_STEP_USER_AGE_H", "12")) * 3600
+        return float(os.environ.get("P0_STEP_USER_AGE_H", "1")) * 3600
     except ValueError:
-        return 12 * 3600.0
+        return 3600.0
 
 
 def title_repos():

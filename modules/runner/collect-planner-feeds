@@ -730,6 +730,8 @@ def src_delegate(state):
         elif d["key"] not in out:
             out[d["key"]] = row(d["key"], "delegate", d["text"],
                                 "delegate.jsonl")
+            if isinstance(d.get("t"), (int, float)):  # #4797: age of the key
+                out[d["key"]]["t"] = d["t"]
             if d.get("priority") == "user":  # #3868: p0_step goes first
                 out[d["key"]]["priority"] = "user"
     built = built_keys()
