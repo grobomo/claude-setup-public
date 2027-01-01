@@ -164,6 +164,27 @@ chk "X7 merged + open PR -> adopted for review, no skip flag" '[ "$(rows)" = "5:
 reset; cards "$(card 5 Queued 3 "$W")"
 echo '[{"state":"MERGED","url":"u/pull/60"}]' >"$T/prs/5"; r --dry-run
 chk "X8 dry-run: skip printed, nothing written" '[[ $OUT == *"already merged"* && $OUT == *"would verify-merged 5"* ]] && [ -z "$LOG" ] && [ ! -e "$T/state/flags.jsonl" ]'
+# #4775: each hand-back path's real note makes the clock job skip the card
+GB=$T/giveback-notes; : >"$GB"
+gbnote() { grep '^act note 5 ' <<<"$LOG" | sed 's/^act note 5 //' >>"$GB"; }
+touch "$T/gate-refuse"; end5 'DONE ALREADY: merged in PR 60'; rm -f "$T/gate-refuse"; gbnote
+end5 '**FLAG:** tests need root'; gbnote
+end5 'Done. Merged PR 12 earlier.'; gbnote
+reset; cards "$(card 5 Queued 3 "$W")"
+printf '{"t":1,"card":5,"kind":"flag","text":"FLAG: cant do: a"}\n{"t":2,"card":5,"kind":"flag","text":"FLAG: cant do: a"}\n' >"$SF"; r; gbnote
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"state":"MERGED","url":"u/pull/60"}]' >"$T/prs/5"; touch "$T/actfail-verify-merged"; r; rm -f "$T/actfail-verify-merged"; gbnote
+GJ=$T/giveback-job; mkdir -p "$GJ"
+python3 -I -c 'import json,sys
+L=[l.rstrip("\n") for l in open(sys.argv[1]) if l.strip()]
+b=[{"number":i+1,"title":"c","body":"Plan: a","comments":[{"body":t}]} for i,t in enumerate(L)]
+b.append({"number":99,"title":"control","body":"Plan: a","comments":[]})
+json.dump(b,open(sys.argv[2],"w"))' "$GB" "$GJ/board.json"
+printf '#!/bin/bash\ncat %s/board.json\n' "$GJ" >"$GJ/gh"
+printf '#!/bin/bash\necho "$@" >>%s/acts\n' "$GJ" >"$GJ/act"; chmod +x "$GJ/gh" "$GJ/act"
+OUT=$(GH="$GJ/gh" ROUTE_ACT="$GJ/act" BOARD_CONFIG=/nonexistent HOME="$GJ" "$D/modules/clock/user-jobs.d/free-specced-manager-cards" 2>&1)
+chk "GB1 notes of all 5 hand-back paths were captured" '[ "$(wc -l <"$GB")" = 5 ] && [ "$(grep -c "\[handed back\]" "$GB")" = 5 ]'
+chk "GB2 job skips every handed-back card, frees only the control" '[ "$(cat "$GJ/acts")" = "relabel 99" ]'
 # Y: #343 Queued P0-P2 cards without worker-ok are named; old and
 # ownerless ones go into the heartbeat "untriaged" (Stop hook)
 SEEN=$T/state/untriaged-seen.json

@@ -322,6 +322,7 @@ from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the report a run
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
+import giveback  # noqa: E402  #4775: the give-back comment marker
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -3430,7 +3431,7 @@ class Router:
                         if not self.dry:
                             flag_retry.record(flag_retry_path(), card, now)
                     if kind == "done" and refused is None:
-                        self.act("note", card, f"{worker}: {text}")
+                        self.act("note", card, f"{worker}: {text}")  # to Verify: not a hand-back
                         self.act("release", card, worker)
                         self.act("verify", card)
                         self.free(card, worker)
@@ -3440,8 +3441,10 @@ class Router:
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
-                        self.act("note", card, f"{worker}: {text} (claim gate refused: {refused})")
+                        self.act("note", card, giveback.tag(
+                            f"{worker}: {text} (claim gate refused: {refused})"))
                     else:
+                        self.act("note", card, giveback.tag(f"{worker} flagged ({kind}): {text}"))
                         self.move_ended(card, worker, where)
                     self.free(card, worker)
                     continue
@@ -3546,9 +3549,10 @@ class Router:
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 say(card, worker, f"ended with no PR (failure {n})")
-                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
-                                       f" {end_cause(card, started, now, self.rcs.get(card))}{tmo}{looked});"
-                                       " card back to Queued")
+                self.act("note", card, giveback.tag(
+                    f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
+                    f" {end_cause(card, started, now, self.rcs.get(card))}{tmo}{looked});"
+                    " card back to Queued"))
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
                     self.act("unlabel", card)
@@ -6657,6 +6661,7 @@ class Router:
         if hit:  # #2179: same flag twice, no answer: not handed out again
             print(f"#{n}: flagged {hit[0]}x the same, no answer -> not started, manager")
             self.act("unlabel", n)
+            self.act("note", n, giveback.tag(f"flagged {hit[0]}x the same, no answer: not started"))
             repeat_flag_item(n, hit, self.dry)
             self.adopted.add(n)  # not a failed start
             return False
@@ -6718,9 +6723,9 @@ class Router:
             except RuntimeError as e:
                 print(f"#{n}: verify of merged PR failed ({str(e)[:100]}) -> unlabel")
             self.act("unlabel", n)
-            self.act("note", n, f"not started: PR {new[0]} for this card is merged."
+            self.act("note", n, giveback.tag(f"not started: PR {new[0]} for this card is merged."
                                 " If more work is left, run tools/route-act relabel N"
-                                " (or remove the manager label).")
+                                " (or remove the manager label)."))
             self.freed.add(n)
             self.adopted.add(n)  # not a failed start
             return False
