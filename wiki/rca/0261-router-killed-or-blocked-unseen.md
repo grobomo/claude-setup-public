@@ -24,4 +24,4 @@ Also: while assign took 600 s+ (RCA 0245) every wake tick was killed at 960 s an
 ## System that prevents it
 Enforced by: tests/lib/route-parts/part-blocker-prio.sh BP14-BP21, tests/test_wake_idle_claude.sh, tests/test_measure_worker_busy.sh
 Proof signal: router-heartbeat.json never older than 20 min over 2 h; no manager item "Router ticks ... in a row"
-Check: ROUTE_TEST_ONLY=blocker bash tests/test_route_cards_to_workers.sh
+Check: bash tests/test_wake_idle_claude.sh
