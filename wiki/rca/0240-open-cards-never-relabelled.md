@@ -16,3 +16,7 @@ Found: at 17:25 CST, 7 open delegate cards had no p0-of-1728 during P0 #1728; th
 - Lint p0_label_gaps also flags "(part of #P)" when P is the open P0 card.
 - tests/test_route_label_sweep.sh: a fake board; the second sweep changes nothing. Mutant: drop the user-key rule, test fails.
 Gap left: a chain (part of a card that is labelled in the same sweep) is labelled one tick later, not in the same tick.
+
+## System that prevents it
+Enforced by: tests/test_route_label_sweep.sh and the sweep in tools/filer_route_label.py (run by tools/file-delegate-cards --clock every 5 min)
+Proof signal: open "(part of #P0)" or priority user key cards without p0-of-P0 after one sweep: 0
