@@ -2348,11 +2348,13 @@ def shots(page, mode):
     # #5117: Open asks at 390 px: blocks, 44 px targets, no sideways scroll,
     # a tap removes its block, and the last one leaves the empty state
     page.set_viewport_size({"width": 390, "height": 700})
+    open(os.environ["GH_NEW"] + "_threeasks", "w").close()  # cards 20, 21 ask too
+    page.request.get(base + "/api/open-asks?fresh=1")  # reread the list now
     page.goto(base + "/open-asks")
     page.wait_for_selector(".oa", timeout=15000)
     n0 = page.locator(".oa").count()
-    if n0 < 1:
-        fail("#5117 /open-asks shows no ask block")
+    if n0 != 3:
+        fail(f"#5117 /open-asks shows {n0} ask blocks, wanted 3")
     if page.evaluate("document.documentElement.scrollWidth>innerWidth"):
         fail("#5117 /open-asks scrolls sideways at 390 px")
     small = page.evaluate("[...document.querySelectorAll('.oa button,.oa a')].filter(e=>e.getBoundingClientRect().height<44).length")
@@ -2380,6 +2382,7 @@ def shots(page, mode):
     if "Nothing needs you" not in page.inner_text("#oastat"):
         fail("#5117 no empty state after the last answer")
     snap("5117-open-asks-empty")
+    os.remove(os.environ["GH_NEW"] + "_threeasks")
     page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
     # #1011: plain words, and both tables fit 375 px with no sideways
     # scroll; the address column is hidden on a phone

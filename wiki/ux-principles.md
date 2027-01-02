@@ -344,7 +344,7 @@ Test: [test_details_text_room.py](../modules/comms-app/tests/test_details_text_r
 
 The user said "centralize where all questions needing me are asked". Every open ask is one block on `/open-asks` (linked as "asks" under the list header and in Settings): card and title, who needs what and how long ago, the question in plain words, one button per option (44 px tall), and a "Chat with manager" link. A tap sends the answer as a comment on that card and the block goes away at once; with none left the page says "Nothing needs you right now." Oldest first, at most 15. Details: [decision 0361](decisions/0361-one-open-asks-page.md).
 
-Screenshots at 390 px: [with an ask](shots/5117-open-asks.png), [after the answer](shots/5117-open-asks-after-answer.png), [empty](shots/5117-open-asks-empty.png).
+Screenshot at 390 px: [with an ask](shots/5117-open-asks.png) (1 ask). The after-answer and empty shots are not linked: the two files are the same image, to be re-shot with 3 asks (take-screenshots.py seeds them).
 
 Test: [test_open_asks_route.py](../modules/comms-app/tests/test_open_asks_route.py) (3 asks listed, a test prompt and a status note not, one comment on the right card, 0 asks empty) and the 390 px browser walk in take-screenshots.py (no sideways scroll, 44 px targets, block gone after a tap, empty state).
 
