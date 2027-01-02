@@ -30,6 +30,17 @@ chk "off-topic card: no issue created" '! grep -q "^issue create" "$T/sd/calls" 
 OUT=$("$BOARD" add Queued "Harden sshd on the VPS" --label assign-of-1199 2>&1); rc=$?
 chk "VPS card accepted" '[ $rc -eq 0 ]'
 chk "VPS card carries the label" 'grep "^issue create" "$T/sd/calls" | grep -q "assign-of-1199"'
+# #5116: the customer-deploy track of #1199 is on topic (shapes of the 3 real refusals)
+for t in "EC-box-no-backslash: the assisted console run types a backslash" \
+         "SI-invite-endpoint: the setup issue page for a customer invite" \
+         "AC-line-record: audit line for the console export check page"; do
+  rm -f "$T/sd/calls"
+  OUT=$("$BOARD" add Queued "$t" "Track 2, provider page" --label assign-of-1199 2>&1); rc=$?
+  chk "customer-deploy card accepted: ${t%%:*}" '[ $rc -eq 0 ] && grep "^issue create" "$T/sd/calls" | grep -q assign-of-1199'
+done
+rm -f "$T/sd/calls"
+OUT=$("$BOARD" add Queued "Tidy" "edit wiki/legal/terms-and-risks.md" --label assign-of-1199 2>&1); rc=$?
+chk "a body naming a listed plan file is on topic" '[ $rc -eq 0 ]'
 rm -f "$T/sd/calls"
 OUT=$("$BOARD" add Queued "Planner feed: order the cards" 2>&1); rc=$?
 chk "card without the label is untouched" '[ $rc -eq 0 ] && grep -q "^issue create" "$T/sd/calls"'
