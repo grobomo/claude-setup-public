@@ -1,0 +1,8 @@
+{
+ "source": "rca.0254",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "delegate key of several cards dropped after the first",
+ "text": "dl-e592e737 asked for three cards, only two filed, key marked built and left the feed",
+ "evidence": "wiki/rca 0254: dl-e592e737 asked for three cards, only two filed, key marked built and left the feed"
+}
