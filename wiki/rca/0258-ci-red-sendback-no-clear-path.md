@@ -22,7 +22,11 @@ Why nothing caught it: lesson 840 (a send-back needs a clear path that matches i
 - B. Drop the marker from CI-red asks: loses the fix-run routing (#3809).
 - C. Re-run on any body edit: clears asks that named code checks too.
 
-Research (rule 7): not done by this worker. No Reddit access; no web sources were read. The design follows the existing "newest run per name" rule (tools/ci_state.py). Comparing with merge bots (Mergify, bors, GitHub merge queue) is left open.
+Research (rule 7, official docs only; Reddit not reachable, so no community opinion):
+- Mergify merge queue: a failed PR is dropped and the PRs behind it are tested again; a base-branch change makes in-flight tests stale and restarts them. Docs do not say whether a re-run alone re-queues. Source: https://docs.mergify.com/merge-queue/
+- GitHub merge queue: a PR whose required checks fail is removed from the queue, the timeline shows why; the rest continue. Docs do not describe re-queue on a re-run. Source: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
+- bors-ng: a failed batch is bisected and retried automatically; a single-PR batch is kicked back to its author. Source: https://github.com/bors-ng/bors-ng
+- Takeaway: all three act on the current check state (fail -> remove, retry the rest), and none needs a new commit to re-test once the cause is gone. That matches our clear path keyed on the newest run per name (tools/ci_state.py).
 
 ## Fix
 ci_red_cleared() in tools/route-merge-green-prs. Any doubt (no match, moved head, a named check missing or not success) keeps the old wait. A manual manager marker is unchanged. Test: tests/test_route_merge_green_prs_ci_red_cleared.sh.
