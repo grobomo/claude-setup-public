@@ -1,7 +1,7 @@
 # Plan: keep customer console lines on the runner host within retention_days (#5409, part of #1199)
 <!-- Index: Console audit retention on the runner host || #5409, plan only, no host file changed -->
 
-Status: proposed. Record: [decision 0357](../decisions/0357-console-audit-retention.md).
+Status: proposed; build card 1 first half done (#5427: the socket in the sender role; mounting it as /dev/log is the next part). Record: [decision 0357](../decisions/0357-console-audit-retention.md).
 
 ## Problem
 The terms promise the action log is deleted after the consent profile's `retention_days` (30 in the current profiles; [terms-and-risks](../legal/terms-and-risks.md)). The box sends each action line to syslog (tag console-runner, facility local1, `modules/console-runner/log_sender.py`) through the host `/dev/log` mounted by `modules/console-runner/start-console-session.sh`. So the line rests in more places than the session dir. Every copy must be gone once retention_days pass; the rest of the host journal keeps its lifetime.
