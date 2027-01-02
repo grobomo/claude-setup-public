@@ -5,7 +5,7 @@ Called by tools/chore-agent (kind deep-github-review). One run:
   1. tools/github-review-report (the one allow-listed wrapper; REST via GH)
      lists what needs attention. No findings: "ok nothing to review".
   2. One read-only agent (claude -p --tools Read,Grep,Glob, prompt
-     modules/chore-agents/deep-github-review.md plus the report) answers with
+     modules/chore-agents/gh-review.md plus the report) answers with
      "COMMENT OWNER/REPO#N: text" lines. It cannot post.
   3. This script is the only writer and it is gated: a comment is posted only
      for an issue named in the report, at most MAX_COMMENTS, "[claude] " prefix
@@ -79,7 +79,7 @@ def main():
     ok = allowed(r.stdout)
     if not ok:
         return end("ok nothing to review")
-    with open(os.path.join(ROOT, "modules/chore-agents/deep-github-review.md"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "modules/chore-agents/gh-review.md"), encoding="utf-8") as f:
         prompt = f.read() + "\n## Report\n" + r.stdout
     cmd = os.environ.get("CHORE_AGENT_CMD")
     a = subprocess.run(["/bin/sh", "-c", cmd] if cmd else AGENT, input=prompt,
