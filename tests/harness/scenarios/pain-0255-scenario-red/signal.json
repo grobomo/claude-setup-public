@@ -1,0 +1,8 @@
+{
+ "source": "rca.0255",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "auto-review blind to CI results",
+ "text": "PR 3941 auto-review kept a CI finding open with green CI",
+ "evidence": "wiki/rca 0255: PR 3941 auto-review kept a CI finding open with green CI"
+}
