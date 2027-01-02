@@ -57,6 +57,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `chore-agent`: run one recurring manager chore (kind refused-done) with a lock, run and daily caps, a result file and a SESSION FACTS health line (#4833)
+- `chore-kinds/`: one script per chore-agent kind; `deep-github-review` is the deep GitHub review: read-only agent, gated comment posting, ends ok / failed / needs manager (#4839)
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)

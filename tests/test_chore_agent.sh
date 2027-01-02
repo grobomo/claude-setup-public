@@ -38,13 +38,13 @@ check "1 item verified through route-act" 'grep -q "^verify 77" "$ACT_LOG"'
 check "1 result file written" 'grep -q "\"result\": \"ok 1 closed\"" "$J"'
 out=$($CA refused-done)
 check "1b next run: nothing left" '[[ $out == *"ok nothing to do"* ]] && [ "$(wc -l < "$ACT_LOG")" = 2 ]'
-out=$($CA --facts)
+out=$($CA --facts | grep '^Chore agent refused-done')
 check "2 health line" '[[ $out == "Chore agent refused-done: ok nothing to do at "*", 1 handled and 2 runs today" ]]'
 
 # 3 a failing command is FAILED in the line, rc 1
 out=$(CHORE_CMD='echo boom >&2; exit 3' $CA refused-done); rc=$?
 check "3 failed run" '[ $rc = 1 ] && [[ $out == *"failed rc=3 boom"* ]]'
-out=$($CA --facts)
+out=$($CA --facts | grep '^Chore agent refused-done')
 check "3 line says FAILED" '[[ $out == *"Chore agent refused-done: FAILED rc=3 boom"* ]]'
 
 # 4 run cap
@@ -67,9 +67,9 @@ check "6 lock held: busy, no run" '[ $rc = 0 ] && [[ $out == *busy* ]] && [ ! -e
 wait
 
 # 7 stale and never-ran lines
-out=$(CHORE_NOW=$((NOW + 86400 + 3600)) $CA --facts)
+out=$(CHORE_NOW=$((NOW + 86400 + 3600)) $CA --facts | grep '^Chore agent refused-done')
 check "7 old result is STALE" '[[ $out == *STALE* ]]'
-out=$(STATE_DIR=$T/none $CA --facts)
+out=$(STATE_DIR=$T/none $CA --facts | grep '^Chore agent refused-done')
 check "7b never ran" '[[ $out == *"never ran"* ]]'
 out=$($CA nosuch 2>&1)
 # shellcheck disable=SC2034 # rc read in the check eval

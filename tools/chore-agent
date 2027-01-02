@@ -44,6 +44,12 @@ KINDS = {
         "rows": {"rechecked": "closed", "recheck-back": "sent back",
                  "recheck-skip": "left to the manager"},
     },
+    # #4839: the kind script prints its own "ok WHAT" line; a failure or
+    # "needs manager WHY" goes to stderr with rc 1.
+    "deep-github-review": {
+        "cmd": ["python3", "-I", os.path.join(HERE, "chore-kinds", "deep-github-review")],
+        "cap": 1700, "max_runs": 8, "every": 360, "rows": {}, "line": True,
+    },
 }
 
 
@@ -123,6 +129,8 @@ def run_kind(kind):
                 result = "failed rc=%d %s" % (r.returncode, (err[-1] if err else "")[:150])
             elif got:
                 result = "ok " + ", ".join(f"{v} {w}" for w, v in got.items())
+            elif k.get("line") and r.stdout.strip().startswith("ok "):
+                result = r.stdout.strip().splitlines()[-1]
             else:
                 result = "ok nothing to do"
         except subprocess.TimeoutExpired:
