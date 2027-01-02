@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "planner_starved",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0197",
+  "kind": "planner_starved",
+  "severity": 2,
+  "subject": "split starved, no standby worker",
+  "text": "router split of #1728 never ran for 6 h with no p0-standby worker; 23 Plans unsplit",
+  "evidence": "wiki/rca 0197: router split of #1728 never ran for 6 h with no p0-standby worker; 23 Plans unsplit"
+ },
+ "expect": {
+  "kind": "planner_starved",
+  "owner": "planner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "planner"
+}

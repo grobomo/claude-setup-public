@@ -40,13 +40,22 @@ SNAP=${SNAPSHOT_LOG:-$HOME/.cache/claude-setup/config-snapshot.log}
 
 echo "SESSION FACTS ($(date '+%Y-%m-%d %H:%M %Z'))"
 echo "- Mode: assume the user is away; keep working until interrupted."
-# #4747: the shared watch list shows first (open problems, overdue first).
-WL=$(timeout 5 python3 -I "$P/tools/manager-watch" list 2>/dev/null)
+# #4988 (RCA 0238): the watch list comes right after the mode line, inside
+# the first 1.5 KB (the harness shows a 2 KB preview): due first, 8 lines max.
+WL=$(timeout 5 python3 -I "$P/tools/manager-watch" list --short 2>/dev/null | cut -c1-140)
 if [ -n "$WL" ]; then
-  echo "- WATCH LIST (open problems; tools/manager-watch check ID):"
-  printf '%s\n' "$WL" | head -10 | sed 's/^/  /'
+  echo "- WATCH LIST (due first; tools/manager-watch check ID):"
+  printf '%s\n' "$WL" | sed 's/^/  /'
 fi
-
+# #4832: resume point first: the four fixed handoff fields (task, open ask,
+# last finding, next command), written at compaction by precompact-save-state.py.
+# Refused (not shown) unless all four are filled: handoff_schema.py --check.
+HFF=${HANDOFF_FIELDS_FILE:-${STATE_DIR:-$HOME/.local/state/claude-setup}/handoff-fields.md}
+if [ -s "$HFF" ] && python3 -I "$(dirname "$0")/../../runner/handoff_schema.py" --check "$HFF" >/dev/null 2>&1; then
+  echo "- RESUME HERE (last handoff, $(sed -n 's/^written: //p' "$HFF" | head -1); pick up exactly here):"
+  # #4988: the open ask is capped at 300 chars; the file has the rest
+  grep -v '^written:' "$HFF" | head -c 3000 | awk -v f="$HFF" '/^open ask:/ && length($0) > 300 { $0 = substr($0, 1, 300) " ... (full text: " f ")" } { print }' | sed 's/^/    /'
+fi
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 # Weekly usage pace (#783, decision 0083): one line + the mode's rule.
 # Env (tests): PACE_CMD (empty = off).
@@ -85,6 +94,13 @@ if [ -s "$HF" ]; then
     echo "- $(head -n 1 "$HF")"
   fi
 fi
+# Chore agents (#4833, part of #1728): one health line per kind, written
+# by tools/chore-agent itself; a dead timer shows as STALE.
+# Env (tests): CHORE_FACTS_CMD (empty = off).
+CF=${CHORE_FACTS_CMD-python3 -I $P/tools/chore-agent --facts}
+if [ -n "$CF" ] && cfl=$(timeout 5 $CF 2>/dev/null) && [ -n "$cfl" ]; then
+  printf '%s\n' "$cfl" | sed 's/^/- /'
+fi
 # Count context compactions in this session (card #37): the Stop hook
 # suggests a fresh restart at the next logical break once it is >= 1.
 # Hook input (stdin JSON) has "source": startup|resume|clear|compact.
@@ -118,6 +134,10 @@ if [ -s "$ST/session-start" ]; then
   echo "- Compactions per session-hour: $(awk -v c="$cn" -v s="$sh_" 'BEGIN { printf "%.1f", (s < 360 ? c / 0.1 : c * 3600 / s) }') ($cn in $(( sh_ / 60 )) min)"
 fi
 [ -e "$ST/restart-wanted" ] && echo "- Restart wanted: $(head -c 120 "$ST/restart-wanted")"
+# #4783: ask gate proof signal: blocked asks to the user in the last 24 h.
+if [ -s "$ST/ask-gate-blocks.jsonl" ]; then
+  echo "- Ask gate blocks (24 h): $(awk -v c=$(( $(date +%s) - 86400 )) -F'"ts": ' '{ split($2, a, ","); if (a[1] + 0 >= c) n++ } END { print n + 0 }' "$ST/ask-gate-blocks.jsonl")"
+fi
 # Assign cards waiting on the manager (#4210, RCA 0072): an open card
 # labelled assign-of-N (or the retired worker label) AND manager was unlabelled by the router and
 # nothing else shows it. First idle-worker block. Reads the board's
@@ -223,6 +243,16 @@ AD=${AFTER_DEPLOY_CMD-$P/tools/after-deploy}
 if [ -n "$AD" ] && af=$(STATE_DIR="$ST" timeout 5 "$AD" list 2>/dev/null) && [ -n "$af" ]; then
   echo "- Follow-ups waiting for a deploy: $(printf '%s\n' "$af" | wc -l)"
   printf '%s\n' "$af" | head -5 | cut -c1-200 | sed 's/^/  /'
+fi
+# Delegate ledger (#4834): dead count, oldest pending full-spec job,
+# re-queue command. No delegate.jsonl: no line. Env (tests):
+# DELEGATE_LEDGER_CMD (empty = off).
+DLC=${DELEGATE_LEDGER_CMD-$P/tools/delegate-ledger}
+if [ -n "$DLC" ] && [ -s "$ST/delegate.jsonl" ]; then
+  # #4871: the board's saved copy (no gh) so a hand-made card is not pending.
+  DLCC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limit}/cards-v2.json}
+  [ -f "$DLCC" ] || DLCC=/dev/null
+  STATE_DIR="$ST" timeout 5 "$DLC" --summary --cards-cache "$DLCC" 2>/dev/null | head -n 1
 fi
 # Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,
 # then delete the file.
@@ -478,6 +508,10 @@ cg=$(timeout 8 python3 -I "$(dirname "$0")/user-corrections.py" --facts 2>/dev/n
 # fails. Env (tests): PLANNER_FACTS (empty = off).
 PF=${PLANNER_FACTS-$(dirname "$0")/planner-facts.py}
 [ -n "$PF" ] && timeout 5 python3 -I "$PF" "$ST" "$CC" 2>/dev/null
+# User key with no card (#4797): an open user-priority delegate key with no
+# card after 60 min. Local files. Env (tests): USER_KEY_FACTS (empty = off).
+UK=${USER_KEY_FACTS-$(dirname "$0")/user-key-facts.py}
+[ -n "$UK" ] && timeout 5 python3 -I "$UK" 2>/dev/null
 # P0 support (#4497, decision 0318): a P0 signal over its threshold shows the
 # open delegate key that covers it, or "none" + a rule break. Local files.
 # Env (tests): P0_SUPPORT_CMD (empty = off).

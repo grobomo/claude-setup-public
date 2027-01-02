@@ -67,7 +67,7 @@ or main commit names it, and prints those keys.
   python3 -I p0_step.py uncarded [--feed F] [--claims F] [--main-log F]
 
 #4447 (part of #1728): prints how many user keys are older than
-P0_STEP_USER_AGE_H (12) h, or at the claim limit, with no card (the
+P0_STEP_USER_AGE_H (1, #4797; was 12) h, or at the claim limit, with no card (the
 scorecard line). With env P0_STEP_BOARD set (route-start sets it to
 tools/board), `file-cards` (#4488: not `pick`; route-start runs it as a
 detached child after pick returned, so a slow board never delays the
@@ -241,17 +241,11 @@ def named_paths(rows):
     return out
 
 
-SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
-                       r"route-cards-to-workers|route-start|check-claims")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(
+    __file__)), "..", "..", "tools"))
+import delegate_ledger as _dl  # noqa: E402
 
-
-def supply_keys(rows):
-    """#4578: keys whose delegate rows carry the tag p0-support: or
-    name a part of the planner/router supply chain."""
-    return {r["key"] for r in rows
-            if r.get("kind") == "delegate" and r.get("key") and
-            SUPPLY_RE.search(" ".join(str(r.get(f, ""))
-                                      for f in ("title", "fact")))}
+supply_keys = _dl.supply_keys  # #4945: one shared band order
 
 
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
@@ -264,10 +258,8 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
         if r.get("kind") == "delegate" and k and k not in keys:
             keys.append(k)
     # #3868, #4578: three stable bands: user keys, supply keys, rest
-    pri = {r.get("key") for r in rows if r.get("kind") == "delegate"
-           and r.get("priority") == "user"}
-    sup = supply_keys(rows)
-    keys.sort(key=lambda k: 0 if k in pri else 1 if k in sup else 2)
+    pri = _dl.user_keys(rows)
+    keys.sort(key=_dl.band_of(rows))
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
     posted = posted_keys(ticks, now) | held_keys(claims)
@@ -355,9 +347,9 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
 
 def user_age_s():
     try:
-        return float(os.environ.get("P0_STEP_USER_AGE_H", "12")) * 3600
+        return float(os.environ.get("P0_STEP_USER_AGE_H", "1")) * 3600
     except ValueError:
-        return 12 * 3600.0
+        return 3600.0
 
 
 def title_repos():
@@ -552,17 +544,16 @@ FILED_MARK = "A user request held out of supply with no card (#4447"
 
 
 def p0_label():
-    """#4561: the label a filed card needs to be routed: p0-of-N while
-    the router's P0 file (STATE_DIR/P0, read as read_p0 in
-    tools/route-cards-to-workers) names card N, else worker-ok."""
-    st = os.environ.get("STATE_DIR") or os.path.join(
-        os.environ.get("XDG_STATE_HOME") or
-        os.path.expanduser("~/.local/state"), "claude-setup")
-    try:
-        with open(os.path.join(st, "P0")) as f:
-            return "p0-of-%d" % int(json.load(f)["card"])
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    """#4561, #4892: the label a filed card needs: p0-of-N while the P0
+    file names card N (the filer's cards are "part of #1728", so the
+    shared helper is asked with that text), else worker-ok."""
+    sys.path.insert(0, os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "..", "..", "tools"))
+    import filer_route_label
+    n = filer_route_label.p0_card()
+    if n is None:
         return "worker-ok"
+    return filer_route_label.route_label("(part of #%d)" % n) or "worker-ok"
 
 
 def relabel_filed(label):

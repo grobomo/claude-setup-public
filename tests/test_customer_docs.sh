@@ -128,5 +128,17 @@ grep -qi 'board' "$T" && bad "terms: the word board"
 grep '^Data flow: ' "$Q" | sed 's/^Data flow: //; s/ (.*//' | while read -r d; do
   grep -qi -- "$d" "$T" || { echo "FAIL flow not in terms: $d"; exit 1; }
 done || f=1
+# #4646: the days the terms page promises equal retention_days in every consent profile
+PD=${PROFILES_DIR:-$D/wiki/legal/consent-profiles}
+promised=$(echo "$keep" | grep -o '(\([0-9][0-9]*\) days in the current profiles)' | sed 's/[^0-9]//g' | sort -u)
+[ "$(echo "$promised" | grep -c .)" = 1 ] || bad "terms: retention days not one number in What we keep (got: $(echo $promised))"
+nprof=0
+for pf in "$PD"/*.json; do
+  [ -e "$pf" ] || break
+  nprof=$((nprof+1))
+  got=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["retention_days"])' "$pf" 2>/dev/null)
+  [ "$got" = "$promised" ] || bad "terms promise $promised days, $(basename "$pf") has ${got:-none}"
+done
+[ "$nprof" -gt 0 ] || bad "no consent profiles in $PD"
 [ $f = 0 ] && echo "ok customer docs"
 exit $f

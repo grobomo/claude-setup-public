@@ -247,6 +247,7 @@ Env (tests and config):
                   ROUTE_ADMISSION_STATE). ROUTE_MAX_RUNNING_CAP: ceiling
                   of auto (unset = number of workers in the roster, #816),
                   never above the queued worker-ok cards.
+  ROUTE_REVIEW_MAX_DEFER (1800 s; #4820: most a review waits on load)
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
   CHECK_MIN_MB (800) ROUTE_BROWSER_CMD CARD (route-start --browser):
@@ -312,16 +313,20 @@ def keep_timer_named(title):
                 return base
     return ""
 sys.path.insert(0, HERE)
+from atomic_write import write_atomic  # noqa: E402  #4810
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 import planner_why  # noqa: E402  #4768: one Why parser (board, feed, router)
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
 import ci_state  # noqa: E402  #3942: shared CI-state reader
+import blocker_prio  # noqa: E402  #4927: card naming stuck P0 PRs ranks first
 from tail_error import error_tail  # noqa: E402  (#2068)
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "runner"))
 from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the report a run ends with
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
+import giveback  # noqa: E402  #4775: the give-back comment marker
+from atomic_write import write_atomic  # noqa: E402  #1102
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -1269,6 +1274,18 @@ def pr_meta(p):
         (c.get("conclusion") or c.get("state")) in bad
         for c in ci_state.runs(p))
     return card, red
+
+
+def pr_created(p):
+    """#4927: epoch seconds of a `gh pr list` entry's createdAt (or a fake's
+    "created" epoch); None when missing or bad."""
+    if isinstance(p.get("created"), (int, float)):
+        return float(p["created"])
+    try:
+        return datetime.datetime.fromisoformat(
+            str(p.get("createdAt")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 def p0_pending(cards, p0):
@@ -3430,7 +3447,7 @@ class Router:
                         if not self.dry:
                             flag_retry.record(flag_retry_path(), card, now)
                     if kind == "done" and refused is None:
-                        self.act("note", card, f"{worker}: {text}")
+                        self.act("note", card, f"{worker}: {text}")  # to Verify: not a hand-back
                         self.act("release", card, worker)
                         self.act("verify", card)
                         self.free(card, worker)
@@ -3440,8 +3457,10 @@ class Router:
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
-                        self.act("note", card, f"{worker}: {text} (claim gate refused: {refused})")
+                        self.act("note", card, giveback.tag(
+                            f"{worker}: {text} (claim gate refused: {refused})"))
                     else:
+                        self.act("note", card, giveback.tag(f"{worker} flagged ({kind}): {text}"))
                         self.move_ended(card, worker, where)
                     self.free(card, worker)
                     continue
@@ -3546,9 +3565,10 @@ class Router:
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 say(card, worker, f"ended with no PR (failure {n})")
-                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
-                                       f" {end_cause(card, started, now, self.rcs.get(card))}{tmo}{looked});"
-                                       " card back to Queued")
+                self.act("note", card, giveback.tag(
+                    f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
+                    f" {end_cause(card, started, now, self.rcs.get(card))}{tmo}{looked});"
+                    " card back to Queued"))
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
                     self.act("unlabel", card)
@@ -3794,13 +3814,15 @@ class Router:
         return bool(self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                    (w,)).fetchone())
 
-    def orphan_sendback(self, w, now, cards=()):
+    def orphan_sendback(self, w, now, cards=(), sendback_only=False):
         """#1542: under P0 a p0-standby worker also runs the send-back fix
         of its OWN orphan PR (open PR on its branch, card has no route
         row), as #1524 does for routed rows. #1649: also the rebase of
         an approved, conflicting orphan PR whose card is Queued with
         worker-ok (oldest PR first). Makes the route row so the
-        normal review/fix flow takes over. Returns the card or 0."""
+        normal review/fix flow takes over. Returns the card or 0.
+        #4873: sendback_only (a worker about to start a new card) skips
+        the #1649 adopt path: only a changes verdict goes first."""
         cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
         routed = {c for (c,) in self.c.execute("SELECT card FROM routes")}
         queued = {c.get("number") for c in cards if c.get("status") == "Queued"
@@ -3815,7 +3837,7 @@ class Router:
                       and x.get("number") == o.get("number")), None)
             if not p:
                 continue
-            adopt = (p.get("fix") == "conflict" and card in queued
+            adopt = (not sendback_only and p.get("fix") == "conflict" and card in queued
                      and (p.get("ok_head") or self.has_ok(p["url"], p.get("head") or "")))
             # #1791: a send-back that also conflicts gets its fix run
             # (rebase first, then the review items); red CI stays held
@@ -4348,7 +4370,7 @@ class Router:
             else:
                 print(f"#{card}: auto-review waits (1 per card per hour)")
             return
-        why = limits_or_local_busy(now)
+        why = usage_high(now) or self.review_load_gate(url, head, now, num)
         if why or os.path.exists(stop_file()):
             print(f"#{card}: auto-review not now ({why or 'STOP-ALL set'})")
             return
@@ -4385,6 +4407,59 @@ class Router:
             row = self.c.execute("SELECT rc, verdict, posted_at, at, tries FROM reviews"
                                  " WHERE pr=? AND head=?", (url, head)).fetchone()
             self.review_collect(card, url, head, num, row, now)
+
+    def review_load_gate(self, url, head, now, num):
+        """#4820: the load gate (host_busy) may defer a review for at
+        most ROUTE_REVIEW_MAX_DEFER seconds (default 1800; 0 = no cap).
+        The first deferral of (url, head) is stored; past the cap one
+        review runs anyway, one at a time (a pending review row blocks
+        a second), and a pain is raised once per PR head. Low memory is
+        never overridden. Returns the busy reason, or None to go on."""
+        why = host_busy()
+        path = os.path.join(env("STATE_DIR", STATE), "review-deferred.json")
+        try:
+            with open(path) as f:
+                seen = {str(k): float(v) for k, v in json.load(f).items()}
+        except (OSError, ValueError, AttributeError):
+            seen = {}
+        key = f"{url}#{head}"
+        if not why:
+            if key in seen and not self.dry:
+                seen.pop(key)
+                self.save_deferred(path, seen)
+            return None
+        cap = float(env("ROUTE_REVIEW_MAX_DEFER", "1800"))
+        if key not in seen:
+            seen[key] = now
+            if not self.dry:
+                self.save_deferred(path, seen)
+        age = now - seen[key]
+        if not cap or age < cap or "memory" in why:
+            return why
+        busy = self.c.execute("SELECT count(*) FROM reviews WHERE verdict='pending'"
+                              " AND at>?", (now - REVIEW_TIMEOUT - 120,)).fetchone()[0]
+        if busy:
+            return why + "; one forced review already runs"
+        if not self.dry:
+            try:
+                subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "idle_with_work", "--source", "rca.0200",
+                                "--severity", "2", "--subject", f"review of PR {num} deferred by load",
+                                "--key", f"review-deferred-{num}-{head[:12]}", "--retry-s", "0",
+                                "--text", f"auto-review deferred {int(age // 60)} min by the load gate; ran anyway",
+                                "--evidence", f"PR {num}: {why}, cap {int(cap)} s"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30, check=False)
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"review: pain not raised: {e}")
+        print(f"PR {num}: review deferred {int(age)} s by load; running it anyway")
+        return None
+
+    @staticmethod
+    def save_deferred(path, seen):
+        try:
+            write_atomic(path, json.dumps(seen))
+        except OSError:
+            pass
 
     def review_collect(self, card, url, head, num, row, now):
         """#1487: the background review of (url, head) has a "pending"
@@ -5105,6 +5180,7 @@ class Router:
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
+        self.split_outcomes(n, items, filed, plan_txt)  # #4790
         if replaced and not self.dry and not refused \
                 and not cut:  # #4228: every item filed
             repo = public_repo()
@@ -5346,6 +5422,28 @@ class Router:
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: left-out p0 item not queued ({e})")
 
+    def split_outcomes(self, n, items, filed, plan_txt=None):
+        """#4790 (part of #1728): one log line per numbered Plan item, so
+        the planner feed (collect-planner-feeds) counts a post only when a
+        split read it: "split #N: plan item KEY filed #W" or "... KEY not
+        filed: REASON" (twin of #W, dropped by the split run, left out)."""
+        if plan_txt is None:
+            plan_txt = self.plan_text(n)
+        norm = lambda t: " ".join(str(t).replace(f"(part of #{n})", "").lower().split())
+        got = {norm(t): v for t, v in filed.items()}
+        named = [norm(it.get("title")) for it in items if isinstance(it, dict)]
+        for key, title in plan_lines(plan_txt):
+            v = got.get(norm(title))
+            if isinstance(v, str):
+                out = f"filed {v}"
+            elif v:
+                out = f"not filed: twin of #{v[1]}"
+            elif any(norm(title) == t or (key.lower() in t.split()) for t in named):
+                out = "not filed: dropped by the split run (duplicate, overlap, keep timer or cap)"
+            else:
+                out = "not filed: left out by the split run"
+            print(f"split #{n}: plan item {key} {out}")
+
     def split_event_once(self, card, event):
         """#3801: True the first time (card, event) is seen; the key is
         remembered in STATE/split-event-notes.json. Dry runs never write."""
@@ -5406,9 +5504,8 @@ class Router:
                 filed_any = True
             elif v:
                 rows.append(f"{title}: not filed (twin of #{v[1]})")
-            else:  # #4687: every item ends in an outcome
+            else:  # #4687: every item ends in an outcome (logged: split_outcomes)
                 rows.append(f"{title}: not filed (no card made)")
-                print(f"split #{n}: plan item {key} not filed")
         if not filed_any:
             return
         path = os.path.join(env("STATE_DIR", STATE), "split-map-note.json")
@@ -6010,12 +6107,13 @@ class Router:
                         return None
                     out = run("gh pr list", "-R", repo, "--state", "open",
                               "--limit", "200", "--json",
-                              "number,title,files,headRefName,statusCheckRollup")
+                              "number,title,files,headRefName,statusCheckRollup,createdAt")
                 prl = json.loads(out or "[]")
                 self._pr_files = {p["number"]: [f["path"] for f in p.get("files") or []]
                                   for p in prl}
                 self._pr_meta = {p["number"]: pr_meta(p) for p in prl}  # #3769
                 self._pr_titles = {p["number"]: str(p.get("title") or "") for p in prl}
+                self._pr_created = {p["number"]: pr_created(p) for p in prl}  # #4927
             except (RuntimeError, ValueError, KeyError, TypeError,
                     OSError, subprocess.SubprocessError) as e:
                 print(f"open PR files: lookup failed ({e})")
@@ -6043,14 +6141,32 @@ class Router:
         # #2047: the cheap idle test first: split_backoff runs read-card
         # on the P0 card (41 s for a long thread).
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
+        starved = False
+        last = self.c.execute("SELECT max(started) FROM splits").fetchone()[0]
+        last = last or to_epoch(p0.get("when")) or now
         if not idle:
-            print(f"split #{n}: no worker in p0-standby; wait")
-            return
-        if self.split_backoff(n, now, cards):  # #1745
+            # #4810: with no standby worker for hours no Plan was split (6 h,
+            # 23 Plans). Past ROUTE_SPLIT_STARVE_S since the last split start
+            # the split runs on any free worker (the pick below), k >= 1.
+            try:
+                lim = int(env("ROUTE_SPLIT_STARVE_S", "1800"))
+            except ValueError:
+                lim = 1800
+            if now - last < lim:
+                print(f"split #{n}: no worker in p0-standby; wait")
+                return
+            starved = True
+            print(f"split #{n}: no split for {int(now - last) // 60} min and no"
+                  " worker in p0-standby: starved split (#4810)")
+        backoff = self.split_backoff(n, now, cards)  # #1745
+        if starved:
+            self.split_starve_alarm(n, key, now, last)  # #4810 step 4
+        if backoff:
             if getattr(self, "split_read_failed", False):  # #2489
                 print(f"split #{n}: the Plan comment read failed; wait for the floor")
             else:
                 print(f"split #{n}: the last split found nothing, same Plan comment; wait")
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
@@ -6060,6 +6176,7 @@ class Router:
             print(f"split #{n}: card cap reached ({self.card_cap()} per {CARD_WINDOW}s); wait")
             if self.card_cap():
                 self.split_cap_item(n, key, now, CARD_WINDOW)
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1568: supply = startable Queued p0-of-N cards (assign's pool test).
         # Now cards are not counted: a Now card is on a busy worker (not idle)
@@ -6070,12 +6187,16 @@ class Router:
         # #1593: target startable >= free + SPARE, so a worker that frees
         # up next finds a card waiting; capped by the hourly card cap.
         k = min(len(idle) + SPLIT_SPARE - supply, left)
+        if starved:
+            k = max(k, min(1, left))  # #4810: file the Plan even with supply
         if k < 1:
             print(f"split #{n}: no room: {len(idle)} standby, {supply} startable p0 cards")
             return
         why = limits_or_local_busy(now)
         if why or os.path.exists(stop_file()):
             print(f"split #{n}: not now ({why or 'STOP-ALL set'})")
+            if starved and why:  # #4810: the first worker after the load drops
+                self.split_reserve(key, True)
             return
         w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
         if not w:
@@ -6085,6 +6206,11 @@ class Router:
             w = next((w for w in self.workers if not self.where(w) and not worker_stopped(w)
                       and self.verdict.get(w, {}).get("state") not in ("busy", "error", "stop-all")), None)
         if not w:
+            if starved:  # #4810: every worker busy: hold the next free one
+                self.split_reserve(key, True)
+                print(f"split #{n}: every worker busy; the next free local"
+                      " worker is held for the starved split (#4810)")
+                return
             print(f"split #{n}: no free local worker for the split (standby ones are remote or stopped)")
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
@@ -6106,6 +6232,74 @@ class Router:
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
             print(f"split #{n}: start failed: {e}")
             self.c.execute("UPDATE splits SET state='failed' WHERE id=?", (cur.lastrowid,))
+            return
+        self.split_reserve(key, False)
+
+    def split_reserve(self, key, on=None):
+        """#4810: STATE/split-reserve holds the P0 key of a starved split
+        that found every worker busy. on=None: is it set for key? True:
+        set it; False: clear it. assign() then keeps the next free local
+        worker out of a new card, so the split gets it (incident: workers
+        busy or host-busy for 6 h, every freed worker took a card)."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-reserve")
+        if on is None:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return f.read().strip() == key
+            except OSError:
+                return False
+        if self.dry:
+            return None
+        if on:
+            write_atomic(path, key + "\n")
+        else:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return None
+
+    def split_starve_alarm(self, n, key, now, last):
+        """#4810 step 4: no split start for ROUTE_SPLIT_ALARM_S (2 h) while
+        the planner posted new Plans: one p0 watchdog item with counts,
+        once per key per window (STATE/split-starve-alarm.json)."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-starve-alarm.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                st = json.load(f)
+            st = st if isinstance(st, dict) and st.get("key") == key else {}
+        except (OSError, ValueError):
+            st = {}
+        if float(st.get("last", 0) or 0) != float(last):
+            st = {"key": key, "last": last, "plans": [], "sent": 0}
+        try:
+            win = int(env("ROUTE_SPLIT_ALARM_S", "7200"))
+        except ValueError:
+            win = 7200
+        due = now - last >= win and now - float(st.get("sent", 0) or 0) >= win
+        ph = getattr(self, "split_seen_plan", None)
+        if ph is None and due:  # a read only when the alarm could fire
+            ph = self.plan_hash(n)
+        if ph and ph != "none" and ph not in st["plans"]:
+            st["plans"].append(ph)
+        send = due and st["plans"]
+        if send:
+            states = [self.verdict.get(w, {}).get("state", "?") for w in self.workers]
+            busy = sum(s_ in ("busy", "host-busy", "assigned") for s_ in states)
+            text = (f"No split for {int(now - last) // 60} min while the planner posted "
+                    f"{len(st['plans'])} new Plan(s); workers {len(states)}, busy {busy}, "
+                    f"p0-standby {states.count('p0-standby')} (#4810).")
+            print(f"split #{n}: alarm: {text}")
+            if not self.dry:
+                try:
+                    run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")),
+                        "add-local", "p0", f"P0 #{n}: split starved", text)
+                    st["sent"] = now
+                except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+                    print(f"split #{n}: alarm not queued ({e})")
+        if self.dry:
+            return
+        write_atomic(path, json.dumps(st))
 
     def p0_pass(self, cards, p0, now):
         """#382: stop every running worker that is not on the P0 card or a
@@ -6446,6 +6640,21 @@ class Router:
                 and for_workers(x) and BLOCKED not in x.get("labels", [])
                 and x["number"] not in taken | self.freed | rem]
 
+    def boost_blockers(self, pool, cards, now):
+        """#4927: a pool card whose text names an open P0 PR that waits over
+        4 h gets prio 1 (a copy; the board keeps its prio). No PR list or
+        no stuck PR: the pool comes back unchanged and no card text is read."""
+        if self.open_pr_files() is None:
+            return pool
+        prs = {n: (m[0], self._pr_created.get(n)) for n, m in self._pr_meta.items()}
+        stuck = blocker_prio.stuck_p0_prs(prs, cards, now)
+        hit = blocker_prio.boosted(pool, self.card_text, stuck)
+        for n, prl in sorted(hit.items()):
+            print("#%d boosted to P%d: names P0 PR %s waiting over 4 h (#4927)" % (
+                n, blocker_prio.BOOST_PRIO, " ".join(map(str, prl))))
+        return [dict(x, prio=blocker_prio.BOOST_PRIO) if x["number"] in hit else x
+                for x in pool]
+
     def log_parked(self, cards):
         """#3894: one skip line per open worker-ok card that is parked:
         in Waiting on user, or Queued with an open secretary reminder."""
@@ -6496,6 +6705,7 @@ class Router:
             print("#%d skipped: parent of open sub-cards (%s)" % (
                 x["number"], " ".join("#%d" % n for n in sorted(parents[x["number"]])[:8])))
         pool = [x for x in pool if x["number"] not in parents]
+        pool = self.boost_blockers(pool, cards, now)  # #4927
         pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
         try:
             pool = queue_order.sort_cards(
@@ -6605,6 +6815,21 @@ class Router:
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
                 self.p0_sub(v, cards, p0)  # #1572
                 continue
+            # #4873 (RCA 0216): its own orphan PR with a changes verdict
+            # gets the fix run before any new card, P0 or not; before,
+            # this ran only in p0-standby, so a busy worker starved it
+            if assign is None and not self.has_running(w):
+                oc = self.orphan_sendback(w, now, cards, sendback_only=True)
+                if oc:
+                    v["state"] = "busy"
+                    v["why"] = f"own PR fix first: orphan PR #{oc}"
+                    continue
+            if p0 and not self.where(w) and not any(
+                    x.get("state") == "split-reserved" for x in self.verdict.values()
+            ) and self.split_reserve(f"{p0['card']} {p0.get('when', '')}"):  # #4810: one worker
+                print(f"{w}: held for the starved split; no new card")
+                v["state"] = "split-reserved"
+                continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
             v["state"] = "start-fails"
@@ -6657,6 +6882,7 @@ class Router:
         if hit:  # #2179: same flag twice, no answer: not handed out again
             print(f"#{n}: flagged {hit[0]}x the same, no answer -> not started, manager")
             self.act("unlabel", n)
+            self.act("note", n, giveback.tag(f"flagged {hit[0]}x the same, no answer: not started"))
             repeat_flag_item(n, hit, self.dry)
             self.adopted.add(n)  # not a failed start
             return False
@@ -6718,9 +6944,9 @@ class Router:
             except RuntimeError as e:
                 print(f"#{n}: verify of merged PR failed ({str(e)[:100]}) -> unlabel")
             self.act("unlabel", n)
-            self.act("note", n, f"not started: PR {new[0]} for this card is merged."
+            self.act("note", n, giveback.tag(f"not started: PR {new[0]} for this card is merged."
                                 " If more work is left, run tools/route-act relabel N"
-                                " (or remove the manager label).")
+                                " (or remove the manager label)."))
             self.freed.add(n)
             self.adopted.add(n)  # not a failed start
             return False
@@ -6928,6 +7154,12 @@ def main(a):
         step("now_orphans", r.now_orphans, cards, int(time.time()), p0_raw)
     if ok and not dry and env("ROUTE_ASSIGNMENT_CHECK") != "off":  # #1680: report-only; #2466: tests skip the spawn
         step("assignment_check", assignment_check, cards)
+    # #4962: part-of cards missing the parent's p0-of label. ROUTE_HEAL_CMD
+    # sets the command; with a fake ROUTE_BOARD_CMD (tests) and no
+    # ROUTE_HEAL_CMD it is skipped, so no fake board sees a call.
+    heal = env("ROUTE_HEAL_CMD") or ("" if env("ROUTE_BOARD_CMD") else os.path.join(HERE, "board"))
+    if ok and not dry and p0 and heal and heal != "off":
+        step("p0_part_of_heal", lambda: run(heal, "heal-p0-labels"))
     star = []
     if assigned and p0:  # #597
         step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)

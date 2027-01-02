@@ -1,0 +1,8 @@
+{
+ "source": "rca.0206",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "self-change PR no reviewer",
+ "text": "six PRs that change the reviewer sat at needs-main-review with no automated reviewer",
+ "evidence": "wiki/rca.0206: six PRs that change the reviewer sat at needs-main-review with no automated reviewer"
+}

@@ -168,6 +168,16 @@ check("score: old user key with no card is OVER",
 os.environ["P0_STEP_TITLES_CMD"] = "echo dl-u: x"
 check("score: carded user key -> 0",
       "OVER" not in s.uncarded_line(NOW) and ": 0;" in s.uncarded_line(NOW))
+# #4797 (e): no P0_STEP_FEED: the feed is found through planner-feed.path
+del os.environ["P0_STEP_FEED"]
+os.environ["PLANNER_STATE_DIR"] = t
+os.environ["P0_STEP_TITLES_CMD"] = "echo other"
+open(os.path.join(t, "planner-feed.path"), "w").write(fd + chr(10))
+check("score: feed found through planner-feed.path",
+      "OVER" in s.uncarded_line(NOW) and ": 1;" in s.uncarded_line(NOW))
+os.unlink(os.path.join(t, "planner-feed.path"))
+check("score: no planner-feed.path -> no feed",
+      "(no feed)" in s.uncarded_line(NOW))
 os.environ["P0_STEP_FEED"] = os.path.join(t, "nofeed")
 def sc():
     return s.score("o/r", 24, NOW, lambda c, **k: types.SimpleNamespace(

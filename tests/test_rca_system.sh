@@ -57,16 +57,17 @@ tools/check-rca-system "$P" >/dev/null; t "dl- key accepted" [ $? = 0 ]
 tools/check-rca-system >"$D/o"; t "real wiki/rca clean" [ $? = 0 ]
 # delegate gate: a tree copy with fixture pages
 T=$D/tree; mkdir -p "$T/tools"
-cp tools/delegate tools/delegate_steps.py tools/rca_system.py "$T/tools/"
+cp tools/delegate tools/delegate_steps.py tools/delegate_ledger.py tools/rca_system.py "$T/tools/"
+mkdir -p "$T/modules/runner"; cp modules/runner/delegate_spec.py modules/runner/spec_brief.py "$T/modules/runner/"
 mk "$T" 0001-old-page.md "# old"
 mk "$T" 0300-bad.md "# RCA bad"
 mk "$T" 0301-good.md "$good"
 export STATE_DIR=$D/s
-"$T/tools/delegate" "Fix timer. RCA: wiki/rca/0300-bad.md" 2>"$D/e" >/dev/null; rc=$?
+"$T/tools/delegate" --draft "Fix timer. RCA: wiki/rca/0300-bad.md" 2>"$D/e" >/dev/null; rc=$?
 t "gate refuses a page without the part ($rc)" [ "$rc" = 2 ]
 t "gate says what is missing" grep -q "System that prevents it" "$D/e"
-"$T/tools/delegate" "Fix timer. RCA: wiki/rca/0301-good.md" >/dev/null 2>&1; rc=$?
+"$T/tools/delegate" --draft "Fix timer. RCA: wiki/rca/0301-good.md" >/dev/null 2>&1; rc=$?
 t "gate accepts a page with the part ($rc)" [ "$rc" = 0 ]
-"$T/tools/delegate" "Fix timer. RCA: wiki/rca/0001-old-page.md" >/dev/null 2>&1; rc=$?
+"$T/tools/delegate" --draft "Fix timer. RCA: wiki/rca/0001-old-page.md" >/dev/null 2>&1; rc=$?
 t "gate accepts an old page ($rc)" [ "$rc" = 0 ]
 exit $fail

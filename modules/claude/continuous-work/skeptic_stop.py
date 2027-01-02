@@ -4,14 +4,20 @@ Called by keep-working-on-stop.py. reason(data) returns "" or a block text.
     no checking tool ran after that chat.
  2. Delegate: "the user said ..." went into a command with no earlier check.
  3. Research: a recommendation built on community or web sources has no
-    "Checked:" line and no "Dissent:" line.
+    "Checked:" line and no "Dissent:" line. A "Research file: PATH" line
+    naming a file that passes modules/claude/research/research-gate counts
+    as both (#5051).
 Asked once per turn: a second stop in the same turn (stop_hook_active) passes.
 """
 import json
+import os
 import re
+import subprocess
 
 AGREE = re.compile(r"(?im)^[\s*_>#-]*((you'?re|you are) (absolutely |completely )?right|good catch|"
                    r"agreed\b|correct\b|exactly\b|yes,)")
+RESEARCH_FILE = re.compile(r"(?im)^[\s*_>#-]*research file:\s*(\S+\.md)\b")
+GATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "research", "research-gate")
 UNCHECKED = re.compile(r"(?i)\b(unchecked|not checked|unverified|have not checked|haven'?t checked)\b")
 CHECK_TOOLS = {"Bash", "Read", "Grep", "Glob", "WebSearch", "WebFetch"}
 USER_SAID = re.compile(r"(?i)\bthe user (said|says|wrote|told)\b")
@@ -79,6 +85,20 @@ def claim(text):
             and not t.startswith(("Stop hook", "<system-reminder", "<task-notification")))
 
 
+def research_file_ok(msg):
+    """#5051: a reply that names a research agent file (Research file: PATH)
+    that passes research-gate carries its own Checked/Dissent evidence."""
+    m = RESEARCH_FILE.search(msg)
+    if not m:
+        return False
+    p = os.path.expanduser(m.group(1))
+    try:
+        r = subprocess.run(["python3", "-I", GATE, p], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
 def reason(data):
     if data.get("stop_hook_active"):
         return ""
@@ -92,7 +112,7 @@ def reason(data):
         if n == "Bash" and USER_SAID.search(c) and not seen:
             return DELEGATE_REASON
         seen = seen or is_check(n, c)
-    if SOURCES.search(msg) and RECOMMEND.search(msg):
+    if SOURCES.search(msg) and RECOMMEND.search(msg) and not research_file_ok(msg):
         has_c, has_d = bool(CHECKED.search(msg)), bool(DISSENT.search(msg))
         if not (has_c and has_d):
             what = " and ".join(w for w, ok in (("a Checked: line", has_c), ("a Dissent: line", has_d)) if not ok)

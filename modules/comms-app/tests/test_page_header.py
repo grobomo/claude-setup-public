@@ -103,7 +103,7 @@ try:
         hdr = page_header(name, back=BACK)
         check(f"{path}: header equals page_header({name!r})",
               hdr in body and body.count("<h1") == 1)
-    body = get("/")
+    body = body_list = get("/")
     hdr = page_header(icons=_ph.LIST_ICONS, links=True)
     check("/ (list): header equals page_header(icons=LIST_ICONS, "
           "links=True)", hdr in body and body.count("<h1") == 1)
@@ -125,6 +125,13 @@ try:
     for path in list(PAGES) + ["/chat"]:
         check(f"{path}: no theme button (#4776)",
               'id="theme"' not in get(path))
+    # #4811: the list's status row and chat icon come from page_header
+    check("/ (list): USAGE_ROW from page_header (#4811)",
+          body_list.count(_ph.USAGE_ROW) == 1)
+    check("app.js starts with page_header.TOP_JS (#4811)",
+          get("/app.js").startswith(_ph.TOP_JS))
+    check("help.js chat icon is page_header.CHAT_SVG (#4811)",
+          _ph.CHAT_SVG in js)
     css = get("/app.css")
     check("app.css has the header CSS", "#apphdr" in css)
     # #384: the list row is nowrap, but a shown P0 bar must wrap to its
@@ -168,7 +175,37 @@ for f, home in WIKI_FILES:
           '<div id="topbar">' + page_header("Wiki", home=home, icons=_ph.LIST_ICONS, links=True) in t)
     check(f"wiki {f}: same top block as the list (refresh, +, P0 bar) (#4796)",
           all(x in t for x in ('id="refresh"', 'id="new"', 'id="p0bar"')))
+    # #4811: the wiki top block is the list's: same header, same row
+    check(f"wiki {f}: header + status row match the list (#4811)",
+          (page_header("Wiki", home=home, icons=_ph.LIST_ICONS, links=True)
+           + _ph.USAGE_ROW) in t)
     check(f"wiki {f}: no theme button (#4776)", 'id="theme"' not in t)
+    check(f"wiki {f}: loads header.js (#4805)",
+          '<script src="' + home[3:] + 'header.js"></script></body>' in t)
+
+if WIKI_FILES:
+    # #4805: the refresh and + wiring. No JS engine runs here, so read
+    # the shipped header.js: every id it uses must exist in the header,
+    # and each click must do the one thing the user expects.
+    hj = open(os.path.join(o, "header.js"), encoding="utf-8").read()
+    check("header.js is page_header.HEADER_JS, not a copy (#4805)",
+          hj == _ph.HEADER_JS)
+    check("wiki.js has no refresh/+ wiring left (one home, #4805)",
+          "refresh" not in open(os.path.join(o, "wiki.js")).read())
+    # #4811: the wiring runs in a browser in
+    # test_wiki_header_behavior.py; here only the shared parts.
+    check("header.js carries page_header.TOP_JS (#4811)",
+          _ph.TOP_JS in hj and _ph.CHAT_SVG in hj)
+    # theme.js sets what wiki.css reads (was only grepped, #4805)
+    tj = open(os.path.join(o, "theme.js")).read()
+    css = open(os.path.join(o, "wiki.css")).read()
+    vals = set(re.findall(r'if \(m === "(\w+)"', tj) + re.findall(r'\|\| m === "(\w+)"', tj))
+    sets = re.findall(r'setAttribute\("data-theme", m\)', tj)
+    check("theme.js sets data-theme to dark or light " + repr(vals),
+          vals == {"dark", "light"} and len(sets) == 1
+          and 'getItem("mode")' in tj)
+    check("wiki.css styles both values theme.js can set",
+          ":root[data-theme=dark]" in css and ":root:not([data-theme=light])" in css)
 
 print(f"failed {fails}")
 sys.exit(1 if fails else 0)

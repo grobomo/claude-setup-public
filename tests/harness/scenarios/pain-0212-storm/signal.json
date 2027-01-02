@@ -1,0 +1,8 @@
+{
+ "source": "rca.0212",
+ "kind": "storm",
+ "severity": 2,
+ "subject": "alarm budget fails p0 skip open",
+ "text": "worker-alarm counted its own run budget as a failed P0 label lookup, so OLD PR and STUCK PR alerts fired for non-P0 PRs on out-of-time runs.",
+ "evidence": "wiki/rca 0212: worker-alarm counted its own run budget as a failed P0 label lookup, so OLD PR and STUCK PR alerts fired for non-P0 PRs on out-of-time runs."
+}

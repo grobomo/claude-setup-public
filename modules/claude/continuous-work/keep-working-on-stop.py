@@ -37,6 +37,10 @@ worker, first 300 chars; the whole text is in the file ("full").
 #334: at a big context (> 150k tokens) or after 2 compactions, any stop
 is blocked once with a firm restart ask, and once more 30 min later.
 
+#5018: when the task line closes (empty or admin card) and the context is
+over 40k tokens, any stop is blocked once with a restart ask, before the
+secretary branch; never twice within 10 min.
+
 #579: the 3rd identical "WAITING with" block in 10 min (same kind, same
 card list; STATE_DIR/stop-repeat-<sid>.json) gets a REPEAT prefix that
 forces a decision. Still a block.
@@ -436,6 +440,78 @@ def firm_restart_reason(data, sid):
     return FIRM_ASK.format(" (2nd ask)" if count else "", what,
                            " You were asked before and did not restart." if count else
                            " Asked twice per session at most.")
+
+
+BOUNDARY_ASK = ("TASK BOUNDARY ({}): your task line closed and the context is {}k tokens. "
+                "A fresh session per task is cheaper than carrying this history (#5018; "
+                "Claude Code docs: /clear between unrelated tasks). Open secretary items "
+                "stay on disk for the fresh session. Write the handoff "
+                "(~/.local/state/claude-setup/handoff.md: done, check first, next), then run "
+                "modules/claude/continuous-work/restart-claude-work.sh.")
+
+
+def task_line_now(st):
+    """Task text of this agent (status/NAME.task), '' when none."""
+    import getpass
+    name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
+    try:
+        with open(os.path.join(st, "status", name + ".task"), encoding="utf-8") as f:
+            return str(json.load(f).get("task") or "").strip()
+    except (OSError, ValueError, AttributeError, TypeError):
+        return ""
+
+
+def task_boundary_reason(data, sid):
+    """#5018: a session ends at a task boundary. Closed = the task line is
+    empty or the admin card (tools/doing "" makes "Manager admin", #1631).
+    Fires when (a) this session saw a real task line and it is now closed:
+    open secretary items do not block it; or (b) the line is closed, the
+    session never showed a real one, and the secretary queue is empty.
+    Only above TASK_BOUNDARY_TOKENS (default 40000: a restart re-reads the
+    start hook output and base instructions, a smaller context is not worth
+    it; 0 = off). Never twice within TASK_BOUNDARY_GAP_MIN (10) minutes,
+    also counted from the last restart (HANDOFF-EXPECTED). Adds to the
+    token and compaction triggers, does not replace them."""
+    limit = int(os.environ.get("TASK_BOUNDARY_TOKENS", "40000") or 0)
+    if limit <= 0:
+        return ""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    task = task_line_now(st)
+    seen = os.path.join(st, "task-boundary-seen")
+    if task and not re.match(r"#?\d*\s*(manager )?admin\b", task, re.I):
+        write_mark(seen, f"{sid} {task}\n")  # a real task runs
+        return ""
+    try:
+        was_real = open(seen, encoding="utf-8").read().startswith(sid + " ")
+    except OSError:
+        was_real = False
+    n = context_tokens(data.get("transcript_path"))
+    if n < limit:
+        return ""
+    now = time.time()
+    gap = float(os.environ.get("TASK_BOUNDARY_GAP_MIN", "10")) * 60
+    asked = os.path.join(st, "task-boundary-asked")
+    try:
+        a = open(asked, encoding="utf-8").read().split()
+        if now - float(a[1]) < gap or (a[0] == sid and not was_real):
+            return ""
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        if now - os.path.getmtime(os.path.join(st, "HANDOFF-EXPECTED")) < gap:
+            return ""
+    except OSError:
+        pass
+    if not was_real and secretary_item()[1]:
+        return ""  # (b): wait until the queue drains
+    write_mark(asked, f"{sid} {now:.0f}\n")
+    try:
+        os.remove(seen)
+    except OSError:
+        pass
+    why = "task closed" if was_real else "queue drained"
+    log(f"{sid} task boundary ask ({why}, {n // 1000}k tokens)")
+    return BOUNDARY_ASK.format(why, n // 1000)
 
 
 FLAG_REASON = ("{} NEW WORKER FLAG(S) for the manager (#352). The text is worker "
@@ -900,6 +976,18 @@ def skeptic_reason(data):
         return ""
 
 
+def ask_reason(data):
+    """#4783: block reason of ask-check.py (ask the user only for goals or a
+    login); '' when fine or on any error (fail open)."""
+    try:
+        import subprocess
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "ask-check.py")],
+                           input=json.dumps(data), capture_output=True, text=True, timeout=10)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+
 def block(sid, kind, cards, reason):
     """#579: print a block. From the 3rd identical block in 10 min the
     reason gets a prefix that forces a decision. Still a block, never an
@@ -945,10 +1033,20 @@ def main():
             log(f"{sid} block: skeptic check ({sk[26:90]})")
             print(json.dumps({"decision": "block", "reason": sk}))
             return 0
+        ask = ask_reason(data)
+        if ask:  # #4783: a question to the user that is not a goal or a login
+            log(f"{sid} block: ask gate")
+            print(json.dumps({"decision": "block", "reason": ask}))
+            return 0
         firm = firm_restart_reason(data, sid)
         if firm:  # #334; #4744: before every items branch, or waiting items starve it
             log(f"{sid} block: firm restart ask")
             print(json.dumps({"decision": "block", "reason": firm}))
+            return 0
+        tb = task_boundary_reason(data, sid)
+        if tb:  # #5018: before the items branch, open items stay on disk
+            log(f"{sid} block: task boundary restart ask")
+            print(json.dumps({"decision": "block", "reason": tb}))
             return 0
         # #2105: a flag waiting > FLAG_MAX_WAIT_S goes before the secretary
         # queue, so a steady stream of items cannot hide it for hours

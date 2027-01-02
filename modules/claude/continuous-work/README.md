@@ -135,6 +135,7 @@ Hooks (Claude Code):
 - `guard-protected-merge.py`: PreToolUse; a hand merge of a protected-path PR is denied.
 - `keep-working-on-stop.py`: Stop hook; tells Claude to go on.
 - `skeptic_stop.py`: loaded by `keep-working-on-stop.py` (#4715, dl-39e590a9); blocks once per turn when a reply agrees with a user claim with no checking tool after it, when "the user said" goes into a command with no earlier check, or when a community/web-based recommendation lacks `Checked:` and `Dissent:` lines.
+- `ask-check.py`: loaded by `keep-working-on-stop.py` (#4783, dl-2894f24f); blocks a manager question to the user unless it names a goal or a login; each block is logged to `ask-gate-blocks.jsonl` for the daily count in session facts.
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
 - `post-direct-chat.py`: UserPromptSubmit helper (#4000); posts a direct chat from the user as a card comment via `secretary say`.
 - `open-direct-chat-card.py`: UserPromptSubmit (#4589); a new direct chat opens a manager card and sets the task line; a follow-up within 30 min, the same text twice, opens none; a correction always gets its own card.
@@ -144,6 +145,7 @@ Hooks (Claude Code):
 - `remind-secretary-midturn.py`: PostToolUse; a count-only note that secretary items wait.
 - `require-task-line.py`: PreToolUse; no work before `tools/doing`.
 - `require-memory-enforcer.py`: PreToolUse (Write/Edit); a feedback memory must keep an `Enforced by:` line (#4004).
+- `watch-midturn.py`: PostToolUse (manager only); prints `WATCH: N due: ID OWNER QUOTE` at most once every 10 minutes for due watch notes (#4988).
 - `worker-p0-notice.py`: worker PreToolUse; delivers a P0 notice once.
 
 Scripts and data:
@@ -174,6 +176,7 @@ Scripts and data:
 - `stop-message.txt`: the text the Stop hook sends.
 - `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
 - `user-corrections.py`: library + CLI; a user correction needs an RCA page (`--facts`, `--open`), #4370.
+- `user-key-facts.py`: called by `show-session-facts.sh` (#4797); names a user-priority key with no card after 60 min ("user key no card: KEY N min"), read from the planner feed. Test: `python3 -I tests/runner/test_user_key_facts.py`.
 - `wake-idle-claude.sh`: wakes an idle Claude.
 - `watch_notes.py`: library; shared manager watch list notes (one JSON file each, atomic writes, closes only when its check exits 0), #4747.
 - `write-session-state.py`: writes a summary of the current session.

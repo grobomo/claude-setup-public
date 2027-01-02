@@ -89,6 +89,14 @@ check "8 part of #53 no PR: removed" 'grep -q "^issue edit 53 .*--remove-label w
 out=$($B add Queued "Phase (part of #54)" 2>&1)
 check "9 part of a p0-of-54 parent: label copied" 'grep -q "^issue create .*--label p0-of-54" "$CALLS"'
 
+# #4962: "(part of #N;" and "(part of #N," count too
+: > "$CALLS"
+out=$($B add Queued "Phase (part of #54; more)" 2>&1)
+check "9b (part of #54; ...): label copied" 'grep -q "^issue create .*--label p0-of-54" "$CALLS"'
+: > "$CALLS"
+out=$($B add Queued "Phase (part of #54, more)" 2>&1)
+check "9c (part of #54, ...): label copied" 'grep -q "^issue create .*--label p0-of-54" "$CALLS"'
+
 : > "$CALLS"
 out=$($B add Queued "Phase (part of #54)" "" --label p0-of-9 2>&1)
 check "10 caller's p0-of label kept, parent's not added" '! grep -q "p0-of-54" "$CALLS" && grep -q "^issue create .*--label p0-of-9" "$CALLS"'

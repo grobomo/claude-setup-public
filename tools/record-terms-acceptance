@@ -16,7 +16,9 @@ group/other bit is refused, must not be a symlink and must not
 be inside this repo tree. Exit: 0 recorded or already recorded, 2 refused, 1 (--from only) no comment
 by USER is the accept line.
 --from USER (#4426) reads the issue comments (gh api, env GH_CMD, default gh)
-and uses the comment by USER whose trimmed body is exactly the accept line.
+and uses the earliest comment by USER (created_at, then id) whose trimmed body
+is exactly the accept line; the entry then also keeps its login, comment_id
+and created_at, so the log alone shows who accepted and when.
 A comment by USER that matches only after folding case, curly quotes or a
 trailing period exits 2 and prints the text found and the line expected.
 Comments by anyone else never count.
@@ -68,7 +70,7 @@ def fold(t):
 
 
 def comments(issue):
-    """All comments of the issue as (login, body), through gh api."""
+    """All comments of the issue as (login, body, id, created_at), through gh api."""
     m = re.fullmatch(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)", issue)
     if not m:
         raise ValueError("--from needs --issue OWNER/REPO#N")
@@ -87,19 +89,25 @@ def comments(issue):
         page, i = dec.raw_decode(txt, i)  # --paginate prints one array per page
         for c in page:
             out.append(((c.get("user") or {}).get("login", ""),
-                        c.get("body") or ""))
+                        c.get("body") or "", c.get("id"),
+                        c.get("created_at") or ""))
     return out
 
 
 def find_line(issue, user, want):
-    """Return (rc, message): rc 0 found, 1 none, 2 near miss."""
+    """Return (rc, message): rc 0 found (message is the earliest matching
+    comment as a dict), 1 none, 2 near miss."""
     try:
-        found = [b for u, b in comments(issue) if u.lower() == user.lower()]
+        found = [(b, i, t) for u, b, i, t in comments(issue)
+                 if u.lower() == user.lower()]
     except (ValueError, OSError, subprocess.SubprocessError) as e:
         return 2, str(e)
-    if any(b.strip() == want for b in found):
-        return 0, ""
-    for b in found:
+    hits = sorted((t, i if isinstance(i, int) else 0, i)
+                  for b, i, t in found if b.strip() == want)
+    if hits:
+        return 0, {"login": user, "comment_id": hits[0][2],
+                   "created_at": hits[0][0]}
+    for b, _, _ in found:
         if fold(b) == fold(want):
             return 2, "comment by %s is %r, expected %r" % (user, b.strip(), want)
     return 1, "no comment by %s is %r" % (user, want)
@@ -138,11 +146,15 @@ def main(argv):
         if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", a["--from"]):
             return refuse("bad --from")
         rc, msg = find_line(a["--issue"], a["--from"], want)
-        if rc:
+        if rc == 0:
+            extra = msg
+        else:
             print("record-terms-acceptance: %s" % msg, file=sys.stderr)
             return rc
     elif a["--line"] != want:
         return refuse("the acceptance line does not match the terms version")
+    else:
+        extra = {}
     log = a["--log"]
     if os.path.islink(log):
         return refuse("log is a symlink")
@@ -150,6 +162,7 @@ def main(argv):
         return refuse("log is inside the repo tree")
     entry = {"version": version, "sha256": digest,
              "issue": a["--issue"]}
+    entry.update(extra)
     try:
         fd = os.open(log, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
                      0o600)

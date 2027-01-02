@@ -6,10 +6,11 @@ Research tools for Claude.
   Caches results, waits 10 s between live calls, stops for good on the
   first block or rate limit (delete the BLOCKED file to resume, a
   human decision). Interactive sessions only.
-- `install-research.sh`: `[install|undo]`; installs the Claude Code skill
-  `reddit` (~/.claude/skills/reddit/SKILL.md) pointing at this folder.
+- `install-research.sh`: `[install|undo]`; installs the Claude Code skills
+  `reddit` and `research` (~/.claude/skills/NAME/SKILL.md) pointing at this folder.
   The reader (pinned commit + venv in ~/projects/reddit-reader) is set
   up separately: wiki/plans/setup-script.md.
+- `research-gate`: #5051 self-check gate for the research agent's summary file (`research-gate FILE`, or `--keep SLUG` to save stdin then check). Plan: wiki/plans/research-agent.md.
 - `skills/`: skill templates that `install-research.sh` renders.
 - `tests/`: `test_reddit.sh` and `test_web.sh` (see Tests below).
 - `web`: `web get URL` / `web status`, a polite web reader (plan:
@@ -22,6 +23,7 @@ Research tools for Claude.
 ## Tests
     bash tests/test_reddit.sh
     bash tests/test_web.sh
+    bash tests/test_research_gate.sh
 
 test_web.sh uses local test servers, no internet.
 Fake HOME with a fake reader: live call, cache hit, block -> stop,

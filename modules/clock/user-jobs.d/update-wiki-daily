@@ -1,8 +1,10 @@
 #!/bin/bash
-# Clock user job (#3967): once a day (22:30 Chicago) find the PRs merged today, name the wiki pages they touch, and hand one claude -p run (via systemd-run --user) the job of updating only those pages in one PR.
+# Clock user job (#3967): once a day (22:30 Chicago) find the PRs merged since the last merged wiki-daily PR (a missed day is caught up, #4947), name the wiki pages they touch, and hand one claude -p run (via systemd-run --user) the job of updating only those pages in one PR.
 # Usage: update-wiki-daily            (clock: pick pages, launch the run)
 #        update-wiki-daily --run DIR  (inside the unit: edit, commit, PR)
 # Old, behind or conflicting wiki-daily-* PRs are tended hourly by tend-wiki-daily-prs (#4329), not here.
+# --regen BRANCH (called by the tender on a conflict, #4947): the pages are generated, so redo the run from current main and force-update BRANCH (its PR stays open); nothing left to change: close that PR.
+# Another open wiki-daily-* PR: no new PR (the tender keeps it current; the next run catches up after it merges).
 # PR title ends "(part of #N)" so tools/approve-pr accepts it (#4317, RCA 0093); N is UPDATE_WIKI_DAILY_CARD (default 3967).
 # Env (tests): UPDATE_WIKI_DAILY_DATE, _CARD, _REPO, _LAUNCH, _CLAUDE, GH.
 # No merges or no page to change: no PR, log "wiki-daily: nothing to update".
@@ -16,23 +18,39 @@ card=${UPDATE_WIKI_DAILY_CARD:-3967}
 day=${UPDATE_WIKI_DAILY_DATE:-$(TZ=America/Chicago date +%F)}
 branch=wiki-daily-$day
 none() { echo "wiki-daily: nothing to update"; exit 0; }
+close_regen() {  # BRANCH: the regenerated run has nothing to add, so the PR is obsolete
+  $GH pr close "$1" --delete-branch --comment "wiki-daily: closed by its owner loop: conflict and no page left to change on current main (RCA 0037, #3957)" >/dev/null 2>&1 \
+    && echo "wiki-daily: closed $1: nothing left to change" || echo "wiki-daily: gh pr close $1 failed" >&2
+}
 
+regen=
+[ "${1:-}" = --regen ] && { regen=${2:?branch}; set --; }
 if [ "${1:-}" != "--run" ]; then
   work=$(mktemp -d "${TMPDIR:-/tmp}/wiki-daily.XXXXXX") || exit 1
   cd "$repo" || exit 1
-  prev=$(date -d "$day -1 day" +%F)
-  # one day earlier than needed: GitHub dates are UTC, filtered below
-  $GH pr list --state merged --base main --limit 200 --search "merged:>=$prev" \
-    --json number,title,mergedAt,files > "$work/prs.json" || { echo "wiki-daily: gh failed" >&2; rm -rf "$work"; exit 0; }
+  if [ -z "$regen" ]; then
+    $GH pr list --state open --limit 50 --json headRefName > "$work/open.json" 2>/dev/null || echo '[]' > "$work/open.json"
+    if grep -q '"wiki-daily-' "$work/open.json"; then echo "wiki-daily: an open wiki-daily PR exists, leaving it to its owner loop"; rm -rf "$work"; exit 0; fi
+  fi
+  # a week back covers a missed day; the last merged wiki-daily PR sets the real start below (UTC dates, so one day spare)
+  prev=$(date -d "$day -8 day" +%F)
+  $GH pr list --state merged --base main --limit 1000 --search "merged:>=$prev" \
+    --json number,title,createdAt,mergedAt,files > "$work/prs.json" || { echo "wiki-daily: gh failed" >&2; rm -rf "$work"; exit 0; }
   python3 -I - "$work" "$repo" "$day" <<'PY'
 import datetime, json, os, sys
 from zoneinfo import ZoneInfo
 work, repo, day = sys.argv[1:4]
 tz = ZoneInfo("America/Chicago")
+def when(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+allp = json.load(open(work + "/prs.json"))
+# start: when the last merged wiki-daily PR was opened (its pages saw everything merged before)
+since = max([when(p["createdAt"]) for p in allp if p["title"].startswith("wiki-daily")],
+            default=datetime.datetime.min.replace(tzinfo=datetime.timezone.utc))
 prs = []
-for p in json.load(open(work + "/prs.json")):
-    t = datetime.datetime.fromisoformat(p["mergedAt"].replace("Z", "+00:00")).astimezone(tz)
-    if t.date().isoformat() == day and not p["title"].startswith("wiki-daily"):
+for p in allp:
+    t = when(p["mergedAt"])
+    if t > since and t.astimezone(tz).date().isoformat() <= day and not p["title"].startswith("wiki-daily"):
         prs.append({"number": p["number"], "title": p["title"],
                     "files": [f["path"] for f in p.get("files", [])]})
 howto = {}
@@ -57,18 +75,20 @@ json.dump(prs, open(work + "/prs-today.json", "w"))
 open(work + "/pages", "w").write("".join(x + "\n" for x in sorted(pages)))
 print("wiki-daily: %d merged, %d pages" % (len(prs), len(pages)))
 PY
-  [ -s "$work/pages" ] || { rm -rf "$work"; none; }
+  [ -s "$work/pages" ] || { rm -rf "$work"; [ -n "$regen" ] && close_regen "$regen"; none; }
   # the long run is the unit's, so this job stays short
-  ${UPDATE_WIKI_DAILY_LAUNCH:-systemd-run --user --collect --setenv=PATH --quiet } bash "$0" --run "$work"
+  ${UPDATE_WIKI_DAILY_LAUNCH:-systemd-run --user --collect --setenv=PATH --quiet } bash "$0" --run "$work" $regen
   exit 0
 fi
 
 # --run: inside the unit
 work=$2
+regen=${3:-}
 trap 'git -C "$repo" worktree remove --force "$work/wt" >/dev/null 2>&1; rm -rf "$work"' EXIT
 cd "$repo" || exit 1
 git fetch -q origin main || exit 1
-git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 && { echo "wiki-daily: $branch exists"; exit 0; }
+[ -n "$regen" ] && branch=$regen
+[ -z "$regen" ] && git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 && { echo "wiki-daily: $branch exists"; exit 0; }
 git worktree add -q -B "$branch" "$work/wt" origin/main || exit 1
 cd "$work/wt" || exit 1
 prompt="Update the wiki pages below so they match the PRs merged today. Edit ONLY these pages, change only what the PRs make wrong or missing, never code, never another file. If a page is already right leave it alone.
@@ -83,13 +103,18 @@ git status --porcelain | cut -c4- | while read -r f; do
   grep -qxF "$f" "$work/pages" || { git checkout -q -- "$f" 2>/dev/null || rm -rf "$f"; }
 done
 git diff --quiet || changed=1
-[ -n "${changed:-}" ] || none
+[ -n "${changed:-}" ] || { [ -n "$regen" ] && close_regen "$regen"; none; }
 {
-  echo "Daily wiki update for $day (#3967). Pages edited by a claude -p run, only from the PRs merged that day:"
+  echo "Daily wiki update for $day (#3967). Pages edited by a claude -p run, only from the PRs merged since the last wiki-daily PR:"
   python3 -I -c 'import json,sys
 for p in json.load(open(sys.argv[1])): print("- #%d %s" % (p["number"], p["title"]))' "$work/prs-today.json"
   echo; echo "Pages offered to the run:"; sed 's/^/- /' "$work/pages"
 } > "$work/body"
 git commit -qam "wiki-daily: update pages for PRs merged $day" || exit 1
+if [ -n "$regen" ]; then
+  git push -q --force origin "HEAD:refs/heads/$branch" || exit 1
+  $GH pr edit "$branch" --body-file "$work/body" >/dev/null 2>&1
+  echo "wiki-daily: regenerated $branch from current main"; exit 0
+fi
 git push -q origin "HEAD:refs/heads/$branch" || exit 1
 $GH pr create --base main --head "$branch" --title "wiki-daily: wiki pages for PRs merged $day (part of #$card)" --body-file "$work/body"

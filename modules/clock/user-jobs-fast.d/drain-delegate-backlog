@@ -1,0 +1,11 @@
+#!/bin/bash
+# Clock user job (#4880, part of #4834): tools/drain-delegate-backlog gives the delegate keys the filer skips an owner: the 5 oldest get dead, carded or a full spec.
+# A 10 s launcher (#3052, like file-delegate-cards): transient user unit
+# (start-detached-job, 200 s cap), flock -n so two runs never overlap.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+exec "$here/../start-detached-job" drain-delegate-backlog 200 \
+  /usr/bin/flock -n "$HOME/.cache/drain-delegate-backlog.lock" \
+  /usr/bin/python3 -I "$r/tools/drain-delegate-backlog"

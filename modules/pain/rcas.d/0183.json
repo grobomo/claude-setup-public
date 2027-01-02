@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "idle_with_work",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0183",
+  "kind": "idle_with_work",
+  "severity": 2,
+  "subject": "planner fast path on zero delegates",
+  "text": "the planner fast path accepted 0 of 108 delegates, so idle workers got no startable card",
+  "evidence": "wiki/rca 0183: the planner fast path accepted 0 of 108 delegates, so idle workers got no startable card"
+ },
+ "expect": {
+  "kind": "idle_with_work",
+  "owner": "limiter",
+  "runbook": "route-now"
+ },
+ "owner": "limiter"
+}

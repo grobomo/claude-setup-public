@@ -13,13 +13,12 @@ a=(issue list --label manager --state open --limit 200 --json "number,title,body
 json=$("$gh" "${a[@]}") || { echo "free-specced-manager-cards: gh list failed" >&2; exit 0; }
 picks=$(printf '%s' "$json" | python3 -I -c '
 import json, re, sys
-cap = int(sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+import giveback  # #4775: the one list of give-back comments
 BAD = re.compile(r"gsu|sudo|deploy|secret|token", re.I)
-# the router marks a card it gave back (route-cards-to-workers)
-BACK = re.compile(r"ended without a PR \(failure|not started|no answer|flagged \d+x", re.I)
 n = 0
 for c in json.load(sys.stdin):
-    if n >= cap:
+    if n >= int(sys.argv[1]):
         break
     t = c.get("title") or ""
     if t.startswith("Manager step"):
@@ -29,11 +28,24 @@ for c in json.load(sys.stdin):
     where = next((w for w, s in texts if re.search(r"(?m)^Plan:", s)), None)
     if not where:
         continue
-    if any(BAD.search(s) for _, s in texts) or any(BACK.search(s) for w, s in texts if w == "comment"):
+    if any(BAD.search(s) for _, s in texts):
+        continue
+    # #4775: the newest give-back comment after the newest Plan: line = a
+    # worker gave it back; a Plan: comment after it re-arms the card
+    # (a body Plan: is oldest; the list is in comment order)
+    state = None
+    for w, s in texts:
+        if w != "comment":
+            continue
+        if re.search(r"(?m)^Plan:", s):
+            state = None
+        if giveback.is_back(s):
+            state = "back"
+    if state == "back":
         continue
     n += 1
     print(c["number"], where)
-' "${MAX_PER_RUN:-10}") || exit 0
+' "${MAX_PER_RUN:-10}" "$here/../../../tools") || exit 0
 while read -r n where; do
   [ -n "$n" ] || continue
   if [ $dry = 1 ]; then echo "would relabel #$n (Plan: in $where)"; continue; fi

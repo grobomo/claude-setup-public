@@ -78,14 +78,23 @@ chmod +x "$T/gh"; export GH_CMD="$T/gh" FAKE_ARGS="$T/args"
 fr() { FAKE_JSON="$T/c.json" $R --issue "${I:-o/r#5}" --log "${F:-$T/flog}" --from "${U:-cust}" >"$T/out" 2>&1; }
 python3 -I - "$T/c.json" <<PY
 import json, sys
-c = lambda u, b: {"user": {"login": u}, "body": b}
-json.dump([c("mgr", "I accept terms $V"), c("cust", "hello"),
-           c("cust", "I accept terms $V \r\n")], open(sys.argv[1], "w"))
+c = lambda u, b, i, t: {"user": {"login": u}, "body": b, "id": i, "created_at": t}
+# the earlier accept is listed last: the entry must still name it
+json.dump([c("mgr", "I accept terms $V", 1, "2026-01-01T00:00:00Z"),
+           c("cust", "hello", 2, "2026-01-02T00:00:00Z"),
+           c("Cust", "I accept terms $V", 9, "2026-03-01T00:00:00Z"),
+           c("cust", "I accept terms $V \r\n", 5, "2026-02-01T00:00:00Z")],
+          open(sys.argv[1], "w"))
 PY
 fr; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$T/flog")" = 1 ] && grep -q '"issue": "o/r#5"' "$T/flog" \
   && grep -q 'repos/o/r/issues/5/comments' "$T/args" \
   && ok "10 --from: CRLF + trailing space comment recorded once" || bad "10 from"
+python3 -I - "$T/flog" <<'PY' && ok "10b --from entry names the earliest comment" || bad "10b comment ref"
+import json, sys
+e = json.loads(open(sys.argv[1]).readline())
+assert (e["login"], e["comment_id"], e["created_at"]) == ("cust", 5, "2026-02-01T00:00:00Z"), e
+PY
 fr; [ $? = 0 ] && [ "$(wc -l <"$T/flog")" = 1 ] && ok "10 --from repeat: no second line" || bad "10 repeat"
 python3 -I - "$T/c.json" <<PY
 import json, sys

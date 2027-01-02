@@ -28,6 +28,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `answer-flag`: answer a worker's FLAG on a card and hand it back to the workers
 - `approval-queue`: one gsu plan and run for every card waiting on a sudo step
 - `approve-pr`: the manager approves a PR's current head for the merge sweep
+- `app-watchdog-next`: print the next N areas of the app map and keep the resume cursor (#4812)
 - `as-claude2`: run one command as the claude2 user, logged
 - `as-worker`: run one command as a worker user, logged
 - `assignment`: wrapper that runs assignment.py
@@ -37,11 +38,13 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `audit-board-writers`: static audit that each board field has one writer
 - `audit-manager-day`: daily read-only audit of the manager's work
 - `audit-manager-role`: weekly self-audit of the manager role
+- `blocker_prio.py`: a card naming P0 PRs stuck over 4 h ranks as prio 1 in the router (#4927)
 - `block_refs.py`: the blocker references unblock-cards can read
 - `board`: the glanceable todo board (add, move and read cards)
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
+- `build-app-map.py`: build modules/comms-app/app-map.json, the list of areas the app watchdog cycles (#4812)
 - `build-decision-backpointers.py`: build or check wiki/decisions/superseded-by.md (which newer record changed an old one)
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
 - `build-wiki-index.py`: build or check wiki/INDEX.md from the pages
@@ -53,6 +56,8 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `card-repo-audit-modules.allowlist`: modules/ files that fail check-card-repo-audit
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
+- `chore-agent`: run one recurring manager chore (kind refused-done) with a lock, run and daily caps, a result file and a SESSION FACTS health line (#4833)
+- `chore-kinds/`: one script per chore-agent kind; `deep-github-review` is the deep GitHub review: read-only agent, gated comment posting, ends ok / failed / needs manager (#4839)
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)
@@ -108,8 +113,14 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deadline`: add, finish and list manager deadlines; tick sends alerts
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
+- `delegate-ledger`: one state per delegate key (pending, carded, folded, dead) and the SESSION FACTS summary line (#4834)
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834); --clock: one board read, 5 adds, 60 s, keys under 24 h, run every 5 min by the fast clock lane (#4864)
+- `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880, decision 0345)
+- `part_of.py`: the one "(part of #N)" parser; accepts ; and , after N (#4962)
+- `filer_route_label.py`: the one route label both card filers use (#4892)
 - `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
+- `delegate_ledger.py`: ledger logic behind `delegate-ledger` (states per key, SESSION FACTS line) (#4834)
 - `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log), `--check` flags a P0 day with no row (job check-p0-log); callers answer-flag, route-act, board, delegate (decision 0319, #4498, #4627)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
@@ -148,6 +159,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `gh-shim/`: a stand-in `gh` for tests
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
+- `giveback.py`: the one list of router give-back comment markers; free-specced job skips a given-back card (#4775)
 - `hand-work-item-text.allow`: item texts check-item-text-no-hand-work lets pass (#4683)
 - `grade-worker-review`: record how a worker review was graded and say when a check is due (#4466)
 - `log-card-label-change`: append one JSON line per card label change so a relabel is traceable (#4668)
@@ -173,9 +185,10 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `list-unenforced-memories`: print each feedback memory file with no 'Enforced by:' line (#4004)
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
+- `pin_word.py`: the one pin word rule, shared by secretary and the merge sweep (#4763)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
-- `cards-json-cached`: `board cards-json` that reads the shared copy (under 300 s old) first and makes no gh call on a hit (#4746, RCA 0178)
+- `cards-json-cached`: thin alias for `board cards-json`, which itself reuses the shared copy (under 300 s old, no board write since) with no gh call (#4746, #4913, RCA 0178)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
@@ -268,6 +281,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
 - `recheck-refused-done`: check the evidence of a refused DONE ALREADY by machine; close it or send it back once (#4685)
+- `review-self-change-pr`: an independent review of PRs that change the reviewer itself (#4843)
 - `review-coverage`: which part to review next, changed parts first (#4466)
 - `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
@@ -329,6 +343,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
 - `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
 - `split-pain-rcas`: one-shot: split the old pain RCA maps into one file each in modules/pain/rcas.d (#4480)
+- `spec-brief-gate`: `BRIEF SPEC`: checks a spec keeps every quote, evidence path and done-when item of its decision brief verbatim (#5008)
 - `split_followups.py`: a merged PR's split list -> delegate, once
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server
@@ -351,3 +366,5 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
 - `write-receptionist-rules`: write wiki/howto/receptionist-rules.md from the comms app (#3434)
 - `check-org-chart-live`: list running units, cron lines and claude processes the org chart does not name; also gives the named parts to the chart test (#4420)
+- `check-fix-worked`: 3+ days after a prevention card closes, run its "Proof signal:" check; note pass/miss/unchecked once, requeue a miss via `board move` (#4859)
+- `fix_worked.py`: the code behind check-fix-worked (#4859)

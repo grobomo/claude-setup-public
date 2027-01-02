@@ -10,10 +10,12 @@
 #                                   (clock job post-p0-action-log, fast lane, every 15 min)
 # State: $STATE_DIR/p0-actions.tsv (rows), p0-actions.posted (rows posted).
 # POST_CMD (default: tools/secretary say) is run as POST_CMD #CARD -F FILE.
-# A failed post leaves the count alone, so the rows go out next time. The body
+# A failed or unfinished post (refused, killed at the unit time limit, OOM,
+# reboot) leaves the rows unposted, so they go out next time; the count
+# p0-actions.failed is raised BEFORE the call and cleared only after a good post. The body
 # ends with "Evidence:" (the card and each #N a row names, as OWNER/REPO#N,
 # repo from P0_LOG_REPO) so the evidence gate (#1607) lets it through (#4664).
-# P0_FAIL_LIMIT (default 3) failed posts in a row raise one pain signal
+# After P0_FAIL_LIMIT (default 3) posts in a row without a good post, the next run raises one pain signal
 # through PAIN_CMD (default tools/pain-raise); the count is p0-actions.failed.
 here=$(cd "$(dirname "$0")" && pwd)
 state=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -37,7 +39,16 @@ if [ "${1:-}" = "--post" ]; then
   done=$(cat "$posted" 2>/dev/null || echo 0)
   total=$(wc -l < "$rows")
   [ "$total" -gt "$done" ] || exit 0
-  body=$(mktemp); trap 'rm -f "$body"' EXIT
+  pre=$(cat "$state/p0-actions.failed" 2>/dev/null || echo 0)
+  if [ "$pre" -eq "${P0_FAIL_LIMIT:-3}" ]; then
+    # N runs in a row already ended unfinished (#4910): raise at the start of
+    # the next run, before the slow call; a killed run cannot raise later
+    "${PAIN_CMD:-$here/pain-raise}" --kind bad_post --source p0-log \
+      --subject "P0 log post" --severity 2 --retry-s 0 \
+      --evidence "$pre posts in a row ended without a good post; $((total - done)) rows wait" \
+      >/dev/null 2>&1 || true
+  fi
+  mkdir -p "$state"; body=$state/p0-actions.body  # fixed name: a SIGKILLed run leaves no stray temp file
   {
     echo "P0 actions logged by the manager (decision 0319):"; echo
     echo "| time | saw | did | why | key or card |"
@@ -53,17 +64,13 @@ if [ "${1:-}" = "--post" ]; then
       tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" | cut -f2-5 |
         grep -o '#[0-9]\+' | tr -d '#'; } | sort -un | sed "s|^|- $repo#|"
   } > "$body"
+  # Count first (#4813): a run killed by its unit time limit, an OOM kill or a
+  # reboot never reaches the lines after POST_CMD, so it must count as failed.
+  n=$(( $(cat "$state/p0-actions.failed" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$state/p0-actions.failed"  # plain-write: one number
   # shellcheck disable=SC2086
   ${POST_CMD:-$here/secretary say} "#$card" -F "$body" >/dev/null || {
     echo "log-p0-action: post failed; rows kept for the next run" >&2
-    n=$(( $(cat "$state/p0-actions.failed" 2>/dev/null || echo 0) + 1 ))
-    echo "$n" > "$state/p0-actions.failed"  # plain-write: one number
-    if [ "$n" -eq "${P0_FAIL_LIMIT:-3}" ]; then
-      "${PAIN_CMD:-$here/pain-raise}" --kind bad_post --source p0-log \
-        --subject "P0 log post" --severity 2 --retry-s 0 \
-        --evidence "$n posts in a row refused; $((total - done)) rows wait" \
-        >/dev/null 2>&1 || true
-    fi
     exit 0; }
   rm -f "$state/p0-actions.failed"
   echo "$total" > "$posted"  # plain-write: one number, rewritten whole

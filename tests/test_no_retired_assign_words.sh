@@ -9,6 +9,8 @@
 # until a follow-up card removes them). "pin" stays right for a hash pin
 # (steps files, gsu-file) and the app's card pin (api/pin, #145): those
 # words are not on the list below.
+# Each hit line starts "FAIL hit: ": run-local-tests keeps only FAIL
+# lines, so CI showed no hit at all before (#4852, RCA 0208).
 # Env: ROOT=dir to scan (tests plant a word there), default the repo.
 D=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=${ROOT:-$D}
@@ -16,6 +18,6 @@ WORDS='pin-worker|pin_fix|pin-fix|PIN-SAVED|PIN_LABELS_CMD|PIN_LABEL_CMD|pinned_
 ALLOW='^(wiki/(decisions/|lessons/|lessons\.md|lessons-archive\.md|plans/|rca/|reviews/|reports/|research/|queue/|todo\.md|ideas\.md|releases/)|tests/test_no_retired_assign_words\.sh|tests/test_migrate_assign_names\.sh|tools/migrate-assign-names|tests/pain/rca-signals\.json|modules/pain/rcas\.d/|tests/pain/fixtures/old-rca-maps\.json|tests/harness/scenarios/pain-[0-9])'
 cd "$ROOT" || exit 2
 if git rev-parse --git-dir >/dev/null 2>&1 && [ -z "${NOGIT:-}" ]; then files=$(git ls-files --cached --others --exclude-standard); else files=$(find . -type f -not -path './.git/*' | sed 's|^\./||'); fi
-hits=$(printf '%s\n' "$files" | grep -Ev "$ALLOW" | grep -Ev '^\.wt-' | tr '\n' '\0' | xargs -0 grep -nIE "$WORDS" 2>/dev/null | grep -v 'retired-ok')
-if [ -n "$hits" ]; then echo "FAIL retired worker-pin words (say assign, #3950; or mark the line retired-ok):"; printf '%s\n' "$hits" | head -40; exit 1; fi
+hits=$(printf '%s\n' "$files" | grep -Ev "$ALLOW" | grep -Ev '^\.wt-' | tr '\n' '\0' | xargs -0 grep -HnIE "$WORDS" 2>/dev/null | grep -v 'retired-ok')
+if [ -n "$hits" ]; then echo "FAIL retired worker-pin words (say assign, #3950; or mark the line retired-ok):"; printf '%s\n' "$hits" | head -40 | sed "s/^/FAIL hit: /"; exit 1; fi
 echo "PASS no retired worker-pin words"

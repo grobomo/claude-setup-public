@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "ci_failing",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0208",
+  "kind": "ci_failing",
+  "severity": 2,
+  "subject": "lint hits hidden in CI",
+  "text": "retired-word lint failed 3 CI runs with 0 flagged lines in the log",
+  "evidence": "wiki/rca.0208: retired-word lint failed 3 CI runs with 0 flagged lines in the log"
+ },
+ "expect": {
+  "kind": "ci_failing",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

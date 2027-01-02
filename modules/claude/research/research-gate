@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""#5051 Self-check gate for a research agent's summary file.
+  research-gate --keep SLUG   reads the summary on stdin, saves it as
+                          $RESEARCH_KEEP_DIR/YYYYMMDD-HHMMSS-SLUG.md (default
+                          ~/.local/state/claude-setup/research), prints the
+                          path, then checks it as below. The agent has no
+                          Write tool (#4093): this is how it keeps the file.
+  research-gate FILE      exit 0 = passes, exit 1 = prints each gap, 2 = usage
+Fixed shape (skills/research/SKILL.md.in): "Question:", "Threads: N",
+"Comments read: N", "## Tally" table (idea | count | links), "## Dissent",
+"## Caveats" with "Not counted:" and "Could not check:" lines, "Sources:" list.
+Rules: at most 4096 bytes; >= 5 distinct Reddit thread links in Sources;
+comments read > 0; every tally row has a link and a count no higher than its
+distinct links (independent sources only); sellers/bots listed as not counted;
+"could not check" stated (write "none" if nothing).
+"""
+import os
+import re
+import sys
+import time
+
+MAX_BYTES = 4096
+MIN_THREADS = 5
+URL = re.compile(r"https?://[^\s|)>\]]+")
+THREAD = re.compile(r"reddit\.com/r/[A-Za-z0-9_]+/comments/([a-z0-9]+)")
+
+
+def gaps(raw):
+    out = []
+    if len(raw) > MAX_BYTES:
+        out.append(f"file is {len(raw)} bytes, cap is {MAX_BYTES}")
+    t = raw.decode("utf-8", "replace")
+    if not re.search(r"(?im)^[#*\s]*question:", t):
+        out.append("no Question: line")
+    m = re.search(r"(?im)^[#*\s]*comments read:\s*(\d+)", t)
+    if not m or int(m.group(1)) < 1:
+        out.append("Comments read: missing or 0")
+    m = re.search(r"(?im)^[#*\s]*threads:\s*(\d+)", t)
+    claimed = int(m.group(1)) if m else 0
+    src = re.split(r"(?im)^[#*\s]*sources:", t, maxsplit=1)
+    srctext = src[1] if len(src) == 2 else ""
+    if len(src) < 2:
+        out.append("no Sources: list")
+    ids = set(THREAD.findall(srctext))
+    if claimed < MIN_THREADS:
+        out.append(f"Threads: {claimed} (need >= {MIN_THREADS})")
+    if len(ids) < MIN_THREADS:
+        out.append(f"{len(ids)} distinct Reddit thread links in Sources (need >= {MIN_THREADS})")
+    for h in ("tally", "dissent", "caveats"):
+        if not re.search(rf"(?im)^#+\s*{h}\b", t):
+            out.append(f"no '## {h.title()}' section")
+    if not re.search(r"(?im)^[#*\s-]*not counted:\s*\S", t):
+        out.append("no 'Not counted:' line (sellers and bots)")
+    if not re.search(r"(?im)^[#*\s-]*could not check:\s*\S", t):
+        out.append("no 'Could not check:' line (write none if nothing)")
+    rows = 0
+    tally = re.search(r"(?ims)^#+\s*tally\b(.*?)(?=^#+\s|\Z)", t)
+    for line in (tally.group(1).splitlines() if tally else []):
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 3 or not line.strip().startswith("|") or set(cells[1]) <= set("-: ") \
+                or cells[1].lower() == "count":
+            continue
+        rows += 1
+        links = set(URL.findall(cells[2]))
+        cnt = re.match(r"\d+", cells[1])
+        if not links:
+            out.append(f"tally row '{cells[0][:30]}' has no link")
+        if not cnt:
+            out.append(f"tally row '{cells[0][:30]}' has no count")
+        elif int(cnt.group()) > len(links):
+            out.append(f"tally row '{cells[0][:30]}': count {cnt.group()} > {len(links)} distinct links")
+    if not rows:
+        out.append("tally table has no rows")
+    return out
+
+
+def keep(slug, raw):
+    d = os.environ.get("RESEARCH_KEEP_DIR") or os.path.expanduser("~/.local/state/claude-setup/research")
+    os.makedirs(d, exist_ok=True)
+    slug = re.sub(r"[^A-Za-z0-9-]+", "-", slug).strip("-")[:40] or "research"
+    p = os.path.join(d, time.strftime("%Y%m%d-%H%M%S-") + slug + ".md")
+    with open(p, "wb") as f:  # plain-write: one-shot saved summary, new timestamped name
+        f.write(raw)
+    print(p)
+    return p
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == "--keep":
+        argv = [argv[0], keep(argv[2], sys.stdin.buffer.read())]
+    if len(argv) != 2:
+        print("usage: research-gate FILE", file=sys.stderr)
+        return 2
+    try:
+        raw = open(argv[1], "rb").read()
+    except OSError as e:
+        print(f"GAP: cannot read file: {e}")
+        return 1
+    g = gaps(raw)
+    for x in g:
+        print("GAP: " + x)
+    if not g:
+        print("research-gate: ok")
+    return 1 if g else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""file-delegate-cards [--dry-run] [--now EPOCH] [--clock] [--budget S]
+[--max-adds N] [--max-age-h H] | --requeue KEY (#4834, #4864):
+turn each pending full-spec delegate (text starts "Plan:" or "Job:" and
+has "Steps" or "Done when") into one Queued card titled
+"dl-KEY: first sentence" through `board add Queued TITLE -F BODY --key KEY`.
+Idempotent: the ledger (tools/delegate-ledger) first, then, right before
+each add, a board lookup in any state for a title "KEY:" or the marker
+" dl-key: KEY " in a body. A found card is logged as carded, not added.
+The lookup failing stops the whole run (exit 1, nothing added: fail
+closed). An add that prints "refused:" or exits 2 or 3 (board's own
+refusals, e.g. a twin) is permanent: the key goes to dead. Any other
+failure is transient: a retry row; the next try waits
+min(CAP, BASE * 2^tries) s plus up to 20% jitter; after MAX_TRIES the
+key goes to dead "retries exhausted". --requeue KEY clears dead and the
+tries. Env: DELEGATE_BOARD (board tool), DELEGATE_FIND_ANY (a command
+that gets KEY and prints card numbers; non-zero exit = lookup failed),
+FILE_BASE_S (60), FILE_CAP_S (3600), FILE_MAX_TRIES (5).
+The board is read once per run (`board cards-json`, env DELEGATE_CARDS_CMD,
+titles only): a key with a "KEY:" title there is carded with no lookup. A
+failed read is not fatal: each add still does its own lookup first.
+Bounds (#4864): --budget S stops the run after S s; --max-adds N stops
+after N adds; --max-age-h H leaves keys older than H hours to the
+planner (counted, never filed); user keys first, then supply keys, then the rest, newest first in a band, when any bound is set (#4945); a user key never counts against --max-adds.
+--clock = --budget 60 --max-adds 5 --max-age-h 24 (the 5 min job).
+A key named by a later "supersedes KEY" row is folded, not filed.
+Last line: "run: added A found F folded D old O capped C waits W".
+Prints one line per key acted on. Exit 0, 1 on a failed lookup, 2 usage.
+"""
+import argparse
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import delegate_ledger as dl  # noqa: E402
+import filer_route_label as frl  # noqa: E402
+
+
+# #4980 (lesson 3604): a GraphQL/API limit is a skip, not a counted try
+LIMIT_RE = re.compile(r"rate limit|RATE_LIMITED|secondary rate|abuse detection", re.I)
+
+
+class LookupFailed(Exception):
+    pass
+
+
+def repo():
+    cfg = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(cfg, encoding="utf-8"):
+            if line.startswith("REPO="):
+                return ["-R", line.split("=", 1)[1].strip()]
+    except OSError:
+        pass
+    return []
+
+
+def find_any(key):
+    """Card numbers for KEY in any state; raises LookupFailed."""
+    cmd = os.environ.get("DELEGATE_FIND_ANY")
+    try:
+        if cmd:
+            r = subprocess.run([cmd, key], capture_output=True, text=True,
+                               timeout=60)
+            if r.returncode != 0:
+                raise LookupFailed(r.stderr.strip()[-200:] or "exit %d" % r.returncode)
+            return [n for n in r.stdout.split() if n.isdigit()]
+        r = subprocess.run(
+            ["gh", "issue", "list"] + repo() + ["--state", "all", "--search",
+             '"%s" in:title,body' % key, "--json", "number,title,body",
+             "--limit", "50"], capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            raise LookupFailed(r.stderr.strip()[-200:] or "gh failed")
+        got = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        raise LookupFailed(str(e))
+    return [str(x["number"]) for x in got if isinstance(x, dict) and (
+        str(x.get("title", "")).startswith(key + ":")
+        or (" dl-key: %s " % key) in str(x.get("body", "")))]
+
+
+def board_cards():
+    """Rows of one `board cards-json` read, or [] when it fails."""
+    cmd = os.environ.get("DELEGATE_CARDS_CMD") or os.path.join(HERE, "board")
+    try:
+        r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
+                           timeout=90)
+        got = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    return [c for c in got if isinstance(c, dict)] if isinstance(got, list) else []
+
+
+def board_titles(rows=None):
+    """{key: card number} from one board read, or {} when it fails."""
+    out = {}
+    for c in board_cards() if rows is None else rows:
+        m = re.match(r"(dl-[0-9a-f]{8}):", str(c.get("title") or ""))
+        if m and c.get("number") is not None:
+            out.setdefault(m.group(1), str(c["number"]))
+    return out
+
+
+def wait_s(tries):
+    base = float(os.environ.get("FILE_BASE_S", "60"))
+    cap = float(os.environ.get("FILE_CAP_S", "3600"))
+    return min(cap, base * 2 ** (tries - 1))
+
+
+def add(key, text, labels_of=None, user=False):
+    """(ok, card, reason, permanent)."""
+    board = os.environ.get("DELEGATE_BOARD") or os.path.join(HERE, "board")
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
+                                     encoding="utf-8") as f:
+        f.write(text + "\n\nFiled by tools/file-delegate-cards from delegate %s (#4834).\n" % key)
+        body = f.name
+    cmd = [board, "add", "Queued", dl.title_of(text), "-F", body, "--key", key]
+    if user:  # #4960: a user key skips the P0 hold: P1 + p0-of-N
+        labs = frl.user_labels()
+    else:
+        lab = frl.route_label(text, labels_of)  # #4892: p0-of-N during a P0
+        labs = [lab] if lab else []
+    for lab in labs:
+        cmd += ["--label", lab]
+    try:
+        r = subprocess.run(cmd, capture_output=True,
+                           text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, None, str(e)[:200], False
+    finally:
+        os.unlink(body)
+    out = (r.stdout + "\n" + r.stderr).strip()
+    last = out.splitlines()[-1] if out else "exit %d" % r.returncode
+    if r.returncode == 0:
+        m = re.search(r"#(\d+)", r.stdout)
+        return True, m.group(1) if m else None, "", False
+    return False, None, last[:200], ("refused:" in out or r.returncode in (2, 3))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="file-delegate-cards")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--now", type=float)
+    ap.add_argument("--requeue", metavar="KEY")
+    ap.add_argument("--clock", action="store_true")
+    ap.add_argument("--budget", type=float)
+    ap.add_argument("--max-adds", type=int)
+    ap.add_argument("--max-age-h", type=float)
+    a = ap.parse_args(argv)
+    now = a.now or time.time()
+    led = dl.ledger()
+    if a.requeue:
+        if a.requeue not in led:
+            print("file-delegate-cards: no delegate %s" % a.requeue, file=sys.stderr)
+            return 2
+        dl.log(a.requeue, "requeue", now)
+        print("%s re-queued" % a.requeue)
+        return 0
+    if a.clock:
+        a.budget = a.budget or 60
+        a.max_adds = a.max_adds or 5
+        a.max_age_h = a.max_age_h or 24
+    if not a.dry_run:  # #4980: a key that died of a limit comes back
+        for k, e in led.items():
+            if e["dead"] and LIMIT_RE.search(e["dead"]) and not e["card"]:
+                dl.log(k, "requeue", now)
+                print("%s re-queued (died of a limit)" % k)
+        led = dl.ledger()
+    mx = int(os.environ.get("FILE_MAX_TRIES", "5"))
+    start = time.monotonic()
+    cnt = dict(added=0, found=0, folded=0, old=0, capped=0, waits=0, limited=0)
+    users = 0  # #4945: user-band adds, not counted against the cap
+    todo = [(k, e) for k, e in led.items()
+            if e["state"] == "pending" or e["state"].startswith("pending retry")]
+    cnt["folded"] = sum(1 for e in led.values() if e["state"].startswith("folded by"))
+    if a.budget or a.max_adds or a.max_age_h:
+        # #4945: user band first, then supply, rest; newest first in a band
+        todo.sort(key=lambda x: (x[1]["band"], -x[1]["t"]))
+    rows = board_cards()
+    titles = board_titles(rows)
+    labs = {int(c["number"]): c.get("labels") or [] for c in rows
+            if str(c.get("number")).isdigit()}
+    labels_of = labs.get
+    rc = 0
+    for key, e in todo:
+        if a.max_age_h and now - e["t"] > a.max_age_h * 3600:
+            cnt["old"] += 1
+            continue
+        if a.budget and time.monotonic() - start > a.budget:
+            print("budget of %d s used up; the rest waits for the next run" % a.budget)
+            break
+        # #4945: a user key never counts against the cap
+        if a.max_adds and e["band"] and cnt["added"] - users >= a.max_adds:
+            cnt["capped"] += 1
+            continue
+        if e["tries"]:
+            due = e["last"] + wait_s(e["tries"]) * (1 + random.random() * 0.2)
+            if now < due:
+                print("%s waits %d s (try %d)" % (key, due - now, e["tries"] + 1))
+                cnt["waits"] += 1
+                continue
+        if key in titles:
+            found = [titles[key]]
+        else:
+            try:
+                found = find_any(key)
+            except LookupFailed as x:
+                print("file-delegate-cards: board lookup failed, nothing added: %s" % x,
+                      file=sys.stderr)
+                rc = 1
+                break
+        if found:
+            if not a.dry_run:
+                dl.log(key, "carded", now, card=found[0])
+            cnt["found"] += 1
+            print("%s carded #%s (found)" % (key, found[0]))
+            continue
+        if a.dry_run:
+            cnt["added"] += 1
+            users += 1 if not e["band"] else 0
+            print("%s would add: %s" % (key, dl.title_of(e["text"])))
+            continue
+        ok, card, why, perm = add(key, e["text"], labels_of, user=not e["band"])
+        if ok:
+            cnt["added"] += 1
+            users += 1 if not e["band"] else 0
+            dl.log(key, "carded", now, card=card)
+            print("%s carded #%s" % (key, card))
+        elif LIMIT_RE.search(why):
+            cnt["limited"] += 1
+            print("%s skipped: API limit (%s); the next run retries" % (key, why))
+            break  # the block holds for every key: stop, no try counted
+        elif perm:
+            dl.log(key, "dead", now, reason="refused: " + why)
+            print("%s dead refused: %s" % (key, why))
+        elif e["tries"] + 1 >= mx:
+            dl.log(key, "dead", now, reason="retries exhausted: " + why)
+            print("%s dead retries exhausted: %s" % (key, why))
+        else:
+            dl.log(key, "retry", now, reason=why)
+            print("%s retry %d: %s" % (key, e["tries"] + 1, why))
+    print("run: " + " ".join("%s %d" % kv for kv in cnt.items()))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

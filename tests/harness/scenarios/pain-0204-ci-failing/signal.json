@@ -1,0 +1,8 @@
+{
+ "source": "rca.0204",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "sorter never closes",
+ "text": "a superseded card sat 36 h in Pending approval because nothing ran the sorter in closing mode",
+ "evidence": "wiki/rca 0204: a superseded card sat 36 h in Pending approval"
+}

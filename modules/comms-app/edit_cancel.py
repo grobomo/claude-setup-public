@@ -6,7 +6,7 @@ import re
 import sqlite3
 
 TAG = re.compile(r"^[ \t]*(EDIT|CANCEL):[ \t]*item[- ]?(\d+)[ \t]*(.*?)$", re.M | re.I)
-ANY = re.compile(r"^[ \t]*(ROUTE|EDIT|CANCEL):", re.M | re.I)
+ANY = re.compile(r"^[ \t]*(ROUTE|EDIT|CANCEL|REMIND|REMIND-DONE):", re.M | re.I)
 WHY = {"given": "the manager already has it", "taken": "the manager already has it",
        "done": "it is already closed", "deferred": "it is already closed"}
 

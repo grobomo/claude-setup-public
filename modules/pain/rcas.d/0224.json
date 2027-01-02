@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0224",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "rule:root counts denied sudo",
+  "text": "the office watchdog logged sudo calls a PreToolUse hook refused, and one call twice, as rule:root breaks, so 4 of 4 rows in 24h were not root use",
+  "evidence": "wiki/rca 0224: the office watchdog logged sudo calls a PreToolUse hook refused, and one call twice, as rule:root breaks, so 4 of 4 rows in 24h were not root use"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}

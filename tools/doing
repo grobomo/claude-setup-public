@@ -55,6 +55,9 @@
 # #4184: a card labelled tracking (read live; gh down = warn, go on) is refused
 # for everyone, --take too: each task needs its own card (dl-168ca9fa, RCA
 # #4156, card #4164). Hint: board add Now "TASK (part of #N)" --manager.
+# #4885: the manager (not claude2..9, not --take) also refuses a card without
+# the manager label (labels read live; gh down = warn, go on): unlabelled, user
+# and worker-ok cards. Same hint (dl-d9ed7f8a, RCA 0066 addendum).
 # Also refused: a blocked card whose Agent is not {claude}
 # ("#N is blocked; use --take"); the manager's own blocked
 # card (#742) stays allowed.
@@ -158,6 +161,10 @@ case $T in "#"[0-9]*)
   if [ $r -ne 0 ]; then echo "doing: could not read labels of #$N; going on" >&2
   elif printf '%s\n' "$L" | grep -qx 'label:tracking'; then
     echo "doing: #$N is a tracking card; refused (--take does not apply). Give the task its own card: board add Now \"TASK (part of #$N)\" --manager" >&2
+    exit 1
+  elif [ -z "$TAKE" ] && case ${CLAUDE_AGENT:-$(id -un)} in claude[2-9]) false ;; esac &&
+    ! printf '%s\n' "$L" | grep -qx 'label:manager'; then
+    echo "doing: #$N has no manager label; refused. Give the task its own card: board add Now \"TASK (part of #$N)\" --manager" >&2
     exit 1
   else
     # #4623: a step of a card a worker is assigned to is that worker's too:
