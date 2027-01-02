@@ -22,3 +22,4 @@ The check keeps a state file of failed jobs. A failure stays until the same job 
 ## System that prevents it
 Enforced by: modules/monitoring/health-checks/tests/test_check_job_results.sh
 Proof signal: job-results FAIL to ok flips with no new passing run per week: 0
+Check: manual no command measures this signal yet, a person reads it

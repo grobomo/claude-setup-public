@@ -17,3 +17,4 @@ tools/blocker_prio.py plus Router.boost_blockers: when a Queued card's text name
 ## System that prevents it
 Enforced by: tests/test_blocker_prio.sh and tests/lib/route-parts/part-blocker-prio.sh (BP1 to BP3)
 Proof signal: Queued cards naming a P0 PR older than 4 h that the router did not log as "boosted to P1", 24 h after merge: 0
+Check: bash tests/test_blocker_prio.sh

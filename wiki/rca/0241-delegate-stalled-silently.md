@@ -27,3 +27,4 @@ Fixture tests in tests/test_delegate_funnel.sh, one per deadline, the hold and t
 ## System that prevents it
 Enforced by: tests/test_delegate_funnel.sh, modules/clock/user-jobs-fast.d/check-delegate-late
 Proof signal: full-spec pending under 40 and oldest fresh pending under 60 min, 24 h after deploy (SESSION FACTS)
+Check: bash tests/test_delegate_funnel.sh

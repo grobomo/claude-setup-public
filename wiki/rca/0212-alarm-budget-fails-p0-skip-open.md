@@ -23,3 +23,4 @@ A: cache labels for some minutes (more state, stale labels). B: one batched gh c
 ## System that prevents it
 Enforced by: tests/test_worker_alarm_budget_p0.sh
 Proof signal: OLD PR or STUCK PR alerts for non-P0 cards in runs that print "out of time": 0 per week
+Check: bash tests/test_worker_alarm_budget_p0.sh

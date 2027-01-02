@@ -36,3 +36,4 @@ p0-actions.failed exists after a killed run; one bad_post pain signal after thre
 ## System that prevents it
 Enforced by: tests/test_log_p0_action.sh (4 posts killed by timeout -s KILL raise one pain call, the 4th)
 Proof signal: P0 log posts ended without a good post, unnoticed: 0
+Check: bash tests/test_log_p0_action.sh

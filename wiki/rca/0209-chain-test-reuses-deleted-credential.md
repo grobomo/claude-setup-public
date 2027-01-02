@@ -29,3 +29,4 @@ The new check fails if Runner.stop stops removing the file (mutation shown in th
 ## System that prevents it
 Enforced by: tests/test_console_signed_change_chain.sh
 Proof signal: ci_failing: 0 red runs of the chain test
+Check: bash tests/test_console_signed_change_chain.sh

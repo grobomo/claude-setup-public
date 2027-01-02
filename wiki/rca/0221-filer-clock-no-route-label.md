@@ -27,3 +27,4 @@ Labelling the open Queued filer cards that lack it (card step 3) needs the priva
 ## System that prevents it
 Enforced by: tests/test_filer_route_label.sh
 Proof signal: open Queued filer cards naming the P0 card without p0-of-N, 24 h after merge: 0
+Check: bash tests/test_filer_route_label.sh

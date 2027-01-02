@@ -24,3 +24,4 @@ route-cards-to-workers: review_load_gate stores the first deferral per PR head; 
 ## System that prevents it
 Enforced by: tests/lib/route-parts/part2.sh (V30-V32) and the pain signal review-deferred
 Proof signal: reviews deferred past 30 min per day: 0
+Check: manual no command measures this signal yet, a person reads it

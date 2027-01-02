@@ -38,3 +38,4 @@ Reset (dl-1488b399 dl-6170f2c5 dl-d6bdc81b dl-ff2e8d4f, not named on main): pyth
 ## System that prevents it
 Enforced by: tools/worker-alarm (RETIRED-KEY holds until a card, commit or reset clears the key) and modules/runner/p0_step.py file-cards (#4741, one card per retired key)
 Proof signal: retired keys with no card or reset after 24 h, RETIRED-KEY count: 0
+Check: manual no command measures this signal yet, a person reads it
