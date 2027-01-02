@@ -73,7 +73,19 @@ for b in /qs/box.*; do
     nx=$(ls /qs/box.* | grep -A1 -xF "$b" | sed -n 2p)
     [ -n "$nx" ] && { in=$nx; feed=$nx; }
   fi
-  sh -c "S=root@127.0.0.1; $(cat "$b")" < "$in" 2>&1 || { echo "FAIL step $step: $(head -1 "$b")"; exit 1; }
+  # Step 2 talks to a random public Termux mirror (pkg picks one per run), and
+  # one may answer 404 or 429: retry twice on a mirror error (#5376); any other
+  # failure stops at once. The next try picks another mirror.
+  try=1
+  while :; do
+    sh -c "S=root@127.0.0.1; $(cat "$b")" < "$in" > "$PREFIX/tmp/qs-step.out" 2>&1; r=$?
+    cat "$PREFIX/tmp/qs-step.out"
+    [ $r = 0 ] && break
+    if [ "$step" = 2 ] && [ $try -lt 3 ] && grep -q '^E: \|^Err:' "$PREFIX/tmp/qs-step.out"; then
+      try=$((try+1)); echo "(mirror error, try $try of 3)"; sleep 5; continue
+    fi
+    echo "FAIL step $step: $(head -1 "$b")"; exit 1
+  done
 done
 echo DRIVE-DONE
 EOD
