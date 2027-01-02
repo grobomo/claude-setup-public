@@ -229,7 +229,7 @@ def run(out, now, ask, runner, board, rules, memory_dir, state,
     """Writes out/user-words.jsonl, themes.md, hygiene.md (once a
     week: Mondays). Returns the card lines."""
     rows = _collector().collect(days, now=now, **(collector_kw or {}))
-    with open(os.path.join(out, "user-words.jsonl"), "w") as f:
+    with open(os.path.join(out, "user-words.jsonl"), "w") as f:  # plain-write: one-shot output
         f.writelines(json.dumps(r) + "\n" for r in rows)
     themes = cluster(rows, ask)
     diff(themes, ask, os.path.join(out, "rules"))
@@ -242,6 +242,6 @@ def run(out, now, ask, runner, board, rules, memory_dir, state,
         text += "\nCards filed:\n" + "\n".join(lines) + "\n"
     if now.weekday() == 0:
         text += "\n" + hygiene(rules, memory_dir)
-    with open(os.path.join(out, "themes.md"), "w") as f:
+    with open(os.path.join(out, "themes.md"), "w") as f:  # plain-write: one-shot output
         f.write(text)
     return lines
