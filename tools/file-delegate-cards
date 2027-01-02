@@ -25,6 +25,8 @@ planner (counted, never filed); user keys first, then supply keys, then the rest
 --clock = --budget 60 --max-adds 5 --max-age-h 24 (the 5 min job).
 A key named by a later "supersedes KEY" row is folded, not filed.
 Last line: "run: added A found F folded D old O capped C waits W".
+A card that asks for a live Reddit broker run gets the broker note of
+tools/broker_done_when.py on top (#5281).
 Prints one line per key acted on. Exit 0, 1 on a failed lookup, 2 usage.
 """
 import argparse
@@ -41,6 +43,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import delegate_ledger as dl  # noqa: E402
 import filer_route_label as frl  # noqa: E402
+import broker_done_when as bdw  # noqa: E402
 
 
 # #4980 (lesson 3604): a GraphQL/API limit is a skip, not a counted try
@@ -120,6 +123,9 @@ def add(key, text, labels_of=None, user=False):
     board = os.environ.get("DELEGATE_BOARD") or os.path.join(HERE, "board")
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
                                      encoding="utf-8") as f:
+        extra = bdw.note(text)  # #5281: no worker can do a live broker run
+        if extra:
+            f.write(extra + "\n\n")
         f.write(text + "\n\nFiled by tools/file-delegate-cards from delegate %s (#4834).\n" % key)
         body = f.name
     cmd = [board, "add", "Queued", dl.title_of(text), "-F", body, "--key", key]
