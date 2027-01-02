@@ -19,6 +19,17 @@ FULL_HEAD = re.compile(r"^\s*(Plan|Job):", re.I)
 FULL_BODY = re.compile(r"\bSteps\b|\bDone when\b", re.I)
 KEY_RE = re.compile(r"^dl-[0-9a-f]{8}$")
 SUPERSEDES = re.compile(r"\bsupersedes (dl-[0-9a-f]{8})\b", re.I)
+# #5247: a text that refiles, supersedes or replaces a key names it
+REFILES = re.compile(r"\b(?:refil(?:e|es|ed|ing)|supersed(?:e|es|ed|ing)|"
+                     r"replac(?:e|es|ed|ing))\s+(?:of\s+)?(dl-[0-9a-f]{8})\b", re.I)
+
+
+def inherited_user(text, user_keys):
+    """#5247: the user key that TEXT refiles, supersedes or replaces, or None."""
+    for x in REFILES.findall(text or ""):
+        if x in user_keys:
+            return x
+    return None
 
 
 SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
@@ -147,6 +158,11 @@ def ledger(titles=None):
             o = led.get(x)
             if o and x != k and e["t"] > o["t"] and not o["folded_by"]:
                 o["folded_by"] = k
+    # #5247: a refile of a user key is a user key (oldest first, so a chain holds)
+    for k, e in sorted(led.items(), key=lambda x: x[1]["t"]):
+        if not e["user"] and inherited_user(
+                e["text"], {x for x, o in led.items() if o["user"] and x != k}):
+            e["user"] = True
     for e in led.values():
         e["band"] = 0 if e["user"] else 1 if supply_keys(
             [{"key": "k", "text": e["text"]}]) else 2
@@ -205,6 +221,19 @@ def stage(e, cards):
     if str(c.get("status") or "").lower() not in IDLE_COLUMNS:
         return "started"
     return "carded"
+
+
+def user_cards_without_p1(led, cards):
+    """#5247: [card number] of open cards of user keys that lack P1."""
+    out = []
+    for e in led.values():
+        c = cards.get(str(e["card"])) if e["card"] else None
+        if (e["user"] and c and not e["done"]
+                and str(c.get("state", "")).upper() != "CLOSED"
+                and str(c.get("status", "")).lower() not in ("done", "verify")
+                and "P1" not in (c.get("labels") or [])):
+            out.append(str(e["card"]))
+    return out
 
 
 def funnel(led, cards):
