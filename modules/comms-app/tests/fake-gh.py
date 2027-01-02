@@ -145,6 +145,8 @@ elif p.split("?")[0] in ("repos/o/r/issues/1/comments", "repos/o/r/issues/5/comm
     print(json.dumps(cs))
 elif p == "repos/o/r/issues/12":  # #190: author tags
     print(json.dumps({"title": "tags", "html_url": "https://github.com/o/r/issues/12", "created_at": "2026-01-01T00:00:00Z", "body": "[user2] [user1] hi"}))
+elif p.startswith("repos/o/r/issues/4/comments"):  # #5117: the open ask of card 4 (Open asks page)
+    print(json.dumps([{"id": 504, "created_at": "2026-01-01T01:00:00Z", "body": "[claude] which?\n<!-- ask: a|b -->"}]))
 elif p.startswith("repos/o/r/issues/12/comments"):
     print(json.dumps([{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] [user1] q"}, {"created_at": "2026-01-01T02:00:00Z", "body": "old"}, {"created_at": "2026-01-01T03:00:00Z", "body": "[guest] x"}]))
 elif p == "repos/o/r/issues/40":  # #213: closed, not on the board
