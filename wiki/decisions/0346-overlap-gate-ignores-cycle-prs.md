@@ -12,7 +12,7 @@ RCA 0227: After: holds created cycles (card waits on PR, PR waits on card).
 - D: a full wait-for graph with cycle detection. The textbook approach to deadlocks (general knowledge, not looked up), but the edges live in free text and it needs a graph store for two cases.
 
 ## Choice
-A and B, in tools/unblock-cards (after_pass and unblock). Fail closed: an unreadable PR list ignores nothing. C is left for a follow-up; D rejected as too heavy.
+A and B, in tools/unblock-cards (after_pass and unblock). Fail closed: an unreadable PR list ignores nothing. C added in #5040 (tools/unblock-cards stall_note: a note once when every open After: PR is idle 2 h; it does not lift, the manager decides); D rejected as too heavy.
 
 ## Why
-Smallest rule that removes both known cycles and keeps every plain overlap hold. Research: no Reddit access here; Reddit-query lines are in the PR body (rule 7). Not yet checked: topic + github search.
+Smallest rule that removes both known cycles and keeps every plain overlap hold. Research: no Reddit access here; Reddit-query lines are in the PR body (rule 7). Topic + github search (#5040, web search engine, one query): only small libraries for wait-for graphs: jtwfg and jtrag (Java, github Petikoch), the waremax-map and async-inspect Rust crates. None is a job scheduler with cycle detection, and all are code libraries we would have to feed with edges parsed from free text. That supports rejecting D and keeping A+B (rules) plus C (a note). Wikipedia (Wait-for graph) notes a cycle means deadlock only for AND-waits; an OR-wait needs a knot, so a plain cycle check could misjudge. Reddit: not read (no access).
