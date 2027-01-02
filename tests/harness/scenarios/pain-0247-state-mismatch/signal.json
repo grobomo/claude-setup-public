@@ -1,0 +1,8 @@
+{
+ "source": "rca.0247",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "review wait line named the wrong wait",
+ "text": "waiting for the auto reviewer 19 h on a reviewed, blocked PR",
+ "evidence": "wiki/rca 0247: waiting for the auto reviewer 19 h on a reviewed, blocked PR"
+}
