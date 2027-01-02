@@ -3,8 +3,14 @@
 # manager's work (#1156), 17:30 Chicago (tz in the json);
 # was audit-manager-day.timer. Loads the private env file
 # (MANAGER_LOGIN, AUDITOR_*) the old unit read.
+# No argument: start detached (#4966, like ux-walk-trigger):
+# its 600 s was the max term of the slow lane's worst tick,
+# which filled the lane to 100%. The run keeps a 600 s cap.
 here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+if [ "${1:-}" != "--run" ]; then
+  exec "${START_DETACHED:-$here/../start-detached-job}" audit-manager-day 600 /bin/bash "$here/audit-manager-day" --run
+fi
 e=$HOME/.config/claude-setup/audit-manager-day.env
 # shellcheck source=/dev/null
 if [ -f "$e" ]; then set -a; . "$e"; set +a; fi
