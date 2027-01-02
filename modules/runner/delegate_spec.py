@@ -59,3 +59,17 @@ def spec_item(key, fact):
 def missing_parts(text):
     """[] when TEXT is a full spec, else the names of what is missing."""
     return parse(text)[1]
+
+
+import re as _re
+
+_N = r"(?:two|three|four|five|six|seven|[2-9])"
+SEVERAL_CARDS = _re.compile(
+    r"\b" + _N + r"\s+(?:\w+\s+)?cards\b|\bcards\s+for\s+parts?\b", _re.I)
+
+
+def asks_several_cards(text):
+    """#5212: True when TEXT asks for several cards ("three cards"):
+    one key must be one card, else the feed drops the whole key when the
+    first card is filed (collect-planner-feeds, #4113)."""
+    return bool(SEVERAL_CARDS.search(text))
