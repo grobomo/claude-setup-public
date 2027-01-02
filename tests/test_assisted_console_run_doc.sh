@@ -130,6 +130,15 @@ check_page() {
   { [ -n "$pn" ] && grep -q "consent-profiles/NAME.json" "$dir/s15" 2>/dev/null &&
     grep -q -- "\`$pn\`" "$dir/s15"; } ||
     { echo "FAIL step 15: does not name consent-profiles/NAME.json and step 5's NAME"; rc=1; }
+  # #4858: the survey deletes the credential at stop, so step 8 says
+  # to take a fresh one and its steps file runs intake before change
+  grep -q '^Before: take a fresh credential' "$dir/s08" 2>/dev/null ||
+    { echo "FAIL step 8: no 'Before: take a fresh credential' line"; rc=1; }
+  sf8=$(sed -n 's/^Needs a gsu run (the user): `\(wiki\/queue\/[^`]*\)`.*/\1/p' "$dir/s08" 2>/dev/null | head -1)
+  in8=$(grep -n 'gsu-console-step.sh intake$' "$D/$sf8" 2>/dev/null | head -1 | cut -d: -f1)
+  ch8=$(grep -n 'gsu-console-step.sh change$' "$D/$sf8" 2>/dev/null | head -1 | cut -d: -f1)
+  { [ -n "$in8" ] && [ -n "$ch8" ] && [ "$in8" -lt "$ch8" ]; } ||
+    { echo "FAIL step 8: steps file '$sf8' lacks intake before change"; rc=1; }
   # #3720: step 15 names the clock job that runs the prune daily
   grep -q 'modules/clock/jobs.d/console-runner-prune' "$dir/s15" 2>/dev/null ||
     { echo "FAIL step 15: does not name the console-runner-prune clock job"; rc=1; }
