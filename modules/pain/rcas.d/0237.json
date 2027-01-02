@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0237",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "office watchdog: router quiet unreported",
+  "text": "the app showed router quiet since 16:46 but the office watchdog never read router-history.jsonl, so the user saw it first",
+  "evidence": "wiki/rca 0237: the app showed router quiet since 16:46 but the office watchdog never read router-history.jsonl, so the user saw it first"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}
