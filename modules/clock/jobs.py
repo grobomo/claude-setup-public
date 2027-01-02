@@ -148,8 +148,10 @@ def _track_fails(state_dir, name, failed):
         except (OSError, ValueError):
             k = 0
         k += 1
-        with open(p, "w") as f:
-            f.write("%d\n" % k)
+        here = os.path.dirname(os.path.abspath(__file__))
+        sys.path.insert(0, os.path.join(here, "..", "..", "tools"))
+        from atomic_write import write_atomic
+        write_atomic(p, "%d\n" % k)
         return k
     except OSError:
         return 0
