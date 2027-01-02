@@ -241,17 +241,11 @@ def named_paths(rows):
     return out
 
 
-SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
-                       r"route-cards-to-workers|route-start|check-claims")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(
+    __file__)), "..", "..", "tools"))
+import delegate_ledger as _dl  # noqa: E402
 
-
-def supply_keys(rows):
-    """#4578: keys whose delegate rows carry the tag p0-support: or
-    name a part of the planner/router supply chain."""
-    return {r["key"] for r in rows
-            if r.get("kind") == "delegate" and r.get("key") and
-            SUPPLY_RE.search(" ".join(str(r.get(f, ""))
-                                      for f in ("title", "fact")))}
+supply_keys = _dl.supply_keys  # #4945: one shared band order
 
 
 def pick(workers, feed, claims, ticks, lease, now, main_log="",
@@ -264,10 +258,8 @@ def pick(workers, feed, claims, ticks, lease, now, main_log="",
         if r.get("kind") == "delegate" and k and k not in keys:
             keys.append(k)
     # #3868, #4578: three stable bands: user keys, supply keys, rest
-    pri = {r.get("key") for r in rows if r.get("kind") == "delegate"
-           and r.get("priority") == "user"}
-    sup = supply_keys(rows)
-    keys.sort(key=lambda k: 0 if k in pri else 1 if k in sup else 2)
+    pri = _dl.user_keys(rows)
+    keys.sort(key=_dl.band_of(rows))
     others = " ".join(str(r.get("title", "")) + " " + str(r.get("fact", ""))
                       for r in rows if r.get("kind") != "delegate")
     posted = posted_keys(ticks, now) | held_keys(claims)
