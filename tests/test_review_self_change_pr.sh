@@ -26,6 +26,7 @@ G
 cat >"$T/bin/claude" <<G
 #!/bin/bash
 echo run >>"$T/claude.log"
+printf '%s\n' "\$*" >"$T/claude.args"
 cat >/dev/null
 cat "$T/claude.out"
 G
@@ -93,6 +94,9 @@ rm -f "$T/comments.json"; run --dry-run
 t "dry run posts nothing" '[ $rc = 1 ] && [ ! -s "$T/posted.log" ]'
 echo "$harmless" >"$T/diff.txt"; view tools/approve-pr ""; run
 t "CI wait posts nothing" '[ $rc = 4 ] && [ ! -s "$T/posted.log" ]'
+# rubric rule 2 names the reviewer (#4974)
+view tools/review-worker-pr SUCCESS; echo "$OKV" >"$T/claude.out"; run
+t "prompt names the reviewer in rule 2" 'grep -q "means tools/review-self-change-pr" "$T/claude.args" && grep -q "expected input" "$T/claude.args"'
 # PR code never runs: no marker is written by a planted script
 t "no planted marker" '[ ! -e "$T/marker" ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
