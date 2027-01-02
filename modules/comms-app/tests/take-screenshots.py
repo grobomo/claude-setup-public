@@ -2360,12 +2360,23 @@ def shots(page, mode):
         fail(f"#5117 {small} targets under 44 px on /open-asks")
     snap("5117-open-asks")
     page.locator(".oaopt").first.click()
-    page.wait_for_function("document.querySelectorAll('.oa').length<%d" % n0, timeout=5000)
+    for _ in range(50):  # locator polls only: CSP blocks wait_for_function
+        if page.locator(".oa").count() < n0:
+            break
+        page.wait_for_timeout(100)
+    else:
+        fail("#5117 the block stays after a tap")
     snap("5117-open-asks-after-answer")
     while page.locator(".oaopt").count():
         k = page.locator(".oa").count()
         page.locator(".oaopt").first.click()
-        page.wait_for_function("document.querySelectorAll('.oa').length<%d" % k, timeout=5000)
+        for _ in range(50):
+            if page.locator(".oa").count() < k:
+                break
+            page.wait_for_timeout(100)
+        else:
+            fail("#5117 the block stays after a tap")
+            break
     if "Nothing needs you" not in page.inner_text("#oastat"):
         fail("#5117 no empty state after the last answer")
     snap("5117-open-asks-empty")
