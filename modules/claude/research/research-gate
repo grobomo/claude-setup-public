@@ -79,7 +79,7 @@ def keep(slug, raw):
     os.makedirs(d, exist_ok=True)
     slug = re.sub(r"[^A-Za-z0-9-]+", "-", slug).strip("-")[:40] or "research"
     p = os.path.join(d, time.strftime("%Y%m%d-%H%M%S-") + slug + ".md")
-    with open(p, "wb") as f:
+    with open(p, "wb") as f:  # plain-write: one-shot saved summary, new timestamped name
         f.write(raw)
     print(p)
     return p
