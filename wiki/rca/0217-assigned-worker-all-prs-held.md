@@ -30,7 +30,7 @@ C: keep ASSIGN, name each hold in the router line, and while every open PR of N 
 
 ## Fix
 - pr_holds() in tools/route-cards-to-workers: one reason per open PR of the worker on N or assign-of-N: fix cap spent (a PR sent back with no push ends here), Reddit question open, approved and waiting for merge.
-- The idle line and the tick row carry the holds ("held: PR 4187 fix cap 2 of 2").
+- The idle line and the tick row carry the holds ("holds: PR 4187: fix cap 2 of 2").
 - may(): a worker whose open PRs on N are all held (at least one) may start a P0 card. The ASSIGN file is untouched, so the worker returns to N when a hold ends (it is not re-queued ahead of a running P0 card, a run is never preempted).
 - Decision 0344.
 
