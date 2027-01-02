@@ -18,9 +18,14 @@ Card #4989 (delegate dl-18450967, part of #4834).
 - check-office.py router_checks(): alarm "router:ROUTER QUIET" with the app's exact text and the last router-last.txt line as the likely cause. The key has no time or count (lesson 1179). The existing streak and escalation path carries it to the manager.
 - tests/test_watchdog_router_quiet.py: replay of 16:43-16:46 rows raises it at 16:58, not at 16:56.
 
-## Still open (later parts of #4989)
-ALL IDLE WITH WORK, WORKER ERROR streak, REMOTE STALE, a pain card after 30 min open, and rule 7 research on thresholds (asked via the broker).
+## Split out (filed follow-up cards)
+Card #4989 is narrowed to the shared reader, ROUTER QUIET and this RCA. The rest is filed:
+- ALL IDLE WITH WORK: dl-f477c566
+- WORKER ERROR 3-tick streak: dl-36352846
+- REMOTE STALE: dl-fa5ef5cb
+- pain card after 30 min open: dl-3bdd8dab
+- rule 7 threshold research: dl-424ccd4c
 
 ## System that prevents it
-Enforced by: tests/test_watchdog_router_quiet.py (the app and the watchdog must give the same text for the same row; removing the rule from the tick fails it) and dl-18450967 for the other symptoms
+Enforced by: tests/test_watchdog_router_quiet.py (the app and the watchdog must give the same text for the same row; removing the rule from the tick fails it) and the split cards above for the other symptoms
 Proof signal: router gaps over 10 min the user reports before the watchdog: 0 per week
