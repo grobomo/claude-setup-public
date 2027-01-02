@@ -16,6 +16,7 @@ echo '{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"100000"}}' >"$T/s.json"
 chk "window in settings.json" "$(lim)" 60000
 chk "explicit limit wins" "$(lim FIRM_RESTART_TOKENS=5000)" 5000
 chk "explicit 0 = off" "$(lim FIRM_RESTART_TOKENS=0)" 0
+chk "non-numeric falls back" "$(lim FIRM_RESTART_TOKENS=abc)" "$(lim)"
 echo '{}' >"$T/s.json"
 chk "no window: old default" "$(lim)" 150000
 exit $fail

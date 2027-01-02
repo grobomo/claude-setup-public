@@ -430,7 +430,10 @@ def firm_restart_limit():
     150000 never fired); else 150000 when the window is unknown."""
     v = os.environ.get("FIRM_RESTART_TOKENS")
     if v is not None and v != "":
-        return int(v)
+        try:
+            return int(v)
+        except ValueError:
+            pass
     w = compact_window()
     return w * 60 // 100 if w > 0 else 150000
 
