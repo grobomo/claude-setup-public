@@ -36,7 +36,8 @@ receptionist itself (it reads this file) and for the user (#117).
   is truly not possible, then what can be done (#3863).
 - A new request (`ROUTE: new`) is written as Title:, Details:,
   Priority: P0-P4. An answer without Title: gets one follow-up
-  turn; the reply ends "I sent it as request ID." (#3880).
+  turn; the server posts the ids as its own update "Sent as request item N" (#4495, was a line in the reply, #3880).
+- Reminders last between runs (#4867). It writes `REMIND: +4h TEXT` (or `+30m`, `+2d`, or a local `2027-01-02 09:00`) and `REMIND-DONE: rN`; the app server stores them in the local notes chain (decision 0240; the receptionist still writes no files) and lists them in recent.md, DUE ones first, next to every open request from all chats with its age.
 - It knows only what the files say. If they do not say, it does
   not know.
 - It cannot browse. It never starts a fetch and cannot search

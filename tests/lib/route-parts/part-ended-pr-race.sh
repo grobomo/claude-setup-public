@@ -16,3 +16,6 @@ chk "ER3 lookup asked at most 1+3 times, then gives up" '[ "$(wc -l <"$T/asks")"
 race_run 5 0; touch "$T/prsfail-5"; r
 chk "ER4 lookup error -> card skipped, no failure counted" '[[ $LOG != *"ended without a PR"* && $LOG != *unlabel* ]] && [ "$(rows)" = "5:claude2:running" ]'
 rm -f "$T/prs-stale-5" "$T/prs-late-5" "$T/prs/5" "$T/prsfail-5"
+# #4519: the worker-report cases ride in this part (the main file is at the shellcheck cap)
+# shellcheck source=/dev/null
+. "$(dirname "$0")/lib/route-parts/part-worker-report.sh"

@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Sort the Pending approval cards into buckets and write a record (#4773,
+decision 0318, RCA approval-age-unmeetable). No hand sorting.
+Buckets (wiki/howto/pending-approval-sort.md):
+  1 no steps file: back to the build flow (counts for approval-age)
+  2 pinned root script, no typing: waits silently (0069)
+  3 superseded (wiki/queue/superseded.txt "CARD NEWER"): closed by this
+    tool through `board drop` with the newer card named
+  4 true user (needs-input / needs: line): waits silently (0069)
+Record: $STATE_DIR/pending-approval-sort.json
+  {"CARD": {"bucket": N, "reason": TEXT, "sorted_at": EPOCH}}
+A card edited after its sorted_at is sorted again.
+usage: sort-pending-approval [--no-close]   (env: BOARD_CARDS_CMD, BOARD_CMD,
+  QUEUE_DIR, STATE_DIR). Never fails on bad input: prints and exits 0."""
+import json, os, re, subprocess, sys, time
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+
+
+def record_path():
+    return os.path.join(state_dir(), "pending-approval-sort.json")
+
+
+def queue_dir():
+    return os.environ.get("QUEUE_DIR") or os.path.join(HERE, "..", "wiki", "queue")
+
+
+def load_record():
+    try:
+        with open(record_path(), encoding="utf-8") as f:
+            r = json.load(f)
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def superseded():
+    out = {}
+    try:
+        for ln in open(os.path.join(queue_dir(), "superseded.txt"), encoding="utf-8"):
+            m = re.match(r"\s*#?(\d+)\s+#?(\d+)\s*$", ln)
+            if m:
+                out[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return out
+
+
+def classify(n, sup):
+    """(bucket, reason) from the card's steps file and the superseded map."""
+    if n in sup:
+        return 3, "superseded by #" + sup[n]
+    try:
+        txt = open(os.path.join(queue_dir(), n + ".steps"), encoding="utf-8").read()
+    except OSError:
+        return 1, "no steps file"
+    for ln in txt.splitlines():
+        if re.match(r"# needs-input:", ln):
+            return 4, ln[2:].strip()
+        if re.match(r"# needs:\s*\d", ln):
+            return 4, ln[2:].strip()
+    return 2, "fixed root script, no typing"
+
+
+def cards():
+    cmd = os.environ.get("BOARD_CARDS_CMD") or os.path.join(HERE, "board")
+    r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
+                       timeout=60, stdin=subprocess.DEVNULL)
+    got = json.loads(r.stdout) if r.returncode == 0 else None
+    return got if isinstance(got, list) else []
+
+
+def ts(s):
+    return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+
+
+def main(argv):
+    close = "--no-close" not in argv
+    now = time.time()
+    rec, sup = load_record(), superseded()
+    board = os.environ.get("BOARD_CMD") or os.path.join(HERE, "board")
+    for c in cards():
+        if c.get("state") != "OPEN" or c.get("status") != "Pending approval":
+            continue
+        n = str(c.get("number"))
+        try:
+            upd = ts(c.get("updated"))
+        except (ValueError, TypeError):
+            upd = 0
+        old = rec.get(n)
+        if old and old.get("sorted_at", 0) >= upd and old.get("bucket") != 3:
+            continue
+        b, why = classify(n, sup)
+        rec[n] = {"bucket": b, "reason": why, "sorted_at": int(now)}
+        print("#%s bucket %d: %s" % (n, b, why))
+        if b == 3 and close:
+            r = subprocess.run([board, "drop", n, why], capture_output=True, text=True,
+                               timeout=120, stdin=subprocess.DEVNULL)
+            print("  closed" if r.returncode == 0 else "  close failed: " + r.stderr.strip()[:200])
+    os.makedirs(state_dir(), exist_ok=True)
+    tmp = record_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(rec, f, sort_keys=True)
+    os.replace(tmp, record_path())
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Exception as e:
+        print("sort-pending-approval: %s" % e)
+    sys.exit(0)

@@ -178,11 +178,11 @@ check "H8 chat.js: routed #N -> link bubble, live and on reload (#152)" 'J=$(cur
 # #80 relay: secretary updates flow back into the chat (no AI)
 W=$T/st/chat-watch.json; DB=$T/st/secretary.db
 up() { curl -s $U/api/chat/updates/$SID; }
-ev() { up | python3 -c "import json,sys; print(\"\n\".join(e[\"text\"] for e in json.load(sys.stdin)[\"events\"]))"; }
+ev() { up | python3 -c "import json,sys; print(\"\n\".join(e[\"text\"] for e in json.load(sys.stdin)[\"events\"] if not e[\"text\"].startswith(\"Sent as request\")))"; }  # #4495: the server's own update is not a secretary event
 sq() { python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()" "$DB" "$1"; }
 check "U1 routed chat watched: sid -> item 5 + issue 80, file 600" '[ "$(stat -c %a "$W")" = 600 ] && python3 -c "import json,sys; w=json.load(open(sys.argv[1]))[sys.argv[2]]; assert w[\"items\"]==[5] and w[\"issues\"]==[80]" "$W" "$SID"'
 out=$(up)
-check "U2 no secretary DB yet: no events, no crash" '[[ "$out" == *"\"events\": []"* ]]'
+check "U2 no secretary DB yet: only the server update, no crash (#4495)" '[ -z "$(ev)" ] && [[ "$out" == *"Sent as request item 5"* ]]'
 sq "create table items(id integer primary key, status text, note text, title text, given_at text, closed_at text)"
 sq "create table outbox(id integer primary key, issue int, body text, repo text, created text)"
 sq "insert into items values(5,'waiting',null,'SUSPECT (x): chat about #80: dark mode',null,null)"; sq "insert into outbox values(1,80,'[claude] old reply','o/r',null)"

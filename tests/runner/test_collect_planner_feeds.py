@@ -67,6 +67,7 @@ class T(unittest.TestCase):
         # Never the real journal (#3958); tests set their own lookup.
         self.env["PLANNER_FEED_UNITFAIL_CMD"] = "true"
         self.env["PLANNER_FEED_SPLITLOG_CMD"] = "true"  # not the journal
+        self.env["PLANNER_FEED_COUNT_FROM"] = "0"  # #4687: no re-offer cut
         # Never the real master log (#3597).
         self.mlog = os.path.join(self.d, "mlog")
         self.env["MASTER_LOG_DIR"] = self.mlog
@@ -97,7 +98,7 @@ class T(unittest.TestCase):
         with open(path) as f:
             rows = [json.loads(l) for l in f]
         for r in rows:
-            self.assertEqual(set(r) - {"priority"},
+            self.assertEqual(set(r) - {"priority", "t"},
                              {"key", "kind", "fact", "source", "card"})
         return rows
 
@@ -116,6 +117,14 @@ class T(unittest.TestCase):
                      {"key": "dl-bbbbbbbb", "text": "do b thing"})
         got = {r["key"]: r.get("priority") for r in self.feed()}
         self.assertEqual(got.get("dl-aaaaaaaa"), "user")
+        self.assertIsNone(got.get("dl-bbbbbbbb"))
+
+    def test_delegate_row_carries_t_4797(self):
+        self.dl_rows({"key": "dl-aaaaaaaa", "text": "a", "t": 1234,
+                      "priority": "user"},
+                     {"key": "dl-bbbbbbbb", "text": "b"})
+        got = {r["key"]: r.get("t") for r in self.feed()}
+        self.assertEqual(got.get("dl-aaaaaaaa"), 1234)
         self.assertIsNone(got.get("dl-bbbbbbbb"))
 
     def test_delegate_done_row_drops_key(self):
@@ -179,6 +188,28 @@ class T(unittest.TestCase):
         self.nobody({41: "Plan\nWhy: planner draft STEP 2 (dl-544e6924)"})
         k = self.keys()
         self.assertFalse([x for x in k if "544e6924" in x], k)
+
+    def test_old_empty_cache_entry_read_once_more_4768(self):
+        self.nobody({40: "x. Why: planner draft dl-58c6f9fc. Undo: y"})
+        os.makedirs(self.state, exist_ok=True)
+        cp = os.path.join(self.state, "why-cache.json")
+        with open(cp, "w") as f:
+            json.dump({"40": []}, f)  # written by the old parser
+        k = self.keys()
+        self.assertFalse([x for x in k if "58c6f9fc" in x], k)
+        with open(cp) as f:
+            self.assertEqual(json.load(f)["40"], ["dl-58c6f9fc"])
+
+    def test_new_empty_cache_entry_not_read_again_4768(self):
+        self.nobody({40: "no why here"})
+        self.keys()
+        log = os.path.join(self.d, "reads.txt")
+        sh = self.write("log.py", "import sys\n"
+                        "open(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")
+        self.env["PLANNER_FEED_WHY_CMD"] = "python3 %s %s" % (sh, log)
+        self.keys()
+        with open(log) as f:
+            self.assertNotIn("40", f.read().split())
 
     def test_why_lookup_failure_logs_and_goes_on_4031(self):
         self.nobody({})
@@ -253,6 +284,20 @@ class T(unittest.TestCase):
             f.write("not json\n")
             for r in rows:
                 f.write(json.dumps(r) + "\n")
+        # #4790: a split read every post and logged an outcome per key
+        # (self.unread: no split read them)
+        self.outcomes = "" if getattr(self, "unread", False) else "".join(
+            "%s h u[1]: split #5 claude3: plan item %s not filed: x\n" % (
+                time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(
+                    (r.get("t") or time.time()) + 60)), k)
+            for r in rows if r.get("result") == "posted"
+            for k in r.get("keys", ()))
+        self.splitlog()
+
+    def splitlog(self, extra=""):
+        """Journal lookup: the outcome lines of the ticks, then EXTRA."""
+        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "cat " + self.write(
+            "OUTLOG", getattr(self, "outcomes", "") + extra)
 
     def two_dl(self):
         self.dl_rows({"key": "dl-aaaa1111", "text": "a"},
@@ -296,9 +341,8 @@ class T(unittest.TestCase):
         old = int(time.time() - 7200)
         self.ticks(*({"t": old, "result": "posted",
                       "keys": ["dl-aaaa0009"]},) * 2)
-        self.env["PLANNER_FEED_SPLITLOG_CMD"] = "echo " + (
-            "split #5: overlap with an open PR, skipped: "
-            "dl-aaaa0009: Plan x: a.py (PR 77)")
+        self.splitlog("split #5: overlap with an open PR, skipped: "
+                      "dl-aaaa0009: Plan x: a.py (PR 77)\n")
         for state, want in (("OPEN", False), ("MERGED", True)):
             self.env["PLANNER_FEED_PRSTATE_CMD"] = "sh " + self.write(
                 "ST", "echo '%s'\n" % json.dumps({"state": state}))
@@ -307,6 +351,68 @@ class T(unittest.TestCase):
                              want, state)
             self.assertEqual([r for r in rows
                               if r["kind"] == "feed-dropped"], [])
+
+    def test_split_skip_reader_takes_short_iso_lines_4687(self):
+        # journalctl -o short-iso puts a timestamp and host before the
+        # message; the overlap reader must still see key and PR number.
+        self.dl_rows({"key": "dl-aaaa0012", "text": "x"})
+        old = int(time.time() - 7200)
+        self.ticks(*({"t": old, "result": "posted",
+                      "keys": ["dl-aaaa0012"]},) * 2)
+        self.splitlog("2026-12-31T10:00:00+0000 host u[1]: split #5 "
+                      "claude3: overlap with an open PR, skipped: "
+                      "Title x: a.py (PR 78) [draft dl-aaaa0012]\n")
+        self.env["PLANNER_FEED_PRSTATE_CMD"] = "sh " + self.write(
+            "ST2", "echo '%s'\n" % json.dumps({"state": "OPEN"}))
+        rows = self.feed()
+        self.assertNotIn("dl-aaaa0012", [r["key"] for r in rows])
+        self.assertEqual([r for r in rows
+                          if r["kind"] == "feed-dropped"], [])
+
+    def test_post_no_split_read_does_not_count_4790(self):
+        # two posts; a split logged an outcome only between them (read the first)
+        now = time.time()
+        self.dl_rows({"key": "dl-aaaa0010", "text": "x"})
+        self.unread = True
+        self.ticks(*({"t": int(now - a), "result": "posted",
+                      "keys": ["dl-aaaa0010"]} for a in (9000, 8000)))
+        self.splitlog("%s h u[1]: split #5 claude3: plan item dl-aaaa0010 "
+                      "not filed: left out by the split run\n"
+                      % time.strftime("%Y-%m-%dT%H:%M:%S%z",
+                                      time.localtime(now - 8500)))
+        rows = self.feed()
+        self.assertEqual([r for r in rows if r["kind"] == "feed-dropped"
+                          ], [], "one post read, one not: 1x")
+        self.assertIn("dl-aaaa0010", [r["key"] for r in rows])
+
+    def test_two_plans_before_one_split_not_dropped_4790(self):
+        # the split read only the newer Plan: the key of the older Plan
+        # has two posts and no outcome line, so it is not dropped
+        now = time.time()
+        self.dl_rows({"key": "dl-aaaa0013", "text": "x"},
+                     {"key": "dl-aaaa0014", "text": "y"})
+        self.unread = True
+        self.ticks({"t": int(now - 9000), "result": "posted",
+                    "keys": ["dl-aaaa0013"]},
+                   {"t": int(now - 8000), "result": "posted",
+                    "keys": ["dl-aaaa0013", "dl-aaaa0014"]},
+                   {"t": int(now - 7000), "result": "posted",
+                    "keys": ["dl-aaaa0014"]})
+        self.splitlog("%s h u[1]: split #5 claude3: plan item dl-aaaa0014 "
+                      "filed #99\n" % time.strftime(
+                          "%Y-%m-%dT%H:%M:%S%z", time.localtime(now - 6900)))
+        rows = self.feed()
+        self.assertEqual([r["key"] for r in rows
+                          if r["kind"] == "feed-dropped"],
+                         ["feed-dropped-dl-aaaa0014"], "read twice: dropped")
+        self.assertIn("dl-aaaa0013", [r["key"] for r in rows])
+
+    def test_posts_before_reoffer_cut_do_not_count_4687(self):
+        self.two_posts()
+        self.env["PLANNER_FEED_COUNT_FROM"] = str(time.time() + 3600)
+        k = self.keys()
+        self.assertIn("dl-aaaa1111", k)
+        self.assertNotIn("feed-dropped-dl-aaaa1111", k)
 
     def test_posted_hold_3751(self):
         now = time.time()
@@ -439,9 +545,9 @@ class T(unittest.TestCase):
         self.assertIn("dl-bbbbbbbb", self.keys())
 
     def test_stable_keys_each_source(self):
-        subprocess.run([DELEGATE, "look at backups"], env=self.env, check=True,
+        subprocess.run([DELEGATE, "look at backups", "--draft"], env=self.env, check=True,
                        capture_output=True)
-        subprocess.run([DELEGATE, "look at backups"], env=self.env, check=True,
+        subprocess.run([DELEGATE, "look at backups", "--draft"], env=self.env, check=True,
                        capture_output=True)
         want = sorted(["plan-6.1", "plan-6.4", "card-10", "card-19",
                        "unit-backup.service", "unit-clock-x.service",

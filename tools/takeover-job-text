@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""takeover-job-text N [--head SHA] [--items] (#4654, dl-023e5035,
+part of #1728): the job text for a fix-cap takeover of PR N, built from
+its newest auto-review, so no open fix is dropped by hand (RCA 0159).
+
+Reads REVIEW_DIR/pr-N-*.md (default ~/.local/state/claude-setup/
+auto-reviews), newest by mtime; --head SHA: only files of that head.
+Prints one job text that quotes verbatim every "Fixes:" item and every
+"Earlier findings still open:" line, plus the head and review time.
+Repo paths (a/b/c.py) become "the c.py file", so the planner's split
+does not read them as another PR's files (dl-14e1af4a).
+--items: print only the quoted items, one per line (tools/delegate
+uses this to check a hand-written takeover job).
+Exit 0 printed; 3 the review has no open fix (no job, nothing on
+stdout); 4 no review file or usage.
+"""
+import glob
+import os
+import re
+import sys
+import time
+
+PATH = re.compile(r"\b[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+")
+
+
+def describe_paths(s):
+    return PATH.sub(lambda m: "the %s file" % m.group(0).rstrip("/").rsplit("/", 1)[-1], s)
+
+
+def newest(n, head):
+    d = os.environ.get("REVIEW_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup/auto-reviews")
+    pre = "pr-%d-%s" % (n, (head or "")[:12])
+    files = [p for p in glob.glob(os.path.join(d, "pr-%d-*.md" % n))
+             if os.path.basename(p).startswith(pre)]
+    return max(files, key=os.path.getmtime) if files else None
+
+
+def open_items(text):
+    """(verdict, head, items): items are the Fixes entries and the
+    still-open lines, whitespace collapsed, paths described."""
+    lines = text.splitlines()
+    m = re.match(r"\[auto-review\] (\S+) \(PR \d+, head ([0-9a-f]+)\)", lines[0] if lines else "")
+    if not m:
+        return None, None, []
+    items, part = [], None
+    for ln in lines[1:]:
+        if not ln.strip():
+            continue
+        if not ln.startswith(" ") and ln.rstrip().endswith(":"):
+            part = ln.strip()
+            continue
+        if part == "Fixes:":
+            f = re.match(r"[0-9]+\. (.*)", ln)
+            if f:
+                items.append(f.group(1))
+        elif part == "Earlier findings still open:":
+            items.append(ln.strip())
+    items = [describe_paths(" ".join(x.split())) for x in items if x.strip()]
+    return m.group(1), m.group(2), items
+
+
+def main(argv):
+    args, head, only = [], None, False
+    it = iter(argv)
+    for a in it:
+        if a == "--head":
+            head = next(it, None)
+        elif a == "--items":
+            only = True
+        else:
+            args.append(a)
+    if len(args) != 1 or not args[0].isdigit() or (head is not None and not head):
+        sys.stderr.write("usage: takeover-job-text N [--head SHA] [--items]\n")
+        return 4
+    n = int(args[0])
+    p = newest(n, head)
+    if not p:
+        sys.stderr.write("takeover-job-text: no auto-review file for PR %d\n" % n)
+        return 4
+    with open(p, encoding="utf-8", errors="replace") as f:
+        verdict, h, items = open_items(f.read())
+    if verdict != "changes" or not items:
+        sys.stderr.write("takeover-job-text: PR %d review has no open fix: no job\n" % n)
+        return 3
+    if only:
+        print("\n".join(items))
+        return 0
+    at = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(os.path.getmtime(p)))
+    q = " ".join('(%d) "%s"' % (i, x.replace('"', "'")) for i, x in enumerate(items, 1))
+    print("PR %d is past its fix cap (p0-support:fix-cap-takeover): take it"
+          " over and clear every open item of the auto-review of head %s"
+          " (%s), quoted verbatim: %s Done when the next auto-review lists"
+          " none of them. RCA: none because these are review findings,"
+          " not a new bug." % (n, h, at, q))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

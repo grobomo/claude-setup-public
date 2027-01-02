@@ -24,6 +24,7 @@ check "U4 MemoryMax at least 120M (app 30M + 2 gh 48M)" '[ "$(mb "$(val MemoryMa
 check "U5 MemoryHigh below MemoryMax (slow down before kill)" '[ "$(mb "$(val MemoryHigh)")" -lt "$(mb "$(val MemoryMax)")" ] && [ "$(mb "$(val MemoryHigh)")" -gt 0 ]'
 check "U7 OOMScoreAdjust is negative (#1621)" '[ "$(val OOMScoreAdjust)" -lt 0 ]'
 check "U8 MemoryMin set and below MemoryHigh (#1621)" '[ "$(mb "$(val MemoryMin)")" -gt 0 ] && [ "$(mb "$(val MemoryMin)")" -lt "$(mb "$(val MemoryHigh)")" ]'
+check "U9 CPUWeight and IOWeight above the default 100 (#4946)" '[ "$(val CPUWeight)" -gt 100 ] && [ "$(val IOWeight)" -gt 100 ]'
 if command -v systemd-analyze >/dev/null; then
   mkdir -p "$T/xdg"
   out=$(XDG_RUNTIME_DIR=$T/xdg systemd-analyze verify --user "$UNIT" 2>&1 | grep -iE "unknown|invalid|failed to parse|bad")

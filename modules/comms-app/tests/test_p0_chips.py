@@ -104,6 +104,8 @@ os.remove(os.path.join(st, "ASSIGN", "claude3"))
 
 # client text: chips, red style, banner count
 src = open(SRC, encoding="utf-8").read()
+# #4811: the P0 bar text moved to page_header.TOP_JS (served in app.js)
+src += open(os.path.join(H, "..", "page_header.py"), encoding="utf-8").read()
 check("row draws P0 chip instead of P", "p0chip(li,i)" in src and "\"P0 #\"+z" in src and "z==\"off\"" in src)
 check("'not on P0' chip text", '"not on P0"' in src)
 check("banner counts workers", '" workers on P0"' in src and "p0cnt()" in src)

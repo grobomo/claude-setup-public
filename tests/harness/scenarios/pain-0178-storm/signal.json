@@ -1,0 +1,8 @@
+{
+ "source": "rca.0178",
+ "kind": "storm",
+ "severity": 2,
+ "subject": "gh calls timers cold reads",
+ "text": "Timers' gh calls used up the GraphQL budget",
+ "evidence": "wiki/rca 0178: Timers' gh calls used up the GraphQL budget"
+}

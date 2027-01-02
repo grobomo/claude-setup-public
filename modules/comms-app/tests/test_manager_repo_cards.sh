@@ -27,6 +27,14 @@ out=$(curl -s -w ' %{http_code}' "$U/api/issue/1")
 check "M4 bare #1 (in both repos) is refused" '[[ "$out" == *" 409" && "$out" == *"o/m#1"* ]]'
 out=$(curl -s "$U/api/issue/50")
 check "M5 bare #50 (manager only) resolves to the manager repo" '[[ "$out" == *"\"ref\": \"o/m#50\""* ]]'
+# #4640: a worker holding worker-repo #50 must not show on manager card #50
+SD=$T/st/status; mkdir -p "$SD"; now=$(date +%s)
+printf '{"name":"cw","time":%s,"text":"editing"}' "$now" > "$SD/cw.json"
+printf '{"time":%s,"task":"#50 writing"}' "$now" > "$SD/cw.task"
+out=$(curl -s "$U/api/issue/50")
+bk=$(echo "$out" | python3 -c 'import json,sys; print("block" in json.load(sys.stdin))')
+rm -f "$SD/cw.json" "$SD/cw.task"
+check "M8 manager card (bare #50) has no block key even when a worker holds #50 (#4640)" '[ "$bk" = False ]'
 out=$(curl -s -w ' %{http_code}' "$U/api/issue/2")
 check "M6 bare #2 (worker only) still works" '[[ "$out" == *"needs you"* && "$out" == *" 200" ]]'
 out=$(curl -s -w ' %{http_code}' "$U/api/issue/x/y/1")

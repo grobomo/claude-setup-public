@@ -18,16 +18,16 @@ Undo: `gh repo delete OWNER/setup-CUSTOMER` (asks to confirm).
 
 2. Invite the customer:
 ```
-gh api -X PUT \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X PUT "$C"
 ```
 Check: the repo's Collaborators list shows USER as pending; the customer taps Accept on the e-mail or invite page.
 Undo: remove the invite or the collaborator:
 ```
-gh api -X DELETE \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X DELETE "$C"
 ```
 
 3. Open the setup issue in that repo with the text below, then send the customer its link. Check: the link opens for USER only (a signed-out browser shows 404). Undo: close the issue.
@@ -36,7 +36,7 @@ gh api -X DELETE \
 Paste this as the first post of the issue:
 ```
 GitHub owner: OWNER
-Version: 1
+Version: 2
 
 Welcome. Follow the quickstart, one
 step at a time.
@@ -45,7 +45,7 @@ Before we start, read the terms and
 risks page.
 Terms: TERMS_LINK
 To accept, write one comment:
-I accept terms v1
+I accept terms v2
 (use the number after "Version:")
 ```
 The first line is the one the customer needs in step 10 of the quickstart: they replace the word OWNER there with this name.

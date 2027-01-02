@@ -1,0 +1,8 @@
+{
+ "source": "rca.0208",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "lint hits hidden in CI",
+ "text": "retired-word lint failed 3 CI runs with 0 flagged lines in the log",
+ "evidence": "wiki/rca.0208: retired-word lint failed 3 CI runs with 0 flagged lines in the log"
+}

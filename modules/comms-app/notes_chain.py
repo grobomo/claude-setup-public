@@ -147,6 +147,8 @@ def _fold(state):
     recs, _ = _read_all(state)
     notes = {}
     for r in recs:
+        if r["op"] in ("remind", "rclear"):
+            continue                    # #4867: reminders.py, own ids
         if r["op"] == "add":
             notes[r["id"]] = dict(r, kind="question", last=r["at"], status="open", case=0,
                                   answer="", answered_at=0, acked_at=0, follows=r.get("follows", 0))

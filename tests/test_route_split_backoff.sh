@@ -26,6 +26,7 @@ sh_ body 'cat "$RT/card.txt"'
 sh_ prfiles 'cat "$RT/prfiles.json"'
 chmod +x "$T"/bin/*
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
+export PAIN_CMD=true  # #4681: split_zero_streak raises pain
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
@@ -174,7 +175,8 @@ now = int(time.time())
 o.split_mem(9, {"plan": o.plan_hash(9), "t": now, "item": None})
 o.card_texts = {}  # #3613: drop the setup read from the per-run cache
 open(r.os.environ["RT"] + "/reads", "w").close()
-o.split_start([{"number": 9, "state": "OPEN", "status": "Now", "labels": []}], {"card": 9, "when": 1000}, now)
+# #4810: a recent P0, so the 30 min starve rule does not fire
+o.split_start([{"number": 9, "state": "OPEN", "status": "Now", "labels": []}], {"card": 9, "when": now}, now)
 PYEND
 }
 cnt; plan seven

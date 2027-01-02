@@ -1,0 +1,120 @@
+#!/usr/bin/python3 -I
+"""extract-transcript-topics: short topic summary of new transcript lines (#4656).
+
+  extract-transcript-topics --state FILE [--commit] TRANSCRIPT...
+
+Reads each transcript (.jsonl or .jsonl.gz) from the line after its
+mark in the state file (JSON: name -> lines read). Only Bash tool calls
+count (deterministic, no model call). It groups by the #N of the task
+line (`tools/doing "#N phrase"`), and lists delegate keys (dl-xxxxxxxx)
+and #N / PR numbers the commands name.
+Prints at most 8 lines (done / doing / filed / named) and exit 0.
+Prints nothing and exits 3 when nothing new was found (no post).
+Output holds no paths, only ids and the task phrase (<= 60 chars,
+secret-looking words dropped). --commit saves the marks.
+"""
+import gzip
+import json
+import os
+import re
+import sys
+
+DOING = re.compile(r'tools/doing\s+(?:--take\s+)?"(#\d+)\s*([^"]*)"')
+DL = re.compile(r'\bdl-[0-9a-f]{8}\b')
+NUM = re.compile(r'(?<![\w/])#(\d{2,6})\b')
+SECRET = re.compile(r'(token|secret|password|key=|ghp_|sk-)\S*', re.I)
+MAXLINES = 8
+
+
+def lines(path):
+    op = gzip.open if path.endswith(".gz") else open
+    with op(path, "rt", errors="replace") as f:
+        return f.read().splitlines()
+
+
+def commands(raw):
+    try:
+        o = json.loads(raw)
+    except ValueError:
+        return
+    msg = o.get("message")
+    c = msg.get("content") if isinstance(msg, dict) else None
+    if not isinstance(c, list):
+        return
+    for b in c:
+        if isinstance(b, dict) and b.get("type") == "tool_use" \
+                and b.get("name") == "Bash":
+            cmd = (b.get("input") or {}).get("command")
+            if isinstance(cmd, str):
+                yield cmd
+
+
+def clean(s):
+    s = SECRET.sub("", s)
+    s = re.sub(r"/\S*", "", s)  # no paths
+    return re.sub(r"\s+", " ", s).strip()[:60]
+
+
+def main(argv):
+    state = None
+    commit = False
+    files = []
+    it = iter(argv)
+    for a in it:
+        if a == "--state":
+            state = next(it, None)
+        elif a == "--commit":
+            commit = True
+        else:
+            files.append(a)
+    if not state or not files:
+        print(__doc__.strip().splitlines()[2], file=sys.stderr)
+        return 2
+    try:
+        with open(state) as f:
+            marks = json.load(f)
+    except (OSError, ValueError):
+        marks = {}
+    doing, dls, nums = [], [], []
+    for p in files:
+        name = os.path.basename(p)
+        try:
+            ls = lines(p)
+        except OSError:
+            continue
+        for raw in ls[marks.get(name, 0):]:
+            for cmd in commands(raw):
+                for n, ph in DOING.findall(cmd):
+                    if not doing or doing[-1][0] != n \
+                            or doing[-1][1] != clean(ph):
+                        doing.append((n, clean(ph)))
+                dls += [d for d in DL.findall(cmd) if d not in dls]
+                nums += [n for n in NUM.findall(cmd) if n not in nums]
+        marks[name] = len(ls)
+    out = []
+    if doing:
+        n, ph = doing[-1]
+        out.append("Doing: %s %s" % (n, ph))
+        done = []
+        for dn, _ in doing[:-1]:
+            if dn != n and dn not in done:
+                done.append(dn)
+        if done:
+            out.append("Done: " + " ".join(done[-8:]))
+    if dls:
+        out.append("Filed: " + " ".join(dls[:6]))
+    if nums:
+        out.append("Named: " + " ".join("#" + x for x in nums[:10]))
+    if commit:
+        tmp = state + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(marks, f)
+        os.replace(tmp, state)
+    if not out:
+        return 3
+    print("\n".join(out[:MAXLINES]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

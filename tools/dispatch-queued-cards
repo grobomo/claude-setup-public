@@ -204,7 +204,7 @@ def main(argv):
         return 2
     # #842: share the board copy with check-queued-cards, later this tick
     os.environ.setdefault("BOARD_CARDS_TTL", os.environ.get("TICK_CARDS_TTL", "120"))
-    cmd = os.environ.get("CARDS_CMD") or os.path.join(PROJ, "tools/board") + " cards-json"
+    cmd = os.environ.get("CARDS_CMD") or os.path.join(PROJ, "tools/cards-json-cached")  # #4746: copy first
     try:
         cards = json.loads(subprocess.run(
             cmd, shell=True, capture_output=True, text=True, timeout=120,

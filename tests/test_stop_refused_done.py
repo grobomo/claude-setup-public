@@ -66,6 +66,20 @@ class T(unittest.TestCase):
                  self.row(8, refused="bad"))
         self.assertEqual([r["card"] for r in self.m.new_flags()], [8])
 
+    def test_stale_refused_done_listed_again(self):
+        # #4685: an old refused done with no answer is listed even after the
+        # one-time view; a settled one and a young one are not
+        old = int(time.time()) - 3600
+        self.put(self.row(1, refused="bad", t=old), self.row(2, refused="bad", t=old),
+                 self.row(2, kind="rechecked", t=old + 5),
+                 self.row(3, refused="bad"), self.row(4, refused="bad", t=old),
+                 self.row(4, kind="answer", t=old + 5))
+        self.m.new_flags()  # shown once
+        self.assertEqual([r["card"] for r in self.m.stale_refused_done(None)], [1])
+        self.assertEqual([r["card"] for r in self.m.stale_refused_done("s1")], [1])
+        self.assertEqual(self.m.stale_refused_done("s1"), [])  # once per session
+        self.assertEqual([r["card"] for r in self.m.stale_refused_done("s2")], [1])
+
 
 if __name__ == "__main__":
     unittest.main()

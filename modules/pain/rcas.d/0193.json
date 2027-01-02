@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "unchecked_push",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0193",
+  "kind": "unchecked_push",
+  "severity": 2,
+  "subject": "manager did chores by hand",
+  "text": "manager did chores by hand and asked the user after the 12:36 rule, with no system to stop a repeat",
+  "evidence": "wiki/rca 0193: manager did chores by hand and asked the user after the 12:36 rule, with no system to stop a repeat"
+ },
+ "expect": {
+  "kind": "unchecked_push",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

@@ -1,5 +1,5 @@
 # 0188: During the P0, idle workers take only P0 cards (#2514)
-<!-- Index: 0188 Idle workers take only P0 cards during the P0 || accepted, user answered No on #1728 -->
+<!-- Index: 0188 Idle workers take only P0 cards during the P0 || accepted, user answered No on #1728; amended by 0254, 0265 (borrow, #4703) -->
 Topics: workers
 
 Status: accepted, 2026-12-23. Part of #1728.

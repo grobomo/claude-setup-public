@@ -3,7 +3,7 @@
 # Tests #4622: worker_alarm() never runs worker-alarm inline. On an
 # old cache, 4 parallel calls each return at once (<1 s) with the old
 # copy while ONE background run of a 5 s stub is in flight; a cold
-# cache answers "checking"; a failed run is stored as error.
+# cache answers "checking"; a failed run keeps a young copy and is stored as error otherwise.
 # Usage: bash tests/test_comms_worker_alarm_single_flight.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,12 +56,21 @@ t0 = time.time(); v = m.worker_alarm()
 check(v["state"] == "checking" and time.time() - t0 < 1,
       "cold cache: %s at once" % v["state"])
 time.sleep(2)
-# 3: failed run is stored (no false OK, #504) and backs off
+# 3: a failed run keeps a fresh-enough old copy (#4636) and backs off
 cnt = stub("c", 0, 3)
-m.ALARM_CACHE.update(t=time.time() - 999, v=old)
+m.ALARM_CACHE.update(t=time.time() - 100, v=old)
 m.worker_alarm(); time.sleep(1)
-check(m.ALARM_CACHE["v"]["state"] == "error", "failed run replaced the old OK with error")
+check(m.ALARM_CACHE["v"] == old, "failed run kept the old copy")
 m.worker_alarm(); time.sleep(1)
 check(runs(cnt) == 1, "no retry within 15 s (%d run)" % runs(cnt))
+# 4: copy older than the cap: the error replaces it (no hidden broken check, #504)
+cnt = stub("d", 0, 3); m._ALARM_NEXT[0] = 0
+m.ALARM_CACHE.update(t=time.time() - 999, v=old)
+m.worker_alarm(); time.sleep(1)
+check(m.ALARM_CACHE["v"]["state"] == "error", "copy past the cap replaced by error")
+# 5: no copy at all: the error is stored (page shows it, not "checking")
+cnt = stub("e", 0, 3); m._ALARM_NEXT[0] = 0; m.ALARM_CACHE.clear()
+m.worker_alarm(); time.sleep(1)
+check(m.ALARM_CACHE["v"]["state"] == "error", "cold failed run stored as error")
 sys.exit(1 if fails else 0)
 PY

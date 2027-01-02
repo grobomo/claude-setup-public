@@ -12,10 +12,13 @@ proposals.jsonl; rows with today's Chicago date count), busy (a file
 that exists while the agent runs).
 """
 import json, os, re, time
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-TZ = ZoneInfo("America/Chicago")  # the user reads Chicago time (CST/CDT)
+try:
+    TZ = ZoneInfo("America/Chicago")
+except ZoneInfoNotFoundError:  # no tzdata: fixed CST, no DST
+    TZ = timezone(timedelta(hours=-6), "CST")
 AGENTS = [
     {"name": n, "dir": f"roles/{n}", "every": e,
      "inbox": f"roles/{n}/inbox.jsonl", "filed": f"roles/{n}/proposals.jsonl"}

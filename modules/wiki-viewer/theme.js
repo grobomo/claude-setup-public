@@ -1,25 +1,11 @@
-// #2881: light/dark theme for the wiki. Loaded in <head> so the saved choice
-// is applied before the page paints. No choice saved: the CSS follows the
-// system (prefers-color-scheme). The button on the top bar saves the choice.
+// #4776: the wiki follows the app's one theme setting (the list's
+// Settings "Dark mode" switch saves "mode" = "dark" or "light" in
+// localStorage). No button here. Loaded in <head> so the choice is
+// applied before the page paints. Nothing saved: follow the system.
 (function () {
-  var KEY = "wiki-theme", root = document.documentElement;
-  function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
-  function system() {
-    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  var m = null;
+  try { m = localStorage.getItem("mode"); } catch (e) { }
+  if (m === "dark" || m === "light") {
+    document.documentElement.setAttribute("data-theme", m);
   }
-  function now() { return root.getAttribute("data-theme") || system(); }
-  var s = saved();
-  if (s === "dark" || s === "light") root.setAttribute("data-theme", s);
-  document.addEventListener("DOMContentLoaded", function () {
-    var b = document.getElementById("theme");
-    if (!b) return;
-    function label() { b.textContent = now() === "dark" ? "Light mode" : "Dark mode"; }
-    b.onclick = function () {
-      var n = now() === "dark" ? "light" : "dark";
-      root.setAttribute("data-theme", n);
-      try { localStorage.setItem(KEY, n); } catch (e) { }
-      label();
-    };
-    label();
-  });
 })();

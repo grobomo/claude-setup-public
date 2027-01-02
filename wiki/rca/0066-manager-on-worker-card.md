@@ -30,3 +30,20 @@ Reddit: not asked; the fix is internal state. A: only check labels (fails here: 
 - Fix: decision 0292. assign-worker refuses only manager + by-claude (the manager's own cards); for a user card it removes manager (same act as route-act relabel) and posts one note. show-session-facts lists any assigned card that still has manager ("assigned card #N has the manager label: tools/route-act relabel N").
 - Test: tests/test_assign_worker_user_card_manager_label.sh; dropping the user-card branch or the facts check fails it.
 
+
+## Addendum (#4708, dl-01244545): the secretary hand-off line
+- Symptom: manager-rules.log showed rule:worker-card for '#4446 reading your comment' (22:02 CST 2026-12-30) and the same for '#3998' (14:12 CST). The manager did nothing wrong: the secretary wrote that line.
+- Why 1: focus_board in tools/secretary writes '#N reading your comment' with the card the comment is on, a worker's card.
+- Why 2: the not_mine() guard (#763) only reads the board snapshot and QA file; a card with no {claudeN} tag there, or an unlabelled one, passes.
+- Why 3: the fallback for run items, QUEUE_CARD = 700, is closed and unlabelled, so run hand-offs broke the same rule.
+- Why 4: the writer and the watchdog used different tests for "a card I may name": the watchdog reads labels, the writer did not.
+- Fix: SECRETARY_CARD (env, else board.env; an open manager-labelled card) replaces QUEUE_CARD. hand_line names the item's card only if gh says it is open with the manager label; else '#S reply on #N', '#S gsu run result: ...' or '#S worker flag #N: ...' (at most 60 chars). `secretary status` (the heartbeat) appends 'hand card #S closed' or 'not manager'. The watchdog rule is unchanged (kept strict).
+- Test: tests/test_secretary_handoff_card.sh (also runs each line through check-office.py rule_breaks). Mutants that skip the label check or keep 700 fail it.
+
+## Addendum (#4885, dl-d9ed7f8a): the unlabelled case
+- Symptom: rule:worker-card fired twice on 2026-12-30 (#3998, #1728); the watchdog saw it only after the fact.
+- Why 1: tools/doing refused assigned and tracking cards, but a card with no manager label (unlabelled, user or worker-ok) passed.
+- Why 2: the watchdog tests labels; the writer did not (same split as #4708).
+- Fix: tools/doing, for the manager (not claude2..9, not --take), reads the labels it already fetches and refuses when manager is missing; hint: board add Now "TASK (part of #N)" --manager. gh down: warn, go on.
+- Test: tests/test_doing_manager_label.sh; dropping the check fails it.
+- Proof signal: rule:worker-card count in manager-rules.log stays 0 for 24 h.

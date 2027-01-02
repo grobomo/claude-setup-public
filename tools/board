@@ -4,6 +4,7 @@
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY|-F FILE] [--label L]... [--manager]
+            [--key dl-KEY]
                                     #1641: a likely twin of an open card
                                     (shared tools/... path in both bodies
                                     + 2 key title terms) is refused, exit
@@ -64,6 +65,10 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     verify a merged PR with no human author,
                                     or approval-queue after a full gsu pass
                                     of a manager card (#3274)
+  board close-step N --evidence FILE PROOF  #4890: a done "Manager step from PR N"
+                                    card: FILE = kept output (must exist, not empty);
+                                    posts one proof line, -> Verify, no ask; qa-close
+                                    closes it. For the chore agent, not for the user
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 24)
   board qa-stats                    #3260: read-only: Verify now / due past / no watch,
@@ -110,6 +115,8 @@ Cards are issues in REPO; the column is the Project's Status field.
   board cards-json                  #669: shared copy, reused CARDS_TTL (30 s,
                                     env BOARD_CARDS_TTL, 0 = off); board
                                     commands that change cards drop it
+                                    #4913: cards-json reuses it up to
+                                    BOARD_CARDS_JSON_TTL (300 s)
                                     #239: every issue card as JSON, for
                                     tools/route-cards-to-workers:
                                     [{number,status,prio,pin,state,labels,agent,updated}]
@@ -144,6 +151,7 @@ QA_CLOSE_PER_HOUR (qa-close cap per rolling hour, default 120, #2990, #3394),
 QA_WRITE_BUDGET (qa-close stops at this many content writes in the last hour, default 400, #3394).
 """
 import fcntl
+import hashlib
 import getpass
 import json
 import os
@@ -161,6 +169,7 @@ import cutover  # #1835: the board switch
 import board_card_repo  # #1689: worker/manager repo
 import board_repo  # #2342 (B9b): per-card repo via resolve_bare
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "comms-app"))
+import planner_why  # noqa: E402  #4768: one Why parser
 import ask_rules  # #2684: the one rule for what counts as an ask
 
 
@@ -189,6 +198,11 @@ CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "ca
 WROTE_STAMP = CARDS_CACHE + ".wrote"  # #1510: time of the last board write
 OLD_CARDS_CACHE = os.path.join(gh_limit.DIR, "cards.json")  # #669 shape, dropped too
 CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
+# #4913: `cards-json` (polled every minute by the router, dispatch, pain
+# producers) reuses the copy up to this age (s) when no board write came
+# after it (RCA 0147: cold reads used up the GraphQL budget). Was
+# tools/cards-json-cached (#4746). Never below CARDS_TTL; 0 TTL = off.
+CARDS_JSON_TTL = max(CARDS_TTL, float(os.environ.get("BOARD_CARDS_JSON_TTL", "300"))) if CARDS_TTL > 0 else 0.0
 # #792: a reader with a timeout (start hook, status-now) sets BOARD_STALE_OK=1:
 # `list` then waits at most BOARD_STALE_WAIT s for a refresh and else shows
 # the last copy of any age, labelled "(copy N min old)".
@@ -234,6 +248,15 @@ def issue_tag():
         return f"[{who}]"
     me = os.environ.get("CLAUDE_AGENT") or getpass.getuser()
     return f"[L3 {me}]" if re.fullmatch(r"claude[2-9]", me) else "[L4]"
+
+
+def comment_tag():
+    """#4567: the tag a comment starts with. issue_tag() may be the bare
+    "[L4]" (fine for issue bodies), but readers (TAG_RX, the secretary)
+    take a comment without "[Ln name]" as a person's: fall back to
+    "[L4 board]"."""
+    t = issue_tag()
+    return t if TAG_RX.match(t) else "[L4 board]"
 
 
 QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/qa-watch.tsv"))
@@ -436,6 +459,29 @@ def routed_worker(n):
     except sqlite3.Error:
         return ""
     return str(row[0] or "worker") if row else ""
+
+
+def routed_cards():
+    """#4762: every card with a routes.db row (running or review).
+    Its route still sends runs to a worker, so the one-Now rule keeps
+    it in Now. ASSIGNMENT_SOURCE=tasklines (the #1424 rollback) gives
+    set(). Read-only; a missing or unreadable db gives set()."""
+    if os.environ.get("ASSIGNMENT_SOURCE", "routes") != "routes":
+        return set()
+    import sqlite3
+    path = os.environ.get("ROUTE_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/routes.db")
+    if not os.path.exists(path):
+        return set()
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = c.execute("SELECT card FROM routes").fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return set()
+    return {str(r[0]) for r in rows}
 
 
 def running_routes():
@@ -775,6 +821,20 @@ class Board:
         return proj
 
     def items(self, rank=False, archived=False):
+        """#4770: a read with fewer cards than the board's totalCount is
+        retried once, then fails (exit 1): callers keep their old view.
+        The read itself is items_once.
+        """
+        try:
+            return self.items_once(rank, archived)
+        except ShortRead as e:
+            print(f"board: {e}: retrying once", file=sys.stderr)
+        try:
+            return self.items_once(rank, archived)
+        except ShortRead as e:
+            die(f"{e} twice: read failed, nothing saved")
+
+    def items_once(self, rank=False, archived=False):
         """All cards as {id, status, title, content: {number}}, 100 per query.
         rank (#145): also "prio" (Priority field, then P label, else 3)
         and "pin" (label "pinned"), for list order.
@@ -784,7 +844,7 @@ class Board:
         while True:
             page = self.project_query(
                 "items(first:100" + (",after:$a" if after else "")
-                + (",archivedStates:[ARCHIVED,NOT_ARCHIVED]" if archived else "") + "){pageInfo{hasNextPage endCursor}"
+                + (",archivedStates:[ARCHIVED,NOT_ARCHIVED]" if archived else "") + "){totalCount pageInfo{hasNextPage endCursor}"
                 " nodes{id updatedAt" + (" isArchived" if archived else "") + " content{...on Issue{number title state" + (" updatedAt" if rank else "") + (RANK_Q if rank else "") + "}"
                 " ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
@@ -803,6 +863,7 @@ class Board:
                     out[-1].update(rank_of(c), labels=labels_of(c),
                                    agent=(i.get("agent") or {}).get("name"))  # #297
             if not page["pageInfo"]["hasNextPage"]:
+                check_total(out, page)
                 return out
             after = page["pageInfo"]["endCursor"]
 
@@ -1329,7 +1390,7 @@ class Board:
             text += f"\n\nTap ok if it works, problem if not. {TEST_ASK}"
         if done.strip():  # #3425: the done line comes first
             text = done.strip() + "\n\n" + text
-        secretary_say(number, text, "the test steps (nothing moved)")
+        secretary_say(number, text, "the test steps (nothing moved)", relay=True)
 
     def block(self, number, why, manual=False):
         """#410: card truly waits (PR, other card): post why, add the
@@ -1380,6 +1441,34 @@ class Board:
         due = int(time.time() + qa_hours() * 3600)
         qa_set(number, (due, " ".join(note.split())))
         print(f"#{number} -> Verify (QA due {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(due))})")
+
+    def close_step(self, number, evidence, proof):
+        """#4890: close path for a done 'Manager step from PR N' card that
+        asks nobody: EVIDENCE is a kept output file (must exist, not
+        empty); post one proof line (sha256 and size of the file), then
+        verify with no ask. qa-close closes it when the watch is due
+        (the proof is the newest comment, so it counts as ours). Any
+        refusal exits 2 before anything changes."""
+        repo = card_repo(number, self.c["REPO"])
+        title = json.loads(gh("issue", "view", str(number), "-R", repo,
+                              "--json", "title")).get("title", "")
+        if not title.startswith("Manager step from PR "):
+            die(f"#{number}: not a 'Manager step from PR N' card: {title!r}", 2)
+        proof = " ".join(proof.split())
+        if not proof:
+            die(f"#{number}: say in one line what the step did", 2)
+        try:
+            data = open(evidence, "rb").read()
+        except OSError as e:
+            die(f"#{number}: cannot read evidence {evidence}: {e.strerror}", 2)
+        if not data.strip():
+            die(f"#{number}: evidence {evidence} is empty", 2)
+        digest = hashlib.sha256(data).hexdigest()[:16]
+        secretary_say(number, f"Manager step done: {proof} (evidence "
+                      f"{os.path.basename(evidence)}, {len(data)} bytes, sha256 {digest})",
+                      "the proof line (nothing moved)", relay=True)
+        self.verify(number, "manager step proof posted",
+                    no_test="manager step: proof line posted, no ask (#4890)")
 
     def qa_close(self):
         """#167: close each due QA watch whose card still sits in Verify
@@ -1492,6 +1581,9 @@ class Board:
             mt = os.path.getmtime(CARDS_CACHE)
             if ttl is not None and time.time() - mt >= ttl:
                 return None
+            # #4913: a board write after the copy makes it stale (any ttl)
+            if ttl is not None and os.path.exists(WROTE_STAMP) and os.path.getmtime(WROTE_STAMP) > mt:
+                return None
             with open(CARDS_CACHE) as f:
                 d = json.load(f)
             if isinstance(d, dict) and d.get("v") == CACHE_V:  # older shape: refetch
@@ -1525,7 +1617,7 @@ class Board:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def cached_items(self, stale_ok=False):
+    def cached_items(self, stale_ok=False, ttl=None):
         """#751: all cards (drafts too) as items(rank=True) gives them,
         from the shared copy (#669) while it is younger than CARDS_TTL,
         else fetched and saved. The copy also keeps status_field (1 more
@@ -1533,8 +1625,9 @@ class Board:
         A board command that changes a card makes the copy stale (main).
         #792 stale_ok: a refresh slower than STALE_WAIT s goes on in the
         background and the last copy of any age is shown; self.copy_age
-        then says how old it is."""
-        got = self.read_copy(CARDS_TTL)
+        then says how old it is. #4913 ttl: max copy age (default CARDS_TTL)."""
+        ttl = CARDS_TTL if ttl is None else ttl
+        got = self.read_copy(ttl)
         if got is None and stale_ok and CARDS_TTL > 0 and os.path.exists(CARDS_CACHE):
             self.refresh_in_background()
             got = self.read_copy(None)
@@ -1544,7 +1637,7 @@ class Board:
             return self.fetch_items()
         lk = self.take_refresh_lock()  # #1603: one fetch, the rest read its copy
         try:
-            got = self.read_copy(CARDS_TTL) if lk else None
+            got = self.read_copy(ttl) if lk else None
             if got is None and not lk and os.path.exists(CARDS_CACHE):
                 got = self.read_copy(None)  # lock wait timed out: stale copy
             if got is not None:
@@ -1609,7 +1702,7 @@ class Board:
         out, after = [], None
         while True:
             page = self.project_query(
-                "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
+                "items(first:100" + (",after:$a" if after else "") + "){totalCount pageInfo{hasNextPage endCursor}"
                 " nodes{id updatedAt content{...on Issue{number state updatedAt} ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
                 ' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
@@ -1622,6 +1715,7 @@ class Board:
                             "agent": (i.get("agent") or {}).get("name"),
                             "content": {"number": c.get("number")} if c.get("number") else {}})
             if not page["pageInfo"]["hasNextPage"]:
+                check_total(out, page)
                 return out
             after = page["pageInfo"]["endCursor"]
 
@@ -1673,7 +1767,7 @@ class Board:
             self._full_n = d.get("n_full") or len(d["items"])  # #824
             self.delta_stats = (len(light), len(stale))
             return out
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit, ShortRead):
             return None  # any trouble: the full fetch is the safe path
 
     def time_read(self):
@@ -1693,7 +1787,20 @@ class Board:
         #669: one shared copy for the router, check-queued-cards, unblock-
         cards and dispatch-queued-cards (each used to fetch the whole
         project); #751 `list` shares it too (cached_items)."""
-        print(json.dumps([card_row(i) for i in self.cached_items() if i["content"]]))
+        print(json.dumps([card_row(i) for i in self.cached_items(ttl=CARDS_JSON_TTL) if i["content"]]))
+
+
+class ShortRead(Exception):
+    """#4770: the list ended with fewer cards than the board's totalCount."""
+
+
+def check_total(out, page):
+    """#4770: raise ShortRead when the last page says hasNextPage false but
+    the board's totalCount is higher than the cards read (a partial answer
+    must never pass as the whole board). No totalCount: nothing to check."""
+    total = page.get("totalCount")
+    if isinstance(total, int) and len(out) < total:
+        raise ShortRead(f"read {len(out)} cards, board says {total}")
 
 
 SHORT_RATIO = 0.8  # #824: a delta read under this share of the last full read is re-read in full
@@ -1740,6 +1847,7 @@ WORKER_TAG = "{worker-ok}"
 BLOCKED_LABEL = "blocked"
 MANAGER_LABEL = "manager"  # #830/#838: held for the manager, never routed
 BLOCKED_TAG = "{blocked}"
+MANAGER_TAG = "{manager}"  # #4649
 PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
 FROM_RE = re.compile(r"\(from #(\d+)\)\s*$")  # #1208
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
@@ -1779,6 +1887,18 @@ def admin_close(b, keep):
             b.move(n, "Done", user_asked=True)
             done.append(n)
     return done
+
+
+def log_p0_action(card, did, why):
+    """#4498 (decision 0319): log a manager action on the P0 log card.
+    log-p0-action skips workers and the router; never fails the command."""
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     "log-p0-action"),
+                        "card #" + card, did, why[:200], "#" + card],
+                       check=False, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
 
 
 def manager_labels():
@@ -2292,8 +2412,9 @@ def grace_held(items, want):
     focus switch inside the grace period moves nothing (no flaps).
     BOARD_TIME (epoch) is the clock for tests."""
     grace = now_grace_s()
+    routed = routed_cards() - {str(n) for n in want}  # #4762
     if not grace:
-        return set()
+        return routed
     now = float(os.environ.get("BOARD_TIME") or time.time())
     try:
         with open(gone_path()) as f:
@@ -2316,10 +2437,10 @@ def grace_held(items, want):
             os.replace(p + ".tmp", p)
         except OSError:
             pass
-    return {n for n, t in gone.items() if now - t < grace}
+    return routed | {n for n, t in gone.items() if now - t < grace}
 
 
-def secretary_say(number, text, what):
+def secretary_say(number, text, what, relay=False):
     """Post `text` on #N through tools/secretary say (SECRETARY in tests);
     a refusal exits 2 before the caller changes anything."""
     sec = os.environ.get("SECRETARY") or os.path.join(
@@ -2328,8 +2449,14 @@ def secretary_say(number, text, what):
     try:
         with os.fdopen(fd, "w") as f:
             f.write(text + "\n")
+        # #4763: relay=True posts worker text (PR steps), not the
+        # manager's words: the speaker is the router, so secretary
+        # skips the pin word and chat-item gates (#4148, #4298) for
+        # every caller, not only the merge sweep. A reason the manager
+        # types (block) stays judged.
+        env = dict(os.environ, SECRETARY_SPEAKER="router") if relay else None
         r = subprocess.run([sec, "say", f"{conf()['REPO']}#{number}", "-F", path],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=env)
     finally:
         os.unlink(path)
     if r.returncode:
@@ -2365,6 +2492,9 @@ def snap_tags(item, p0=None):
     tag = " {%s}" % item["agent"] if item.get("agent") else ""
     tag += " " + WORKER_TAG if WORKER_LABEL in labels else ""
     tag += " " + BLOCKED_TAG if BLOCKED_LABEL in labels else ""
+    # #4649: the manager label shows in the line, so the Stop hook lists
+    # only cards the manager may take (workers get the rest, #1499).
+    tag += " " + MANAGER_TAG if MANAGER_LABEL in labels else ""
     # #385: p0-of-N sub-issues carry {p0-of-N}, so the Stop hook can
     # tell them from other cards while STATE/P0 is set.
     tag += "".join(" {%s}" % l for l in labels if P0_OF_RE.fullmatch(l))
@@ -2708,7 +2838,7 @@ def drop(b, number, reason):
             die(f"#{number} has open PR {p.get('number')}: not dropped", 3)
     why = " ".join(reason.split())
     gh("issue", "close", number, "-R", repo, "--reason", "not planned",
-       "--comment", f"{issue_tag()} Dropped: {why}")
+       "--comment", f"{comment_tag()} Dropped: {why}")
     it = b.find(number, unarchive=False)
     if it and not it.get("archived") and not b.archive_mutation("archive", it["id"]):
         print(f"board: #{number} closed but its card was not archived", file=sys.stderr)
@@ -2839,15 +2969,21 @@ def lint(b, days=None, now=None):
 
 NOT_TWIN = None  # #1641: set by add_args
 ADD_MANAGER = False  # #1689: set by add_args (--manager)
+ADD_KEY = None  # #4710: set by add_args (--key)
 
 
 def add_args(a):
     """#224: STATUS TITLE [BODY] [--label L]... -> (positional, labels),
     or None when the shape is wrong (then main prints usage)."""
     pos, labels, i, fpath = [], [], 0, None
-    global NOT_TWIN, ADD_MANAGER
-    NOT_TWIN, ADD_MANAGER = None, False
+    global NOT_TWIN, ADD_MANAGER, ADD_KEY
+    NOT_TWIN, ADD_MANAGER, ADD_KEY = None, False, None
     while i < len(a):
+        if a[i] == "--key":  # #4710: KEY goes first in the title
+            if i + 1 >= len(a) or not re.fullmatch(r"dl-[0-9a-f]{8}", a[i + 1]) or ADD_KEY:
+                return None
+            ADD_KEY = a[i + 1]; i += 2
+            continue
         if a[i] == "--not-twin":  # #1641: "#N: reason"
             if i + 1 >= len(a) or not re.match(r"#?\d+:\s*\S", a[i + 1]) or NOT_TWIN:
                 return None
@@ -2918,15 +3054,24 @@ def duty(tool, ref=""):
 # #1835: commands that write a card's column or labels. Creation (add, ensure)
 # stays: ingest may create. On switch "new" (only sync writes) they exit 0.
 COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "promote", "focus", "agent", "ensure-agent",
-                       "adopt", "move", "qa-backfill", "qa-close", "verify", "block",
+                       "adopt", "move", "qa-backfill", "qa-close", "verify", "close-step", "block",
                        "archive-done", "drop"}
 
 
+def key_title(title, key):
+    """#4710: --key dl-KEY puts 'dl-KEY: ' in the title; another key is refused."""
+    other = re.match(r"(dl-[0-9a-f]{8}):", title)
+    if other and other.group(1) != key:
+        die(f"title already has key {other.group(1)}, not {key}", 2)
+    return title if other else f"{key}: {title}"
+
+
 def plan_key_title(title, body):
-    """#3472: a body line 'Why: planner draft KEY' puts KEY at the start of the title."""
-    m = re.search(r"^Why: planner draft (\S+)[ \t]*$", body, re.M)
-    if m and not title.startswith(m.group(1)):
-        return f"{m.group(1)}: {title}"
+    """#3472: 'Why: planner draft KEY' in the body puts KEY at the start of
+    the title; #4768: also when the Why text sits mid-line."""
+    k = planner_why.first_key(body)
+    if k and not title.startswith(k):
+        return f"{k}: {title}"
     return title
 
 
@@ -2986,6 +3131,10 @@ def main(a):
         duty("board-add")  # #1134
         body = pos[2] if len(pos) == 3 else ""
         pos[1] = plan_key_title(pos[1], body)  # #3472
+        if ADD_KEY:  # #4710: title key plus a hidden marker for lookups
+            pos[1] = key_title(pos[1], ADD_KEY)
+            marker = f"<!-- dl-key: {ADD_KEY} -->"
+            body = body if marker in body else (body + "\n\n" if body else "") + marker
         if NOT_TWIN:  # #1641: the override and its reason stay on the card
             body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"
         else:
@@ -3035,10 +3184,14 @@ def main(a):
     elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
         note, steps, no_test, done = verify_args(a[2:])
         b.verify(a[1].lstrip("#"), note, steps, no_test, done)
+    elif cmd == "close-step" and len(a) == 5 and a[1].lstrip("#").isdigit() \
+            and a[2] == "--evidence":
+        b.close_step(a[1].lstrip("#"), a[3], a[4])
     elif cmd == "block" and len(a) >= 3 and a[1].lstrip("#").isdigit() \
             and len([x for x in a[2:] if x != "--manual"]) == 1:
-        b.block(a[1].lstrip("#"), [x for x in a[2:] if x != "--manual"][0],
-                manual="--manual" in a[2:])
+        why = [x for x in a[2:] if x != "--manual"][0]
+        b.block(a[1].lstrip("#"), why, manual="--manual" in a[2:])
+        log_p0_action(a[1].lstrip("#"), "board block", why)
     elif cmd == "archive-done":
         rest, days = a[1:], 2
         if rest[:1] == ["--days"] and len(rest) > 1 and rest[1].isdigit():

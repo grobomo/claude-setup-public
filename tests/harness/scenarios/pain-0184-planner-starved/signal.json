@@ -1,0 +1,8 @@
+{
+ "source": "rca.0184",
+ "kind": "planner_starved",
+ "severity": 2,
+ "subject": "p0 key held by non-p0 card",
+ "text": "P0 supply key dl-0f416749 held on non-P0 card 4597 by p0_step hold (card 4784)",
+ "evidence": "wiki/rca 0184: P0 supply key dl-0f416749 held on non-P0 card 4597 by p0_step hold (card 4784)"
+}

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0175",
+ "kind": "handoff_missing",
+ "severity": 2,
+ "subject": "planned restart start",
+ "text": "start ran before the restart marker",
+ "evidence": "wiki/rca 0175: start ran before the restart marker"
+}

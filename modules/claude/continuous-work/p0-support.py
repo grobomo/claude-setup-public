@@ -132,15 +132,65 @@ def fresh_cards(now):
     return got if isinstance(got, list) else None
 
 
-def approval(now):
+INFO = []  # #4773: info lines for --facts (no rule break)
+
+
+def sort_record():
     try:
-        old = []
-        for c in fresh_cards(now) or []:
+        with open(os.path.join(sd(), "pending-approval-sort.json"), encoding="utf-8") as f:
+            r = json.load(f)
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def user_only(c, rec, upd):
+    """#4773: sorted bucket 2 or 4 and not edited since: waits silently (0069)."""
+    r = rec.get(str(c.get("number")))
+    return isinstance(r, dict) and r.get("bucket") in (2, 4) \
+        and isinstance(r.get("sorted_at"), (int, float)) and upd <= r["sorted_at"]
+
+
+def autosort(cards, rec):
+    """#4773: run tools/sort-pending-approval when a Pending approval card
+    has no record row or was edited after it (P0_AUTOSORT=0 turns it off).
+    Read-only watch: --no-close, so it never drops a card."""
+    if os.environ.get("P0_AUTOSORT") == "0":
+        return rec
+    for c in cards:
+        if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
+            r = rec.get(str(c.get("number")))
+            try:
+                upd = datetime.fromisoformat(str(c.get("updated") or c.get("status_at")).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+            if not isinstance(r, dict) or not isinstance(r.get("sorted_at"), (int, float)) or upd > r["sorted_at"]:
+                tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "sort-pending-approval")
+                try:
+                    subprocess.run([sys.executable, "-I", tool, "--no-close"], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                return sort_record()
+    return rec
+
+
+def approval(now):
+    del INFO[:]
+    try:
+        cards = fresh_cards(now) or []
+        old, silent, rec = [], [], autosort(cards, sort_record())
+        for c in cards:
             if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
                 since = c.get("status_at") or c.get("updated")  # the move, else any edit
                 t = datetime.fromisoformat(str(since).replace("Z", "+00:00")).timestamp()
-                if now - t > APPROVAL_MAX_H * 3600:
+                upd = datetime.fromisoformat(str(c.get("updated") or since).replace("Z", "+00:00")).timestamp()
+                if user_only(c, rec, upd):
+                    silent.append(now - t)
+                elif now - t > APPROVAL_MAX_H * 3600:
                     old.append(now - t)
+        if silent:
+            INFO.append("Pending approval: %d user-only, oldest %d h, waits silently (0069)"
+                        % (len(silent), max(silent) // 3600))
         if old:
             return "approval queue: oldest card waits %d h" % (max(old) // 3600)
     except (OSError, ValueError, TypeError, AttributeError):
@@ -248,6 +298,9 @@ def main(mode):
             ks.append("none")
         print(" ".join(dict.fromkeys(ks)))
         return
+    if mode == "--facts":
+        for ln in INFO:
+            print("- " + ln)
     for name, why, kk in st:
         if kk:
             if mode == "--facts":

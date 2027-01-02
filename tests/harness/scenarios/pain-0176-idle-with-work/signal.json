@@ -1,0 +1,8 @@
+{
+ "source": "rca.0176",
+ "kind": "idle_with_work",
+ "severity": 2,
+ "subject": "retired keys no owner",
+ "text": "five retired delegate keys had no card and the alarm dropped them after 48 h",
+ "evidence": "wiki/rca 0176: five retired delegate keys had no card and the alarm dropped them after 48 h"
+}

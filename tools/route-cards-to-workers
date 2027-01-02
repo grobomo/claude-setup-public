@@ -247,6 +247,7 @@ Env (tests and config):
                   ROUTE_ADMISSION_STATE). ROUTE_MAX_RUNNING_CAP: ceiling
                   of auto (unset = number of workers in the roster, #816),
                   never above the queued worker-ok cards.
+  ROUTE_REVIEW_MAX_DEFER (1800 s; #4820: most a review waits on load)
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
   CHECK_MIN_MB (800) ROUTE_BROWSER_CMD CARD (route-start --browser):
@@ -312,13 +313,19 @@ def keep_timer_named(title):
                 return base
     return ""
 sys.path.insert(0, HERE)
+from atomic_write import write_atomic  # noqa: E402  #4810
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
+import planner_why  # noqa: E402  #4768: one Why parser (board, feed, router)
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
 import ci_state  # noqa: E402  #3942: shared CI-state reader
 from tail_error import error_tail  # noqa: E402  (#2068)
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "runner"))
+from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the report a run ends with
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
+import giveback  # noqa: E402  #4775: the give-back comment marker
+from atomic_write import write_atomic  # noqa: E402  #1102
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -353,6 +360,7 @@ RUN_LIMIT_S = int(os.environ.get("ROUTE_RUN_LIMIT_S", "3600"))
 MAX_TIMEOUTS = 3
 MAX_FIXES = 2  # fix runs per PR (step 3a)
 MAX_EXTRA = 3  # #1065: extra runs past MAX_FIXES for new manager asks (RCA 0029)
+MAX_LATE_REBASES = 3  # #4676 (RCA 0162): rebase-only runs past MAX_REBASES, one per new main head
 MAX_REBASES = 3  # #547, #667: extra conflict runs per PR, any card (not in MAX_FIXES)
 MAX_P0_REBASES = 3  # #1579: more conflict-only rebases for a P0 card (N or p0-of-N)
 FIX_GAP = 600  # same head: wait this long before another fix run
@@ -386,11 +394,27 @@ TWIN_ANSWER = ("Check the twin. If it is not a twin, defer this item with a "
                "the twins) and the router files the "
                "cards; with any other note (or after 48 hours) the router "
                "drops them.")
+PLAN_LINE_RX = re.compile(
+    r"(?m)^[ \t]*\d+[.)][ \t]*(?:Card[ \t]+)?(\S+?):[ \t]*(.+?)[ \t]*$")
+
+
+def plan_lines(plan_txt):
+    """#4687: [(KEY, TITLE)] of the numbered Plan lines, "N. KEY: TITLE"
+    (what the planner writes) or "N. Card KEY: TITLE". The one reader for
+    split_left_out and split_map_note, so they never disagree (#3569)."""
+    return PLAN_LINE_RX.findall(plan_txt or "")
+
+
 def twin_key(title):
     """#3792: one key per draft title: case and spaces folded, a leading
     'N: ' counter dropped."""
     t = " ".join(str(title or "").lower().split())
     return re.sub(r"^\d+: ", "", t)
+
+
+def twin_base(title):
+    """#4764: a draft title without its "(part of #N)" / "(assign-of-N)" tag."""
+    return twin_key(re.sub(r"\s*\((?:part of #|assign-of-|pin-of-)\d+\)\s*$", "", str(title or "")))  # retired-ok
 
 
 TWIN_MAX_AGE = 48 * 3600  # #3550: a kept twin row older than this is dropped
@@ -708,6 +732,18 @@ PART_OF = worker_card.PART_OF  # #2709: one rule, shared with the planner
 open_parents = worker_card.open_parents
 
 
+def p0_log_card():
+    """#4498 (decision 0319): the manager-only P0 log card (config/p0-log-card).
+    It carries the manager label so it is never started; it is also not
+    "untriaged" work, so it never counts or alarms. 0 when unreadable."""
+    try:
+        with open(env("P0_LOG_CARD_FILE", os.path.join(HERE, "..", "config", "p0-log-card")),
+                  encoding="utf-8") as f:
+            return int("".join(c for c in f.read() if c.isdigit()) or 0)
+    except (OSError, ValueError):
+        return 0
+
+
 def untriaged(cards, now, dry):
     """#343: Queued P0-P2 cards the router holds (manager label; no worker-ok needed, #1490).
     Prints one line each. Returns those with no owner (Agent field) that
@@ -721,9 +757,10 @@ def untriaged(cards, now, dry):
         seen = {}
     gap = 60 * int(env("UNTRIAGED_MIN", "10"))
     cur, out = {}, []
+    logc = p0_log_card()
     for x in sorted(cards, key=lambda x: (x.get("prio", 3), x["number"])):
         if (x.get("status") != "Queued" or x.get("state") != "OPEN" or x.get("prio", 3) > 2
-                or for_workers(x)):
+                or for_workers(x) or x["number"] == logc):
             continue
         n = x["number"]
         print(f"#{n} P{x.get('prio', 3)} held: manager label")
@@ -1574,6 +1611,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS rebases(pr TEXT PRIMARY KEY, n INTEGER)")
+    # #4676: rebase-only runs past the cap; main = the main head the last one saw
+    c.execute("CREATE TABLE IF NOT EXISTS late_rebases(pr TEXT PRIMARY KEY, n INTEGER, main TEXT)")
     # #4241: a conflict rebase lent to an idle peer while the owner is busy
     c.execute("CREATE TABLE IF NOT EXISTS rebase_borrows(card INTEGER PRIMARY KEY,"
               " owner TEXT, peer TEXT)")
@@ -1614,6 +1653,10 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS assign_steps(id INTEGER PRIMARY KEY AUTOINCREMENT,"
               " card INTEGER, worker TEXT, started INTEGER, pid INTEGER, st INTEGER,"
               " state TEXT, ended INTEGER DEFAULT 0)")
+    # #4637: peer-verify runs (a p0-standby worker verifies a Verify card)
+    c.execute("CREATE TABLE IF NOT EXISTS peer_verifies(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+              " worker TEXT, started INTEGER, pid INTEGER, st INTEGER,"
+              " state TEXT, ended INTEGER DEFAULT 0)")
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
         c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
     if "cap_head" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
@@ -1649,14 +1692,44 @@ ENDINGS = (("FLAG USER:", "user"), ("DONE ALREADY:", "done"),
            ("FLAG:", "flag"), ("DECISION:", "flag"))
 
 
-def last_message(card):
-    """The worker's last message (CARD.out "result"), or None."""
+def read_out(card):
+    """CARD.out parsed (a dict), or None."""
     p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
     try:
         with open(p) as f:
-            res = json.load(f).get("result")
-    except (OSError, ValueError, AttributeError):
+            j = json.load(f)
+    except (OSError, ValueError):
         return None
+    return j if isinstance(j, dict) else None
+
+
+def worker_report(card):
+    """#4519 (part of #1728): the run's report (structured_output of
+    CARD.out) if it fits HANDOFF_SCHEMA (status in its enum, summary a
+    string, questions a list of strings), else None."""
+    j = read_out(card)
+    rep = j.get("structured_output") if j else None
+    if not isinstance(rep, dict):
+        return None
+    qs = rep.get("questions", [])
+    ok = (rep.get("status") in HANDOFF_SCHEMA["properties"]["status"]["enum"]
+          and isinstance(rep.get("summary"), str)
+          and isinstance(qs, list)
+          and all(isinstance(q, str) for q in qs))
+    return rep if ok else None
+
+
+def last_message(card):
+    """The worker's last message (CARD.out "result"), or None. A run
+    with a report and an empty result uses the report's summary (#4519)."""
+    j = read_out(card)
+    if j is None:
+        return None
+    res = j.get("result")
+    if not (isinstance(res, str) and res.strip()):
+        rep = worker_report(card)
+        if rep:
+            return rep["summary"]
     return res if isinstance(res, str) else None
 
 
@@ -1958,11 +2031,6 @@ FULL_MAX = 20000  # #352: sanity cap for the stored whole flag text
 LINK_RX = r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+"
 
 
-# #4228: "Why: planner draft KEY" or "... STEP N (KEY)" in a split item body
-WHY_KEY_RX = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
-                        r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))", re.I | re.M)
-
-
 def clean(res, limit=500, keep=()):
     """Worker-shaped text made safe for a card note: 500 chars, no
     links, @ mentions or hidden markers. #2866: a link stays only when
@@ -1974,7 +2042,36 @@ def clean(res, limit=500, keep=()):
     res = re.sub(LINK_RX, link, res)
     res = res.replace("@", "")  # no mentions
     res = re.sub(r"<!--|-->", "", res)  # no hidden markers
-    return res[:limit]
+    return cut_text(res, limit)
+
+
+CUT_MARK_MIN = 300  # #4539: a limit this big gets a "[cut: ...]" marker
+
+
+def cut_text(res, limit):
+    """#4539 (RCA 0013): res within limit chars, never cut in a word.
+    Over the limit it ends at the last line end, else sentence end, else
+    space before the cut. A limit of CUT_MARK_MIN or more adds a marker
+    '[cut: N more chars; full text in the run log]' inside the limit."""
+    if len(res) <= limit:
+        return res
+    room = limit
+    if limit >= CUT_MARK_MIN:
+        room -= len("\n[cut:  more chars; full text in the run log]") + len(str(len(res)))
+    head = res[:room]
+    whole = res[room:room + 1].isspace()  # the cut falls between words
+    cut = head.rfind("\n")
+    if cut < room // 2:
+        m = list(re.finditer(r"[.!?](?=\s)", head))
+        cut = m[-1].end() if m else -1
+    if cut < room // 2:
+        cut = len(head) if whole else max(head.rfind(" "), cut)
+    if cut < 1:
+        cut = len(head)  # one long word: nothing better
+    head = head[:cut].rstrip()
+    if limit < CUT_MARK_MIN:
+        return head
+    return f"{head}\n[cut: {len(res) - len(head)} more chars; full text in the run log]"
 
 
 def threads_read(ans):
@@ -2620,6 +2717,7 @@ class Router:
     def __init__(self, dry):
         self.card_by_num = {}  # #3801: number -> card, set each tick
         self.twin_kept = {}  # #3550: title -> (body, labels)
+        self.twin_again = set()  # #4764: titles refused again from a kept row
         self.card_texts = {}  # #3613: card -> read-card text, per run
         self.dry = dry
         self.exam_now = ""  # #756: worker whose exam started in this tick
@@ -3231,7 +3329,17 @@ class Router:
                 if x is not None and str(x.get("agent") or "").lower() != worker.lower():
                     self.fix_agent(card, worker)
             moved = False
-            if state == "running" and x is not None and x.get("status") != "Now":
+            if state == "running" and pr and x is not None and x.get("status") != "Now" \
+                    and x.get("state") == "OPEN":
+                # #4762: a fix run's PR is still open; a column change
+                # alone (the one-Now rule) never stops it: put it back.
+                say(card, worker, "fix run, card not in Now -> back to Now, kept")
+                self.act("now", card, worker)
+            # A plain run (no PR yet) is still stopped after the grace
+            # and 2 misses (D5): the one-Now rule no longer moves a
+            # routed card (tools/board, #4762), so a move here is a
+            # person taking the card back, and the run must end.
+            elif state == "running" and x is not None and x.get("status") != "Now":
                 if now - started >= GRACE_S and miss >= 1:
                     moved = True
                 elif not self.dry:
@@ -3242,6 +3350,14 @@ class Router:
             # the PR's conflicts and fixes still go back to its worker.
             gone = x is None or x.get("state") != "OPEN" or (
                 state != "review" and not for_workers(x))
+            if x is None and state == "running" and not (miss >= 1):
+                # #4770: absent from one list may be a short board read: stop
+                # only when it was absent on the previous tick too. A card
+                # seen as CLOSED still stops at once.
+                gone = False
+                say(card, worker, "card absent from the list; route kept one tick")
+                if not self.dry:
+                    self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
             if gone or moved:
                 if x is not None and x.get("state") == "OPEN" and not for_workers(x):
                     # #1046: the manager took a routed card: loud, not silent
@@ -3289,7 +3405,15 @@ class Router:
                     self.act("block", card, f"waits on PR {pn}")
                     self.free(card, worker)
                     continue
+                rep = worker_report(card)
+                if rep is None:  # #4519: no valid report: old inference below
+                    self.report_missing = getattr(self, "report_missing", 0) + 1
+                    print(f"report missing: {card} {worker} rc {self.rcs.get(card, '?')}")
                 q = flag(card)
+                if q is None and rep and rep["status"] == "blocked":
+                    # #4519: the report says blocked: one flag, summary + questions
+                    txt = " ".join([rep["summary"]] + list(rep.get("questions") or []))
+                    q = ("flag", clean(txt), clean(txt, FULL_MAX))
                 if q:  # checked before the PR: a flag wins
                     kind, text, full = q
                     where = {"flag": "Queued", "user": "Waiting on user"}.get(kind)
@@ -3310,7 +3434,7 @@ class Router:
                         if not self.dry:
                             flag_retry.record(flag_retry_path(), card, now)
                     if kind == "done" and refused is None:
-                        self.act("note", card, f"{worker}: {text}")
+                        self.act("note", card, f"{worker}: {text}")  # to Verify: not a hand-back
                         self.act("release", card, worker)
                         self.act("verify", card)
                         self.free(card, worker)
@@ -3320,8 +3444,10 @@ class Router:
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
-                        self.act("note", card, f"{worker}: {text} (claim gate refused: {refused})")
+                        self.act("note", card, giveback.tag(
+                            f"{worker}: {text} (claim gate refused: {refused})"))
                     else:
+                        self.act("note", card, giveback.tag(f"{worker} flagged ({kind}): {text}"))
                         self.move_ended(card, worker, where)
                     self.free(card, worker)
                     continue
@@ -3351,6 +3477,8 @@ class Router:
                     if open_prs is None:
                         continue
                     looked = f"; fresh PR lookup {i + 1}x: none"
+                    if rep and rep["status"] == "done":  # #4519: refused, run again
+                        looked += "; its report said done but no open or merged PR at a new head"
                 done = [p for p in open_prs if p.get("state") == "MERGED"]
                 open_prs = [p for p in open_prs if p.get("state") == "OPEN"]
                 if done and not open_prs and not pr:
@@ -3424,9 +3552,10 @@ class Router:
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 say(card, worker, f"ended with no PR (failure {n})")
-                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
-                                       f" {end_cause(card, started, now, self.rcs.get(card))}{tmo}{looked});"
-                                       " card back to Queued")
+                self.act("note", card, giveback.tag(
+                    f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
+                    f" {end_cause(card, started, now, self.rcs.get(card))}{tmo}{looked});"
+                    " card back to Queued"))
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
                     self.act("unlabel", card)
@@ -3646,7 +3775,9 @@ class Router:
                     or w in self.deferred or w in self.p0_rebase
                     or self.c.execute("SELECT 1 FROM splits WHERE worker=? AND state='running'"
                                       " UNION SELECT 1 FROM assign_steps WHERE worker=?"
-                                      " AND state='running'", (w, w)).fetchone()
+                                      " AND state='running'"
+                                      " UNION SELECT 1 FROM peer_verifies WHERE worker=?"
+                                      " AND state='running'", (w, w, w)).fetchone()
                     or stopped_hard(w) or worker_stopped(w) or login_missing(w)
                     or not self.room(w) or self.limits(w, now)):
                 continue
@@ -3670,13 +3801,15 @@ class Router:
         return bool(self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                    (w,)).fetchone())
 
-    def orphan_sendback(self, w, now, cards=()):
+    def orphan_sendback(self, w, now, cards=(), sendback_only=False):
         """#1542: under P0 a p0-standby worker also runs the send-back fix
         of its OWN orphan PR (open PR on its branch, card has no route
         row), as #1524 does for routed rows. #1649: also the rebase of
         an approved, conflicting orphan PR whose card is Queued with
         worker-ok (oldest PR first). Makes the route row so the
-        normal review/fix flow takes over. Returns the card or 0."""
+        normal review/fix flow takes over. Returns the card or 0.
+        #4873: sendback_only (a worker about to start a new card) skips
+        the #1649 adopt path: only a changes verdict goes first."""
         cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
         routed = {c for (c,) in self.c.execute("SELECT card FROM routes")}
         queued = {c.get("number") for c in cards if c.get("status") == "Queued"
@@ -3691,7 +3824,7 @@ class Router:
                       and x.get("number") == o.get("number")), None)
             if not p:
                 continue
-            adopt = (p.get("fix") == "conflict" and card in queued
+            adopt = (not sendback_only and p.get("fix") == "conflict" and card in queued
                      and (p.get("ok_head") or self.has_ok(p["url"], p.get("head") or "")))
             # #1791: a send-back that also conflicts gets its fix run
             # (rebase first, then the review items); red CI stays held
@@ -3819,7 +3952,26 @@ class Router:
         rb_max = MAX_REBASES + (MAX_P0_REBASES if self.is_p0_work(x) else 0)
         rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
                   and rb < rb_max)
-        if n >= MAX_FIXES and not extra and not rebase:
+        # #4676 (RCA 0162): a conflict with the fix cap and the rebases used
+        # up gets one more rebase-only run each time main moves past the
+        # base the last one saw, up to MAX_LATE_REBASES; the manager is
+        # not asked (workers never wait on the manager, #302).
+        late = False
+        lr, lmain = (self.c.execute("SELECT n, main FROM late_rebases WHERE pr=?",
+                                    (url,)).fetchone() or (0, None))
+        if (n >= MAX_FIXES and not extra and not rebase
+                and p.get("fix") == "conflict" and lr < MAX_LATE_REBASES):
+            mh = self.main_head()
+            if mh is None:  # off: the old cap path (item for the manager)
+                lr = MAX_LATE_REBASES
+            elif mh != lmain and mh:
+                late = True
+            else:
+                say(card, worker, "PR conflicts, rebases used; waiting for main to move"
+                    f" (late rebase {lr + 1} of {MAX_LATE_REBASES}, #4676)")
+                self.wait(card, worker, p, x, now)
+                return
+        if n >= MAX_FIXES and not extra and not rebase and not late:
             if ((self.has_ok(url, head) or p.get("ok_head"))
                     and not str(p.get("fix") or "").startswith("ci:")  # #2656
                     and not p.get("changes")  # #3980
@@ -3843,10 +3995,17 @@ class Router:
                 # item for this head was already sent, only re-note it
                 if not self.dry:
                     self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
-            elif not noted:
+            elif not noted or (cap_head and cap_head != head
+                               and p.get("fix") == "conflict"):
+                # #4767: a new head that still conflicts is a new alert
+                # (once per head: cap_head is set below); before, noted
+                # reset only on a clean flip, so it stayed silent (PR 3603)
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
-                if not self.dry:
+                if not self.dry and p.get("fix") == "conflict" and self.main_head() is not None:
+                    # #4676: the late rebases are used too: a planner card, no manager item
+                    self.late_card(card, url, head, self.conflict_files(url))
+                elif not self.dry:
                     self.cap_item(card, url, self.conflict_files(url)
                                   if p.get("fix") == "conflict" else "")
                 if not self.dry:
@@ -3899,7 +4058,10 @@ class Router:
         if why or os.path.exists(stop_file()) or worker_stopped(worker):
             say(card, worker, f"PR needs a fix; not now ({why or 'stopped'})")
             return
-        if rebase:
+        if late:
+            say(card, worker, f"PR conflicts, main moved -> rebase-only run"
+                  f" {lr + 1} of {MAX_LATE_REBASES} (not counted, #4676)")
+        elif rebase:
             say(card, worker, f"PR conflicts past the cap -> rebase run"
                   f" {rb + 1} of {rb_max} (not counted in {MAX_FIXES}, #547)")
         else:
@@ -3912,8 +4074,8 @@ class Router:
         # #1068: kind says what a hand-back must release (not n: it can be 3-5)
         self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head, kind)"
                        " VALUES(?,?,?,0,?,?,?)",
-                       (url, card, n if rebase else n + 1, now, head,
-                        "rebase" if rebase else "fix"))
+                       (url, card, n if (rebase or late) else n + 1, now, head,
+                        "late" if late else "rebase" if rebase else "fix"))
         # #3062: keep the last 20 starts per PR (route-prs answered())
         self.c.execute("INSERT INTO fix_starts(pr, at) VALUES(?,?)", (url, now))
         self.c.execute("DELETE FROM fix_starts WHERE pr=? AND rowid NOT IN"
@@ -3921,6 +4083,9 @@ class Router:
                        " ORDER BY at DESC, rowid DESC LIMIT 20)", (url, url))
         if rebase:
             self.c.execute("INSERT OR REPLACE INTO rebases(pr, n) VALUES(?,?)", (url, rb + 1))
+        if late:
+            self.c.execute("INSERT OR REPLACE INTO late_rebases(pr, n, main) VALUES(?,?,?)",
+                           (url, lr + 1, mh))
         try:
             pid, st = self.launch(worker, card, url, owner=owner)
         except HostDown as e:  # may have started: pid 0, adopted from status
@@ -3991,7 +4156,9 @@ class Router:
             rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (pr,)).fetchone() or [0])[0]
             if kind is None:  # row from before #1068: guess as before
                 kind = "rebase" if n >= MAX_FIXES and rb else "fix"
-            if kind == "rebase" and rb:  # #1068: n did not grow
+            if kind == "late":  # #4676: give the late rebase and its main head back
+                self.c.execute("UPDATE late_rebases SET n=max(n-1,0), main='' WHERE pr=?", (pr,))
+            elif kind == "rebase" and rb:  # #1068: n did not grow
                 self.c.execute("UPDATE rebases SET n=n-1 WHERE pr=?", (pr,))
             else:
                 self.c.execute("UPDATE fixes SET n=max(n-1,0) WHERE pr=?", (pr,))
@@ -4009,6 +4176,44 @@ class Router:
         counts even when the P0 file is gone, so a late rebase still runs)."""
         return self.is_p0(x) or any(re.fullmatch(r"p0-of-\d+", l)
                                     for l in (x or {}).get("labels", []))
+
+    def main_head(self):
+        """#4676: the sha main points to on the remote; "" if unknown
+        (then no late rebase starts and nothing is filed); None if off
+        (ROUTE_MAIN_CMD=off, or a faked PR list without a fake main:
+        the old cap path). The default asks git once per router tick."""
+        if hasattr(self, "_main_head"):
+            return self._main_head
+        cmd = env("ROUTE_MAIN_CMD", "" if env("ROUTE_PRS_CMD") else
+                  f"git -C {os.path.join(HERE, '..')} ls-remote origin refs/heads/main")
+        out = None
+        if cmd and cmd != "off":
+            try:
+                out = run(*shlex.split(cmd)).split()[0]
+            except (RuntimeError, subprocess.SubprocessError, OSError, IndexError):
+                out = ""
+        self._main_head = out
+        return out
+
+    def late_card(self, card, url, head, files=""):
+        """#4676: conflict, fix cap, rebases and late rebases all used:
+        one planner backlog entry (file-standing-card files it as a card),
+        no secretary item. The caller runs it once (noted=1)."""
+        n = url.rstrip("/").rsplit("/", 1)[-1]
+        d = env("STATE_DIR", STATE)
+        path = env("PLANNER_BACKLOG", os.path.join(d, "backlog-planner.md"))
+        text = (f"\n## late-rebase-pr{n}-{head[:8]}\n- title: Land PR {n} (card #{card}):"
+                f" it keeps conflicting with main\nPlan: PR {n} of card #{card} used its fix"
+                f" runs, {MAX_REBASES} rebase runs and {MAX_LATE_REBASES} rebase-only runs on"
+                f" new main heads and still conflicts. Read it, then redo the change on a"
+                f" fresh branch from main or split it so it lands in one go."
+                + (f" Conflicting files: {files}." if files else "") + " (#4676)\n")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            print(f"#{card}: planner card entry not written ({e})")
 
     def conflict_files(self, url):
         """#1579: files that conflict with main, for the alert; "" if unknown."""
@@ -4152,7 +4357,7 @@ class Router:
             else:
                 print(f"#{card}: auto-review waits (1 per card per hour)")
             return
-        why = limits_or_local_busy(now)
+        why = usage_high(now) or self.review_load_gate(url, head, now, num)
         if why or os.path.exists(stop_file()):
             print(f"#{card}: auto-review not now ({why or 'STOP-ALL set'})")
             return
@@ -4189,6 +4394,59 @@ class Router:
             row = self.c.execute("SELECT rc, verdict, posted_at, at, tries FROM reviews"
                                  " WHERE pr=? AND head=?", (url, head)).fetchone()
             self.review_collect(card, url, head, num, row, now)
+
+    def review_load_gate(self, url, head, now, num):
+        """#4820: the load gate (host_busy) may defer a review for at
+        most ROUTE_REVIEW_MAX_DEFER seconds (default 1800; 0 = no cap).
+        The first deferral of (url, head) is stored; past the cap one
+        review runs anyway, one at a time (a pending review row blocks
+        a second), and a pain is raised once per PR head. Low memory is
+        never overridden. Returns the busy reason, or None to go on."""
+        why = host_busy()
+        path = os.path.join(env("STATE_DIR", STATE), "review-deferred.json")
+        try:
+            with open(path) as f:
+                seen = {str(k): float(v) for k, v in json.load(f).items()}
+        except (OSError, ValueError, AttributeError):
+            seen = {}
+        key = f"{url}#{head}"
+        if not why:
+            if key in seen and not self.dry:
+                seen.pop(key)
+                self.save_deferred(path, seen)
+            return None
+        cap = float(env("ROUTE_REVIEW_MAX_DEFER", "1800"))
+        if key not in seen:
+            seen[key] = now
+            if not self.dry:
+                self.save_deferred(path, seen)
+        age = now - seen[key]
+        if not cap or age < cap or "memory" in why:
+            return why
+        busy = self.c.execute("SELECT count(*) FROM reviews WHERE verdict='pending'"
+                              " AND at>?", (now - REVIEW_TIMEOUT - 120,)).fetchone()[0]
+        if busy:
+            return why + "; one forced review already runs"
+        if not self.dry:
+            try:
+                subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "idle_with_work", "--source", "rca.0200",
+                                "--severity", "2", "--subject", f"review of PR {num} deferred by load",
+                                "--key", f"review-deferred-{num}-{head[:12]}", "--retry-s", "0",
+                                "--text", f"auto-review deferred {int(age // 60)} min by the load gate; ran anyway",
+                                "--evidence", f"PR {num}: {why}, cap {int(cap)} s"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30, check=False)
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"review: pain not raised: {e}")
+        print(f"PR {num}: review deferred {int(age)} s by load; running it anyway")
+        return None
+
+    @staticmethod
+    def save_deferred(path, seen):
+        try:
+            write_atomic(path, json.dumps(seen))
+        except OSError:
+            pass
 
     def review_collect(self, card, url, head, num, row, now):
         """#1487: the background review of (url, head) has a "pending"
@@ -4490,6 +4748,65 @@ class Router:
                                (int(time.time()), id_))
         return ok
 
+    def peer_verify_check(self, now):
+        """#4637: a peer-verify run that ended: row 'done', so the worker can
+        start the next one after PEER_VERIFY_GAP_MIN. Local workers only."""
+        for id_, worker, pid, st in self.c.execute(
+                "SELECT id, worker, pid, st FROM peer_verifies WHERE state='running'").fetchall():
+            if pid and alive(pid, st):
+                print(f"peer-verify {worker}: running (pid {pid})")
+                continue
+            print(f"peer-verify {worker}: ended")
+            if not self.dry:
+                self.c.execute("UPDATE peer_verifies SET state='done', ended=? WHERE id=?",
+                               (now, id_))
+
+    def peer_verify(self, w, now):
+        """#4637 (dl-43e022b1, part of #1728): w sits in p0-standby with no P0
+        card to start. If the P0 Verify backlog is not empty
+        (pick-peer-verify --count), start one run, route-start --peer-verify:
+        it verifies a Verify card w did not build. One per worker at a time,
+        PEER_VERIFY_GAP_MIN (10) min apart. ROUTE_PEER_VERIFY=off: never.
+        Local workers only. True if it started."""
+        if env("ROUTE_PEER_VERIFY", "on") == "off" or self.where(w):
+            return False
+        if self.c.execute("SELECT 1 FROM peer_verifies WHERE worker=? AND state='running'",
+                          (w,)).fetchone():
+            return True
+        last = self.c.execute("SELECT ended FROM peer_verifies WHERE worker=? ORDER BY id DESC"
+                              " LIMIT 1", (w,)).fetchone()
+        gap = int(env("PEER_VERIFY_GAP_MIN", "10")) * 60
+        if last and now - (last[0] or 0) < gap:
+            return False
+        if worker_stopped(w) or os.path.exists(stop_file()):
+            return False
+        try:
+            out = run(env("ROUTE_PEER_VERIFY_CMD", os.path.join(HERE, "pick-peer-verify")), "--count")
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            return False
+        m = re.search(r"VERIFY-BACKLOG (\d+)", out or "")
+        if not m or int(m.group(1)) < 1:
+            return False
+        print(f"peer-verify {w}: p0-standby, Verify backlog {m.group(1)} -> peer-verify run")
+        if self.dry:
+            return False
+        why = start_hold(now, self.dry)
+        if why:
+            print(f"peer-verify {w}: not started: {why}")
+            return False
+        cur = self.c.execute("INSERT INTO peer_verifies(worker, started, pid, st, state)"
+                             " VALUES(?,?,0,0,'running')", (w, now))
+        try:
+            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
+                                   w, "--peer-verify").split()[-2:])
+            self.c.execute("UPDATE peer_verifies SET pid=?, st=? WHERE id=?", (pid, st, cur.lastrowid))
+            return True
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            print(f"peer-verify {w}: start failed: {e}")
+            self.c.execute("UPDATE peer_verifies SET state='failed', ended=? WHERE id=?",
+                           (now, cur.lastrowid))
+            return False
+
     def assign_step_check(self, now):
         """#3580: an assign-step run that ended: 'done' (a PR of the worker for
         the card, asked fresh, #2062), 'waiting' (its output has
@@ -4649,6 +4966,33 @@ class Router:
                 self.making = None
                 if not self.dry:
                     self.c.execute("UPDATE splits SET state='done' WHERE id=?", (id_,))
+            if not self.dry:
+                self.split_zero_streak()
+
+    def split_zero_streak(self):
+        """#4681 (RCA 0164): N ended split runs in a row that filed 0
+        cards (ROUTE_SPLIT_ZERO_N, default 3) raise idle_with_work pain,
+        once per N in the streak (3, 6, ...). A no-JSON split was only a
+        log line, so 6 empty splits in a row went unseen."""
+        z = int(env("ROUTE_SPLIT_ZERO_N", "3"))
+        streak = 0
+        for (made,) in self.c.execute("SELECT made FROM splits WHERE state='done'"
+                                      " ORDER BY id DESC LIMIT 100"):
+            if made:
+                break
+            streak += 1
+        if z <= 0 or not streak or streak % z:
+            return
+        msg = f"{streak} split runs in a row filed 0 cards"
+        print(f"split: {msg}; pain raised")
+        try:
+            subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "idle_with_work", "--source", "rca.0164",
+                            "--severity", "2", "--subject", "split runs file no cards", "--text", msg,
+                            "--evidence", "routes.db splits: " + msg, "--retry-s", "5"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"split: pain not raised: {e}")
 
     def split_make(self, cards, n, worker, k):
         """Read the run's last message and create its cards (claude
@@ -4680,8 +5024,9 @@ class Router:
             print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
             return
         self.split_key_skipped(n, worker, res, cards)  # #4247
+        done = self.split_key_done(n, worker, res)  # dl-c597aa31 (#3761), dl-5138692b (#4765): cards or not
         if not items:
-            if self.split_key_done(n, worker, res):  # dl-c597aa31 (#3761)
+            if done:
                 return
             self.split_nothing(n, worker, cards)
             return
@@ -4740,6 +5085,21 @@ class Router:
                 print(f"split #{n}: duplicate title dropped: {title}")
                 continue
             have.add(title.lower())
+            # #4764: the board refused this title as a twin of a card that is
+            # still open (row kept in twin-refused.json): refuse it again, no
+            # new secretary item (split_nothing sees the row already kept)
+            row = next((r for r in self.twin_load()
+                        if twin_base(r.get("title")) == twin_base(title)
+                        and any(isinstance(c, dict) and c.get("state", "OPEN") == "OPEN"
+                                and str(c.get("number")) == str(r.get("twin"))
+                                for c in cards)), None)
+            if row:
+                print(f"split #{n}: refused again as twin of #{row['twin']}: {title}")
+                refused.append((title, row["twin"]))
+                filed[title[:-len(suffix)]] = ("twin", row["twin"])
+                self.twin_kept[title] = (row.get("body"), row.get("labs"))
+                self.twin_again.add(title)
+                continue
             if plan_txt is None:
                 plan_txt = self.plan_text(n)
             # #2866: links the newest Plan itself holds survive clean()
@@ -4763,8 +5123,8 @@ class Router:
             if hit:  # #1593: two PRs in one file = a merge conflict later
                 # #4444: file the item as a card that waits on each PR
                 # (tools/unblock-cards blocks it until they end), not a skip
-                wm = WHY_KEY_RX.search(it["body"])  # #4228: the hold reads this key
-                dk = (wm.group(1) or wm.group(2)).rstrip(".,;:") if wm else ""
+                # #4228: the hold reads this key; #4768: one shared parser
+                dk = planner_why.first_key(it["body"])
                 prs = sorted({pr for pr, fs in mine.items()
                               if plan_files.overlap(plan_files.plan_files(body), fs)})
                 body = body.rstrip() + "\n\n" + "\n".join(f"After: PR {pr}" for pr in prs)
@@ -4807,6 +5167,7 @@ class Router:
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         self.split_left_out(n, worker, items, plan_txt)  # #3569
+        self.split_outcomes(n, items, filed, plan_txt)  # #4790
         if replaced and not self.dry and not refused \
                 and not cut:  # #4228: every item filed
             repo = public_repo()
@@ -4852,6 +5213,12 @@ class Router:
             out = run("gh", "issue", "list", "-R", repo, "--state", "open", "--limit", "300",
                       "--json", "number,labels")
         on = {x.get("number") for x in cards}
+        # #4770: a running route's card missing from the list means the list
+        # is short: every card would look like an orphan. Skip the pass.
+        for (rc,) in self.c.execute("SELECT card FROM routes WHERE state='running'").fetchall():
+            if rc not in on:
+                print(f"label orphans: running #{rc} not in the list (short read?): pass skipped")
+                return []
         p = os.path.join(env("STATE_DIR", STATE), "label-orphans.json")
         try:
             with open(p, encoding="utf-8") as f:
@@ -4873,8 +5240,12 @@ class Router:
             if self.dry:
                 continue
             try:
-                run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
-                done.add(n)
+                got = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "adopt", n)
+                if "already on the board" in (got or ""):
+                    # #4770: the card was on the board: the list was short, not the card an orphan
+                    print(f"  #{n} already on the board: not marked done")
+                else:
+                    done.add(n)
             except RuntimeError as e:
                 print(f"  WARNING: adopt #{n} failed: {e}; retry next tick")
         if not self.dry:
@@ -5019,8 +5390,7 @@ class Router:
         norm = lambda t: " ".join(str(t).replace(f"(part of #{n})", "").lower().split())
         named = [norm(it.get("title")) for it in items if isinstance(it, dict)]
         gone = []
-        for key, title in re.findall(r"(?m)^[ \t]*\d+[.)][ \t]*Card[ \t]+(\S+?):[ \t]*(.+?)[ \t]*$",
-                                    plan_txt or ""):
+        for key, title in plan_lines(plan_txt):  # #4687: one parser
             if any(norm(title) == t or (key.lower() in t.split()) for t in named):
                 continue
             if key not in gone:
@@ -5038,6 +5408,28 @@ class Router:
                 f"{worker} answered no card for them. Ask the planner to re-plan them or file them.")
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: left-out p0 item not queued ({e})")
+
+    def split_outcomes(self, n, items, filed, plan_txt=None):
+        """#4790 (part of #1728): one log line per numbered Plan item, so
+        the planner feed (collect-planner-feeds) counts a post only when a
+        split read it: "split #N: plan item KEY filed #W" or "... KEY not
+        filed: REASON" (twin of #W, dropped by the split run, left out)."""
+        if plan_txt is None:
+            plan_txt = self.plan_text(n)
+        norm = lambda t: " ".join(str(t).replace(f"(part of #{n})", "").lower().split())
+        got = {norm(t): v for t, v in filed.items()}
+        named = [norm(it.get("title")) for it in items if isinstance(it, dict)]
+        for key, title in plan_lines(plan_txt):
+            v = got.get(norm(title))
+            if isinstance(v, str):
+                out = f"filed {v}"
+            elif v:
+                out = f"not filed: twin of #{v[1]}"
+            elif any(norm(title) == t or (key.lower() in t.split()) for t in named):
+                out = "not filed: dropped by the split run (duplicate, overlap, keep timer or cap)"
+            else:
+                out = "not filed: left out by the split run"
+            print(f"split #{n}: plan item {key} {out}")
 
     def split_event_once(self, card, event):
         """#3801: True the first time (card, event) is seen; the key is
@@ -5092,15 +5484,15 @@ class Router:
         got = {norm(t): v for t, v in filed.items()}
         rows = []
         filed_any = False
-        for _key, title in re.findall(
-                r"(?m)^[ \t]*\d+[.)][ \t]*(?:Card[ \t]+)?(\S+?):[ \t]*(.+?)[ \t]*$",
-                plan_txt or ""):
+        for key, title in plan_lines(plan_txt):
             v = got.get(norm(title))
             if isinstance(v, str):
                 rows.append(f"{v} {title}")
                 filed_any = True
             elif v:
                 rows.append(f"{title}: not filed (twin of #{v[1]})")
+            else:  # #4687: every item ends in an outcome (logged: split_outcomes)
+                rows.append(f"{title}: not filed (no card made)")
         if not filed_any:
             return
         path = os.path.join(env("STATE_DIR", STATE), "split-map-note.json")
@@ -5335,6 +5727,10 @@ class Router:
             if args:
                 print(f"split #{n} {worker}: would hold {' '.join(args[1::2])}")
             return
+        p0 = read_p0()
+        if p0:  # #4784: while a P0 is on, only its cards hold a key
+            args += ["--p0", ",".join(str(x["number"]) for x in cards or []
+                                      if str(x.get("number", "")).isdigit() and p0_card(x, p0))]
         try:
             out = run(sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
                       "hold", "--claims", claims, "--open", ",".join(map(str, opn)), *args)
@@ -5345,12 +5741,12 @@ class Router:
             print(f"split #{n} {worker}: step key {ln.split()[-1]} skipped on overlap; claim given back")
 
     def split_key_done(self, n, worker, res):
-        """dl-c597aa31 (#3761, part of #1728): an empty split whose last
-        line is 'Step key done: KEY (SHA or #N)', KEY being a step key this
-        run claimed (a row of the claims file for this worker, made since
-        the run started), means main already has the request: close the
-        key with 'delegate --done KEY' once. True when it did (nothing is
-        stored as an empty split); False for any other result."""
+        """dl-c597aa31 (#3761, part of #1728): a split result, with
+        cards or without, that has a line 'Step key done: KEY (SHA or #N)',
+        KEY being a step key this run claimed (a row of the claims file for
+        this worker, made since the run started), means main already has
+        the request: close the key with 'delegate --done KEY' once. True
+        when it did; False for any other result."""
         m = re.findall(r"(?m)^\s*Step key done: (dl-[0-9a-f]{8}) \((?:[0-9a-f]{7,40}|#[0-9]+)\)\s*$", res or "")
         if not m:
             return False
@@ -5584,6 +5980,10 @@ class Router:
                 head = f"P0 #{n}: split made 0 of {asked}: {'; '.join(parts)}"[:200]
             if refused:
                 self.twin_save(head, refused)  # #3550
+            if refused and not overlaps and all(t in self.twin_again for t, _ in refused):
+                # #4764: the kept row's item is the manager's question already
+                print(f"split #{n}: refused again from a kept row; no new p0 item")
+                return True
             if self.p0_open(head):  # #3471: one open item per title
                 print(f"split #{n}: p0 item already open")
                 return True
@@ -5727,14 +6127,32 @@ class Router:
         # #2047: the cheap idle test first: split_backoff runs read-card
         # on the P0 card (41 s for a long thread).
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
+        starved = False
+        last = self.c.execute("SELECT max(started) FROM splits").fetchone()[0]
+        last = last or to_epoch(p0.get("when")) or now
         if not idle:
-            print(f"split #{n}: no worker in p0-standby; wait")
-            return
-        if self.split_backoff(n, now, cards):  # #1745
+            # #4810: with no standby worker for hours no Plan was split (6 h,
+            # 23 Plans). Past ROUTE_SPLIT_STARVE_S since the last split start
+            # the split runs on any free worker (the pick below), k >= 1.
+            try:
+                lim = int(env("ROUTE_SPLIT_STARVE_S", "1800"))
+            except ValueError:
+                lim = 1800
+            if now - last < lim:
+                print(f"split #{n}: no worker in p0-standby; wait")
+                return
+            starved = True
+            print(f"split #{n}: no split for {int(now - last) // 60} min and no"
+                  " worker in p0-standby: starved split (#4810)")
+        backoff = self.split_backoff(n, now, cards)  # #1745
+        if starved:
+            self.split_starve_alarm(n, key, now, last)  # #4810 step 4
+        if backoff:
             if getattr(self, "split_read_failed", False):  # #2489
                 print(f"split #{n}: the Plan comment read failed; wait for the floor")
             else:
                 print(f"split #{n}: the last split found nothing, same Plan comment; wait")
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
@@ -5744,6 +6162,7 @@ class Router:
             print(f"split #{n}: card cap reached ({self.card_cap()} per {CARD_WINDOW}s); wait")
             if self.card_cap():
                 self.split_cap_item(n, key, now, CARD_WINDOW)
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1568: supply = startable Queued p0-of-N cards (assign's pool test).
         # Now cards are not counted: a Now card is on a busy worker (not idle)
@@ -5754,12 +6173,16 @@ class Router:
         # #1593: target startable >= free + SPARE, so a worker that frees
         # up next finds a card waiting; capped by the hourly card cap.
         k = min(len(idle) + SPLIT_SPARE - supply, left)
+        if starved:
+            k = max(k, min(1, left))  # #4810: file the Plan even with supply
         if k < 1:
             print(f"split #{n}: no room: {len(idle)} standby, {supply} startable p0 cards")
             return
         why = limits_or_local_busy(now)
         if why or os.path.exists(stop_file()):
             print(f"split #{n}: not now ({why or 'STOP-ALL set'})")
+            if starved and why:  # #4810: the first worker after the load drops
+                self.split_reserve(key, True)
             return
         w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
         if not w:
@@ -5769,6 +6192,11 @@ class Router:
             w = next((w for w in self.workers if not self.where(w) and not worker_stopped(w)
                       and self.verdict.get(w, {}).get("state") not in ("busy", "error", "stop-all")), None)
         if not w:
+            if starved:  # #4810: every worker busy: hold the next free one
+                self.split_reserve(key, True)
+                print(f"split #{n}: every worker busy; the next free local"
+                      " worker is held for the starved split (#4810)")
+                return
             print(f"split #{n}: no free local worker for the split (standby ones are remote or stopped)")
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
@@ -5790,6 +6218,74 @@ class Router:
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
             print(f"split #{n}: start failed: {e}")
             self.c.execute("UPDATE splits SET state='failed' WHERE id=?", (cur.lastrowid,))
+            return
+        self.split_reserve(key, False)
+
+    def split_reserve(self, key, on=None):
+        """#4810: STATE/split-reserve holds the P0 key of a starved split
+        that found every worker busy. on=None: is it set for key? True:
+        set it; False: clear it. assign() then keeps the next free local
+        worker out of a new card, so the split gets it (incident: workers
+        busy or host-busy for 6 h, every freed worker took a card)."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-reserve")
+        if on is None:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return f.read().strip() == key
+            except OSError:
+                return False
+        if self.dry:
+            return None
+        if on:
+            write_atomic(path, key + "\n")
+        else:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return None
+
+    def split_starve_alarm(self, n, key, now, last):
+        """#4810 step 4: no split start for ROUTE_SPLIT_ALARM_S (2 h) while
+        the planner posted new Plans: one p0 watchdog item with counts,
+        once per key per window (STATE/split-starve-alarm.json)."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-starve-alarm.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                st = json.load(f)
+            st = st if isinstance(st, dict) and st.get("key") == key else {}
+        except (OSError, ValueError):
+            st = {}
+        if float(st.get("last", 0) or 0) != float(last):
+            st = {"key": key, "last": last, "plans": [], "sent": 0}
+        try:
+            win = int(env("ROUTE_SPLIT_ALARM_S", "7200"))
+        except ValueError:
+            win = 7200
+        due = now - last >= win and now - float(st.get("sent", 0) or 0) >= win
+        ph = getattr(self, "split_seen_plan", None)
+        if ph is None and due:  # a read only when the alarm could fire
+            ph = self.plan_hash(n)
+        if ph and ph != "none" and ph not in st["plans"]:
+            st["plans"].append(ph)
+        send = due and st["plans"]
+        if send:
+            states = [self.verdict.get(w, {}).get("state", "?") for w in self.workers]
+            busy = sum(s_ in ("busy", "host-busy", "assigned") for s_ in states)
+            text = (f"No split for {int(now - last) // 60} min while the planner posted "
+                    f"{len(st['plans'])} new Plan(s); workers {len(states)}, busy {busy}, "
+                    f"p0-standby {states.count('p0-standby')} (#4810).")
+            print(f"split #{n}: alarm: {text}")
+            if not self.dry:
+                try:
+                    run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")),
+                        "add-local", "p0", f"P0 #{n}: split starved", text)
+                    st["sent"] = now
+                except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+                    print(f"split #{n}: alarm not queued ({e})")
+        if self.dry:
+            return
+        write_atomic(path, json.dumps(st))
 
     def p0_pass(self, cards, p0, now):
         """#382: stop every running worker that is not on the P0 card or a
@@ -6158,6 +6654,8 @@ class Router:
             "SELECT worker FROM splits WHERE state='running'")}
         busy |= {w for (w,) in self.c.execute(  # #3580: so does an assign-step run
             "SELECT worker FROM assign_steps WHERE state='running'")}
+        busy |= {w for (w,) in self.c.execute(  # #4637: and a peer-verify run
+            "SELECT worker FROM peer_verifies WHERE state='running'")}
         cap = int(env("ROUTE_MAX_OPEN_PRS", "0") or 0)  # #1174: 0 = no cap
         by = {x["number"]: x for x in cards}
         waiting = {}
@@ -6270,6 +6768,10 @@ class Router:
                         v["state"] = "busy"
                         v["why"] = f"standby-fix #{c_}"
                         continue
+                if p0 and not self.has_running(w) and self.peer_verify(w, now):  # #4637
+                    v["state"] = "busy"
+                    v["why"] = "peer-verify (P0 Verify backlog)"
+                    continue
                 if p0 and not self.has_running(w):  # #1542: orphan PR send-back
                     oc = self.orphan_sendback(w, now, cards)
                     if oc:
@@ -6282,6 +6784,21 @@ class Router:
                 v["state"] = "p0-standby" if p0 else "no-cards"  # #555
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
                 self.p0_sub(v, cards, p0)  # #1572
+                continue
+            # #4873 (RCA 0216): its own orphan PR with a changes verdict
+            # gets the fix run before any new card, P0 or not; before,
+            # this ran only in p0-standby, so a busy worker starved it
+            if assign is None and not self.has_running(w):
+                oc = self.orphan_sendback(w, now, cards, sendback_only=True)
+                if oc:
+                    v["state"] = "busy"
+                    v["why"] = f"own PR fix first: orphan PR #{oc}"
+                    continue
+            if p0 and not self.where(w) and not any(
+                    x.get("state") == "split-reserved" for x in self.verdict.values()
+            ) and self.split_reserve(f"{p0['card']} {p0.get('when', '')}"):  # #4810: one worker
+                print(f"{w}: held for the starved split; no new card")
+                v["state"] = "split-reserved"
                 continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
@@ -6335,6 +6852,7 @@ class Router:
         if hit:  # #2179: same flag twice, no answer: not handed out again
             print(f"#{n}: flagged {hit[0]}x the same, no answer -> not started, manager")
             self.act("unlabel", n)
+            self.act("note", n, giveback.tag(f"flagged {hit[0]}x the same, no answer: not started"))
             repeat_flag_item(n, hit, self.dry)
             self.adopted.add(n)  # not a failed start
             return False
@@ -6396,9 +6914,9 @@ class Router:
             except RuntimeError as e:
                 print(f"#{n}: verify of merged PR failed ({str(e)[:100]}) -> unlabel")
             self.act("unlabel", n)
-            self.act("note", n, f"not started: PR {new[0]} for this card is merged."
+            self.act("note", n, giveback.tag(f"not started: PR {new[0]} for this card is merged."
                                 " If more work is left, run tools/route-act relabel N"
-                                " (or remove the manager label).")
+                                " (or remove the manager label)."))
             self.freed.add(n)
             self.adopted.add(n)  # not a failed start
             return False
@@ -6473,6 +6991,7 @@ def main(a):
     global RECORD_DECISIONS
     # #3727: line by line, so a run killed by timeout keeps what it printed
     sys.stdout.reconfigure(line_buffering=True)
+    os.environ["P0_LOG_OFF"] = "1"  # #4498: router actions are not manager P0 actions
     dry = a == ["--dry-run"]
     RECORD_DECISIONS = not dry
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
@@ -6585,6 +7104,7 @@ def main(a):
             cards = reload_cards(cards, r.filed)
         step("label_orphans", r.label_orphans, cards)  # #3727
         step("assign_step_check", r.assign_step_check, int(time.time()))  # #3580
+        step("peer_verify_check", r.peer_verify_check, int(time.time()))  # #4637
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row
         step("exam_alert", exam_fail_card, w, dry)
@@ -6630,6 +7150,7 @@ def main(a):
         if not star:
             step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
+    print(f"worker reports missing: {getattr(r, 'report_missing', 0)}")  # #4519
     print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
     sok = r.routable(cards) if ok else []  # #1426

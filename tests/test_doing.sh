@@ -14,7 +14,7 @@ chmod +x "$T/board"
 export BOARD_CMD=$T/board
 # #1379: fake gh (never the real one); GHOUT is its output, GHRC its rc
 mkdir "$T/bin"
-printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\nprintf "%%s" "${GHOUT-}"\n' > "$T/bin/gh"
+printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\ncase "$*" in *"issue view"*) case "${GHOUT-}" in label:*) printf "%%s" "$GHOUT" ;; *) echo label:manager ;; esac ;; *) printf "%%s" "${GHOUT-}" ;; esac\n' > "$T/bin/gh"
 chmod +x "$T/bin/gh"
 export PATH=$T/bin:$PATH
 pass=0; fail=0
@@ -154,5 +154,7 @@ check "39 #1631 a hanging admin-log never blocks doing" '[ $rc -eq 0 ] && [ $(( 
 run ""
 waitlog admin-close
 check "40 #1631 day rollover: doing runs admin-close for today's card" 'grep -qx "admin-close 77" "$CALLS"'
+GHOUT=$'label:tracking\nDesk\nbody' run "#4156 work"
+check "41 #4667 tracking card refused with the board add hint" '[ $rc -eq 1 ] && [[ "$out" == *"board add Now"*"--manager"* ]]'
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]

@@ -80,7 +80,7 @@ def run(d):
     p0_step.pick([], feed, claims, "", 100, t3 + 5000, write=False)
     if rows(ret):
         fails.append("FAIL (d) free wrote a record")
-    # (e) worker-alarm shows the record, and not an old one
+    # (e) worker-alarm shows the record, and an old one too (#4741: no age window)
     p0_step.pick(["w1"], feed, claims, "", 100, t3 + 6000)
     wa = load_alarm()
     os.environ["P0_STEP_RETIRED"] = ret
@@ -90,8 +90,8 @@ def run(d):
     txt = a.get("flow:retiredkey", (0, ""))[1]
     if "dl-norm" not in txt or "RETIRED-KEY" not in txt:
         fails.append("FAIL (e) alarm %r" % (a,))
-    if wa.retired_keys(t3 + 6000 + 49 * 3600):
-        fails.append("FAIL (e) old record still alarms")
+    if not wa.retired_keys(t3 + 6000 + 49 * 3600):
+        fails.append("FAIL (e) old unnamed record left the alarm")
     os.environ["P0_STEP_RETIRED"] = os.path.join(d, "none")
     if wa.retired_keys(t3):
         fails.append("FAIL (e) alarm without a file")

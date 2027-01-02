@@ -1,0 +1,8 @@
+{
+ "source": "rca.0214",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "facts delegate-ledger line counted hand-made cards as pending",
+ "text": "SESSION FACTS delegate-ledger line showed 765 pending and a false OVER 60 because the board copy was not read (card 4871)",
+ "evidence": "wiki/rca 0214: SESSION FACTS delegate-ledger line showed 765 pending and a false OVER 60 because the board copy was not read (card 4871)"
+}

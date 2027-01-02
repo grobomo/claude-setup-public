@@ -60,4 +60,9 @@ for form in "" "Card "; do
   chk "K1 '${form}KEY:' rows #101/#102, no key" '[ "$NOTES" = 1 ] && [[ $OUT == *$'"'"'\n#101 First title\n'"'"'* && $OUT == *$'"'"'\n#102 Second title\n'"'"'* && $OUT != *KEY1* && $OUT != *KEY2* ]]'
   chk "K2 '${form}KEY:' twin row names #90 and title" '[[ $OUT == *"Third title: not filed (twin of #90)"* && $OUT != *KEY3* ]]'
 done
+# #4687: an item the split run left out gets a "not filed" row
+rm -f "$RT"/note.* "$STATE_DIR/split-map-note.json"
+plan '1. KEY1: First title\nl\n2. KEY2: Second title\nl\n3. KEY3: Third title\nl\n'
+ROUTE_CARD_CAP=80 split_with "$(card 'First title'),$(card 'Second title')"
+chk "K3 left-out item: not filed row, no key" '[[ $OUT == *"Third title: not filed (no card made)"* && $OUT != *KEY3* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

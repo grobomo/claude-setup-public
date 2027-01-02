@@ -65,7 +65,7 @@ check "7 busy 80%: calm" '[ -z "$out" ]'
 
 echo '[{"worker":"claude1","busy":40,"causes":{"none-startable":90}}]' > "$STATE_DIR/fleet-busy.cache"
 DEL=$HERE/../../../tools/delegate
-k=$(python3 "$DEL" "p0-support:fleet-busy feed standby workers") || exit 1
+k=$(python3 "$DEL" --draft "p0-support:fleet-busy feed standby workers") || exit 1
 facts
 check "8 open key covers it: line names the key" '[[ "$out" == *"$k for fleet-busy"* ]] && [[ "$out" != *"none for"* ]]'
 out=$(python3 -I "$PS" --stop)
@@ -138,7 +138,7 @@ out=$(stop)
 check "16 Stop hook blocks: P0 SUPPORT MISSING" '[[ "$out" == *"P0 SUPPORT MISSING"* ]] && [[ "$out" == *"none for fleet-busy"* ]]'
 out=$(echo '{"model":{"display_name":"M"}}' | python3 -I "$HERE/../usage/show-claude-statusline.py")
 check "17 status line shows P0 none" '[[ "$out" == *"| P0 none" ]]'
-k=$(python3 "$DEL" "p0-support:fleet-busy again") || exit 1
+k=$(python3 "$DEL" --draft "p0-support:fleet-busy again") || exit 1
 out=$(stop)
 check "18 covered: Stop hook does not block on P0 support" '[[ "$out" != *"P0 SUPPORT MISSING"* ]]'
 out=$(echo '{"model":{"display_name":"M"}}' | python3 -I "$HERE/../usage/show-claude-statusline.py")

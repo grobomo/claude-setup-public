@@ -53,7 +53,7 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
 - planned handoff restarts (`restart-claude-work.sh` touches `RESTART-HANDOFF`) are tagged `handoff` in
   `claude-work.starts` and do not count as crashes; they have their own cap of 8 per hour
   (`MAX_HANDOFF_STARTS`, alert text says "handoff restarts"); a marker older than 10 minutes is ignored;
-- after a planned restart (#3876): the restart schedules two starts (20 s and 90 s, `DELAY`/`DELAY2`) and writes the ended pid into `RESTART-HANDOFF`; while the old session still holds the lock, the keeper waits up to `HANDOFF_WAIT` (120) s, and after `KILL_AFTER` (60) s sends SIGKILL to that one pid only, if it (or its `cl` parent) still holds the lock. A hand start does not wait;
+- after a planned restart (#3876): the restart schedules two starts (1 s and 90 s, `DELAY`/`DELAY2`) and writes the ended pid into `RESTART-HANDOFF`; while the old session still holds the lock, the keeper waits up to `HANDOFF_WAIT` (120) s, and after `KILL_AFTER` (60) s sends SIGKILL to that one pid only, if it (or its `cl` parent) still holds the lock. A hand start does not wait;
 - Now stays filled while the session is down (#1631): the restart sets the task line to "admin restart session" and a fresh start to "admin fresh session started" (`tools/doing`, today's admin card, best effort, 40 s cap);
 - after 3 crash starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
   it). Log: `~/.local/state/claude-setup/claude-work.log`.
@@ -134,6 +134,8 @@ Hooks (Claude Code):
 - `guard-manager-ok.py`: guards the "Manager: OK" review.
 - `guard-protected-merge.py`: PreToolUse; a hand merge of a protected-path PR is denied.
 - `keep-working-on-stop.py`: Stop hook; tells Claude to go on.
+- `skeptic_stop.py`: loaded by `keep-working-on-stop.py` (#4715, dl-39e590a9); blocks once per turn when a reply agrees with a user claim with no checking tool after it, when "the user said" goes into a command with no earlier check, or when a community/web-based recommendation lacks `Checked:` and `Dissent:` lines.
+- `ask-check.py`: loaded by `keep-working-on-stop.py` (#4783, dl-2894f24f); blocks a manager question to the user unless it names a goal or a login; each block is logged to `ask-gate-blocks.jsonl` for the daily count in session facts.
 - `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
 - `post-direct-chat.py`: UserPromptSubmit helper (#4000); posts a direct chat from the user as a card comment via `secretary say`.
 - `open-direct-chat-card.py`: UserPromptSubmit (#4589); a new direct chat opens a manager card and sets the task line; a follow-up within 30 min, the same text twice, opens none; a correction always gets its own card.
@@ -155,9 +157,11 @@ Scripts and data:
 - `retire-units.sh`: `retire-units.sh DIR UNIT_DIR` disables and removes each unit listed in retired-units.d that is still installed, prints `OLD retired (#CARD)`, refuses bad names, and runs `reset-failed` on the old unit names so a failed one does not stay "not-found failed" (the .service is kept when a .path still uses it; #4088, RCA 0047); tools/deploy-main runs it at every deploy (step 7g, #2574, decision 0195).
 - `fleet-busy-fact.py`: formats the fleet busy fact for the session facts.
 - `p0-support.py`: the P0 support watch (#4497, decision 0318): for a P0 signal over its threshold (fleet-busy, planner-gap, approval-age); approval-age counts 12 h from the card's move into Pending approval (`status_at`, else `updated`) and re-reads the board (`tools/board cards-json`) when its cache is over 1 h old, no signal if that fails (#4613, RCA 0146) `--facts` shows the open `p0-support:SIGNAL` delegate key or `none for SIGNAL` plus a rule break; `--stop` feeds the Stop hook; `--key` feeds the status line. Test: `tests/test_p0_support.sh`.
+- `sync_now_gate.py`: run by run-merge-sweep.sh and wake-idle-claude.sh; runs `board sync-now` only when the task lines, P0 file or running routes changed, or the last good run is over 30 min old, never while gh is blocked (#4746, RCA 0178). Test: `tests/test_cards_json_cache_readers.sh`.
 - `planner-facts.py`: formats the "Planner 24h" line of the session facts (card 3350 of #1728): P0 cards filed in 24 h (`split: #1728 by W: #A` lines in claude-work.log; planner = title names a planner-ticks key, else manager; card 3388), adopted, delegate open (a `tools/delegate` line with no card title naming its key), last tick (`$PLANNER_STATE_DIR`, else `~/.local/state/planner-run`); a missing file shows unknown.
 - `render-workers-slice.sh`: prints `claude-workers.slice`, sized from RAM.
 - `restart-claude-work.sh`: planned restart with a handoff.
+- `token-usage-agent.md`: prompt of the 4 h token report agent; reads `tools/report-token-usage` output (#4736)
 - `run-ci-health.sh`: runs the CI health jobs under one lock.
 - `run-merge-sweep.sh`: retargets stacked PRs, merges green worker PRs.
 - `run-queue-ask.sh`: stages the approval queue ask.
@@ -167,10 +171,13 @@ Scripts and data:
 - `show-session-facts.sh`: SessionStart; facts that change between sessions (also follow-ups waiting for a deploy, #3945, and the oldest open manager wait, #4067).
 - `start-claude-work.sh`: the watchdog start of the manager session.
 - `start-work`: starts the manager by hand.
+- `skeptic-check.py`: run first by the Stop hook (#4709, decision 0335): blocks a reply that opens by agreeing with the user's claim when no check (Bash, Read, Grep, Glob, WebSearch, WebFetch, Agent) ran after that chat, unless the reply says it is unchecked; blocks a `tools/delegate` that repeats "the user said X" with no check before it; blocks a recommendation after web or Reddit research that lacks a "Checked:" line and a "Dissent:" line. Fails open. Test: `tests/test_skeptic_check.sh`.
 - `stop-message.txt`: the text the Stop hook sends.
 - `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
 - `user-corrections.py`: library + CLI; a user correction needs an RCA page (`--facts`, `--open`), #4370.
+- `user-key-facts.py`: called by `show-session-facts.sh` (#4797); names a user-priority key with no card after 60 min ("user key no card: KEY N min"), read from the planner feed. Test: `python3 -I tests/runner/test_user_key_facts.py`.
 - `wake-idle-claude.sh`: wakes an idle Claude.
+- `watch_notes.py`: library; shared manager watch list notes (one JSON file each, atomic writes, closes only when its check exits 0), #4747.
 - `write-session-state.py`: writes a summary of the current session.
 - `write-stop-rules-bundle.sh`: joins `stop-rules/*.yaml` into one file.
 - `write-task-line-from-transcript.py`: sets the task line from the transcript.
@@ -225,3 +232,8 @@ Undo keeps the jobs folded into weekly-report (now `claude-usage-report`) and th
 
 ## Env file comments (#1413)
 `claude-wake.env` is read by systemd `EnvironmentFile=`, which only treats a whole line starting with `#` or `;` as a comment. `A=1  # note` sets A to `1  # note`. Put comments on their own line. `tools/lint-env-files` finds the env files from the units and flags such lines; the wake tick logs them as `env lint:` and the installer runs it at the end.
+
+## Token monitor (#4745, part of #1728)
+- `watch-session-tokens.py` (plain script, no AI; `wake-idle-claude.sh` runs it on every tick, #4766): reads the newest transcript and writes `restart-wanted` in the state dir when 2+ compactions fall in the last 60 min or the context is near 150k tokens. One row per mark in `restart-wanted.log`.
+- `precompact-save-state.py` (PreCompact hook): saves `precompact-state.md` and sets the same mark. Not yet registered in settings; the Stop-hook side that reads the mark waits for the card that edits `keep-working-on-stop.py` (dl-f7a31747).
+- `show-session-facts.sh` prints "Compactions per session-hour" and the mark. Test: `bash tests/test_watch_session_tokens.sh`.

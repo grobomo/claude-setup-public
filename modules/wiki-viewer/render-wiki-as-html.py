@@ -38,7 +38,7 @@ from atomic_write import write_atomic  # noqa: E402  (#4138: nav.js is shared by
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "comms-app"))
-from page_header import page_header  # noqa: E402 #3913: one header for app and wiki
+from page_header import page_header, LIST_ICONS, HEADER_JS, USAGE_ROW  # noqa: E402 #3913: one header for app and wiki
 SITE = "claude-setup wiki"
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; "
        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'")
@@ -144,7 +144,7 @@ def kind_of(rel, private):
 
 def topbar(kind, up):
     word, note = KINDS[kind]
-    return (f'<div id="topbar">{page_header("Wiki", home=up + "../")}'
+    return (f'<div id="topbar">{page_header("Wiki", home=up + "../", icons=LIST_ICONS, links=True)}{USAGE_ROW}'
             f'<div class="kind {kind}" role="note" data-kind="{kind}"><b>{word}</b>'
             f'<span>{note}</span></div></div>')
 
@@ -165,7 +165,7 @@ def page(title, body, side, depth, footer, src="", kind="public"):
 <div class="from">From {html.escape(SITE)}</div>
 {body}
 <footer>{footer}</footer></main>
-<script src="{up}nav.js"></script><script src="{up}wiki.js"></script></body></html>
+<script src="{up}nav.js"></script><script src="{up}wiki.js"></script><script src="{up}header.js"></script></body></html>
 """
 
 
@@ -205,6 +205,7 @@ def render(wiki, out, source_url="", private_dir=""):
     os.makedirs(out, exist_ok=True)
     for name in ("wiki.css", "wiki.js", "theme.js"):
         shutil.copyfile(os.path.join(HERE, name), os.path.join(out, name))
+    write_atomic(os.path.join(out, "header.js"), HEADER_JS)  # #4805: from page_header
     for d, dirs, files in os.walk(wiki):   # images pages show (e.g. usage-chart.svg)
         dirs[:] = [x for x in dirs if not x.startswith(".")]
         for f in files:

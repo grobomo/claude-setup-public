@@ -94,7 +94,8 @@ changes", one Queued card (no label needed, #1499; a p0-of-N label of the parent
 of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
-left -> no card. Once per PR (review-followups.json in STATE_DIR);
+left -> no card. #4674: so are items asking for CI red at a commit
+other than the merged head, and PR description edits. Once per PR (review-followups.json in STATE_DIR);
 board add failing -> retried each sweep tick (#3915), one secretary
 alert once the failed tries span 30 min; merge still counts.
 #765: after every merge, tools/accept-merged-decisions N -R REPO flips
@@ -154,6 +155,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+import pin_word  # #4763: the pin word rule, shared with tools/secretary
 import merge_lock  # #1363: one lock shared by every merger
 import refresh_slot  # #1563: the refresh slot, shared with hand-merge-pr
 import ci_state as ci_state_mod  # #3942: shared CI-state reader (ci_state() is a gate here)
@@ -562,6 +564,7 @@ def test_section(body):
             or section_of(body, TEST_HEADING, skip_empty=True))
 
 
+PIN_ASK = "the How to test section says pin"  # #4763: marks our send-back retired-ok
 TEST_HEADING = r"(?:tests?|testing)\s*:?\s*$"
 
 
@@ -577,7 +580,27 @@ REPO_FILE = re.compile(
     r"|\b(?:decision|README|docstring|test)s?\b", re.I)
 
 
-def code_fixes(text):
+# #4674: an item that asks for a CI fix at a commit, or a PR description edit
+CI_RED = re.compile(r"\b(?:CI|checks?)\b.*\b(?:red|fail(?:s|ed|ing|ure)?)\b"
+                    r"|\b(?:red|fail(?:s|ed|ing)?)\b.*\b(?:CI|checks?)\b", re.I)
+SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+BODY_EDIT = re.compile(r"\bPR (?:description|text)\b", re.I)
+
+
+def moot_item(first, head):
+    """#4674: True if the item's first sentence only asks for CI red at a
+    commit that is not the merged head (the merged head was green, or it
+    would not have merged), or only edits the PR description."""
+    if BODY_EDIT.search(first) and not REPO_FILE.search(first):
+        return True
+    if not head or not CI_RED.search(first):
+        return False
+    shas = [x for x in SHA.findall(first) if re.search(r"[0-9]", x)]
+    return bool(shas) and not any(head.startswith(x) or x.startswith(head[:7])
+                                  for x in shas)
+
+
+def code_fixes(text, head=""):
     """#949: the Fixes: items of a saved review that still matter after
     the merge. An item whose first sentence names the "PR body" (stat
     block, lesson line, evidence wording) is dropped: the body of a
@@ -585,6 +608,7 @@ def code_fixes(text):
     names a repo file (a path, a file suffix) or one of decision,
     README, docstring, test (not "lesson": a lesson line in the PR body
     is a body fix): the file still needs the change.
+    #4674: with head, items moot_item() says are moot are dropped too.
     Unsure items are kept."""
     lines = (text or "").splitlines()
     if "Fixes:" not in lines:
@@ -595,6 +619,8 @@ def code_fixes(text):
         if not m:
             break
         first = re.split(r"\.\s", m.group(1), maxsplit=1)[0]
+        if moot_item(first, head):
+            continue
         if (not re.search(r"\bPR body\b", first, re.I)
                 or REPO_FILE.search(first)):
             out.append(m.group(1))
@@ -671,6 +697,36 @@ class Sweep:
         with open(self.seen_path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(self.seen, f)
         os.replace(self.seen_path + ".tmp", self.seen_path)
+
+    def journal_wait(self, n, typ):
+        """#4655: one manager_wait row (item "pr-N") when the sweep starts to
+        refuse a worker PR, one manager_done when it merges or closes (the
+        meter of #4067). Open items live in seen["mwait"]; a refused hub
+        row is retried on the next visit. Never blocks a merge."""
+        if self.dry:
+            return
+        item, cur = f"pr-{n}", self.seen.get("mwait", [])
+        if (typ == "manager_wait") == (item in cur):
+            return
+        try:
+            sys.path.insert(0, os.path.join(HERE, "..", "modules", "cutover"))
+            import cutover
+            import client_env
+            ok = cutover._journal(client_env.socket_path(), {
+                "task": "phase5-events", "type": typ, "body": {"item": item}})
+        except Exception as e:  # noqa: BLE001
+            log(f"journal {typ} {item}: {e}")
+            return
+        if not ok:
+            log(f"journal {typ} {item}: hub refused, retry next run")
+        elif typ == "manager_wait":
+            self.seen["mwait"] = cur + [item]
+        else:
+            left = [i for i in cur if i != item]
+            if left:
+                self.seen["mwait"] = left
+            else:
+                self.seen.pop("mwait", None)
 
     def done_line(self, n):
         """#3425: "Done: merged PR N as SHA" + "Evidence: SHA", or "" when
@@ -785,14 +841,23 @@ class Sweep:
         if rc:
             log(f"{who}: steps-to-pending failed (rc {rc})")
 
-    def manager_step(self, who, n, title):
+    def manager_step(self, who, n, title, card=None):
         """#911: a merged PR whose body has a 'Needs the manager'
-        section gets one manager card, so the step has an owner."""
+        section gets one manager card, so the step has an owner.
+        #4630: its '## Split' lines go to delegate (split_followups)."""
         rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
         try:
-            text = manager_section(json.loads(out).get("body")) if rc == 0 else ""
+            body = json.loads(out).get("body") if rc == 0 else ""
         except (ValueError, AttributeError):
-            text = ""
+            body = ""
+        if card and body:
+            try:
+                import split_followups  # lazy: tests copy a fixed module list
+                split_followups.file(n, card, body, self.repo, state_dir(),
+                                     delegate=env("SPLIT_DELEGATE", None), log=log)
+            except Exception as e:  # never stop the sweep on it
+                log(f"{who}: split follow-ups failed: {e}")
+        text = manager_section(body)
         if not text:
             return
         if re.match(r"(nothing|none|no manager step)\b", text, re.I):
@@ -874,7 +939,7 @@ class Sweep:
 
     def followup_card(self, who, n, card, head, text):
         """Open the Queued card for the code fixes of a saved review."""
-        fixes = code_fixes(text)
+        fixes = code_fixes(text, head)
         if not fixes:
             log(f"{who}: review said changes, PR body fixes only; no follow-up card")
             return
@@ -1201,6 +1266,56 @@ class Sweep:
         except sqlite3.Error:
             return False
 
+    def cap_record(self, n):
+        """#4767: name the open record for capped PR n, not claim one:
+        the planner backlog entry (late-rebase-prN-HEAD8, #4676) or an
+        open secretary item "PR N: fix cap hit" (#547); else say none.
+        Read-only; a missing file or db counts as none."""
+        d = state_dir()
+        path = env("PLANNER_BACKLOG", os.path.join(d, "backlog-planner.md"))
+        try:
+            with open(path, encoding="utf-8") as f:
+                keys = re.findall(rf"(?m)^## (late-rebase-pr{n}-\w+)\s*$", f.read())
+            if keys:
+                return f"planner entry {keys[-1]}"
+        except OSError:
+            pass
+        db = env("SECRETARY_DB", os.path.join(state_dir(), "secretary.db"))
+        if os.path.exists(db):
+            try:
+                c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+                try:
+                    row = c.execute(
+                        "SELECT id FROM items WHERE title LIKE ?"
+                        " AND closed_at IS NULL ORDER BY id DESC LIMIT 1",
+                        (f"% PR {n}: fix cap hit%",)).fetchone()
+                finally:
+                    c.close()
+                if row:
+                    return f"secretary item {row[0]}"
+            except sqlite3.Error:
+                pass
+        return "no open item or planner entry found"
+
+    def late_left(self, n):
+        """#4676: True if the router still has rebase-only runs left for
+        this capped PR (late_rebases.n < 3, read-only; no row = 0 used).
+        A missing db or an old db without the table gives False."""
+        path = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
+        if not os.path.exists(path):
+            return False
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            try:
+                row = c.execute("SELECT n FROM late_rebases WHERE pr LIKE ?",
+                                (f"%/pull/{n}",)).fetchone()
+                capped = self.capped(n)
+            finally:
+                c.close()
+        except sqlite3.Error:
+            return False
+        return bool(capped) and int((row or [0])[0] or 0) < 3
+
     def rebases_used(self, pr, n, head):
         """#4117 (RCA 0043 fix A): approved at this head (pr-N-HEAD12.ok)
         and the router's conflict rebases used up (rebases.n >= 3, +3 for
@@ -1240,7 +1355,7 @@ class Sweep:
 
     def alert_no_route(self, who, n, card, head):
         key = f"noroute:{n}"
-        log(f"{who}: conflict, no route: manager must unhold the card or close"
+        log(f"{who}: conflict, no route: card has no route row: move it to Queued or close the PR (#4873)"
             + ("; already alerted on this commit" if self.seen.get(key) == head else ""))
         if self.dry or self.seen.get(key) == head:
             return
@@ -1586,6 +1701,8 @@ class Sweep:
         passes every check. Code failures never clear this way. The
         Fixes: list is not read: it is always there."""
         text = str(ask or "")
+        if PIN_ASK in text:  # #4763: our own send-back; a body edit clears it retired-ok
+            return not self.pin_in_steps_now(n)
         if "[auto-review] changes (PR " not in text:
             return False
         g = re.search(r"(?m)^\s*grade \d+/\d+: (.*)$", text)
@@ -1730,9 +1847,12 @@ class Sweep:
             log(f"{who}: draft, skipped")
             return
         if pr.get("mergeStateStatus") == "DIRTY" or pr.get("mergeable") == "CONFLICTING":
-            if self.capped(n):
+            if self.late_left(n):
+                log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, a"
+                    " rebase-only run starts when main moves (#4676, RCA 0162)")
+            elif self.capped(n):
                 log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, no more runs unless a new changes review;"
-                    " the manager has a secretary item (#547)")
+                    f" {self.cap_record(n)} (#4676, #4767)")
             elif self.rebases_used(pr, n, head):
                 log(f"{who}: has a conflict, waits on the manager (approved, rebases"
                     " used up; RCA 0043, #4117)")
@@ -1758,6 +1878,8 @@ class Sweep:
             return
         if not back and self.queued_sendback(n, head):
             log(f"{who}: send-back queued in the secretary outbox, not merging (RCA 0099)")
+            return
+        if self.pin_in_steps(who, n, head):
             return
         def pr_files():
             rc, out = call(self.gh, "pr", "view", n, "--json", "files",
@@ -1794,9 +1916,10 @@ class Sweep:
                 log(f"{who}: all gates pass, would merge")
                 return
             log(f"{who}: all gates passed, merged")
+            self.journal_wait(n, "manager_done")
             self.accept(who, n)
             self.master_merged(n, card, head)
-            self.manager_step(who, n, pr.get("title") or "")
+            self.manager_step(who, n, pr.get("title") or "", card)
             self.followup(who, n, card, head)
             note = skip_verify(pr.get("title"))
             if note and ("part of" in note or " of " in note):  # #1756: and (PR n of m)
@@ -1810,6 +1933,10 @@ class Sweep:
             self.close_empty(who, pr, n, card)
         elif rc == 1:
             why = reason(out)
+            if why.startswith("protected path") or "needs-main-review" in why:
+                self.journal_wait(n, "manager_wait")  # #4879: the verdict too
+            else:  # lost the verdict (now CI red, say): the manager is free
+                self.journal_wait(n, "manager_done")
             if "no card number" in why:
                 self.alert_no_card(who, n, head)
             if "needs-main-review" in why or why.startswith("protected path"):
@@ -1843,10 +1970,52 @@ class Sweep:
                 self.mark_no(pr, n, head)
         else:
             if "auto-review refused" in out:
+                self.journal_wait(n, "manager_wait")
                 self.to_inbox(who, pr, n, head, "auto-review refused: " + reason(out))
                 self.alert_ok_comment(who, n, head)
                 self.alert_refused(who, n, head, reason(out))
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")
+
+    def test_steps(self, n):
+        """#4763: the How to test text of PR n's body ('' if unreadable)."""
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
+        try:
+            return test_section(json.loads(out).get("body")) if rc == 0 else ""
+        except (ValueError, AttributeError):
+            return ""
+
+    def pin_in_steps_now(self, n):
+        return pin_word.has_pin_word(self.test_steps(n))
+
+    def pin_in_steps(self, who, n, head):
+        """#4763: True if the PR's How to test holds the word "pin" (the
+        rule of secretary's no_pin_word, tools/pin_word.py): send it
+        back once per text, so the worker fixes the body while it can.
+        Else the word gate would refuse the post-merge board verify
+        (PR 3857, #4288). Unreadable body: no check, merge goes on."""
+        steps = self.test_steps(n)
+        if not pin_word.has_pin_word(steps):
+            return False
+        key = hashlib.sha1(steps.encode("utf-8", "replace")).hexdigest()[:12]
+        sent = self.seen.setdefault("pinsent", {})
+        if sent.get(n) == key:
+            log(f"{who}: How to test holds the word pin; already sent back")
+            return True
+        log(f"{who}: How to test holds the word pin; sending back once")
+        if self.dry:
+            return True
+        src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
+                      f"{self.repo}#{n}",
+                      f"Merge sweep: not merged at commit {head[:7]}: {PIN_ASK}"  # retired-ok
+                      ", pinned or unpin. Say assign"
+                      " (assigned, unassign) instead, or put the word inside"
+                      " backticks or double quotes. Edit the PR body; I check"
+                      " again at the next tick.\n<!-- manager: changes -->")
+        if src:
+            log(f"{who}: pin word comment failed (rc {src}); will retry next tick")
+        else:
+            sent[n] = key
+        return True
 
     lock_busy_seen = False  # set after the first full wait in a pass
     wait_until = None  # monotonic time after which lock() waits 0
@@ -1965,7 +2134,7 @@ class Sweep:
             title = pr.get("title") or ""
             mm = re.match(r"#([0-9]+)", title)
             self.master_merged(n, mm.group(1) if mm else None, head)
-            self.manager_step(who, n, title)
+            self.manager_step(who, n, title, mm.group(1) if mm else None)
             note = skip_verify(title)
             if note:
                 log(f"{who}: merged; no card verified{note}")
@@ -2222,6 +2391,9 @@ class Sweep:
         if done < len(order):
             log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
+        for item in list(self.seen.get("mwait", [])):  # #4655: merged or closed
+            if item[3:] not in open_now:
+                self.journal_wait(item[3:], "manager_done")
         if not self.dry and time.monotonic() - start >= budget:
             log("sweep: no time left, skip alerts and flakes")
         elif not self.dry:
@@ -2233,7 +2405,7 @@ class Sweep:
             self.heal_part_of()
             self.scan_steps()
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "pinsent", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert", "mwait")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("nocard:") and k[7:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
@@ -2306,7 +2478,7 @@ class TrainCtx:
         sw, head = self.sw, pr.get("headRefOid") or ""
         # hand-merge-pr already ran accept, board verify/part note and
         # steps_pending; only the router-only steps are left (#1496).
-        sw.manager_step(who, str(n), pr.get("title") or "")
+        sw.manager_step(who, str(n), pr.get("title") or "", card)
         sw.followup(who, str(n), card, head)
         self.open_prs.pop(str(n), None)
 

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0149",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "chat request ids",
+  "text": "A chat reply that queued three requests named only the last id, in the receptionist's own words",
+  "evidence": "wiki/rca 0149: A chat reply that queued three requests named only the last id, in the receptionist's own words"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

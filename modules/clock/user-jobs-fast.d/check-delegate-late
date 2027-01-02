@@ -1,0 +1,27 @@
+#!/bin/bash
+# Clock user job (#4863, part of #4834): every tick (15 min) raise ONE pain
+# per delegate key pending over 60 min, and once a day log the ledger summary
+# (the 24 h measure). Filing the cards is the fast-lane file-delegate-cards (#4864).
+# Env (tests): STATE_DIR, PAIN_RAISE_CMD, LEDGER_CMD, NOW.
+R=$(cd "$(dirname "$0")/../../.." && pwd)
+ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
+LEDGER=${LEDGER_CMD:-$R/tools/delegate-ledger}
+RAISE=${PAIN_RAISE_CMD:-$R/tools/pain-raise}
+NOW=${NOW:-$(date +%s)}
+mkdir -p "$ST"
+# Late pending delegate: the summary line names the key and says OVER.
+s=$($LEDGER --summary --now "$NOW")
+if [ $? = 1 ]; then
+  k=$(echo "$s" | sed -n 's/.*oldest pending [0-9]* min (\(dl-[0-9a-f]*\)).*/\1/p')
+  if [ -n "$k" ] && ! grep -qx "$k" "$ST/delegate-late.alarmed" 2>/dev/null; then
+    $RAISE --kind delegate_pending_late --source check-delegate-late --subject "$k" \
+      --severity 2 --key "delegate-late-$k" \
+      --evidence "delegate $k pending over 60 min: $s" && echo "$k" >> "$ST/delegate-late.alarmed"
+  fi
+fi
+# 24 h measure: one summary line per day.
+last=$(cat "$ST/delegate-measure.t" 2>/dev/null || echo -86400)
+if [ $((NOW - last)) -ge 86400 ]; then
+  echo "$NOW $s" >> "$ST/delegate-measure.log"; echo "$NOW" > "$ST/delegate-measure.t"
+fi
+exit 0

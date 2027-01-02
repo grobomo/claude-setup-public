@@ -183,7 +183,7 @@ def newest_flags():
 
 # #3886: row kinds that are not an open flag (retested = handled by
 # tools/retest-refused-done)
-NOT_FLAGS = ("done", "retested")
+NOT_FLAGS = ("done", "retested", "rechecked", "recheck-back")  # #4685
 REFUSED = ("auto-review refused", "OK is a comment")  # route-merge-green-prs alerts
 PROTECTED = "approved but protected"
 

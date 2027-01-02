@@ -3,7 +3,7 @@
 
 Draft. Not legal advice. Needs review by a lawyer before use with real customers.
 
-Version: v1 (draft)
+Version: v2 (draft)
 
 ## What the software does
 Claude runs commands on your server as your own login, never as root. Every change that needs root is a box marked [customer box]: Claude shows it and stops, and you paste it yourself at the server's prompt and type your own password there. Your password never goes into Claude. You own the server and every account. The assisted console path has its own consent page.
@@ -23,7 +23,7 @@ Step 10 of the quickstart (part 5 of the set-up guide) runs the vps-builder play
 - Turns the firewall on, keeps ssh open and closes cockpit and dhcpv6-client [vps_firewall]
 - Changes SELinux only when it is Disabled: sets it to permissive and relabels all files on a reboot; otherwise nothing [vps_selinux]
 - Installs the OpenSCAP scan tools and applies the CIS fixes it can [vps_cis_baseline]
-- Installs Claude Code from the signed package repo and makes the claude account [vps_claude_code]
+- Installs Claude Code from the signed package repo and makes the claude account, and turns on linger so its services keep running without a login [vps_claude_code]
 - Turns off ssh password login, as a trial that undoes itself unless you log in again with your key [vps_ssh_key_only]
 
 The data it reads and sends is under Data flows. To undo a role, see the Undo list in modules/vps-builder/README.md: one line per role.
@@ -49,7 +49,7 @@ Each line names the data, where it is kept and for how long. All of it is kept i
 - **Setup issue**: a private place kept for you alone, never the public repo, kept until you ask us to delete it.
 - **Acceptance record**: the terms version and file hash, kept in a private place until you ask us to delete it.
 - **Action log**: time, page URL, action and your approving tap, kept in the private log place for the consent profile's retention_days (30 days in the current profiles), then deleted.
-- **Masked screenshots**: one per assisted-setup action, kept in the private place for the consent profile's retention_days (30 days in the current profiles), then deleted.
+- **Page-text files**: the masked page text of each assisted-setup action, one file per action, no image; kept in the private place for the consent profile's retention_days (30 days in the current profiles), then deleted.
 - **Server IPs**: the addresses of your servers, kept in the private place until you ask us to delete them.
 
 ## No warranty

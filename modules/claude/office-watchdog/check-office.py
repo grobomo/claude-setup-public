@@ -614,9 +614,21 @@ def tail_lines(path, nbytes=4_000_000):
     return lines[1:] if size > nbytes else lines  # first may be cut
 
 
-def tool_calls(since):
-    """[(name, input)] of the manager's tool calls newer than epoch
-    since, from the newest transcript in TRANSCRIPT_DIR."""
+def denied_by_hook(block):
+    """True when a tool_result says a PreToolUse hook refused the call
+    (text starts 'PreToolUse:Tool hook error'): the call never ran."""
+    c = block.get("content")
+    if isinstance(c, list):
+        c = " ".join(str(x.get("text", "")) for x in c if isinstance(x, dict))
+    return bool(re.match(r"\s*PreToolUse:\S+ hook error", str(c or "")))
+
+
+def tool_calls(since, until=None):
+    """[(name, input)] of the manager's tool calls with since < ts <=
+    until (default: no upper bound), from the newest transcript in
+    TRANSCRIPT_DIR. Calls a PreToolUse hook denied are left out (#4952:
+    they never ran); a call stamped after until waits for the next pass
+    (its since), so no call is counted twice."""
     td = transcript_dir()
     try:
         fs = sorted((os.path.getmtime(os.path.join(td, n)), os.path.join(td, n))
@@ -626,6 +638,7 @@ def tool_calls(since):
     if not fs:
         return []
     out = []
+    denied = set()
     try:
         lines = tail_lines(fs[-1][1])
     except OSError:
@@ -634,14 +647,16 @@ def tool_calls(since):
         try:
             j = json.loads(ln)
             ts = calendar.timegm(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
-            if ts <= since:
+            if ts <= since or (until is not None and ts > until):
                 continue
             for b in j["message"]["content"]:
                 if b.get("type") == "tool_use":
-                    out.append((b.get("name", ""), b.get("input") or {}))
+                    out.append((b.get("id"), b.get("name", ""), b.get("input") or {}))
+                elif b.get("type") == "tool_result" and denied_by_hook(b):
+                    denied.add(b.get("tool_use_id"))
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
-    return out
+    return [(n, i) for tid, n, i in out if tid is None or tid not in denied]
 
 
 def rule_breaks(now, since):
@@ -669,7 +684,7 @@ def rule_breaks(now, since):
                 if w:
                     out["rule:assigned-work"] = f"task '{task[:60]}': #{n} is assigned to {w}"
                     break
-    for name, inp in tool_calls(since):
+    for name, inp in tool_calls(since, now):
         if name == "Bash" and ROOT_RE.search(code_only(str(inp.get("command", "")))):
             out.setdefault("rule:root", "Bash: " + " ".join(str(inp.get("command"))[:100].split()))
         if name in ("Edit", "Write") and MANAGES_RE.search(str(inp.get("file_path", ""))) \
@@ -834,8 +849,146 @@ def known_lines(key, problem):
     out += ["Known RCA: " + x for x in rcas]
     out += ["Known card: " + x for x in cards]
     out.append("Ready: tools/delegate " + shlex.quote("ALARM: %s" % problem[:150])
-               + (" --evidence " + shlex.quote(ev) if os.path.isabs(ev) else ""))
+               + (" --evidence " + shlex.quote(ev) if os.path.isabs(ev) else "")
+               + " --draft")  # #4759: an alarm is not a full spec
     return "\n".join(out)
+
+
+OWNER_WAIT = 3600  # #4802: an owning key gets 60 min to show a card
+PR_ALERT = re.compile(r"\b(?:OLD PR|STUCK PR)\b")
+
+
+def open_delegates():
+    """#4802: {key: {"t", "text"}} of delegate.jsonl keys with no done row."""
+    have, done = {}, set()
+    try:
+        with open(os.path.join(state_dir(), "delegate.jsonl"), encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict) or not isinstance(r.get("key"), str):
+                    continue
+                if r.get("done"):
+                    done.add(r["key"])
+                elif r.get("text"):
+                    have[r["key"]] = {"t": r.get("t"), "text": str(r["text"])}
+    except OSError:
+        pass
+    return {k: v for k, v in have.items() if k not in done}
+
+
+def card_state(key):
+    """#4802: "open" (an open card names the key), "closed" (only closed
+    cards do) or "none", from the board cards cache (cards-v2.json)."""
+    p = env("BOARD_CARDS_CACHE", os.path.join(env("GH_LIMIT_DIR", os.path.join(state_dir(), "gh-limit")),
+                                              "cards-v2.json"))
+    try:
+        with open(p, encoding="utf-8") as f:
+            items = json.load(f).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        return "none"
+    named = [c for c in items if isinstance(c, dict) and key in str(c.get("title") or "")]
+    if any(c.get("state") == "OPEN" and c.get("status") not in ("Done", "Verify") for c in named):
+        return "open"
+    return "closed" if named else "none"
+
+
+def owner_status(key, d, now):
+    """#4802: "owns" (open card, or no card yet and under 60 min),
+    ("nocard", hours) past 60 min with no card, or "" (card closed)."""
+    cs = card_state(key)
+    if cs == "open":
+        return "owns"
+    if cs == "closed":
+        return ""
+    t = d.get("t")
+    age = now - t if isinstance(t, (int, float)) else OWNER_WAIT + 1
+    return "owns" if age <= OWNER_WAIT else ("nocard", max(1, int(age // 3600)))
+
+
+def deferred_note(title, now):
+    """#4802: (note, closed epoch) of the newest deferred item titled TITLE."""
+    try:
+        c = sqlite3.connect("file:%s?mode=ro" % env("SECRETARY_DB", os.path.join(state_dir(), "secretary.db")),
+                            uri=True, timeout=5)
+        try:
+            r = c.execute("SELECT note, closed_at FROM items WHERE title=? AND status='deferred' "
+                          "ORDER BY id DESC LIMIT 1", (title,)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return "", None
+    if not r:
+        return "", None
+    try:
+        return r[0] or "", calendar.timegm(time.strptime(r[1], "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, TypeError):
+        return r[0] or "", None
+
+
+def cover(now, k, problem, title):
+    """#4802: who keeps alert key K quiet: ("defer", dl-key) (its defer
+    note names an owning open delegate), ("recent", "") (deferred under
+    60 min ago), ("owner", dl-key) (PR or card number in an owning
+    delegate's text), ("nocard", "dl-key has no card after N h") (owner never got a
+    card: the alert comes, worded so) or None. Fails open."""
+    try:
+        live = open_delegates()
+        note, closed = deferred_note(title, now)
+        for t in re.findall(r"\bdl-[0-9a-f]{8}\b", note):
+            if t in live and owner_status(t, live[t], now) == "owns":
+                return ("defer", t)
+        if closed is not None and 0 <= now - closed < OWNER_WAIT:
+            return ("recent", "")
+        if PR_ALERT.search(problem):
+            # #4877: a bare "#N" in the problem is the PR's card, in a delegate
+            # text it may be a board card that shares the PR's number. So PR N
+            # is matched as "PR N" only; the card as "#M" only. Best match first.
+            prs = set(re.findall(r"\bPR (\d+)", problem))
+            cards = set(re.findall(r"(?<!PR )#(\d+)", problem))
+            def rank(t):
+                x = live[t]["text"]
+                if any(re.search(r"\bPR %s(?!\d)" % n, x) for n in prs):
+                    return 0
+                return 1 if any(re.search(r"#%s(?!\d)" % n, x) for n in cards) else 2
+            # #4888: check every match; any owner wins, else the oldest uncarded.
+            gaps = []
+            for t in sorted((t for t in live if rank(t) < 2), key=lambda t: (rank(t), t)):
+                st = owner_status(t, live[t], now)
+                if st == "owns":
+                    return ("owner", t)
+                if st:
+                    gaps.append((-st[1], t))
+            if gaps:
+                h, t = min(gaps)
+                return ("nocard", "%s has no card after %d h" % (t, -h))
+    except Exception:  # never stop the watchdog
+        return None
+    return None
+
+
+def owned_line(now):
+    """#4802: 'PR alerts owned: N by dl-X' from the last 24 h, or ''."""
+    seen = {}
+    try:
+        with open(os.path.join(state_dir(), "watchdog.log"), errors="replace") as f:
+            for ln in f.readlines()[-20000:]:
+                try:
+                    j = json.loads(ln)
+                    if j.get("event") == "owned" and 0 <= now - int(j["time"]) < 86400:
+                        seen[j["key"]] = j.get("owner", "")
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        return ""
+    if not seen:
+        return ""
+    by = {}
+    for o in seen.values():
+        by[o] = by.get(o, 0) + 1
+    return "PR alerts owned: %d by %s" % (len(seen), max(sorted(by), key=by.get))
 
 
 def escalate(now, problems, streaks, caps):
@@ -867,6 +1020,12 @@ def escalate(now, problems, streaks, caps):
             event(now, event="would_escalate", key=k, action=a, card=card)
             rc = 0
         elif a == "item":
+            cv = cover(now, k, problems[k], f"watchdog: {k}"[:200])
+            if cv and cv[0] != "nocard":
+                event(now, event="owned", key=k, owner=cv[1], by=cv[0])
+                continue
+            if cv:
+                text = text[:-1] + f"; owner {cv[1]} (a supply failure, not a PR fault)."
             kn = known_lines(k, problems[k])
             rc, out = send(["add-local", "alert", f"watchdog: {k}"[:200], text + ("\n" + kn if kn else "")])
         elif a == "comment":
@@ -907,10 +1066,16 @@ def urgent_tier(now, on, problems, streaks, caps, today):
         if not on:
             event(now, event="would_escalate", key=k, action="urgent")
             continue
+        cv = cover(now, k, problems[k], f"watchdog: {k}"[:200])
+        if cv and cv[0] != "nocard":
+            event(now, event="owned", key=k, owner=cv[1], by=cv[0])
+            urg[k] = today
+            continue
         kn = known_lines(k, problems[k])
+        own = f" Owner {cv[1]} (a supply failure, not a PR fault)." if cv else ""
         rc, out = send(["add-local", "alert", f"watchdog urgent: {k}"[:200],
                         f"Office watchdog: {problems[k]} (key {k}, seen {streaks[k]['n']} runs "
-                        "in a row). See wiki/howto/alarm-runbook.md."
+                        "in a row)." + own + " See wiki/howto/alarm-runbook.md."
                         + ("\n" + kn if kn else "")])
         event(now, event="escalated" if rc == 0 else "escalate_failed", key=k, action="urgent",
               **({} if rc == 0 else {"rc": rc, "out": out}))
@@ -961,7 +1126,8 @@ def run(now):
 
 def main():
     if sys.argv[1:2] == ["--facts"]:
-        print(facts_line(int(env("WATCHDOG_NOW", "0")) or int(time.time())))
+        n = int(env("WATCHDOG_NOW", "0")) or int(time.time())
+        print("\n".join(x for x in (facts_line(n), owned_line(n)) if x))
         return 0
     sd = state_dir()
     os.makedirs(sd, exist_ok=True)

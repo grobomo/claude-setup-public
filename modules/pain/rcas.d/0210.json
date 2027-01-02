@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "tool_failure_repeat",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0210",
+  "kind": "tool_failure_repeat",
+  "severity": 2,
+  "subject": "planner lane retries the same failing keys",
+  "text": "The planner user lane retried the same 3 failing keys every run: one draft call for all keys, no fail count, no dead letter, error cut at 120 chars",
+  "evidence": "wiki/rca 0210: The planner user lane retried the same 3 failing keys every run: one draft call for all keys, no fail count, no dead letter, error cut at 120 chars"
+ },
+ "expect": {
+  "kind": "tool_failure_repeat",
+  "owner": "runner",
+  "runbook": "retry-task"
+ },
+ "owner": "runner"
+}

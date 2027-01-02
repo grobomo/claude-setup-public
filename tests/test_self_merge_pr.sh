@@ -175,6 +175,8 @@ reset; echo '[[{"filename":"wiki/x.md"}],[{"filename":"tools/hand-merge-pr"}]]' 
 t "protected (page 2): exit 1" '[ $rc = 1 ] && ! merged'
 t "protected: names the path" 'grep -q "protected path: tools/hand-merge-pr" <<<"$out"'
 t "protected: PR body hint" 'grep -q "Protected path: needs the manager" <<<"$out"'
+t "#4878 protected: hold line names verdict file, head and 0302" 'grep -q "auto-review verdict file pr-12-${H:0:12}-.*\.md (head ${H:0:7}) withholds the OK (decision 0302)" <<<"$out"'
+t "#4878 protected: hold line keeps the 0068 ref" 'grep -q "decision 0068" <<<"$out"'
 t "protected: no review spent" '! reviewed'
 reset; echo '[[{"filename":"tools/x","previous_filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; go 12
 t "guard renamed away: exit 1" '[ $rc = 1 ] && ! merged'

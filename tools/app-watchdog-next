@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""app-watchdog-next MAP CURSOR N (#4812): print the next N map areas, advance CURSOR.
+
+The cursor file holds the id of the last area handed out. The next run
+starts at the area after it and wraps at the end, so runs cycle the
+whole map. Output: one JSON area per line. The cursor is written only
+after the list is built (atomic rename), so a crash repeats, never skips.
+"""
+import json
+import os
+import sys
+
+
+def pick(ids, last, n):
+    start = 0
+    if last in ids:
+        start = (ids.index(last) + 1) % len(ids)
+    n = min(n, len(ids))
+    return [ids[(start + i) % len(ids)] for i in range(n)]
+
+
+def main(argv):
+    if len(argv) != 3 or not argv[2].isdigit() or int(argv[2]) < 1:
+        print("usage: app-watchdog-next MAP CURSOR N")
+        return 2
+    areas = json.load(open(argv[0], encoding="utf-8"))["areas"]
+    if not areas:
+        print("empty map")
+        return 2
+    by_id = {a["id"]: a for a in areas}
+    last = ""
+    if os.path.exists(argv[1]):
+        last = open(argv[1], encoding="utf-8").read().strip()
+    chosen = pick([a["id"] for a in areas], last, int(argv[2]))
+    for i in chosen:
+        print(json.dumps(by_id[i], sort_keys=True))
+    tmp = argv[1] + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(chosen[-1] + "\n")
+    os.replace(tmp, argv[1])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

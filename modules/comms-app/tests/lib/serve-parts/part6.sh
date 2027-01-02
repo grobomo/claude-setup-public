@@ -137,7 +137,7 @@ check "PU2 red bar lives in the sticky title row, hidden, a status region" '[[ "
 check "PU3 title height re-measured when the bar shows (sticky offsets)" '[[ "$TJ" == *"new ResizeObserver(hh);ro.observe(h);"* ]]'
 check "PU4 a card tap in pick mode picks it (no open); each poll reads GET api/p0" '[[ "$J" == *"li.onclick=function(){if(PICK)return p0pick(i.n,li);"* && "$J" == *"function usage(){cstat();p0get();"* ]]'
 check "PU5 texts: pick prompt, All hands, P0: #N, end asks first" '[[ "$J" == *"Tap the card to make P0"* && "$J" == *"\"All hands: #\"+n"* && "$J" == *"\"P0: #\"+n"* && "$J" == *"confirm(\"End P0 #\"+n"* ]]'
-check "PU7 #467 bar adds (waiting for plan) while P0.pending is true for that card" '[[ "$J" == *"\"All hands: #\"+n+(P0&&P0.pending&&P0.card==n?\" (waiting for plan)\":\"\")"* ]]'
+check "PU7 #467 bar adds (waiting for plan) while P0.pending is true for that card" '[[ "$J" == *"\"All hands: #\"+n+(p0&&p0.pending&&p0.card==n?\" (waiting for plan)\":\"\")"* ]]'
 check "PU6 css: red bar and on-button from tokens, darkened pick, 44 px Cancel, busy still under reduced motion" '[[ "$C" == *"#p0bar{flex:1 0 100%"*"background:var(--stop);color:var(--on-accent)"* && "$C" == *"#stopbar #p0b.on{background:var(--stop)"* && "$C" == *"li.p0dark{filter:brightness(.55)"* && "$C" == *"#p0bar button{min-height:44px"* && "$C" == *"reduce){.pin.busy,#stopbar button.busy,"* ]]'
 # #383: P0 all-hands (plan p0-all-hands.md step 2)
 NL=$'\n'

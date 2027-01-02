@@ -26,6 +26,20 @@ while IFS= read -r f; do
     echo "FAIL  $f:$ln comment without a valid speaker tag (bare [L4]? use \"[L4 name]\")"; F=$((F+1))
   done < <(grep -nE '(^|[ ({;|])(\$\{GH:-gh\}|gh) (issue|pr) comment +["$A-Za-z0-9-]' "$f" | grep -vE '^[0-9]+: *#')
 done < <(find "$S/tools" "$S/modules" -type f ! -path '*/tests/*' ! -name '*.md' ! -name 'deny-raw-gh-comment.py' ! -name '*.txt' -print0 2>/dev/null | xargs -0 grep -lE '(issue|pr) comment' 2>/dev/null)
+# #4567: `gh issue close --comment` posts a comment too. Its text must not
+# come from issue_tag() (bare "[L4]"), and comment_tag() must match TAG_RX.
+while IFS= read -r hit; do
+  N=$((N+1))
+  echo "FAIL  $hit --comment uses issue_tag() (bare [L4]): use comment_tag()"; F=$((F+1))
+done < <(grep -rnE '"--comment", *f"\{issue_tag\(\)\}' "$S/tools" "$S/modules" 2>/dev/null)
+for as in "" "L4" "L3 claude2"; do
+  N=$((N+1))
+  t=$(BOARD_AS="$as" CLAUDE_AGENT=x python3 -I -c '
+import importlib.machinery as m, sys
+b = m.SourceFileLoader("board", sys.argv[1]).load_module()
+print(b.comment_tag() + " Dropped: x")' "$D/tools/board" 2>&1)
+  grep -Eq "^$RX Dropped" <<<"$t" || { echo "FAIL  drop comment tag (BOARD_AS='$as'): $t"; F=$((F+1)); }
+done
 [ "$N" -gt 0 ] || { echo "FAIL  no comment call found: the scan is broken"; F=1; }
 echo "checked $N comment calls, $F bad"
 [ $F = 0 ]

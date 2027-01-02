@@ -1,0 +1,8 @@
+{
+ "source": "rca.0157",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "busy meter p0",
+ "text": "Remote workers ran P0 cards but the busy meter showed p0 0%",
+ "evidence": "wiki/rca 0157: Remote workers ran P0 cards but the busy meter showed p0 0%"
+}
