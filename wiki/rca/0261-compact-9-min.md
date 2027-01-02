@@ -20,3 +20,8 @@ The ask limit now defaults to 60% of CLAUDE_CODE_AUTO_COMPACT_WINDOW (72k at 120
 ## Not done (split into follow-up cards)
 - Measure each start-context part (session facts, CLAUDE.md files, MEMORY.md, hook output) and cut the biggest.
 - Before/after numbers (tokens per reply, compactions per session-hour) and the "3 sessions, 60+ min, 0 compactions" proof need live sessions; a worker cannot produce them.
+
+## System that prevents it
+Enforced by: modules/claude/continuous-work/tests/test_firm_restart_limit.sh
+Proof signal: compactions per session-hour in session facts: 0
+Check: bash modules/claude/continuous-work/tests/test_firm_restart_limit.sh
