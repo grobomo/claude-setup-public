@@ -1,8 +1,0 @@
-{
- "source": "rca.0250",
- "kind": "bad_post",
- "severity": 2,
- "subject": "test ask asked user server commands",
- "text": "A How-to-test (ok|problem) ask on #1199 asked the user to run server tools and stayed open 28 h while follow-up cards (part of #1199) were open; fixed in #5099 by two secretary refusals",
- "evidence": "wiki/rca 0250: A How-to-test (ok|problem) ask on #1199 asked the user to run server tools and stayed open 28 h while follow-up cards (part of #1199) were open; fixed in #5099 by two secretary refusals"
-}
