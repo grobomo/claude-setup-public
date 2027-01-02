@@ -3,7 +3,7 @@
 # #4993: a chat item titled "P0 ..." counts in `secretary urgent`.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
-export CLAUDE_AGENT=claude SECRETARY_DB=$T/s.db BOARD_CMD= LINK_REPO=''
+export CLAUDE_AGENT=claude SECRETARY_DB=$T/s.db BOARD_CMD="" LINK_REPO=""
 S=$ROOT/tools/secretary; fail=0
 chk() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 (got $2, want $3)"; fail=1; fi; }
 u() { $S status 2>&1 | sed -n 's/.*urgent \([0-9]*\),.*/\1/p'; }
