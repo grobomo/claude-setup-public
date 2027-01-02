@@ -5231,6 +5231,23 @@ class Router:
                 if m:
                     filed[title[:-len(suffix)]] = "#" + m.group(1)
             except RuntimeError as e:
+                if assign_n and "refused: the title and body show none" in str(e):
+                    # #4527: a mis-assigned draft is still real work: file it
+                    # again without the assign label, never lose it
+                    print(f"  split #{n}: assign-of-{assign_n} refused for "
+                          f"{title}: filed with {label} instead")
+                    try:
+                        labs = ["--label", label]
+                        out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")),
+                                  "add", "Queued", title, body, *labs)
+                        m = re.search(r"#(\d+)", out)
+                        made.append("#" + m.group(1) if m else "?")
+                        self.filed += 1
+                        if m:
+                            filed[title[:-len(suffix)]] = "#" + m.group(1)
+                        continue
+                    except RuntimeError as e2:
+                        e = e2
                 print(f"  WARNING: card not created: {e}")
                 tw = re.search(r"#(\d+) looks like a twin", str(e))
                 if tw:
