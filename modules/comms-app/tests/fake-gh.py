@@ -75,6 +75,13 @@ elif p.startswith("repos/o/r/issues?"):
                   bc(15, 1, "Proposal\n<!-- ask: yes | no -->"),
                   bc(16, 2, "Proposal\n<!-- ask: yes | no -->"),
                   bc(17, 0, "Just a task, no question")]
+    # #5117: GH_NEW_threeasks -> cards 20, 21 hold a body ask (no comments), so the
+    # Open asks page shows 3 asks with card 4
+    if os.path.exists(os.environ.get("GH_NEW", "") + "_threeasks"):
+        extra += [{"number": n, "id": 9000 + n, "title": "claude card %d" % n,
+                   "labels": [{"name": "by-claude"}], "comments": 0, "created_at": "2026-01-01T00:0%d:00Z" % n,
+                   "body": "Ship card %d now?\n<!-- ask: yes | no -->" % n,
+                   "updated_at": "2026-01-01T00:00:00Z"} for n in (20, 21)]
     # #196: GH_MANY file present -> 40 more Queued cards (list scrolls)
     if os.path.exists(os.environ.get("GH_MANY", "/nonexistent")):
         extra += [{"number": 100 + k, "title": "queued card %d" % k, "labels": [],
@@ -147,6 +154,8 @@ elif p == "repos/o/r/issues/12":  # #190: author tags
     print(json.dumps({"title": "tags", "html_url": "https://github.com/o/r/issues/12", "created_at": "2026-01-01T00:00:00Z", "body": "[user2] [user1] hi"}))
 elif p.startswith("repos/o/r/issues/4/comments"):  # #5117: the open ask of card 4 (Open asks page)
     print(json.dumps([{"id": 504, "created_at": "2026-01-01T01:00:00Z", "body": "[claude] which?\n<!-- ask: a|b -->"}]))
+elif p.split("?")[0] in ("repos/o/r/issues/20/comments", "repos/o/r/issues/21/comments"):  # #5117
+    print("[]")
 elif p.startswith("repos/o/r/issues/12/comments"):
     print(json.dumps([{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] [user1] q"}, {"created_at": "2026-01-01T02:00:00Z", "body": "old"}, {"created_at": "2026-01-01T03:00:00Z", "body": "[guest] x"}]))
 elif p == "repos/o/r/issues/40":  # #213: closed, not on the board
