@@ -190,8 +190,9 @@ def main(argv=None):
             if e["state"] == "pending" or e["state"].startswith("pending retry")]
     cnt["folded"] = sum(1 for e in led.values() if e["state"].startswith("folded by"))
     if a.budget or a.max_adds or a.max_age_h:
-        # #4945: user band first, then supply, rest; newest first in a band
-        todo.sort(key=lambda x: (x[1]["band"], -x[1]["t"]))
+        # #4945: user band first, then supply, rest. #5263: oldest first
+        # in a band (FIFO): newest first starved the oldest key (RCA 0259)
+        todo.sort(key=lambda x: (x[1]["band"], x[1]["t"]))
     rows = board_cards()
     titles = board_titles(rows)
     labs = {int(c["number"]): c.get("labels") or [] for c in rows

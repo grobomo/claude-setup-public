@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0259",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "oldest delegate key starved by newest-first filer order",
+  "text": "dl-36d6f6f5 waited 648 min pending: the filer carded newest first, 5 per run, and the pipe read as full",
+  "evidence": "wiki/rca 0259: dl-36d6f6f5 waited 648 min pending: the filer carded newest first, 5 per run, and the pipe read as full"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}
