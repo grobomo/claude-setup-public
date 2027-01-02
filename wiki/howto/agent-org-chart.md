@@ -699,7 +699,7 @@ How to read it:
 
 ### sort-pending-approval-close (clock job)
 - Does: sorts the Pending approval cards and closes superseded ones through board drop, naming the newer card (#4837, RCA 0204)
-- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this (hourly; timeout 60 s)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-fast runs this launcher hourly (every 60 x 1 min; timeout 10 s); it starts a detached unit (300 s cap)
 - Restarts: not restarted: the next due tick runs it again
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: the board (a drop comment naming the newer card)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Clock user job (#4837, part of #1728, RCA 0204): every hour run tools/sort-pending-approval in closing mode, so a superseded Pending approval card (bucket 3) is dropped through board drop naming the newer card. Bucket 1 cards (no steps file) are logged as "bucket 1" lines; the p0-support watch still counts them. flock -n: no overlap.
+# Clock user job (#4837, part of #1728, RCA 0204): every hour (fast lane, a 10 s launcher) run tools/sort-pending-approval in closing mode, so a superseded Pending approval card (bucket 3) is dropped through board drop naming the newer card. Bucket 1 cards (no steps file) are logged as "bucket 1" lines; the p0-support watch still counts them. flock -n: no overlap.
 here=$(cd "$(dirname "$0")" && pwd)
 # No argument: start detached (#4886), so the clock tick never waits on it; --run does the work (max 300 s).
 if [ "${1:-}" != "--run" ]; then

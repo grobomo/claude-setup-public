@@ -5,4 +5,4 @@
 - When: hourly (every 4th clock tick, timeout 60 s); flock -n prevents overlap.
 - Reads/writes: reads the board and wiki/queue/superseded.txt; writes STATE_DIR/pending-approval-sort.json.
 - Log: the job's output in the clock log.
-- Turn off: delete modules/clock/user-jobs.d/sort-pending-approval-close.json.
+- Turn off: delete modules/clock/user-jobs-fast.d/sort-pending-approval-close.json.

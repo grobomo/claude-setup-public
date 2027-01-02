@@ -13,7 +13,7 @@ Found: planner draft dl-2a07ee21. Follows RCA approval-age-unmeetable (#4773).
 4. Why did nothing catch it? No test ran the sorter on a timer path; the record showed bucket 3 and looked done.
 
 ## Fix
-- modules/clock/user-jobs.d/sort-pending-approval-close: hourly, flock, runs the sorter with closing on. Bucket 3 is re-sorted each run until the drop works, so a failed drop retries.
+- modules/clock/user-jobs-fast.d/sort-pending-approval-close: hourly, flock, runs the sorter with closing on. Bucket 3 is re-sorted each run until the drop works, so a failed drop retries.
 - tests/test_sort_pending_approval_close.sh: the job drops a superseded card naming the newer one, retries after a failed drop, and leaves bucket 2/4 cards alone.
 
 ## Open
