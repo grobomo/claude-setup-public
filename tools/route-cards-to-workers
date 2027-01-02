@@ -7013,14 +7013,14 @@ SLOW_TICK_S = 600  # #5253: a tick over this raises one pain signal
 
 
 def slow_tick_pain(total, how):
-    """#5253: one idle_with_work pain for a router tick over SLOW_TICK_S
+    """#5253: one producer_stale pain (RCA 0245) for a router tick over SLOW_TICK_S
     (ROUTE_SLOW_TICK_S); key per hour, so a run of slow ticks is one
     signal an hour. Returns True when it raised."""
     if total <= float(env("ROUTE_SLOW_TICK_S", str(SLOW_TICK_S))):
         return False
     try:
-        subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "idle_with_work",
-                        "--source", "rca.0245", "--severity", "2", "--subject", "router tick slow",
+        subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "producer_stale", "--source", "rca.0245",
+                        "--severity", "2", "--subject", "router tick slow",
                         "--key", "router-slow-tick-%d" % (int(time.time()) // 3600), "--retry-s", "0",
                         "--text", "router tick %s after %d s (limit %s)" % (how, total, env("ROUTE_SLOW_TICK_S", str(SLOW_TICK_S))),
                         "--evidence", "STATE_DIR/router-last.txt timing lines"],
