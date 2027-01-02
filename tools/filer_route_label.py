@@ -43,3 +43,11 @@ def route_label(text, labels_of=None, state_dir=None):
         except Exception:
             pass  # fail open: no label, never a crash
     return None
+
+
+def user_labels(state_dir=None):
+    """#4960: labels for a user-key card: P1 always, plus p0-of-N while
+    the P0 file names card N, so the router does not hold it behind the
+    P0. P1 is not P0: a real P0 card still comes first."""
+    p0 = p0_card(state_dir)
+    return ["P1"] + (["p0-of-%d" % p0] if p0 is not None else [])

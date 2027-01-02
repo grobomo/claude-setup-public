@@ -29,7 +29,7 @@ echo "$out" | grep -q '^dl-00000004 dead refused: twin' && ok "dead" || no "dead
 printf '9\tdl-00000005: build E.\n' > "$T/titles"
 "$R/tools/delegate-ledger" --now 4600 --titles "$T/titles" | grep -q '^dl-00000005 carded #9' && ok "board title carded" || no "title"
 s=$("$R/tools/delegate-ledger" --summary --now 4600); rc=$?
-[ "$s" = "- Delegate ledger: 1 dead, oldest pending 60 min (dl-00000001); re-queue: tools/file-delegate-cards --requeue dl-00000004" ] && [ $rc = 0 ] && ok "summary at 60 min" || no "summary: $s rc=$rc"
+[ "$s" = "- Delegate ledger: 1 dead, oldest pending 60 min (dl-00000001); user keys pending over 10 min: 0; re-queue: tools/file-delegate-cards --requeue dl-00000004" ] && [ $rc = 0 ] && ok "summary at 60 min" || no "summary: $s rc=$rc"
 s=$("$R/tools/delegate-ledger" --summary --now 4700); rc=$?
 echo "$s" | grep -q "OVER 60" && [ $rc = 1 ] && ok "over 60 min exits 1" || no "over: $s rc=$rc"
 "$R/tools/file-delegate-cards" --requeue dl-00000004 >/dev/null

@@ -32,6 +32,19 @@ rm "$T/P0"; : > "$T/calls"; : > "$T/delegate.jsonl"
 row dl-0000000e "Plan: (part of #700) build E. Steps: 1. e"
 "$F" --now 2000 >/dev/null
 grep -q -- "--label" "$T/calls" && no "label without P0" || ok "no P0: no label"
+# #4960: a user key gets P1 and the open P0's label; a plain row none
+echo '{"card": 700}' > "$T/P0"; : > "$T/calls"; : > "$T/delegate.jsonl"
+printf '{"key":"dl-0000000f","t":1000,"text":"Plan: user job F. Steps: 1. f","priority":"user"}\n' >> "$T/delegate.jsonl"
+row dl-00000010 "Plan: plain job G. Steps: 1. g"
+"$F" --now 2000 >/dev/null
+u=$(grep -- "--key dl-0000000f" "$T/calls"); p=$(grep -- "--key dl-00000010" "$T/calls")
+case "$u" in *"--label P1"*"--label p0-of-700"*) ok "user row: P1 + p0-of-700";; *) no "user: $u";; esac
+case "$p" in *--label*) no "plain labeled: $p";; *) ok "plain row: no label";; esac
+rm "$T/P0"; : > "$T/calls"; : > "$T/delegate.jsonl"
+printf '{"key":"dl-00000011","t":1000,"text":"Plan: user job H. Steps: 1. h","priority":"user"}\n' >> "$T/delegate.jsonl"
+"$F" --now 2000 >/dev/null
+u=$(grep -- "--key dl-00000011" "$T/calls")
+case "$u" in *"--label P1"*) case "$u" in *p0-of*) no "p0 label w/o P0: $u";; *) ok "no P0: P1 only";; esac;; *) no "no-P0 user: $u";; esac
 # p0_step filer label
 echo '{"card": 700}' > "$T/P0"
 l=$(cd "$T" && python3 -I -c "

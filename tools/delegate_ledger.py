@@ -21,6 +21,33 @@ KEY_RE = re.compile(r"^dl-[0-9a-f]{8}$")
 SUPERSEDES = re.compile(r"\bsupersedes (dl-[0-9a-f]{8})\b", re.I)
 
 
+SUPPLY_RE = re.compile(r"p0-support:|start-planner-run|p0_step\.py|"
+                       r"route-cards-to-workers|route-start|check-claims")
+
+
+def supply_keys(rows):
+    """#4578: keys whose delegate rows carry the tag p0-support: or
+    name a part of the planner/router supply chain."""
+    return {r["key"] for r in rows
+            if r.get("kind", "delegate") == "delegate" and r.get("key") and
+            SUPPLY_RE.search(" ".join(str(r.get(f, ""))
+                                      for f in ("title", "fact", "text")))}
+
+
+def user_keys(rows):
+    return {r.get("key") for r in rows
+            if r.get("kind", "delegate") == "delegate"
+            and r.get("priority") == "user"}
+
+
+def band_of(rows):
+    """#4945, #3868, #4578: one band order for every path that hands out
+    delegate keys (p0_step pick, file-delegate-cards): 0 user, 1 supply,
+    2 rest. Returns a function key -> band."""
+    pri, sup = user_keys(rows), supply_keys(rows)
+    return lambda k: 0 if k in pri else 1 if k in sup else 2
+
+
 def state_dir():
     return (os.environ.get("STATE_DIR")
             or os.path.expanduser("~/.local/state/claude-setup"))
@@ -84,7 +111,9 @@ def ledger(titles=None):
         k = r["key"]
         e = led.setdefault(k, {"t": r.get("t", 0), "text": "", "done": False,
                                "card": None, "dead": None, "tries": 0,
-                               "last": 0, "folded_by": None})
+                               "last": 0, "folded_by": None, "user": False})
+        if r.get("priority") == "user":
+            e["user"] = True
         if r.get("done"):
             e["done"] = True
         elif r.get("text"):
@@ -114,6 +143,8 @@ def ledger(titles=None):
             if o and x != k and e["t"] > o["t"] and not o["folded_by"]:
                 o["folded_by"] = k
     for e in led.values():
+        e["band"] = 0 if e["user"] else 1 if supply_keys(
+            [{"key": "k", "text": e["text"]}]) else 2
         c = " #%s" % e["card"] if e["card"] else ""
         if e["done"]:
             e["state"] = "folded%s done" % c
