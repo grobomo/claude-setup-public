@@ -56,3 +56,6 @@ Hourly job `score-user-messages` (#4528, part of #1728): `every: 60`, 10 s launc
 - `file-delegate-cards`: every 5 min, runs `tools/file-delegate-cards --clock` as a detached unit (#4864, decision 0343).
 - `drain-delegate-backlog`: every 5 min, runs `tools/drain-delegate-backlog`: the 5 oldest backlog keys the filer skips get dead, carded or a full spec (#4880, decision 0345).
 - `check-delegate-late`: every 15 min (10 s, runs inline, ~0.4 s): raises one pain per delegate pending over 60 min and logs one ledger summary line a day to delegate-measure.log (#4863, #4909). The slow lane is full (lesson 4528).
+
+## Host resource sampler (#5006)
+- `sample-host-resources`: modules/monitoring/host-resources/sample-host-resources.py, every minute, inline (reads /proc and cgroup files, under 1 s), nice 10, 10 s cap. Test: tests/test_sample_host_resources.sh.
