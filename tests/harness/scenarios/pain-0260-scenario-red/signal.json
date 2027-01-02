@@ -1,0 +1,8 @@
+{
+ "source": "rca.0260",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "a receptionist EDIT refusal reached the user as a raw server line",
+ "text": "1 raw server refusal line (I did not change item 11443) shown to the user; the user asked to see it never",
+ "evidence": "wiki/rca 0260: 1 raw server refusal line (I did not change item 11443) shown to the user; the user asked to see it never"
+}

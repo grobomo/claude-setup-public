@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""chore-kinds/manager-steps: waiting manager steps run as a chore (#5404, part of #4734).
+
+Called by tools/chore-agent (kind manager-steps). One run:
+  1. Lists open "Manager step from PR N" cards (tools/board cards-json) and
+     reads each body (the PR's "Needs the manager" text).
+  2. A step has a scripted form only if its body names exactly ONE command
+     that starts with tools/ or modules/ (flags only, no other arguments) and is an existing executable file
+     of this repo. Anything else is "hand: #N reason": nothing is posted.
+     Never scripted: the text says sudo, gsu, a secret/token/password, a
+     login, or the command/text names a protected path (tier S or P).
+  3. At most MAX_STEPS scripted steps run per run, each through
+     tools/keep-output, and a step whose command exits 0 is closed with
+     tools/board close-step N --evidence FILE PROOF. A failing step is left.
+Read-only apart from those two tools. No agent: the gates are plain code.
+Last stdout line: "ok WHAT" or "failed WHY" (failed also on stderr).
+--dry-run: list what would run ("would run: #N CMD"), run nothing.
+
+Env (tests): BOARD (board tool), READ_CARD, KEEP (keep-output), REPO_ROOT.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+ROOT = os.environ.get("REPO_ROOT") or os.path.dirname(TOOLS)
+BOARD = os.environ.get("BOARD") or os.path.join(TOOLS, "board")
+KEEP = os.environ.get("KEEP") or os.path.join(TOOLS, "keep-output")
+READ = os.environ.get("READ_CARD") or os.path.join(TOOLS, "read-card")
+MAX_STEPS = 3
+TITLE = "Manager step from PR "
+NEVER = re.compile(r"\b(sudo|gsu|secrets?|tokens?|passwords?|credentials?|log ?in|login|oauth|deploy tap)\b", re.I)
+CMD = re.compile(r"(?<![\w/.-])((?:tools|modules)/[\w./-]+)((?: -[\w=.:/,@%+-]*)*)")
+PATHISH = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+")
+
+
+def end(line, rc=0):
+    print(line)
+    if rc:
+        print(line, file=sys.stderr)
+    return rc
+
+
+def protected(paths):
+    if not paths:
+        return None
+    r = subprocess.run(["python3", "-I", os.path.join(TOOLS, "check-protected-paths")],
+                       input="\n".join(sorted(set(paths))), capture_output=True, text=True)
+    if r.returncode in (1, 4):
+        for l in r.stdout.splitlines():
+            if l.startswith(("protected: ", "tier-p: ")):
+                return l.split(": ", 1)[1]
+        return sorted(paths)[0]
+    return None
+
+
+def scripted(body):
+    """(argv, None) for the one scripted command of BODY, else (None, reason)."""
+    if NEVER.search(body):
+        return None, "needs sudo, a secret or a login"
+    found = []
+    for m in CMD.finditer(body):
+        script = m.group(1).rstrip(".,;:")
+        p = os.path.join(ROOT, script)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            found.append([script] + m.group(2).split())
+    uniq = [list(t) for t in sorted({tuple(f) for f in found})]
+    if not uniq:
+        return None, "no scripted command"
+    if len(uniq) > 1:
+        return None, "more than one command"
+    p = protected(PATHISH.findall(body))
+    if p:
+        return None, f"protected path {p}"
+    return uniq[0], None
+
+
+def cards():
+    r = subprocess.run([BOARD, "cards-json"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("board cards-json: " + (r.stderr.strip().splitlines() or ["no output"])[-1][:120])
+    rows = json.loads(r.stdout)
+    return sorted(c["number"] for c in rows
+                  if str(c.get("title", "")).startswith(TITLE)
+                  and c.get("status") not in ("Done", "Verify") and c.get("number"))
+
+
+def body(n):
+    r = subprocess.run([READ, str(n)], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    # Only the card body: a comment (anyone's) never adds a command.
+    return r.stdout.split("\n[comment by ", 1)[0]
+
+
+def main(argv):
+    dry = argv == ["--dry-run"]
+    try:
+        nums = cards()
+    except (RuntimeError, ValueError, OSError) as e:
+        return end(f"failed {e}", 1)
+    ran, hand, done = 0, [], []
+    for n in nums:
+        txt = body(n)
+        if txt is None:
+            hand.append(f"hand: #{n} cannot read card")
+            continue
+        argv_, why = scripted(txt)
+        if why:
+            hand.append(f"hand: #{n} {why}")
+            continue
+        if ran >= MAX_STEPS:
+            hand.append(f"hand: #{n} over the cap of {MAX_STEPS} per run")
+            continue
+        ran += 1
+        if dry:
+            print("would run: #%d %s" % (n, " ".join(argv_)))
+            continue
+        k = subprocess.run([KEEP] + argv_, capture_output=True, text=True, cwd=ROOT)
+        ev = k.stdout.strip().splitlines()[-1] if k.stdout.strip() else ""
+        if k.returncode != 0 or not ev:
+            hand.append(f"hand: #{n} step failed rc={k.returncode}")
+            continue
+        c = subprocess.run([BOARD, "close-step", str(n), "--evidence", ev,
+                            "ran " + " ".join(argv_)[:120]], capture_output=True, text=True)
+        if c.returncode != 0:
+            return end(f"failed close-step #{n}: " + (c.stderr.strip().splitlines() or ["no output"])[-1][:120], 1)
+        done.append(n)
+    for h in hand[:10]:
+        print(h)
+    if dry:
+        return end(f"ok dry run: {ran} would run, {len(hand)} hand")
+    return end(f"ok {len(done)} step(s) closed" + (f", {len(hand)} hand" if hand else ""))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
