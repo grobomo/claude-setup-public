@@ -37,3 +37,4 @@ Tests assert the order and size of the first 1.5 KB, the rate limit, dedupe, aut
 ## System that prevents it
 Enforced by: tests/test_watch_list_unseen.sh (the watch list must sit inside the first 1.5 KB of session facts)
 Proof signal: open watch notes with a passing check after one sweep run: 0
+Check: bash tests/test_watch_list_unseen.sh

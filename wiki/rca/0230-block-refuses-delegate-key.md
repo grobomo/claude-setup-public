@@ -16,3 +16,4 @@ Not covered: a key whose card is closed but whose ledger row is not marked done.
 ## System that prevents it
 Enforced by: tests/test_board_block_ref.sh (B15-B17) and tests/test_unblock_cards.sh (U-dl1..4)
 Proof signal: board block refusals naming a ledger key per week: 0
+Check: bash tests/test_board_block_ref.sh

@@ -25,3 +25,4 @@ A bot PR whose content is generated is repaired by generating it again, never by
 ## System that prevents it
 Enforced by: tests/test_clock_job_update-wiki-daily.sh and tests/test_clock_job_tend-wiki-daily-prs.sh (fixtures: missed day, open PR, conflict regenerates, regen with no change closes)
 Proof signal: the next wiki-daily PR names every merge since the previous merged one; closed-unmerged wiki-daily PRs per week: 0
+Check: bash tests/test_clock_job_update-wiki-daily.sh

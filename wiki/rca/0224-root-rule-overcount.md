@@ -25,3 +25,4 @@ A call whose result is not yet written at scan time counts as run. Hook denials 
 ## System that prevents it
 Enforced by: tests/test_office_rule_gate.py (tests m, n, o)
 Proof signal: rule:root rows in manager-rules.log with no matching allowed sudo call in the transcript, 24 h after merge: 0
+Check: python3 -I tests/test_office_rule_gate.py

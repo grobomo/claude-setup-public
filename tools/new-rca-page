@@ -82,6 +82,7 @@ def main():
         "## Why nobody noticed sooner (missing alarm?)\nTODO\n\n## Fix\nTODO\n\n## Prevention\nTODO\n\n"
         "## System that prevents it\nEnforced by: TODO (repo path or dl- key)\n"
         "Proof signal: TODO (metric: target)\n"
+        "Check: TODO (bash tests/X.sh, tools/NAME, or manual WHY)\n"
         % (title, title, o.issue, o.text))
     subj = o.subject or o.slug.replace("-", " ")
     ev = "wiki/rca %s: %s" % (n, o.text)

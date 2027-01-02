@@ -1361,6 +1361,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; an answered note stops it
 
+### check-rca-proof (clock job)
+- Does: runs the Check: line of each RCA page one hour after it landed in git; one alert per failing RCA (#4882)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily (timeout 300 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (alerts again only after a pass and a later fail)
+- Channel: pain signal to the hub
+- Level does: a failing Check files an alert; a passing one files none
+
 ### check-org-chart-live (clock job)
 - Does: lists running user units, timers, cron lines and claude processes that this page does not name; one level 2 pain signal per unknown part (#4420)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:30 (timeout 60 s)

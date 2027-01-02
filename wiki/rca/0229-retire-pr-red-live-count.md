@@ -37,3 +37,4 @@ A: patch the two tests only (fixes 1-2, not 3-4). B: also run tests before the p
 ## System that prevents it
 Enforced by: tests/test_retire_pr_gate_4928.sh and tools/approval-queue (retire_tests_fail, retire_pr_ok_reason)
 Proof signal: retire PRs open over 1 h without a merge: 0
+Check: bash tests/test_retire_pr_gate_4928.sh

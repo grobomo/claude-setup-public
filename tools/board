@@ -1634,7 +1634,8 @@ class Board:
         try:
             p = subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "cards-json"],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                                 stderr=subprocess.DEVNULL, start_new_session=True,
+                                 env=dict(os.environ, GH_LIMIT_PARENT="board-refresh"))
             with open(lock, "w") as f:  # plain-write: pid lock; a bad one is ignored above
                 f.write(str(p.pid))
             p.wait(timeout=STALE_WAIT)
@@ -1974,6 +1975,15 @@ def parent_p0_labels(repo, title, labels):
     return got
 
 
+def p0_now():
+    """#5002: card number in STATE_DIR/P0, or None."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import filer_route_label
+    return filer_route_label.p0_card()
+
+
 def p0_label_gaps(every, repo="OWNER/REPO"):
     """#2310 lint: open cards titled "(part of #N)" whose parent N has a
     p0-of-M label they lack."""
@@ -1989,6 +1999,9 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
         for p in dict.fromkeys(PART_OF_RE.findall(i.get("title") or "")):
             want = [l for l in labs.get(int(p), []) if P0_OF_RE.fullmatch(l)
                     and p0_is_open(l, repo, states)]
+            # #5002: the P0 card itself has no p0-of label: its direct parts
+            if not want and states.get(int(p)) == "OPEN" and p0_now() == int(p):
+                want = ["p0-of-%s" % p]
             if want:
                 n = i["content"]["number"]
                 out.append(f"#{n} is part of #{p} but lacks {want[0]}: "

@@ -41,6 +41,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `blocker_prio.py`: a card naming P0 PRs stuck over 4 h ranks as prio 1 in the router (#4927)
 - `block_refs.py`: the blocker references unblock-cards can read
 - `board`: the glanceable todo board (add, move and read cards)
+- `board-snapshot`: write scrubbed board data workers can fetch
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
@@ -84,7 +85,9 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-added-pin-words`: fails a diff that adds a worker-sense "pin" word; we say "assign" (#4338)
 - `check-queued-cards`: watch the Queued column
 - `check-remote-worker-status`: is every remote worker's status set
+- `check-rca-proof`: run each landed RCA's Check: line an hour after it merged; one alert per failing RCA (#4882)
 - `check-rca-system`: every RCA page from 0193 on needs a "System that prevents it" section with Enforced by and Proof signal (#4782)
+- `check-self-change-wait`: fail while an open non-draft PR touching the reviewer paths is over 2 h old (RCA 0206, #4882)
 - `check-steps-pins`: pinned python files may import only pinned repo modules
 - `check-test-env-leaks`: find tests whose result depends on inherited env
 - `check-test-tool-copies`: a test that copies a tool must copy what it imports
@@ -250,6 +253,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed
 - `read-card`: print a card like a person reads it, with reactions
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
+- `rca_proof.py`: the code behind check-rca-proof: parse and run Check: lines, track alert state (#4882)
 - `rca_system.py`: the lint behind check-rca-system and the delegate gate: does an RCA page have its system section (#4782)
 - `reap-worker-orphans`: stop worker processes that lost their parent
 - `record-consent-acceptance`: log a customer's consent acceptance (#3603)

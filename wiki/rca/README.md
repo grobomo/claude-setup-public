@@ -54,6 +54,7 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
     ## System that prevents it   (#4782, pages from 0193 on)
     Enforced by: tools/X or tests/X or dl-xxxxxxxx   (what makes a repeat fail)
     Proof signal: METRIC: TARGET, e.g. "repeats per week: 0"
+    Check: COMMAND (exit 0 = holds; #4882) or "manual WHY"
 
 ## The system that prevents a repeat (#4782, RCA 0193)
 
@@ -63,7 +64,7 @@ prevents it` with `Enforced by:` (a repo path such as tools/..., tests/...,
 or a dl- key) and `Proof signal:` (a metric and a target with a number).
 `tools/check-rca-system` lints it (pre-push hook when a push touches
 wiki/rca); `tools/delegate` refuses "RCA: wiki/rca/X" when X lacks it.
-Older pages are not checked.
+`Check:` (#4882) is one command: `bash tests/X.sh`, `python3 -I tests/X.py`, `tools/NAME [args]`, `grep -q TEXT FILE` or `test -f FILE`; exit 0 means the signal holds, it must finish in 55 s. `tools/check-rca-proof` (clock job, every 6 h) runs it from 1 h after the page landed and raises one alert per failing RCA. `Check: manual WHY` is for a metric no command can read yet. Older pages are not checked.
 
 ## Closing a user correction (#4370)
 

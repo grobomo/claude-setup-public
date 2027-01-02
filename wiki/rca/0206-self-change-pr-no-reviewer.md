@@ -25,3 +25,4 @@ Option 3: tools/review-self-change-pr, rubric wiki/howto/review-self-change-prs.
 ## System that prevents it
 Enforced by: tests/test_review_self_change_pr.sh
 Proof signal: self-change PRs waiting at needs-main-review over 2 h: 0
+Check: tools/check-self-change-wait

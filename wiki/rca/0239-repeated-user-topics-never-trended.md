@@ -28,3 +28,4 @@ Not done in this PR: the live-data run named in the card's "Done when" (a worker
 ## System that prevents it
 Enforced by: modules/claude/daily-reflection/user_themes.py
 Proof signal: themes asked again after a rule's date, per week: 0
+Check: manual no command measures this signal yet, a person reads it

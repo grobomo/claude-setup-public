@@ -9,6 +9,7 @@ this is the shared fix (RCA wiki/rca/ filer-clock-no-route-label).
 """
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -52,3 +53,53 @@ def user_labels(state_dir=None):
     P0. P1 is not P0: a real P0 card still comes first."""
     p0 = p0_card(state_dir)
     return ["P1"] + (["p0-of-%d" % p0] if p0 is not None else [])
+
+
+def sweep(rows, adopt, user_keys=(), cap=10, budget=30, state_dir=None):
+    """#5002: re-check open cards the filers missed (lesson 699: drive
+    from the object). ROWS: cards-json rows. ADOPT(n, p0): add p0-of-p0
+    to card n (raises on failure). A card is swept when open, not Done,
+    not manager, with no worker-ok and no p0-of-* label, and its title
+    (plus body, if the row has one) is "(part of #P0)" / part of a p0 card,
+    or it is a priority user key (title "KEY: ..." with KEY in USER_KEYS,
+    the #4960 rule). Returns (done, failed, left): card numbers labelled,
+    failed, and not tried (CAP or BUDGET s used up). Idempotent: a labelled
+    card is skipped next time."""
+    import time
+    p0 = p0_card(state_dir)
+    if p0 is None:
+        return [], [], []
+    labs = {}
+    for r in rows:
+        try:
+            labs[int(r["number"])] = r.get("labels") or []
+        except (KeyError, TypeError, ValueError):
+            pass
+    skip = ("manager", "worker-ok")
+    todo = []
+    for r in rows:
+        try:
+            n = int(r["number"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        ls = r.get("labels") or []
+        if (n == p0 or r.get("state") not in (None, "OPEN")
+                or r.get("status") == "Done"
+                or any(x in skip or x.startswith("p0-of-") for x in ls)):
+            continue
+        title = str(r.get("title") or "")
+        m = re.match(r"(dl-[0-9a-f]{8}):", title)
+        if (m and m.group(1) in user_keys) or route_label(
+                title + "\n" + str(r.get("body") or ""), labs.get, state_dir):
+            todo.append(n)
+    done, failed, t0 = [], [], time.monotonic()
+    for i, n in enumerate(todo):
+        if len(done) + len(failed) >= cap or time.monotonic() - t0 > budget:
+            return done, failed, todo[i:]
+        try:
+            adopt(n, p0)
+            done.append(n)
+            labs[n] = labs.get(n, []) + ["p0-of-%d" % p0]
+        except Exception:
+            failed.append(n)
+    return done, failed, []

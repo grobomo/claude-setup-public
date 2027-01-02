@@ -24,3 +24,4 @@ A PR stuck for another reason (case A's needs-main-review with no word about the
 ## System that prevents it
 Enforced by: tests/test_overlap_gate_cycle.sh
 Proof signal: After: cards blocked more than 2 h on a PR that waits on them: 0
+Check: bash tests/test_overlap_gate_cycle.sh
