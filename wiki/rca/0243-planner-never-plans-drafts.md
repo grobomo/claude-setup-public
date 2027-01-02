@@ -37,3 +37,4 @@ Part 1 (#5052): tools/delegate refuses --draft with --priority user, or a TEXT t
 ## System that prevents it
 Enforced by: tests/test_delegate_user_draft_gate.sh
 Proof signal: user or P0 draft rows filed without a full spec per week: 0
+Check: bash tests/test_delegate_user_draft_gate.sh

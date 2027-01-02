@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""check-self-change-wait (#4882, RCA 0206): exit 0 if no open non-draft PR that
+touches a self-change path (the reviewer itself) is older than 2 h, else print
+the PR numbers and exit 1. Env: GH_BIN, PR_REPO (-R), SCW_NOW (epoch, tests).
+Age is the PR's createdAt: a proxy for "waiting at needs-main-review"."""
+import datetime
+import json
+import os
+import subprocess
+import sys
+import time
+
+PATHS = ("tools/review-worker-pr", "tools/approve-pr", "tools/review-self-change-pr",
+         "wiki/howto/review-worker-prs.md", ".github/", "CODEOWNERS")
+LIMIT = 2 * 3600
+
+
+def main():
+    cmd = [os.environ.get("GH_BIN") or "gh", "pr", "list", "--state", "open", "--limit", "100",
+           "--json", "number,isDraft,createdAt,files"]
+    if os.environ.get("PR_REPO"):
+        cmd += ["-R", os.environ["PR_REPO"]]
+    try:
+        prs = json.loads(subprocess.run(cmd, capture_output=True, text=True, timeout=50, check=True).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print("check-self-change-wait: cannot list PRs: " + type(e).__name__)
+        return 1
+    now = int(os.environ.get("SCW_NOW") or time.time())
+    old = []
+    for p in prs:
+        if p.get("isDraft"):
+            continue
+        if not any(f.get("path", "").startswith(PATHS) for f in p.get("files") or []):
+            continue
+        t = datetime.datetime.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+        if now - t > LIMIT:
+            old.append(p["number"])
+    if old:
+        print("self-change PRs older than 2 h: " + " ".join("#%d" % n for n in old))
+    return 1 if old else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

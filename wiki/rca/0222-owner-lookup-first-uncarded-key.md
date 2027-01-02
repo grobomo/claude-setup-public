@@ -29,3 +29,4 @@ The 9 nocard PR numbers are placeholders; the card gave only the count.
 ## System that prevents it
 Enforced by: modules/claude/office-watchdog/tests/test_pr_owner.sh
 Proof signal: owned PR alerts worded as supply failure per week: 0
+Check: manual no command measures this signal yet, a person reads it

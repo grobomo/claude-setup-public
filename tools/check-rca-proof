@@ -1,0 +1,3 @@
+#!/bin/sh
+# #4882: run the Check: line of each landed RCA; one alert per failing RCA
+exec python3 -I "$(dirname "$0")/rca_proof.py" "$@"

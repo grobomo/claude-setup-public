@@ -7,6 +7,8 @@
 A page needs a section "## System that prevents it" with two lines:
   Enforced by: a repo path (wiki/..., tools/..., tests/...) or a dl- key
   Proof signal: a metric and its target, with a number (e.g. "repeats per week: 0")
+  Check: a command that exits 0 while the signal holds (#4882; tools/check-rca-proof
+         runs it 1 h after the page lands), or "manual WHY" when nothing can measure it
 Older pages are not checked (FIRST); tools/delegate uses problem() for its RCA gate.
 """
 import os
@@ -34,7 +36,42 @@ def problem(text):
     v = s.group(1) if s else ""
     if len(v.split()) < 3 or not re.search(r"\d", v):
         return '"Proof signal:" needs a metric and a target with a number (3+ words)'
-    return ""
+    return check_problem(text)
+
+
+ALLOWED = re.compile(r"^(bash tests/[\w./-]+\.sh|python3 -I tests/[\w./-]+\.py"
+                     r"|tools/[\w.-]+( [\w./=:-]+)*|grep -q [\w.:/-]+ [\w./-]+|test -f [\w./-]+)$")
+
+
+def check_of(text):
+    """(kind, value) from the Check: line of the section: ('cmd', c), ('manual', why),
+    ('bad', why) or ('none', '')."""
+    m = HEAD.search(text)
+    if not m:
+        return "none", ""
+    rest = text[m.end():]
+    nxt = re.search(r"^## ", rest, re.M)
+    c = CHECK.search(rest[:nxt.start()] if nxt else rest)
+    if not c:
+        return "none", ""
+    v = c.group(1).strip().strip("`").strip()
+    if v.startswith("manual"):
+        why = v[6:].strip(" :-")
+        return ("manual", why) if len(why.split()) >= 3 else ("bad", "manual needs a reason (3+ words)")
+    if not ALLOWED.match(v) or ".." in v:
+        return "bad", "Check: must be bash tests/X.sh, python3 -I tests/X.py, tools/NAME [args], grep -q TEXT FILE, test -f FILE or manual WHY"
+    return "cmd", v
+
+
+CHECK = re.compile(r"^Check:[ \t]*(.*)$", re.M)
+
+
+def check_problem(text):
+    """'' if the page's Check: line is fine; else a one-line reason (new pages)."""
+    k, v = check_of(text)
+    if k == "none":
+        return 'section needs a "Check: COMMAND" line (or "Check: manual WHY")'
+    return v if k == "bad" else ""
 
 
 def number(name):

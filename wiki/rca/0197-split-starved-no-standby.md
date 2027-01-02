@@ -47,3 +47,4 @@ Pinned by tests/test_route_split_starved.sh (A1-A9).
 ## System that prevents it
 Enforced by: tests/test_route_split_starved.sh
 Proof signal: hours without a split while the planner posts Plans: at most 0.5 plus one run length; a "split starved" p0 item count of 0.
+Check: bash tests/test_route_split_starved.sh

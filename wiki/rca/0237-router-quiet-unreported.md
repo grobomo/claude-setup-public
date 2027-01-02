@@ -29,3 +29,4 @@ Card #4989 is narrowed to the shared reader, ROUTER QUIET and this RCA. The rest
 ## System that prevents it
 Enforced by: tests/test_watchdog_router_quiet.py (the app and the watchdog must give the same text for the same row; removing the rule from the tick fails it) and the split cards above for the other symptoms
 Proof signal: router gaps over 10 min the user reports before the watchdog: 0 per week
+Check: python3 -I tests/test_watchdog_router_quiet.py

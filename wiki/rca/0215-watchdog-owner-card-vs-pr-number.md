@@ -31,3 +31,4 @@ Done: the two-keys-one-number test. Mutation shows it fails when bare #N matches
 ## System that prevents it
 Enforced by: modules/claude/office-watchdog/tests/test_pr_owner.sh
 Proof signal: false owner alerts per week: 0
+Check: manual no command measures this signal yet, a person reads it

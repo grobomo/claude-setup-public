@@ -30,3 +30,4 @@ Tests cover verify with steps and verify with `--no-test` for routers. None asks
 ## System that prevents it
 Enforced by: tests/test_board_close_step.sh (refuses a card that is not a manager step, a missing or empty evidence file, a blank proof; mutations caught)
 Proof signal: open "Manager step from PR N" cards whose step is done: 0 older than 3 days
+Check: bash tests/test_board_close_step.sh

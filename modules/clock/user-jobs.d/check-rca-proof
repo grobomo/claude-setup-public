@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#4882, part of #1728): run each landed RCA's "Check:" line (from 1 h after it merged); one alert per failing RCA.
+r=$(cd "$(dirname "$0")/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+exec "$r/tools/check-rca-proof"

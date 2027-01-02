@@ -29,3 +29,4 @@ The rescue now runs on the path every busy worker takes (before a new card start
 
 Enforced by: tests/test_route_p0_orphan_standby.sh (F1, F2)
 Proof signal: PRs with a changes verdict and no fix run over 60 min: 0
+Check: manual the enforcing test runs over 55 s so it cannot be the check

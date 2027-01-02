@@ -49,6 +49,7 @@ run starts. A failed check is still a changes verdict.
 
 Enforced by: tests/test_review_worker_pr_ci_wait.sh (a pending or missing CI result must exit 2 with no review file; a failed check stays a changes verdict)
 Proof signal: auto-review changes verdicts with "CI not finished" per week: 0
+Check: bash tests/test_review_worker_pr_ci_wait.sh
 
 ## Left open (need their own cards)
 

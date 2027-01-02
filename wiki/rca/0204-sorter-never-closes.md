@@ -22,3 +22,4 @@ Bucket 1 (no steps file) is only logged; sending it back to the build flow needs
 ## System that prevents it
 Enforced by: tests/test_sort_pending_approval_close.sh
 Proof signal: Pending approval cards in bucket 3 older than 2 h, target 0
+Check: bash tests/test_sort_pending_approval_close.sh

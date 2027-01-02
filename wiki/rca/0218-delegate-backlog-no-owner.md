@@ -23,3 +23,4 @@ Limits: a PR merged with no closed card is not detected (cards-json has no PR da
 ## System that prevents it
 Enforced by: tests/test_drain_delegate_backlog.sh (fixture: closed card, same-title twin, live draft: 2 dead rows, 1 full spec; facts alarm on growth)
 Proof signal: backlog count in the SESSION FACTS line drops on 2 runs in a row; growth runs per day: 0
+Check: bash tests/test_drain_delegate_backlog.sh

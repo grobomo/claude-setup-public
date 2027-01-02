@@ -22,3 +22,4 @@ A: run gh for titles in the hook (slow, breaks the budget). B: write a titles fi
 ## System that prevents it
 Enforced by: tests/test_delegate_ledger.sh (a board-only card must not be pending in the facts line)
 Proof signal: false OVER 60 alarms from hand-made cards per week: 0
+Check: bash tests/test_delegate_ledger.sh

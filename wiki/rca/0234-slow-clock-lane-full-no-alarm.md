@@ -28,3 +28,4 @@ Step 2 of the card (real run times from the clock logs) was not possible: the wo
 ## System that prevents it
 Enforced by: tests/clock/test_user_jobs_budget.py (room test, estimate pick) and tests/test_clock_job_check_clock_lane_room.sh
 Proof signal: PRs failing test_real_dir_fits per week: 0
+Check: bash tests/test_clock_job_check_clock_lane_room.sh
