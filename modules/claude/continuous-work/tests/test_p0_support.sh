@@ -120,6 +120,9 @@ touch -d "@$((now-8*3600))" "$BOARD_CARDS_CACHE"
 printf '#!/bin/sh\necho "$@" >> %s/board.calls\necho %s\n' "$T" "'[$row]'" > "$T/board"; chmod +x "$T/board"
 out=$(python3 -I "$PS" --facts)
 check "14c 8 h old cache: refreshed with board cards-json, fresh row not old" '[[ "$out" != *"approval-age"* ]] && grep -qx cards-json "$T/board.calls"'
+rm -f "$T/board.calls"
+out=$(python3 -I "$PS" --facts)
+check "14c2 good read inside the gap: reused, no second board call" '[[ "$out" != *"approval-age"* ]] && [ ! -e "$T/board.calls" ]'
 printf '#!/bin/sh\nexit 1\n' > "$T/board"
 out=$(python3 -I "$PS" --facts)
 check "14d stale cache, refresh fails: no alarm from stale data" '[[ "$out" != *"approval-age"* ]]'
