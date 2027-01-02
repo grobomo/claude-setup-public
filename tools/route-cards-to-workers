@@ -326,6 +326,7 @@ from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the report a run
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
+import browser_pointer  # noqa: E402  #4849
 import giveback  # noqa: E402  #4775: the give-back comment marker
 from atomic_write import write_atomic  # noqa: E402  #1102
 try:  # #660: RAM admission control, shadow mode; never stops the router
@@ -2932,6 +2933,34 @@ class Router:
             self.act("move", n, "Queued")
             self.c.execute("DELETE FROM now_orphans WHERE card=?", (n,))
 
+    def browser_answer(self, card, worker, text):
+        """#4849 (RCA 0072): a flag 'no browser/playwright' while the worker's
+        podman has the image is answered once with the tool pointer (card back
+        to Queued, worker-ok). No image, or a second such flag: falls through
+        to the manager, with the podman output in the note."""
+        if not browser_pointer.is_no_browser(text):
+            return False
+        cmd = env("ROUTE_BROWSER_IMAGE_CMD", "podman image exists localhost/claude-browser")
+        try:
+            r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=30)
+            ok, out = r.returncode == 0, (r.stdout + r.stderr or f"exit {r.returncode}")
+        except (OSError, subprocess.SubprocessError) as e:
+            ok, out = False, f"podman check failed: {e}"
+        path = os.path.join(env("STATE_DIR", STATE), "browser-answered.json")
+        if not ok:
+            self.act("note", card, browser_pointer.answer_note(worker, False, out))
+            return False
+        if str(card) in flag_retry._load(path):
+            return False  # asked before: the manager gets it
+        if not self.dry:
+            flag_retry.record(path, card, 0)
+        say(card, worker, "flag 'no browser' answered with the tool pointer -> Queued, worker-ok")
+        self.act("note", card, browser_pointer.answer_note(worker, True))
+        self.move_ended(card, worker, "Queued")
+        self.act("relabel", card)
+        self.free(card, worker)
+        return True
+
     def retry_flags(self, now):
         """#1326: once per tick, give each card whose transient flag is
         old enough its one retry: worker-ok back, one card note, then
@@ -3479,6 +3508,8 @@ class Router:
                     q = ("flag", clean(txt), clean(txt, FULL_MAX))
                 if q:  # checked before the PR: a flag wins
                     kind, text, full = q
+                    if kind == "flag" and self.browser_answer(card, worker, text + " " + full):
+                        continue  # #4849: answered by machine, one retry
                     where = {"flag": "Queued", "user": "Waiting on user"}.get(kind)
                     say(card, worker, f"FLAG for the manager ({kind}) -> unlabel,"
                           f" {where or 'not moved'}")
