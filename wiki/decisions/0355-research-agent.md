@@ -2,7 +2,7 @@
 <!-- Index: 0355: research agent || #5051, part of #4834 -->
 Topics: workers testing
 
-Status: proposed 2027-01-02 (claude5, card #5051; manager accepts on merge). Plan: [research-agent](../plans/research-agent.md).
+Status: accepted 2027-01-02 (manager, on merge of PR 4407); was proposed 2027-01-02 (claude5, card #5051; manager accepts on merge). Plan: [research-agent](../plans/research-agent.md).
 
 ## Context
 Rule 7 research was done by hand in the manager's context: thin (one subreddit, no Stack Exchange) and costly in tokens.
