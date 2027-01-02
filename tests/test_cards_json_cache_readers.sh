@@ -20,21 +20,23 @@ cat > "$BOARD_CARDS_CACHE" <<'EOS'
 {"v":2,"status":[],"t":1,"items":[{"number":5,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":["a"],"agent":null,"updated":"u","title":"t","iu":"z"},{"number":null,"status":"Now","title":"draft"}]}
 EOS
 C=$R/tools/cards-json-cached
-out=$(python3 -I "$C"); out2=$(python3 -I "$C"); export out out2
-ck "1 fresh copy: rows come from it, drafts and iu dropped" '[ "$out" = "$(python3 -c "import json;print(json.dumps([{\"number\":5,\"status\":\"Queued\",\"prio\":3,\"pin\":False,\"state\":\"OPEN\",\"labels\":[\"a\"],\"agent\":None,\"updated\":\"u\",\"title\":\"t\"}]))")" ]'
-ck "2 run twice: zero board (gh) calls" '[ ! -e "$T/calls" ] && [ "$out" = "$out2" ]'
-touch -d "10 minutes ago" "$BOARD_CARDS_CACHE"
-out=$(python3 -I "$C"); export out
-ck "3 copy older than 300 s: board read" '[ "$(cat "$T/calls")" = cards-json ] && case $out in *live*) true;; *) false;; esac'
-rm -f "$T/calls"; touch "$BOARD_CARDS_CACHE"; python3 -I -c "import os;os.utime('$BOARD_CARDS_CACHE',(0,0))"
-python3 -I "$C" >/dev/null
-ck "4 copy marked stale (mtime 0): board read" '[ "$(cat "$T/calls")" = cards-json ]'
-rm -f "$T/calls"; touch "$BOARD_CARDS_CACHE"; sleep 1; touch "$BOARD_CARDS_CACHE.wrote"
-python3 -I "$C" >/dev/null
-ck "5 board wrote after the copy: board read" '[ "$(cat "$T/calls")" = cards-json ]'
-rm -f "$T/calls" "$BOARD_CARDS_CACHE.wrote"; echo garbage > "$BOARD_CARDS_CACHE"
-python3 -I "$C" >/dev/null
-ck "6 bad copy: board read" '[ "$(cat "$T/calls")" = cards-json ]'
+out=$(python3 -I "$C")
+ck "1 cards-json-cached is a thin alias: runs board cards-json" '[ "$(cat "$T/calls")" = cards-json ] && case $out in *live*) true;; *) false;; esac'
+rm -f "$T/calls"
+# #4913: the copy-age rule lives in tools/board; gh must never run
+printf '#!/bin/sh\necho gh >> %s/gh-calls; exit 1\n' "$T" > "$T/gh"; chmod +x "$T/gh"
+printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
+bj() { GH=$T/gh GH_LIMIT_DIR=$T/gl BOARD_CONFIG=$T/board.env BOARD_SNAPSHOT=$T/snap BOARD_LOCK_WAIT=1 python3 -I "$R/tools/board" cards-json 2>/dev/null; }
+touch -d "200 seconds ago" "$BOARD_CARDS_CACHE"; out=$(bj); export out
+ck "2 board cards-json, copy 200 s old: rows from copy, zero gh calls" '[ ! -e "$T/gh-calls" ] && case $out in *'"'"'"number": 5'"'"'*) true;; *) false;; esac && case $out in *draft*|*iu*) false;; *) true;; esac'
+touch -d "10 minutes ago" "$BOARD_CARDS_CACHE"; bj >/dev/null
+ck "3 copy older than 300 s: gh read" '[ -e "$T/gh-calls" ]'
+rm -f "$T/gh-calls"; touch -d "100 seconds ago" "$BOARD_CARDS_CACHE"; touch "$BOARD_CARDS_CACHE.wrote"; bj >/dev/null
+ck "4 board wrote after the copy: gh read" '[ -e "$T/gh-calls" ]'
+rm -f "$T/gh-calls" "$BOARD_CARDS_CACHE.wrote"; touch -d "100 seconds ago" "$BOARD_CARDS_CACHE"
+BOARD_CARDS_JSON_TTL=60 bj >/dev/null
+ck "5 BOARD_CARDS_JSON_TTL=60, copy 100 s: gh read" '[ -e "$T/gh-calls" ]'
+rm -f "$T/gh-calls"
 for f in tools/dispatch-queued-cards tools/check-queued-cards tools/assignments-board modules/pain/producers/state-mismatch; do
   ck "7 $f reads via cards-json-cached" 'grep -q cards-json-cached "$R/$f"'
 done

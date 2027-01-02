@@ -184,7 +184,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `pin_word.py`: the one pin word rule, shared by secretary and the merge sweep (#4763)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
-- `cards-json-cached`: `board cards-json` that reads the shared copy (under 300 s old) first and makes no gh call on a hit (#4746, RCA 0178)
+- `cards-json-cached`: thin alias for `board cards-json`, which itself reuses the shared copy (under 300 s old, no board write since) with no gh call (#4746, #4913, RCA 0178)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
