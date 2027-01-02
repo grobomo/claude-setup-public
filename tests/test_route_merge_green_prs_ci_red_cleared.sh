@@ -1,6 +1,6 @@
 #!/bin/bash
-. "$(dirname "$0")/lib/hermetic-header.sh"
 # shellcheck disable=SC2016,SC2034,SC2154  # checks are eval strings
+. "$(dirname "$0")/lib/hermetic-header.sh"
 # #5208: our own "CI red at commit SHA7" send-back is answered when the
 # head is unchanged and the newest run of each named check is success
 # (a body-only fix turns lint green with no push). Manual markers and
