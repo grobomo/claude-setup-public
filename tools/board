@@ -2062,8 +2062,13 @@ ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels to
 
 # #4271: card #1199 is the VPS-setup card. A card labelled assign-of-1199 must
 # show one of these words in its title or body (the one list of topic words).
+# #5116: #1199 is also the customer-deploy track (wiki/plans/new-customer-deploy.md):
+# its words and the pages that plan lists count too.
 ASSIGN_TOPICS = {"1199": ("vps", "almalinux", "dnf", "provision", "ansible", "sshd",
-                       "firewalld", "selinux", "new server", "server setup")}
+                       "firewalld", "selinux", "new server", "server setup",
+                       "customer", "console", "new-customer-deploy",
+                       "customer-quickstart", "terms-and-risks",
+                       "assisted-setup-consent", "customer-credential-drop")}
 
 
 def assign_off_topic(title, body, labels):

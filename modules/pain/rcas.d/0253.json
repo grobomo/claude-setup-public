@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0253",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "guard refused the customer-deploy cards of 1199",
+  "text": "355 refusals in 24 h: the assign-of-1199 topic guard refused 1199's own customer-deploy cards",
+  "evidence": "wiki/rca 0253: 355 refusals in 24 h: the assign-of-1199 topic guard refused 1199's own customer-deploy cards"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}
