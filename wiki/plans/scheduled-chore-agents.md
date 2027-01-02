@@ -55,7 +55,7 @@ Order: after the compaction-loop fixes (no card for them was found in the wiki a
 3. refused DONE ALREADY recheck and worker-flag reads (widen retest-refused-done; answer only transient flags, rest go to the manager with a diagnosis).
 4. wiki review and proposed decisions.
 5. waiting manager steps: the agent runs only steps with a scripted form; sudo and secrets stay the user's. After a step runs, the agent keeps its output in a file and closes the card with `board close-step N --evidence FILE PROOF` (#4890, RCA 0225): one proof line, Verify, no ask; qa-close closes it.
-6. The gate (above), once two kinds have agents.
+6. The gate (above), once two kinds have agents. Built (#5403): modules/claude/manager-hand-work-guard/deny-chore-hand-work.py; only the secretary kind `review` is mapped so far (the other agent kind, refused-done, has no secretary item), a new kind adds a row to its MAP.
 Each card is one reviewable PR with a test and a mutation.
 
 ## Risks
