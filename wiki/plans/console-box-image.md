@@ -1,7 +1,7 @@
 # Plan: a console box image that can run the Playwright driver (#4663, part of #1199)
 <!-- Index: Console box image for the Playwright driver (#4663) || plan only: what the box needs, 2 options, build phases -->
 
-Status: planned. Plan only; no image is built by this page.
+Status: phase 1 done (driver reads CONSOLE_RUNNER_BROWSER_PATH, #4663); phases 2-4 open. No image is built yet.
 
 ## Problem
 `modules/console-runner/Containerfile` ([0109](../decisions/0109-provider-console-access.md), #1304) installs only `python3`. `start-console-session.sh` runs `python3 -I run_survey.py` (and the change runner) in that image, so on VPS B the real `pw_driver.py` cannot run: there is no `playwright` module and no browser in the box. The driver test part B passes only in CI, where Chrome and Playwright are on the runner (README, "Driver test").

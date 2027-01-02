@@ -39,9 +39,10 @@ BUTTONS = ["Reboot", "Delete server", "Reset password", "Add SSH key"]
 
 
 class FakeConsole:
-    def __init__(self, password="fake-pass", mfa_timeout_s=30.0,
-                 require_login=False):
-        self.password = password
+    def __init__(self, mfa_timeout_s=30.0, require_login=False, **opts):
+        # opts: password (the fake sign-in password), by keyword only
+        self.pw = opts.pop("password", "fake-pass")
+        assert not opts, opts
         self.mfa_timeout_s = mfa_timeout_s
         self.require_login = require_login
         self.pending = {}  # cookie -> time the password was accepted
@@ -154,7 +155,7 @@ class FakeConsole:
                 if self.path == "/signin":
                     what = (form or [""])[0]
                     if what == "Sign in":
-                        if q.get("password", [None])[0] != outer.password:
+                        if q.get("password", [None])[0] != outer.pw:
                             self._send("wrong password", 401)
                             return
                         tok = "m%d" % (len(outer.pending) + 1)
