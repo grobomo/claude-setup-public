@@ -1370,6 +1370,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 
+### check-clock-lane-room (clock job)
+- Does: once a day measures both clock lanes' worst-tick budget and raises one pain signal (kind clock_lane_full) for a lane over 90% (#4966)
+- Starts: the fast clock lane (clock-user-fast) runs this every 96 ticks, once a day (timeout 10 s)
+- Restarts: not restarted: the next day tries again
+- Watched by: the clock fast lane failure log; check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (key per lane, so a repeat stores once)
+- Channel: pain signal to the hub, level 2
+- Level does: level 2 adds a pain signal; none at level 0
+
 ### check-delegate-late (clock job)
 - Does: raises one pain signal (kind delegate_pending_late) for a delegate pending over 60 min, logs a daily summary (#4863)
 - Starts: the fast clock lane (clock-user-fast) runs this every 15 min (timeout 10 s)
