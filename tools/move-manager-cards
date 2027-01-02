@@ -93,7 +93,7 @@ def main(argv):
             ref = f"{m}#{num}"
             try:
                 gh("issue", "comment", str(n), "--repo", w,
-                   "--body", f"Moved to {ref}")
+                   "--body", f"[L4 manager-cards] Moved to {ref}")
             except RuntimeError as e:
                 # filed but not linked: say so, a re-run would file again
                 print(f"#{n}: FILED {ref} but the link comment failed "

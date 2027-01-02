@@ -74,6 +74,8 @@ def send(outbox_dir, task_id, step, text, post, lookup):
         raise OutboxError("key %s already holds other text" % key)
     if rec["state"] == SENT:
         return "already"
+    if not re.match(r"\[(claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]", text):
+        text = "[L4 outbox] " + text  # #5102: a bare post reads as the user
     body = "%s\n\n<!-- outbox:%s -->" % (text, key)
     if lookup(body):  # a retry after a kill between post and mark lands here
         result = "found"
