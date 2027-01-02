@@ -82,3 +82,5 @@ that makes a secretary task with a due time (decision 0173, Phase 5).
 
 The enforced limits and prompt rules are listed in
 [receptionist-rules.md](receptionist-rules.md) (generated, #3434).
+
+- P0 fast path (#4993, decision 0351): a `Priority: P0` new request is queued as a local chat item titled "P0 ...". The secretary counts it as urgent, so an idle manager is woken on the next wake tick, not after the 5 min grace. A busy session is not nudged yet.
