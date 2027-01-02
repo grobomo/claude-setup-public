@@ -318,6 +318,7 @@ import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 import planner_why  # noqa: E402  #4768: one Why parser (board, feed, router)
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
 import ci_state  # noqa: E402  #3942: shared CI-state reader
+import blocker_prio  # noqa: E402  #4927: card naming stuck P0 PRs ranks first
 from tail_error import error_tail  # noqa: E402  (#2068)
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "runner"))
 from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the report a run ends with
@@ -1273,6 +1274,18 @@ def pr_meta(p):
         (c.get("conclusion") or c.get("state")) in bad
         for c in ci_state.runs(p))
     return card, red
+
+
+def pr_created(p):
+    """#4927: epoch seconds of a `gh pr list` entry's createdAt (or a fake's
+    "created" epoch); None when missing or bad."""
+    if isinstance(p.get("created"), (int, float)):
+        return float(p["created"])
+    try:
+        return datetime.datetime.fromisoformat(
+            str(p.get("createdAt")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 def p0_pending(cards, p0):
@@ -6094,12 +6107,13 @@ class Router:
                         return None
                     out = run("gh pr list", "-R", repo, "--state", "open",
                               "--limit", "200", "--json",
-                              "number,title,files,headRefName,statusCheckRollup")
+                              "number,title,files,headRefName,statusCheckRollup,createdAt")
                 prl = json.loads(out or "[]")
                 self._pr_files = {p["number"]: [f["path"] for f in p.get("files") or []]
                                   for p in prl}
                 self._pr_meta = {p["number"]: pr_meta(p) for p in prl}  # #3769
                 self._pr_titles = {p["number"]: str(p.get("title") or "") for p in prl}
+                self._pr_created = {p["number"]: pr_created(p) for p in prl}  # #4927
             except (RuntimeError, ValueError, KeyError, TypeError,
                     OSError, subprocess.SubprocessError) as e:
                 print(f"open PR files: lookup failed ({e})")
@@ -6626,6 +6640,21 @@ class Router:
                 and for_workers(x) and BLOCKED not in x.get("labels", [])
                 and x["number"] not in taken | self.freed | rem]
 
+    def boost_blockers(self, pool, cards, now):
+        """#4927: a pool card whose text names an open P0 PR that waits over
+        4 h gets prio 1 (a copy; the board keeps its prio). No PR list or
+        no stuck PR: the pool comes back unchanged and no card text is read."""
+        if self.open_pr_files() is None:
+            return pool
+        prs = {n: (m[0], self._pr_created.get(n)) for n, m in self._pr_meta.items()}
+        stuck = blocker_prio.stuck_p0_prs(prs, cards, now)
+        hit = blocker_prio.boosted(pool, self.card_text, stuck)
+        for n, prl in sorted(hit.items()):
+            print("#%d boosted to P%d: names P0 PR %s waiting over 4 h (#4927)" % (
+                n, blocker_prio.BOOST_PRIO, " ".join(map(str, prl))))
+        return [dict(x, prio=blocker_prio.BOOST_PRIO) if x["number"] in hit else x
+                for x in pool]
+
     def log_parked(self, cards):
         """#3894: one skip line per open worker-ok card that is parked:
         in Waiting on user, or Queued with an open secretary reminder."""
@@ -6676,6 +6705,7 @@ class Router:
             print("#%d skipped: parent of open sub-cards (%s)" % (
                 x["number"], " ".join("#%d" % n for n in sorted(parents[x["number"]])[:8])))
         pool = [x for x in pool if x["number"] not in parents]
+        pool = self.boost_blockers(pool, cards, now)  # #4927
         pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
         try:
             pool = queue_order.sort_cards(
