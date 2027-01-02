@@ -20,3 +20,4 @@ Gap left: a chain (part of a card that is labelled in the same sweep) is labelle
 ## System that prevents it
 Enforced by: tests/test_route_label_sweep.sh and the sweep in tools/filer_route_label.py (run by tools/file-delegate-cards --clock every 5 min)
 Proof signal: open "(part of #P0)" or priority user key cards without p0-of-P0 after one sweep: 0
+Check: bash tests/test_route_label_sweep.sh
