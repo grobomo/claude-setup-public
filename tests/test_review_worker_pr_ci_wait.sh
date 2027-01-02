@@ -67,5 +67,13 @@ next; CI_RES=FAILURE run "$H"
 t "FAILURE: still a changes verdict" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "CI fails at the PR head: ci"'
 next; CI_RES=SUCCESS run "$H"
 t "SUCCESS: approved" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
+# RCA 0196 sensor: a wait past CI_WAIT_PAIN_MIN at one head raises stuck_pr
+printf '#!/bin/bash\necho "$@" >>%s/pain.args\n' "$T" >"$T/bin/pain"; chmod +x "$T/bin/pain"
+export PAIN_CMD=$T/bin/pain
+next; CI_RES=PENDING run "$H"
+t "first wait: no pain" '[ $rc = 2 ] && [ ! -e "$T/pain.args" ]'
+touch -d "2 hours ago" "$REVIEW_DIR/pr-12-${H:0:12}.ciwait"
+CI_RES=PENDING run "$H"
+t "wait > 60 min: stuck_pr rca.0196" '[ $rc = 2 ] && grep -q -- "--kind stuck_pr --source rca.0196" "$T/pain.args"'
 echo "passed $pass failed $fail"
 [ "$fail" = 0 ]

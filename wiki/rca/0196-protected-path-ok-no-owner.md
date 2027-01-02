@@ -59,14 +59,15 @@ Proof signal: auto-review changes verdicts with "CI not finished" per week: 0
   PR, not only decision 0068.
 - PR 4073: no new review at the refreshed head.
 
-## Why 0196 is in tests/pain/uncovered.d
+## Sensor
 
-No sensor emits source `rca.0196` yet. The fix in
-tools/review-worker-pr removes the cause (CI still running is now a
-retry, not a changes verdict), so there is no live condition left to
-watch for. test_sensor_coverage.py fails on any RCA that has no sensor
-and no uncovered.d file, so the empty file is required. It is not a
-wider exemption. The harness scenario pain-0196-stuck-pr is a
-different thing: it checks that the pain row routes to the merger and
-the requeue-review runbook. It is not a sensor. Once a sensor emits
-this signal, delete the file (the test flags it as stale).
+tools/review-worker-pr `ci_wait()` is the sensor for source `rca.0196`.
+The first CI wait at a PR head leaves `pr-N-HEAD12.ciwait`; a wait at
+the same head past `CI_WAIT_PAIN_MIN` (default 60) minutes raises
+`stuck_pr` (source `rca.0196`), which routes to the merger and the
+requeue-review runbook. So a PR stuck on CI that never finishes is
+seen, not only prevented. Tested in
+tests/test_review_worker_pr_ci_wait.sh. There is no uncovered.d entry
+(an earlier version had one; the self-change review refused it as a
+widened allow-list). The harness scenario pain-0196-stuck-pr checks
+the routing of the pain row.
