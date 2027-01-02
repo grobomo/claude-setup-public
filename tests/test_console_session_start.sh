@@ -21,6 +21,7 @@ cat > "$T/podman" <<'STUB'
 #!/bin/sh
 echo "podman $*" >> "$STUBLOG"
 [ "$1" = ps ] && [ -n "${PSOUT:-}" ] && printf '%s\n' "$PSOUT"
+[ "$1" = run ] && exit "${PODEXIT:-0}"
 exit 0
 STUB
 chmod +x "$T/runuser" "$T/podman"
@@ -55,7 +56,7 @@ done
 CF=$T/cred; echo pw > "$CF"; chmod 600 "$CF"
 ln -s "$CF" "$T/credlink"; mkdir "$T/creddir"
 for mode in survey change; do
-  : > "$T/log"
+  : > "$T/log"; echo pw > "$CF"
   CR_ROOT=$T/root sh "$S" $mode --target t1 --credential "$CF" >"$T/out" 2>"$T/err"; rc=$?
   s=$(sed -n "s/^start-console-session: session dir //p" "$T/out")
   if [ $rc = 0 ] && [ "$(grep -c 'podman run' "$T/log")" = 2 ] &&
@@ -64,6 +65,13 @@ for mode in survey change; do
     [ "$(grep -c -- "$CF" "$T/log")" = 2 ] && ! grep -q -- "--credential $CF" "$T/log"
   then ok "$mode --credential: one :ro mount, script gets /run/console-cred"
   else bad "$mode --credential: one :ro mount, script gets /run/console-cred"; cat "$T/log" "$T/err"; fi
+  if [ ! -e "$CF" ]; then ok "$mode --credential: file deleted when the box exits (#4572)"
+  else bad "$mode --credential: file deleted when the box exits (#4572)"; fi
+  echo pw > "$CF"
+  PODEXIT=7 CR_ROOT=$T/root sh "$S" $mode --target t1 --credential "$CF" >/dev/null 2>&1; rc=$?
+  if [ $rc = 7 ] && [ ! -e "$CF" ]; then ok "$mode --credential: failing box keeps its exit code, file still deleted"
+  else bad "$mode --credential: failing box keeps its exit code, file still deleted (rc=$rc)"; fi
+  echo pw > "$CF"
   for form in "--credential=$CF" "--credential $T/nofile" "--credential $T/credlink" \
     "--credential $T/creddir" "--credential $CF --credential $CF" "--credential" \
     "--credential rel/path"; do

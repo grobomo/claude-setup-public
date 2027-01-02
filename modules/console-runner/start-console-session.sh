@@ -24,7 +24,8 @@
 # must be an absolute path to a regular file (no symlink, no ":" or ","),
 # given once and not as --credential=PATH, else exit 2 before any podman
 # call. That one file is mounted read-only at /run/console-cred and the
-# script gets --credential /run/console-cred. The host deletes it.
+# script gets --credential /run/console-cred. When the box exits (any
+# exit code, or a signal to this script) the host deletes that file (#4572).
 #
 # survey and change set --out /out themselves: a --out (or --out=...) in
 # the flags exits 2 and runs nothing, so the log always lands in the
@@ -161,5 +162,9 @@ if [ -n "$CREDSRC" ]; then
     "$IMAGE" python3 -I "$SCRIPT" --out /out "$@" --credential /run/console-cred; }
 else
   exec_args() { run_box --workdir /code "$IMAGE" python3 -I "$SCRIPT" --out /out "$@"; }
+fi
+if [ -n "$CREDSRC" ]; then
+  trap 'rm -f -- "$CREDSRC"' EXIT
+  trap 'exit 143' HUP INT TERM
 fi
 exec_args "$@"
