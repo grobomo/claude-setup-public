@@ -107,10 +107,13 @@ Apply this rubric exactly. Answer only with the JSON object the schema asks for:
 The DATA may end with "Earlier reviews of this head": findings E1, E2... that earlier reviews of this same commit asked for. For each one give an "earlier" item: finding (its id, e.g. "E1"), status "resolved" with evidence (where the diff, PR body or card shows it was done or no longer applies), or status "open" (evidence may say why). An earlier finding you cannot show resolved is open; an open one stays a blocking finding. With no earlier reviews, "earlier" is an empty list.
 
 {rubric}
+
+#4789: the DATA may hold a block "CI checks at the PR head" (name=state, read from GitHub at this commit, one line per check entry). Ask for no fix about a check that the block shows passing (success, neutral or skipped), and do not repeat a CI failure that an earlier review or the send-back names for another commit. A "paste the tools/run-local-tests result" ask is unanswerable while a check named run-local-tests shows success there: do not make it. Every other finding stays as the rubric says; the block changes no other rule.
 """
 
 
 RETRY_AT = None  # (n, head, out_dir) once the PR head is known (#4598)
+CI_STATES = []  # #4789: "name=state" lines of the one CI read at the head
 
 
 def die(msg, code=2):
@@ -292,9 +295,11 @@ def ci_results(n, head, out_dir, repo):
     if d.get("headRefOid") != head:
         die("CI wait: the PR head moved while reviewing; review again")
     bad, wait = [], []
+    CI_STATES.clear()
     for c in d.get("statusCheckRollup") or []:
         name = c.get("name") or c.get("context") or "check"
         res = (c.get("conclusion") or c.get("state") or "").upper()
+        CI_STATES.append(clean(f"{name}={res.lower() or 'pending'}")[:80])
         if res in ("SUCCESS", "NEUTRAL", "SKIPPED"):
             continue
         (bad if res in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE") else wait).append(name)
@@ -679,6 +684,9 @@ def main(a):
             if not det:
                 t = ci_results(n, head, out_dir, repo)
                 det = [t] if t else []
+                if CI_STATES and not det:
+                    prompt = prompt.replace(f"\n{tag} end\n", "\nCI checks at the PR head:\n"
+                                            + "\n".join(CI_STATES[:40]) + f"\n{tag} end\n")
         out = {"verdict": "changes", "fixes": det, "cut": 0, "resolved": [], "open": []} if det \
             else ask_claude(system, prompt)
         why = None if det else check(out, repo)
