@@ -23,6 +23,11 @@ was given up. One line per outcome: dropped, refused (the board tool's own
 reason), or no open card. Without --why no card is touched. Env:
 DELEGATE_BOARD (the board tool), DELEGATE_FIND_CARD (a command that gets
 KEY and prints open card numbers, one per line; default: a gh title search).
+delegate --brief FILE (#5008): FILE is a decision brief (wiki/howto/spec-brief.md,
+at most 1.5 KB) instead of TEXT; the row is a draft row carrying the brief
+({"brief": true}) for the spec agent, which writes the full spec; the
+gate tools/spec-brief-gate checks it before filing. A brief over the cap,
+missing a part, or naming an evidence path that does not exist: exit 2, no row.
 Each evidence PATH must be absolute and exist, else exit 2.
 --priority user (#3868): the row gets "priority": "user", and
 modules/runner/p0_step.py hands it out first. Any other value: exit 2.
@@ -59,6 +64,7 @@ import rca_system  # noqa: E402  (#4782)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                 "..", "modules", "runner"))
 import delegate_spec  # noqa: E402  #4759: same rule as start-planner-run
+import spec_brief  # noqa: E402  #5008
 
 
 # #4005, decision 0276: RCA gate of decision 0038 (was in tools/ship).
@@ -332,6 +338,8 @@ def main(argv=None):
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
+    ap.add_argument("--brief", metavar="FILE",
+                    help="a decision brief for the spec agent (wiki/howto/spec-brief.md)")
     ap.add_argument("--also-open", action="store_true",
                     help="file a takeover although one of the same PR is open")
     ap.add_argument("--draft", action="store_true",
@@ -364,6 +372,28 @@ def main(argv=None):
     if a.priority is not None and a.priority != "user":
         print("delegate: --priority takes only: user", file=sys.stderr)
         return 2
+    if a.brief is not None:
+        if a.text is not None or a.draft or a.evidence:
+            print("delegate: --brief takes no TEXT, --draft or --evidence",
+                  file=sys.stderr)
+            return 2
+        try:
+            brief = open(a.brief, encoding="utf-8").read()
+        except (OSError, UnicodeDecodeError) as e:
+            print("delegate: cannot read --brief file: %s" % e, file=sys.stderr)
+            return 2
+        secs, bad = spec_brief.parse(brief)
+        bad += ["evidence path does not exist: " + t
+                for k, t in (spec_brief.items(secs) if not bad else [])
+                if k == "evidence" and os.path.isabs(t) and not os.path.exists(t)]
+        if bad:
+            for b in bad:
+                print("delegate: " + b, file=sys.stderr)
+            return 2
+        a.text = "Spec brief: " + " ".join(brief.split())
+        a.draft = True
+        a.evidence = [t for k, t in spec_brief.items(secs)
+                      if k == "evidence" and os.path.isabs(t)]
     if a.text is None:
         ap.error("TEXT is required")
     if not a.text.strip():
@@ -373,7 +403,7 @@ def main(argv=None):
         print("delegate: TEXT must be a sentence, not one word: say what"
               " to do and why", file=sys.stderr)
         return 2
-    bad = rca_problem(a.text)
+    bad = rca_problem(a.text) if a.brief is None else ""  # a brief: the spec is gated later (#5008)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2
@@ -433,6 +463,8 @@ def main(argv=None):
         d["priority"] = a.priority
     if a.draft:
         d["draft"] = True
+    if a.brief is not None:
+        d["brief"] = True  # #5008: the spec agent writes the full spec
     if held:
         d["held"] = True  # #4980: the filer leaves it to the planner
     append(d)
