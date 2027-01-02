@@ -145,6 +145,7 @@ Hooks (Claude Code):
 - `remind-secretary-midturn.py`: PostToolUse; a count-only note that secretary items wait.
 - `require-task-line.py`: PreToolUse; no work before `tools/doing`.
 - `require-memory-enforcer.py`: PreToolUse (Write/Edit); a feedback memory must keep an `Enforced by:` line (#4004).
+- `watch-midturn.py`: PostToolUse (manager only); prints `WATCH: N due: ID OWNER QUOTE` at most once every 10 minutes for due watch notes (#4988).
 - `worker-p0-notice.py`: worker PreToolUse; delivers a P0 notice once.
 
 Scripts and data:

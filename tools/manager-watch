@@ -4,7 +4,11 @@
       open a note (prints its id; the same owner+quote gives the same id)
   manager-watch list       open notes, overdue first (exit 0)
   manager-watch check ID   run ID's check now; exit 0 = closed
-  manager-watch check --due  run every overdue check
+  manager-watch check --due  close duplicates and notes whose key is done, then
+      run every overdue check (run after each merge sweep, #4988)
+  manager-watch list --short  at most 8 compact lines, overdue first
+  manager-watch key-started KEY  exit 0 if the key's card has a "start" row
+      in STATE_DIR/router-decisions.jsonl
   manager-watch key-done KEY exit 0 if KEY has a done row in
       STATE_DIR/delegate.jsonl, or its carded card N is merged
       (origin/main subject "#N "): then writes the done row
@@ -26,9 +30,7 @@ wn = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(wn)
 
 
-def merged_card(key, st):
-    """(card, sha) when key's last carded row names card N and origin/main
-    has a commit whose subject starts with "#N " (no gh call), else None."""
+def card_of(key, st):
     card = None
     try:
         with open(os.path.join(st, "delegate-cards.jsonl")) as f:
@@ -40,7 +42,14 @@ def merged_card(key, st):
                 if isinstance(r, dict) and r.get("key") == key and r.get("state") == "carded" and r.get("card"):
                     card = str(r["card"]).lstrip("#")
     except OSError:
-        return None
+        pass
+    return card
+
+
+def merged_card(key, st):
+    """(card, sha) when key's last carded row names card N and origin/main
+    has a commit whose subject starts with "#N " (no gh call), else None."""
+    card = card_of(key, st)
     if not card or not card.isdigit():
         return None
     repo = os.environ.get("WATCH_REPO") or os.path.join(HERE, "..")
@@ -54,6 +63,51 @@ def merged_card(key, st):
         if subj.startswith("#%s " % card):
             return card, sha
     return None
+
+
+def _state():
+    return os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+
+
+def key_started(key):
+    """0 if router-decisions.jsonl has a start row for the key's card (#4988)."""
+    card = card_of(key, _state())
+    if not card:
+        return 1
+    try:
+        with open(os.path.join(_state(), "router-decisions.jsonl")) as f:
+            for l in f:
+                try:
+                    r = json.loads(l)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("action") == "start" and str(r.get("card")) == card:
+                    return 0
+    except OSError:
+        pass
+    return 1
+
+
+def stage(key):
+    """Where a dl- key is: no card yet / card waits, not started / started (#4988)."""
+    if not card_of(key, _state()):
+        return "no card yet"
+    return "started" if key_started(key) == 0 else "card not started"
+
+
+def sweep():
+    """#4988: close twins, then close every note whose dl- key is done
+    (merged card writes the done row); each closes through its own check."""
+    done = wn.dedupe()
+    for n in wn.open_notes():
+        o = n.get("owner", "")
+        if o.startswith("dl-"):
+            n["stage"] = stage(o)
+            if key_done(o) == 0:
+                wn.run_check(n)
+                if n.get("closed"):
+                    done.append(n["id"])
+    return done
 
 
 def key_done(key):
@@ -85,12 +139,15 @@ def main(argv=None):
     for k in ("quote", "at", "owner", "check"):
         a.add_argument("--" + k, required=True)
     a.add_argument("--every", type=int, default=60)
-    sub.add_parser("list")
+    ls = sub.add_parser("list")
+    ls.add_argument("--short", action="store_true")
     c = sub.add_parser("check")
     c.add_argument("id", nargs="?")
     c.add_argument("--due", action="store_true")
     k = sub.add_parser("key-done")
     k.add_argument("key")
+    ks = sub.add_parser("key-started")
+    ks.add_argument("key")
     o = ap.parse_args(argv)
     if o.cmd == "add":
         if not re.fullmatch(r"dl-[0-9a-f]{8}|#[0-9]+", o.owner):
@@ -102,15 +159,19 @@ def main(argv=None):
         print(wn.add(o.quote, o.at, o.owner, o.check, o.every))
         return 0
     if o.cmd == "list":
-        for n in wn.open_notes():
-            print(wn.line(n))
+        for n in wn.open_notes()[:8 if o.short else None]:
+            print(wn.short_line(n) if o.short else wn.line(n))
         return 0
+    if o.cmd == "key-started":
+        return key_started(o.key)
     if o.cmd == "key-done":
         return key_done(o.key)
     if o.due == bool(o.id):
         print("manager-watch: check takes ID or --due", file=sys.stderr)
         return 2
-    import time
+    if o.due:
+        for i in sweep():
+            print("%s closed (done or duplicate)" % i)
     now = time.time()
     todo = [n for n in wn.open_notes(now) if (n.get("next", 0) <= now if o.due else n["id"] == o.id)]
     if o.id and not todo:
@@ -118,6 +179,8 @@ def main(argv=None):
         return 2
     rc = 0
     for n in todo:
+        if n.get("owner", "").startswith("dl-"):
+            n["stage"] = stage(n["owner"])
         ok = wn.run_check(n)
         print("%s %s %s" % (n["id"], "closed" if ok else "still open", n.get("evidence", "")))
         rc = rc if ok else 1

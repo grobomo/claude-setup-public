@@ -73,8 +73,9 @@ def add(quote, at, owner, check, every=60, now=None):
     now = int(time.time() if now is None else now)
     nid = "w-" + hashlib.sha1((owner + "\0" + quote).encode()).hexdigest()[:8]
     for n in notes():
-        if n["id"] == nid and not n.get("closed"):
-            return nid  # same problem already watched
+        if not n.get("closed") and (n["id"] == nid or (
+                n.get("owner") == owner and n.get("check") == check)):
+            return n["id"]  # same problem already watched (#4988: same owner+check)
     _write({"id": nid, "quote": quote, "at": at, "owner": owner, "check": check,
             "every": int(every), "next": now + int(every) * 60, "by": getpass.getuser(),
             "t": now, "last": ""})
@@ -121,3 +122,46 @@ def stop_reason(now=None):
             "tools/manager-watch check ID for each; a note closes only when its "
             "check passes. Still broken: follow up with the owner.\n" % len(late)
             + "\n".join(line(n, now) for n in late[:10]))
+
+
+def short_line(n, now=None):
+    """#4988: one compact line, at most ~110 chars: ID OWNER OVERDUE|next QUOTE(60)."""
+    now = time.time() if now is None else now
+    late = int((now - n.get("next", 0)) // 60)
+    when = ("OVERDUE %dm" % late) if late >= 0 else ("in %dm" % -late)
+    st = (" [%s]" % n["stage"]) if n.get("stage") else ""
+    return "%s %s %s%s: %s" % (n["id"], n.get("owner"), when, st,
+                               " ".join(str(n.get("quote", "")).split())[:60])
+
+
+def due_notes(now=None):
+    now = time.time() if now is None else now
+    return [n for n in open_notes(now) if n.get("next", 0) <= now]
+
+
+def dedupe(now=None):
+    """#4988: close older twins (same owner and check) of the first open
+    note; returns the closed ids. The twin's evidence says what it was."""
+    now = int(time.time() if now is None else now)
+    seen, out = {}, []
+    for n in sorted(open_notes(now), key=lambda x: x.get("t", 0)):
+        k = (n.get("owner"), n.get("check"))
+        if k in seen:
+            n["closed"], n["evidence"] = now, "duplicate of " + seen[k]
+            _write(n)
+            out.append(n["id"])
+        else:
+            seen[k] = n["id"]
+    return out
+
+
+def midturn_text(now=None, limit=3):
+    """#4988: 'WATCH: N due: ID OWNER QUOTE(60); ...' or '' (nothing due)."""
+    now = time.time() if now is None else now
+    late = due_notes(now)
+    if not late:
+        return ""
+    return "WATCH: %d due: %s. Run tools/manager-watch check ID." % (
+        len(late), "; ".join("%s %s %s" % (n["id"], n.get("owner"),
+                                           " ".join(str(n.get("quote", "")).split())[:60])
+                             for n in late[:limit]))

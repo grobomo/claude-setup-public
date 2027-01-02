@@ -125,6 +125,9 @@ if judge != "0":
 # secretary items older than 30 min, told mid-turn (#580): every tool
 want.setdefault("PostToolUse", []).append(
     dict(c(f'python3 -I "{rel}/remind-secretary-midturn.py"'), _matcher=""))
+# due manager watch notes, told mid-turn (#4988)
+want["PostToolUse"].append(
+    dict(c(f'python3 -I "{rel}/watch-midturn.py"'), _matcher=""))
 # auto-recall of lessons and decisions (#1415, wiki/plans/auto-recall-notes.md)
 want["PostToolUse"].append(
     dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="Bash|Edit|Write"))
