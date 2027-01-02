@@ -21,6 +21,7 @@ cat > "$T/podman" <<'STUB'
 #!/bin/sh
 echo "podman $*" >> "$STUBLOG"
 [ "$1" = ps ] && [ -n "${PSOUT:-}" ] && printf '%s\n' "$PSOUT"
+[ "$1" = run ] && exit "${PODMAN_RC:-0}"
 exit 0
 STUB
 chmod +x "$T/runuser" "$T/podman"
@@ -74,6 +75,31 @@ for mode in survey change; do
     else bad "$mode $form: exit 2, no podman call"; fi
   done
 done
+
+# box exit code and the host credential file (#4572)
+for mode in survey change; do
+  for code in 1 137; do
+    echo pw > "$CF"; : > "$T/log"
+    PODMAN_RC=$code CR_ROOT=$T/root sh "$S" $mode --target t1 --credential "$CF" >"$T/out" 2>"$T/err"; rc=$?
+    if [ $rc = $code ] && [ ! -e "$CF" ] && grep -q "code $code" "$T/out"
+    then ok "$mode --credential, box exit $code: file deleted, same exit, one line"
+    else bad "$mode --credential, box exit $code: file deleted, same exit, one line"; cat "$T/out" "$T/err"; fi
+  done
+  echo pw > "$CF"
+  PODMAN_RC=0 CR_ROOT=$T/root sh "$S" $mode --target t1 --credential "$CF" >/dev/null 2>&1; rc=$?
+  [ $rc = 0 ] && [ -f "$CF" ] && ok "$mode --credential, box exit 0: file kept" ||
+    bad "$mode --credential, box exit 0: file kept"
+  # a refusal before the box starts deletes nothing
+  rm -rf "$T/nd"; cp -r "$T/root" "$T/nd"; rm -f "$T/nd/dev/log"
+  PODMAN_RC=1 CR_ROOT=$T/nd sh "$S" $mode --credential "$CF" >/dev/null 2>&1; rc=$?
+  [ $rc = 1 ] && [ -f "$CF" ] && ok "$mode: refusal before the box keeps the file" ||
+    bad "$mode: refusal before the box keeps the file"
+  # no --credential: a failed box deletes nothing and keeps its exit code
+  PODMAN_RC=3 CR_ROOT=$T/root sh "$S" $mode --target t1 >/dev/null 2>&1; rc=$?
+  [ $rc = 3 ] && [ -f "$CF" ] && ok "$mode without --credential: exit 3 passed on" ||
+    bad "$mode without --credential: exit 3 passed on"
+done
+echo pw > "$CF"
 
 for kind in missing file; do
   rm -rf "$T/nd"; cp -r "$T/root" "$T/nd"; rm -f "$T/nd/dev/log"

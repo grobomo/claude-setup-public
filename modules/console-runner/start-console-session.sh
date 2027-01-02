@@ -24,7 +24,12 @@
 # must be an absolute path to a regular file (no symlink, no ":" or ","),
 # given once and not as --credential=PATH, else exit 2 before any podman
 # call. That one file is mounted read-only at /run/console-cred and the
-# script gets --credential /run/console-cred. The host deletes it.
+# script gets --credential /run/console-cred. The host deletes it (#4572):
+# when the box exits with a code other than 0 (error, or stop ending it),
+# this script runs the installed credential_intake.py delete on PATH
+# (--why box-exit-CODE), prints one line naming the code and exits with
+# that code. Exit 0 keeps the file (change session, step 8; delete is
+# step 12). A refusal before the box starts deletes nothing.
 #
 # survey and change set --out /out themselves: a --out (or --out=...) in
 # the flags exits 2 and runs nothing, so the log always lands in the
@@ -162,4 +167,11 @@ if [ -n "$CREDSRC" ]; then
 else
   exec_args() { run_box --workdir /code "$IMAGE" python3 -I "$SCRIPT" --out /out "$@"; }
 fi
-exec_args "$@"
+rc=0
+exec_args "$@" || rc=$?
+if [ "$rc" -ne 0 ] && [ -n "$CREDSRC" ]; then
+  echo "$NAME: box exited with code $rc, deleting the credential file"
+  python3 -I "$CODE/credential_intake.py" delete --path "$CREDSRC" --why "box-exit-$rc" ||
+    echo "$NAME: credential delete failed, remove $CREDSRC by hand" >&2
+fi
+exit "$rc"
