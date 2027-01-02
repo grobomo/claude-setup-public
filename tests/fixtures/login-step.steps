@@ -1,0 +1,4 @@
+# #4928 fixture: one login run step with its limit line, so the
+# login-step tests prove their match works without live queue files.
+# limit 25
+modules/claude/second-claude-user/login-claude-with-setup-token.sh

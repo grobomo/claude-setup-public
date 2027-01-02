@@ -20,6 +20,7 @@ ok "read user count ($users)" '[ "$users" -gt 0 ]'
 need=$(( users * ${wait_s:-0} + 120 ))
 n=0
 for f in "$D"/wiki/queue/*.steps; do
+  [ -f "$f" ] || continue
   # a run step: first word is the login script or the wrapper (a
   # gsu-file line only pins a file, it runs nothing)
   awk '!/^#/ && $1 ~ /\/(login-claude-with-setup-token|renew-claude-logins-root)\.sh$/' "$f" | grep -q . || continue
@@ -27,6 +28,10 @@ for f in "$D"/wiki/queue/*.steps; do
   lim=$(sed -n 's/^# limit \([0-9]*\)$/\1/p' "$f" | tail -1)
   ok "$b: '# limit ${lim:-none}' min >= $need s" '[ -n "$lim" ] && [ $((lim * 60)) -ge "$need" ]'
 done
-ok "found at least one login step ($n)" '[ "$n" -ge 1 ]'
+# #4928: no count assert on live data (all login steps may be retired);
+# the fixture proves the match and the limit read work.
+fx=$D/tests/fixtures/login-step.steps
+ok "fixture login step matches" 'awk '"'"'!/^#/ && $1 ~ /\/(login-claude-with-setup-token|renew-claude-logins-root)\.sh$/'"'"' "$fx" | grep -q .'
+ok "fixture limit read" '[ "$(sed -n "s/^# limit \([0-9]*\)\$/\1/p" "$fx")" = 25 ]'
 [ "$fails" = 0 ] && echo "PASS" || echo "FAIL: $fails"
 exit $((fails > 0))
