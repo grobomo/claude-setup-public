@@ -20,3 +20,8 @@ Reddit: not asked (internal state). A: tools/delegate refuses a TEXT asking for 
 ## Fix
 tools/delegate exits 2 on "three cards" / "cards for parts"; --several-cards overrides. Test: tests/test_delegate_several_cards.sh. Mutant: the check returns False; 3 cases fail.
 Proof signal: 7 days with no delegate whose named parts lack a card.
+
+## System that prevents it
+Enforced by: tests/test_delegate_several_cards.sh
+Proof signal: 7 days with no delegate whose named parts lack a card
+Check: bash tests/test_delegate_several_cards.sh
