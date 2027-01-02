@@ -18,6 +18,10 @@ Found: 2027-01-02 01:11 CST, delegate dl-22a34b71 (card #5253, part of #1728). F
 ## Fix
 `blocker_prio.cached_texts`: a disk cache STATE_DIR/blocker-texts.json of the PR numbers each card names, keyed by the card's board "updated" time, so a card is read again only after it changes; at most 20 new reads per tick (the rest on later ticks). Live cost: about 20 reads on the first tick, then only changed cards.
 
+## System that prevents it
+Enforced by: tests/test_blocker_prio.sh (400-card fake board: first tick at most 20 reads, a cached tick 0 reads in under 1 s)
+Proof signal: router log "timing: step assign": under 60 s on 5 ticks in a row
+
 ## Still open (follow-up)
 - A router timing alarm (tick over 600 s -> one pain signal).
 - A killed tick (rc 124) writes no heartbeat or "tick killed" mark; the watchdog only sees an old heartbeat.
