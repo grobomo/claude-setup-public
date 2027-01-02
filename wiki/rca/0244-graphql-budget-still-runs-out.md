@@ -25,3 +25,7 @@ calls.tsv records callers, but the orphaned refresh showed as "systemd", so the 
 - Same failed-read stamp inside tools/board for the detached refresh (after the marker shows its real share).
 - route-prs / route-merge-green-prs pr view (276/h): batch open PRs in one query (gh-call-diet plan step 4).
 - Step 4 of the card: tally one hour of calls.tsv after deploy.
+
+## System that prevents it
+Enforced by: tests/test_cards_json_cache_readers.sh (test 13: a failing reader run twice makes one board call) and dl-954fc934 (step 4 tally)
+Proof signal: rate-limit journal lines in 6 h after deploy: 0
