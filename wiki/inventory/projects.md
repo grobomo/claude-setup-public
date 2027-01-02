@@ -63,3 +63,4 @@ unless the user names one.
 - **wiki-viewer** (`modules/wiki-viewer`, public): turns the wiki into a static website.
 - **searxng** (`modules/searxng`, public): settings and rootless run script for a pinned SearXNG container, localhost only (#151, decision 0263). Result quality is not good enough for research yet.
 - **review-coverage**, **grade-worker-review** (`tools/`, public): order of parts for a worker review and the manager spot-check trust ramp (#4466, decision 0316). Not wired to a job yet.
+- **chore-agents** (`modules/chore-agents`, public): prompt files for scheduled chore-agent kinds; `gh-review.md` is the read-only deep GitHub review agent, run by `tools/chore-kinds/deep-github-review` (#4839). Not wired to a timer yet.
