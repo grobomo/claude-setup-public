@@ -17,3 +17,8 @@ No card-time check knew the broker's limit. The Live check section (#1139) alrea
 
 ## Fix
 Decision 0363: the filer adds a broker note to any card that asks for a live broker run: prove it with a hermetic test plus a `## Live check:` line (#5281).
+
+## System that prevents it
+Enforced by: tools/broker_done_when.py
+Proof signal: cards stalled on a live broker run: 0
+Check: bash tests/test_broker_done_when.sh
