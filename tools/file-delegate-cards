@@ -154,9 +154,16 @@ def main(argv=None):
     ap.add_argument("--budget", type=float)
     ap.add_argument("--max-adds", type=int)
     ap.add_argument("--max-age-h", type=float)
+    ap.add_argument("--sweep-left", action="store_true")  # #5002 live check
     a = ap.parse_args(argv)
     now = a.now or time.time()
     led = dl.ledger()
+    if a.sweep_left:  # done condition: 0 cards a sweep would still label
+        users = {k for k, e in led.items() if not e["band"]}
+        todo, _, _ = frl.sweep(board_cards(), lambda n, p0: None, users,
+                               cap=10 ** 6, budget=60)
+        print("sweep-left: %d %s" % (len(todo), todo))
+        return 1 if todo else 0
     if a.requeue:
         if a.requeue not in led:
             print("file-delegate-cards: no delegate %s" % a.requeue, file=sys.stderr)
@@ -248,7 +255,31 @@ def main(argv=None):
             dl.log(key, "retry", now, reason=why)
             print("%s retry %d: %s" % (key, e["tries"] + 1, why))
     print("run: " + " ".join("%s %d" % kv for kv in cnt.items()))
+    if a.clock and not a.dry_run:
+        sweep_open(rows, led)  # #5002
     return rc
+
+
+def sweep_open(rows, led):
+    """#5002: label open cards the filers missed; one P0 log row per run."""
+    act = os.environ.get("ROUTE_ACT") or os.path.join(HERE, "route-act")
+
+    def adopt(n, p0):
+        subprocess.run([act, "adopt", str(n), str(p0)], check=True,
+                       capture_output=True, timeout=60)
+    users = {k for k, e in led.items() if not e["band"]}
+    done, failed, left = frl.sweep(rows, adopt, users)
+    if not (done or failed or left):
+        return
+    msg = "labelled %s failed %s left %d" % (done, failed, len(left))
+    print("sweep: " + msg)
+    lg = os.environ.get("LOG_P0_ACTION") or os.path.join(HERE, "log-p0-action")
+    try:  # one summary row per run, never one per card
+        subprocess.run([lg, "open cards without a route label", "sweep " + msg,
+                        "filers label new cards only (#5002)", "#5002"],
+                       capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 if __name__ == "__main__":
