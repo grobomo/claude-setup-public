@@ -13,8 +13,10 @@ H2=dddddddddddd0000000000000000000000000000
 prh() { printf '[{"number":3555,"headRefName":"claude6/3946-x","headRefOid":"%s","createdAt":"%s","mergeable":"%s"}]' \
   "$1" "$(iso $((NOW-3600)))" "$2" >"$T/prs.json"; }
 touch "$REVIEW_DIR/pr-3555-aaaaaaaaaaaa.ok" "$REVIEW_DIR/pr-3555-dddddddddddd.ok"
+# rb: the router started a rebase run on PR 3555 (#4990)
+rb() { sql "CREATE TABLE IF NOT EXISTS fix_starts(pr TEXT, at INTEGER)" "INSERT INTO fix_starts VALUES('u/pull/3555', $NOW)"; }
 n() { grep -c "STUCK APPROVED" <<<"$OUT"; }
-reset; hb busy; prh $H1 CONFLICTING; run
+reset; rb; hb busy; prh $H1 CONFLICTING; run
 chk "C0 first sight: none" '! has "STUCK APPROVED"'
 NOW=$((T0+59*60)); hb busy; run
 chk "C1 59 min: none" '! has "STUCK APPROVED"'
@@ -25,6 +27,12 @@ NOW=$((T0+63*60)); hb busy; prh $H2 CONFLICTING; run
 chk "C3 new head: not due yet" '! has "STUCK APPROVED"'
 NOW=$((T0+124*60)); hb busy; run
 chk "C4 new head past 60 min: new fault" 'has "STUCK APPROVED: PR 3555 approved at ddddddd"'
+reset; hb busy; prh $H1 CONFLICTING; run
+NOW=$((T0+16*60)); hb busy; run
+chk "C7 no rebase started, 16 min: fault names the rebase" 'has "STUCK APPROVED: PR 3555" && has "none started"'
+reset; rb; hb busy; prh $H1 CONFLICTING; run
+NOW=$((T0+16*60)); hb busy; run
+chk "C8 rebase started, 16 min: no fault yet" '! has "STUCK APPROVED"'
 reset; hb busy; prh $H1 MERGEABLE; run
 NOW=$((T0+61*60)); hb busy; run
 chk "C5 approved, mergeable: no fault" '! has "STUCK APPROVED"'
