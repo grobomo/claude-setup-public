@@ -7,4 +7,7 @@
 ruleset(name="console_box") {
     call to_log_host
 }
+# imuxsock is not loaded by the basics input (it reads the journal).
+# SysSock.Use off: it must not take /dev/log from journald.
+module(load="imuxsock" SysSock.Use="off")
 input(type="imuxsock" Socket="{{ vps_log_box_socket }}" ruleset="console_box")

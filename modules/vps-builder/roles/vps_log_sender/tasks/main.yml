@@ -31,7 +31,7 @@
 # own dir mode is 0700, so a box could not reach the socket), and
 # /run is gone at boot: make it now and at every boot.
 - name: Box socket directory
-  when: vps_log_box_socket | length > 0 and not ansible_check_mode
+  when: vps_log_box_socket | length > 0 and not ansible_check_mode and vps_log_box_dir | bool
   block:
     - name: Box socket directory exists at boot (tmpfiles.d)
       ansible.builtin.copy:

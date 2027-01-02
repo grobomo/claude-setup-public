@@ -41,7 +41,7 @@ play() {
   printf -- '- hosts: localhost\n  connection: local\n  gather_facts: false\n  roles: [%s]\n' "$1" > "$T/p.yml"
   shift
   out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
-    ansible-playbook -i localhost, "$T/p.yml" -e vps_log_manage_firewall=false -e '{"vps_log_retention_cron":false}' "$@" 2>&1)
+    ansible-playbook -i localhost, "$T/p.yml" -e vps_log_manage_firewall=false -e vps_log_box_dir=false -e '{"vps_log_retention_cron":false}' "$@" 2>&1)
   rc=$?
 }
 play vps_log_receiver -e '{"vps_log_permitted_clients":["web1.example.org"]}'
@@ -63,7 +63,7 @@ cat > "$T/p.yml" <<'Y'
   roles: [vps_log_sender]
 Y
 out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
-  ansible-playbook -i "$T/inv" "$T/p.yml" -e vps_log_manage_firewall=false -e '{"vps_log_retention_cron":false}' \
+  ansible-playbook -i "$T/inv" "$T/p.yml" -e vps_log_manage_firewall=false -e vps_log_box_dir=false -e '{"vps_log_retention_cron":false}' \
   -e calls="$T/calls" -e vps_log_server=log1.example.org \
   -e vps_log_server_name=log1.example.org \
   -e '{"vps_log_permitted_clients":["web1.example.org"]}' 2>&1); rc=$?
