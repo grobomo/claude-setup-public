@@ -44,6 +44,12 @@ sed -i 's/"labels":\[\],"title":"dl-aaaaaaaa/"labels":["p0-of-1728"],"title":"dl
 : > "$T/acts"; sed -i 's/"labels":\[\],"title":"y/"labels":["p0-of-1728"],"title":"y/' "$T/cards.json"
 "$F" --clock --now 1500 > "$T/out" 2>&1
 [ ! -s "$T/acts" ] && ok "third sweep: nothing" || no "not idempotent"
+# done condition (live check): 0 left after the sweep
+"$F" --sweep-left > "$T/left" 2>&1
+[ $? = 0 ] && ok "sweep-left 0 when all labelled" || no "left: $(cat "$T/left")"
+sed -i 's/"labels":\["p0-of-1728"\],"title":"y/"labels":[],"title":"y/' "$T/cards.json"
+"$F" --sweep-left > "$T/left" 2>&1
+[ $? = 1 ] && grep -q "4960" "$T/left" && ok "sweep-left names an unlabelled card" || no "left2: $(cat "$T/left")"
 # board lint: direct part of the open P0 card
 out=$(python3 -I - "$R/tools/board" <<'P'
 import importlib.machinery, sys
