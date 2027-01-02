@@ -120,7 +120,7 @@ class T(unittest.TestCase):
         post(body)
         with open(log) as f:
             line = [l for l in f.read().splitlines() if " comment " in l][0]
-        self.assertTrue(line.startswith("issue comment 5 --repo o/r --body hi"))
+        self.assertTrue(line.startswith("issue comment 5 --repo o/r --body [L4 outbox] hi"))
         with open(os.path.join(self.d, "comments.json"), "w") as f:
             json.dump({"comments": [{"body": body}]}, f)
         self.assertTrue(lookup(body))

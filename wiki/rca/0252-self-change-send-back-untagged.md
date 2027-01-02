@@ -13,7 +13,7 @@ Check: bash tests/test_comment_tags.sh now scans 11 calls and fails when the tag
 5. Why did it stay green? "checked N calls" counted only what the regex found; a blind spot looked like a pass.
 
 ## Fix
-- Tagged the send-back ([L4 self-change-review]) and three more untagged Python sites: tools/move-manager-cards, tools/fix_worked.py, modules/runner/outbox.py (send() tags text lacking a tag). tools/route-start was already tagged.
+- Tagged the send-back ([L4 self-change-review]) and three more untagged Python sites: tools/move-manager-cards, tools/fix_worked.py, modules/runner/outbox.py (gh_target tags untagged text). tools/route-start was already tagged.
 - The test now also scans gh("issue"|"pr", "comment") and [gh, "issue", "comment"] calls.
 - Mutation: removing the tag fails the test.
 - Open: other shapes (a gh wrapper taking a joined string) are still not seen; the count line makes a drop visible.

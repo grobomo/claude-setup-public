@@ -74,8 +74,6 @@ def send(outbox_dir, task_id, step, text, post, lookup):
         raise OutboxError("key %s already holds other text" % key)
     if rec["state"] == SENT:
         return "already"
-    if not re.match(r"\[(claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]", text):
-        text = "[L4 outbox] " + text  # #5102: a bare post reads as the user
     body = "%s\n\n<!-- outbox:%s -->" % (text, key)
     if lookup(body):  # a retry after a kill between post and mark lands here
         result = "found"
@@ -94,13 +92,20 @@ def state(outbox_dir, task_id, step):
 
 def gh_target(repo, number, gh="gh"):
     """(post, lookup) for an issue comment through the gh CLI (argv list, no shell)."""
+    def tagged(body):
+        # #5102: one account posts all; an untagged body reads as the user
+        if re.match(r"\[(claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]", body):
+            return body
+        return "[L4 outbox] " + body
+
     def post(body):
+        body = tagged(body)
         subprocess.run([gh, "issue", "comment", str(number), "--repo", repo, "--body", body],
                        check=True, capture_output=True, text=True)
 
     def lookup(body):
         r = subprocess.run([gh, "issue", "view", str(number), "--repo", repo, "--json", "comments"],
                            check=True, capture_output=True, text=True)
-        return any(c.get("body") == body for c in json.loads(r.stdout).get("comments", []))
+        return any(c.get("body") == tagged(body) for c in json.loads(r.stdout).get("comments", []))
 
     return post, lookup
