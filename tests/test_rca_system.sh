@@ -58,7 +58,7 @@ tools/check-rca-system >"$D/o"; t "real wiki/rca clean" [ $? = 0 ]
 # delegate gate: a tree copy with fixture pages
 T=$D/tree; mkdir -p "$T/tools"
 cp tools/delegate tools/delegate_steps.py tools/delegate_ledger.py tools/rca_system.py "$T/tools/"
-mkdir -p "$T/modules/runner"; cp modules/runner/delegate_spec.py "$T/modules/runner/"
+mkdir -p "$T/modules/runner"; cp modules/runner/delegate_spec.py modules/runner/spec_brief.py "$T/modules/runner/"
 mk "$T" 0001-old-page.md "# old"
 mk "$T" 0300-bad.md "# RCA bad"
 mk "$T" 0301-good.md "$good"
