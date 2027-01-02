@@ -34,6 +34,7 @@ print(sqlite3.connect(sys.argv[1]).execute(
  "SELECT body FROM outbox ORDER BY id DESC LIMIT 1").fetchone()[0])' "$T/s.db"; }
 printf 'Still waiting for your check.\n' >"$T/n1"
 "$D/tools/board" qa-note 7 -F "$T/n1" >"$T/o1" 2>&1
+# shellcheck disable=SC2034  # rc is read inside chk eval
 rc=$?; cat "$T/o1"; B=$(last); echo "$B"
 chk "carried note posted" '[ $rc -eq 0 ]'
 chk "Still-open line names the ask, date, link" \
