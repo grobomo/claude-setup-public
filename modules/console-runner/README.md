@@ -147,7 +147,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   a missing logout check fails (#3984). Exit 0 only
   when all are ok, else 1. Reads only. Test: `bash tests/test_console_run_done.sh`.
 
-Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`) and `test_uninstall_console_runner.sh`. Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
+Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`) `test_uninstall_console_runner.sh` and `test_box_user_map.sh` (measures podman user options for the box user; skips without podman or a local image). Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
 stand-in for Playwright and always runs. Part B runs the same checks
 through the real Playwright and chromium and prints SKIP where they
 are not installed. CI runs it for real (workflow console-runner-real,
