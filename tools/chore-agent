@@ -95,7 +95,7 @@ def handled_since(before, rows):
 def run_kind(kind):
     k = KINDS[kind]
     os.makedirs(DIR, exist_ok=True)
-    lock = open(os.path.join(DIR, kind + ".lock"), "w")
+    lock = open(os.path.join(DIR, kind + ".lock"), "w")  # plain-write: flock file, holds no data
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
