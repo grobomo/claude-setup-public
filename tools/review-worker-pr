@@ -64,6 +64,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import ci_state  # noqa: E402  #5216: newest run per check name
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RUBRIC = os.path.join(ROOT, "wiki", "howto", "review-worker-prs.md")
@@ -292,7 +295,7 @@ def ci_results(n, head, out_dir, repo):
     if d.get("headRefOid") != head:
         die("CI wait: the PR head moved while reviewing; review again")
     bad, wait = [], []
-    for c in d.get("statusCheckRollup") or []:
+    for c in ci_state.newest_runs(d.get("statusCheckRollup")):
         name = c.get("name") or c.get("context") or "check"
         res = (c.get("conclusion") or c.get("state") or "").upper()
         if res in ("SUCCESS", "NEUTRAL", "SKIPPED"):
@@ -586,6 +589,23 @@ def send_back_of(comments, owner):
     return found[:MAX_SEND_BACK] if found else None
 
 
+def ci_lines(n, head, repo):
+    """#5216: the newest GitHub check result per name at `head`, as
+    lines for the model, so a finding about CI (red, or a missing
+    leak-scan result) is judged against the real results. Never fatal."""
+    try:
+        d = json.loads(gh("pr", "view", n, "-R", repo, "--json", "headRefOid,statusCheckRollup"))
+    except (Exception, SystemExit):  # gh() may die(); the review goes on
+        return "CI results at the PR head: not available"
+    if d.get("headRefOid") != head:
+        return "CI results at the PR head: the head moved, not available"
+    rows = [f"- {clean(str(c.get('name') or c.get('context') or 'check'))[:60]}: "
+            f"{clean(str(c.get('conclusion') or c.get('state') or 'pending')).lower()[:20]}"
+            for c in ci_state.newest_runs(d.get("statusCheckRollup"))]
+    return ("CI results at the PR head " + head[:12] + " (newest run per check):\n"
+            + ("\n".join(rows[:40]) if rows else "(none yet)"))
+
+
 def main(a):
     if len(a) != 1 or not a[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -669,7 +689,8 @@ def main(a):
         tag = "DATA-" + secrets.token_hex(8)
         data = (f"Card #{card}: {issue.get('title', '')}\n\n{issue.get('body', '')}\n\n"
                 f"{plan[0]}:\n{plan[1]}\n\n{answer}PR title: {pr.get('title', '')}\n\n"
-                f"PR body:\n{pr.get('body', '')}\n\nMachine checks:\n" + "\n".join(grade_lines) + "\n"
+                f"PR body:\n{pr.get('body', '')}\n\nMachine checks:\n" + "\n".join(grade_lines) + "\n\n"
+                + ci_lines(n, head, repo) + "\n\n"
                 f"Diff:\n{diff}").replace(tag, "")
         system = SYSTEM.format(tag=tag, rubric=open(RUBRIC, encoding="utf-8").read())
         prompt = f"{tag} begin\n{data}\n{tag} end\n"
