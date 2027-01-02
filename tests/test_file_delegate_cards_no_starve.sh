@@ -22,7 +22,6 @@ for r in $(seq 1 8); do
     printf '{"key":"dl-%08x","t":%d,"text":"Plan: k%d. Steps: 1. x"}\n' "$i" "$((NOW + r*300 - 100 + j))" "$i" >> "$T/delegate.jsonl"
   done
   "$F" --clock --now $((NOW + r*300)) >/dev/null
-  n=$(wc -l < "$T/adds")
   # every key that arrived 3 runs ago must be carded now
   if [ "$r" -ge 3 ]; then
     old=$(( (r-3)*5 + 5 ))
