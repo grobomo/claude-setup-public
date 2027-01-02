@@ -31,7 +31,8 @@ check "resume block after the watch list" '[ $(printf "%s\n" "$sf" | grep -n "^-
 check "open ask capped at 300 plus pointer" 'printf "%s\n" "$sf" | grep "open ask:" | grep -q "full text: $T/handoff.md" && [ $(printf "%s\n" "$sf" | grep "open ask:" | wc -c) -lt 420 ]'
 check "overdue first" '$W list --short | head -1 | grep -q OVERDUE'
 # 2. mid-turn hook: line names due notes, once per 10 min
-mid() { echo '{}' | REMIND_HEADLESS=${1:-0} python3 -I "$M/watch-midturn.py"; }
+# shellcheck disable=SC2120
+mid() { echo "{}" | REMIND_HEADLESS=${1:-0} python3 -I "$M/watch-midturn.py"; }
 out=$(mid)
 check "mid-turn WATCH line" 'printf %s "$out" | grep -q "WATCH: 10 due: w-.* #"'
 check "quote cut to 60" '! printf %s "$out" | grep -q "on and on and on\"\|and on and on and on"'
@@ -73,5 +74,5 @@ err=$(python3 -I "$R/tools/delegate" "Fix the outage today, RCA: none because th
 check "delegate says watch opened" 'printf %s "$err" | grep -Eq "watch w-[0-9a-f]{8} opened, next check [0-9]{2}:[0-9]{2}"'
 check "stdout is only the key" 'grep -Eq "^dl-[0-9a-f]{8}$" "$T/k.out"'
 check "draft has its note" '$W list | grep -q "\[$(cat $T/k.out)\]"'
-: "$sf" "$out" "$err"
+: "$sf" "$out" "$err" "$b"
 [ $fail = 0 ] && echo "PASS test_watch_list_unseen" || { echo "FAIL test_watch_list_unseen"; exit 1; }
