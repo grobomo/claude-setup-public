@@ -28,6 +28,11 @@ cat > "$L/main.yml" <<'Y'
     fail_msg: "PKI-EMPTY {{ logging_pki_files }}"
 - ansible.builtin.shell: "echo '{{ logging_inputs | map(attribute='type') | join(',') }}' >> {{ calls }}"
   when: calls is defined
+# what the sender call carries for the box socket (#5427)
+- ansible.builtin.copy:
+    content: "{{ logging_custom_templates | d([]) | join('\n') }}"
+    dest: "{{ calls }}.tpl.{{ logging_inputs | map(attribute='type') | join('-') }}"
+  when: calls is defined
 Y
 printf 'namespace: redhat\nname: rhel_system_roles\nversion: 0.0.1\n' > "$T/ac/ansible_collections/redhat/rhel_system_roles/galaxy.yml"
 pass=0; fail=0
@@ -36,7 +41,7 @@ play() {
   printf -- '- hosts: localhost\n  connection: local\n  gather_facts: false\n  roles: [%s]\n' "$1" > "$T/p.yml"
   shift
   out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
-    ansible-playbook -i localhost, "$T/p.yml" -e vps_log_manage_firewall=false -e '{"vps_log_retention_cron":false}' "$@" 2>&1)
+    ansible-playbook -i localhost, "$T/p.yml" -e vps_log_manage_firewall=false -e vps_log_box_dir=false -e '{"vps_log_retention_cron":false}' "$@" 2>&1)
   rc=$?
 }
 play vps_log_receiver -e '{"vps_log_permitted_clients":["web1.example.org"]}'
@@ -58,12 +63,18 @@ cat > "$T/p.yml" <<'Y'
   roles: [vps_log_sender]
 Y
 out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
-  ansible-playbook -i "$T/inv" "$T/p.yml" -e vps_log_manage_firewall=false -e '{"vps_log_retention_cron":false}' \
+  ansible-playbook -i "$T/inv" "$T/p.yml" -e vps_log_manage_firewall=false -e vps_log_box_dir=false -e '{"vps_log_retention_cron":false}' \
   -e calls="$T/calls" -e vps_log_server=log1.example.org \
   -e vps_log_server_name=log1.example.org \
   -e '{"vps_log_permitted_clients":["web1.example.org"]}' 2>&1); rc=$?
 last=$(tail -n 1 "$T/calls" 2>/dev/null); echo "calls: $(tr "\n" " " < "$T/calls" 2>/dev/null)"
 check "3 host in both groups: last config still receives" \
   '[ $rc -eq 0 ] && [ "$last" = "basics,remote" ]'
+# 4: the box socket is in the sender call: a socket input bound to
+# a ruleset whose only action is the forward output, no file output
+# (#5427). Read from the files the stub wrote for every call.
+tpl=$(cat "$T"/calls.tpl.* 2>/dev/null)
+check "4 sender call carries the box socket, forward only" \
+  'echo "$tpl" | grep -q "Socket=\"/run/console-runner/log.sock\"" && echo "$tpl" | grep -q "ruleset=\"console_box\"" && echo "$tpl" | grep -q "call to_log_host" && ! echo "$tpl" | grep -qE "local_files|omfile"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

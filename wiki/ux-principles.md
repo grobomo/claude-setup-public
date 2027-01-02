@@ -338,3 +338,21 @@ Test: test_serve_comms_app.sh IB1 (held card -> block equal to the one in /api/s
 The user said "when title is long or buttons are present, text gets lost". The title, answer buttons and send box each had a cap of 30-45% of the screen, so the text area got 0 px. Now: the title clamps to 2 lines (1 on screens under 700 px tall) and a tap opens it; answer buttons cap at 22vh (14vh under 700 px, two columns, they scroll); the send box caps at 35vh. Rule: the caps of everything around the text must leave it at least 8 lines at 375x667. Considered, not built: hide the header on scroll (the header holds the close button), a bottom sheet for answers (a second layer to learn). Community opinion was not checked (no Reddit access; asked via broker). Apple HIG (Layout, Toolbars) and Material 3 (Top app bar) were fetched on 2027-01-01 (#4875) but render only by JavaScript, so no text came back; Stack Overflow was not searched. The rule rests on the 8-line test, not on those guides. The summarize test now expects the title clamped to exactly 2 lines: an intended change (it used to wrap to 5+), not a looser check. Clamp docs: [MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/-webkit-line-clamp).
 
 Test: [test_details_text_room.py](../modules/comms-app/tests/test_details_text_room.py) (375x667 and 390x844, longest title, 4 buttons). Mutation: removing the clamp FAILS it; turning the short-screen rules off FAILS "at least 8 lines" (CAUGHT).
+
+## Questions for the user live in one place (#5117)
+<!-- Index: UX principle: every question that needs the user is on the Open asks page -->
+
+The user said "centralize where all questions needing me are asked". Every open ask is one block on `/open-asks` (linked as "asks" under the list header and in Settings): card and title, who needs what and how long ago, the question in plain words, one button per option (44 px tall), and a "Chat with manager" link. A tap sends the answer as a comment on that card and the block goes away at once; with none left the page says "Nothing needs you right now." Oldest first, at most 15. Details: [decision 0361](decisions/0361-one-open-asks-page.md).
+
+Screenshots at 390 px: [with an ask](shots/5117-open-asks.png), [after the answer](shots/5117-open-asks-after-answer.png), [empty](shots/5117-open-asks-empty.png).
+
+Test: [test_open_asks_route.py](../modules/comms-app/tests/test_open_asks_route.py) (3 asks listed, a test prompt and a status note not, one comment on the right card, 0 asks empty) and the 390 px browser walk in take-screenshots.py (no sideways scroll, 44 px targets, block gone after a tap, empty state).
+
+## An agent's own errors go back to that agent, not the user (#5121)
+<!-- Index: UX principle: a server refusal of an agent's action goes back to the agent, never shown raw -->
+
+The user saw "I did not change item 11443: the EDIT had no new text." and said "We should change that system so you see that note not me". Rule: when the server refuses an action an agent wrote (the receptionist's EDIT, CANCEL, REMIND), it tells the agent, which gets one retry in the same turn. The user sees only the final result, or one plain sentence if the retry is refused too; the raw server line goes only to the chat log (`refused` field). Same-turn, at most 1 retry (manager decision): a next-turn note would leave the request undone until the user writes again. RCA: [0260](rca/0260-receptionist-refusal-shown-to-user.md).
+
+Screenshot at 390 px (a refused EDIT): [5121-refused-edit-390.png](shots/5121-refused-edit-390.png), taken by [shot_refusal_retry.py](../modules/comms-app/tests/shot_refusal_retry.py). Server test: [test_refusal_retry_server.py](../modules/comms-app/tests/test_refusal_retry_server.py).
+
+Test: [test_refusal_retry.py](../modules/comms-app/tests/test_refusal_retry.py) (empty EDIT retried and fixed; refused twice -> one sentence; success unchanged, no retry; REMIND refusal). Mutation: treating no line as refused FAILS it (CAUGHT).

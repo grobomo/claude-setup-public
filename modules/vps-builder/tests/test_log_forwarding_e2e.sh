@@ -20,6 +20,12 @@ if [ "${MUT:-}" = anon ]; then
   cp -r "$SRC" "$T/src"; SRC=$T/src
   sed -i 's#pki_authmode: x509/name#pki_authmode: anon#' "$SRC/roles/vps_log_receiver/tasks/main.yml"
 fi
+# MUT=boxlocal: mutation check. The box ruleset also writes the
+# local files, so check 15 (no local copy) MUST fail (#5427).
+if [ "${MUT:-}" = boxlocal ]; then
+  cp -r "$SRC" "$T/src"; SRC=$T/src
+  sed -i 's#^    call to_log_host#&\n    call local_files#' "$SRC/roles/vps_log_sender/templates/console-box-socket.conf.j2"
+fi
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -20; diag; fail=$((fail+1)); fi; }
 # diag: why rsyslog is unhappy (CI-only failures need evidence in the log)
@@ -110,6 +116,21 @@ x evil1 logger "E2E-BAD-name"
 check "9 name not permitted: refused" '! got E2E-BAD-name 15'
 x web1 sh -c 'echo "<13>E2E-BAD-plain" | nc -w 3 log1.example.org 6514' 2>/dev/null
 check "10 plain TCP (no TLS): refused" '! got E2E-BAD-plain 10'
+
+# Box-only socket (#5427): root and a non-root user send through it;
+# both lines reach log1, and web1 keeps no copy (journal, syslog file).
+BOX=/run/console-runner/log.sock
+check "12 box socket exists, any user may write" '[ "$(x web1 stat -c %a "$BOX")" = 666 ]'
+x web1 logger -u "$BOX" "E2E-BOX-root"
+x web1 runuser -u nobody -- logger -u "$BOX" "E2E-BOX-user"
+check "13 box line from root arrives" 'got E2E-BOX-root'
+check "14 box line from non-root user arrives" 'got E2E-BOX-user'
+# control: a normal line IS in /var/log/messages, so the grep below can see
+i=0; while [ $i -lt 20 ] && ! x web1 grep -qs E2E-OK-web1 /var/log/messages; do sleep 1; i=$((i+1)); done
+check "15a control: normal line is in /var/log/messages" 'x web1 grep -qs E2E-OK-web1 /var/log/messages'
+sleep 3
+check "15 box lines are in neither journal nor /var/log/messages on web1" \
+  '! x web1 sh -c "journalctl -a --no-pager | grep -q E2E-BOX || grep -qs E2E-BOX /var/log/messages"'
 
 x log1 systemctl stop rsyslog
 x web1 logger "E2E-QUEUED"

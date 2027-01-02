@@ -592,7 +592,12 @@ def open_question(repo, number):
 
 
 def open_ask_body(repo, number):
-    """The body carrying the open ask, or None. Claude's newest word on #number asks the user something:
+    """The body carrying the open ask, or None (see open_ask_info)."""
+    return open_ask_info(repo, number)[0]
+
+
+def open_ask_info(repo, number):
+    """(body, date, link) of the open ask, or (None, "", ""). The body carrying the open ask, or None. Claude's newest word on #number asks the user something:
     its latest reply still in the secretary outbox, else the issue's last
     comment, is Claude's and carries the ask marker (#8, 2026-12-08: a card
     must not sit in 'Waiting on user' when nothing is asked)."""
@@ -601,28 +606,42 @@ def open_ask_body(repo, number):
         "~/.local/state/claude-setup/secretary.db")
     try:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        row = c.execute("SELECT body FROM outbox WHERE issue=? AND sent_at IS NULL"
+        row = c.execute("SELECT body, created FROM outbox WHERE issue=? AND sent_at IS NULL"
                         " AND (repo=? OR repo IS NULL) ORDER BY id DESC LIMIT 1",
                         (int(number), repo)).fetchone()
         if row:
-            return row[0] if has_ask(row[0]) else None
+            return (row[0], row[1] or "", "") if has_ask(row[0]) else (None, "", "")
     except sqlite3.Error:
         pass  # no queue: GitHub alone decides
     lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
-               "--jq", ".[] | .body | @json").splitlines()
+               "--jq", ".[] | {body, created_at, html_url} | @json").splitlines()
     # Walk back over my own trailing comments: a short "[claude]
     # replied: ..." note after the question must not hide it (#107,
     # 2026-12-10). Any user comment after it closes the question.
     for line in reversed(lines):
-        body = json.loads(line)
+        item = json.loads(line)
+        # #5098: date and link name the ask a carried marker belongs to
+        if not isinstance(item, dict):
+            item = {"body": item}
+        body = item.get("body") or ""
         if not ours(body):
-            return None
+            return None, "", ""
         if has_ask(body):
-            return body
+            return body, item.get("created_at") or "", item.get("html_url") or ""
     # No user comment at all: an issue Claude opened as a question
     # (reflection cards, #271-273) carries the marker in its body.
     body = gh("api", f"repos/{repo}/issues/{number}", "--jq", ".body")
-    return body if has_ask(body) else None
+    return (body, "", "") if has_ask(body) else (None, "", "")
+
+
+def still_open_line(body, when, link):
+    """#5098: 'Still open: FIRST LINE, DATE, LINK' for a carried marker,
+    so the note's buttons name the question they answer."""
+    first = next((l.strip() for l in ask_rules.ASK.sub("", body).splitlines()
+                  if l.strip()), "(no text)")
+    if len(first) > 80:
+        first = first[:77] + "..."
+    return ", ".join(["Still open: " + first] + [x for x in (when[:10], link) if x])
 
 
 TEST_RX = re.compile(r"^\s*(?:\[[^\]]*\]\s*)?#*\s*how to test", re.I | re.M)
@@ -987,6 +1006,10 @@ class Board:
         print(title)
 
     def add(self, status, title, body="", labels=(), quiet=False, manager=False):
+        bad = off_topic_assign(labels, title, body or "")
+        if bad:  # #4271: refuse before anything is made
+            die(f"{bad} refused: the title and body show none of the "
+                f"topic words for #{bad.rsplit('-', 1)[1]} (ASSIGN_TOPICS)")
         repo = board_card_repo.add_repo(manager, self.c["REPO"])  # #1689
         name, _ = self.option(status)
         # #1951: --manager with no manager repo files in the worker repo;
@@ -995,9 +1018,6 @@ class Board:
                 and MANAGER_LABEL not in labels:
             ensure_label(repo, MANAGER_LABEL, "Held for the manager, never routed")
             labels = (*labels, MANAGER_LABEL)
-        off = assign_off_topic(title, body, labels)  # #4271
-        if off:
-            die(off, 2)
         # label by-claude: the secretary skips Claude's own issues
         ensure_by_claude(repo)  # #3444: once per repo (marker)
         labels = (*labels, *parent_p0_labels(repo, title, labels))  # #2310
@@ -1855,6 +1875,7 @@ def card_row(i):
             "prio": i.get("prio", 3), "pin": i.get("pin", False), "state": i.get("state"),
             "labels": i.get("labels", []), "agent": i.get("agent"),
             "updated": i.get("updated"),  # #382: P0 stale check
+            "iu": i.get("iu"),  # #5253: issue updatedAt (router text cache)
             "title": i.get("title")}  # #556: split dedupe
 
 
@@ -2009,6 +2030,24 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
     return out
 
 
+def user_key_label_gaps(every, repo="OWNER/REPO", users=None):
+    """#5107 lint: open, not Done priority user key cards missing any
+    user_labels() entry (P1, p0-of-N while a P0 is open)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import filer_route_label
+    if users is None:
+        import delegate_ledger
+        users = {k for k, e in delegate_ledger.ledger().items() if not e["band"]}
+    rows = [{"number": i["content"]["number"], "title": i.get("title"),
+             "labels": i.get("labels") or [], "state": i.get("state"),
+             "status": i.get("status")} for i in every]
+    gaps = filer_route_label.user_label_gaps(rows, users)
+    return [f"#{n} user key card lacks {', '.join(m)}: gh issue edit {n} "
+            f"-R {repo} --add-label {m[0]}" for n, m in sorted(gaps.items())]
+
+
 def p0_label_heal(every, repo, add, done_path):
     """#4962 self-heal: give each card that p0_label_gaps names the
     parent's p0-of-M label (ADD(n, label) does it). One log line per
@@ -2039,27 +2078,50 @@ def p0_label_heal(every, repo, add, done_path):
 
 
 ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
+# #4271: topic words per assigned card; a card labelled assign-of-N for
+# a listed N must show one of them as a whole word in its title or body
+# (links stripped first: repo names hold words like "setup"). Only
+# words of the two #1199 tracks (customer quickstart docs, assisted
+# console session). Not "host", "ssh", "server",
+# "survey": they match router and test-tool cards (#3590 says "survey").
+ASSIGN_TOPICS = {1199: ("vps", "vpses", "provision", "provisioning",
+                        "bootstrap", "bootstrapping", "quickstart",
+                        "customer", "customers", "consent", "intake",
+                        "run_survey", "almalinux",
+                        "risks")}  # #5116: terms-and-risks page of the customer-deploy track
+# Weak words: count in the title only (#3590 body says "console runner"
+# in a file path but is a router-test card).
+ASSIGN_TITLE_TOPICS = {1199: ("console", "provider", "terms")}
+# #4527: a card whose "Files:" line names one of these paths is on a
+# track of that card, whatever its title says (console-runner cards
+# name files, not topic words; 10 of 137 real cards, review of #3832).
+ASSIGN_TRACK_PATHS = {1199: ("modules/console-runner/", "modules/vps-builder/",
+                             "wiki/legal/", "wiki/howto/assisted-console",
+                             "wiki/howto/quickstart")}
+URL_RE = re.compile(r"https?://\S+|\]\([^)]*\)")
 
 
-# #4271: card #1199 is the VPS-setup card. A card labelled assign-of-1199 must
-# show one of these words in its title or body (the one list of topic words).
-ASSIGN_TOPICS = {"1199": ("vps", "almalinux", "dnf", "provision", "ansible", "sshd",
-                       "firewalld", "selinux", "new server", "server setup")}
-
-
-def assign_off_topic(title, body, labels):
-    """#4271: a refusal message when a label assign-of-N names a
-    card that has a topic list and the title and body show none of its words;
-    "" otherwise."""
-    text = f"{title}\n{body or ''}".lower()
+def off_topic_assign(labels, title, body):
+    """#4271: the first assign-of-N label whose card N has a topic list
+    that the title and body never touch, else None."""
+    def split(t):
+        w = set(re.findall(r"[a-z0-9_]+", URL_RE.sub(" ", t).lower()))
+        return w | {x for y in w for x in y.split("_") if x}  # vps_claude_code
+    twords = split(title)
+    words = twords | split(body)
     for l in labels:
-        m = re.fullmatch(r"(?:assign|pin)-of-(\d+)", l)  # retired-ok: old labels too
-        words = ASSIGN_TOPICS.get(m.group(1)) if m else None
-        if words and not any(w in text for w in words):
-            return (f"board: refused: {l} is for cards about VPS setup, and this "
-                    f"card shows none of: {', '.join(words)}. Drop the label "
-                    f"or name the topic in the title or body.")
-    return ""
+        if not ASSIGN_OF_RE.fullmatch(l):
+            continue
+        n = int(l.rsplit("-", 1)[1])
+        want = ASSIGN_TOPICS.get(n)
+        weak = ASSIGN_TITLE_TOPICS.get(n, ())
+        paths = ASSIGN_TRACK_PATHS.get(n, ())
+        files = " ".join(URL_RE.sub(" ", x) for x in (body or "").splitlines()
+                         if x.lstrip().lower().startswith("files:"))
+        if want and not words & set(want) and not twords & set(weak) \
+                and not any(pth in files for pth in paths):
+            return l
+    return None
 
 
 def label_marker(repo, name):
@@ -2226,13 +2288,14 @@ def qa_note(number, path, voice=None):
     # a copy of the note, never to the user's file.
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    body = open_ask_body(conf()["REPO"], number)
+    body, when, link = open_ask_info(conf()["REPO"], number)
     m = ask_rules.ASK.search(body or "")
     tmp = None
     if m and not has_ask(text):
         tmp = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
                                           encoding="utf-8")
-        tmp.write(text.rstrip("\n") + "\n" + m.group(0).rstrip() + "\n")
+        tmp.write(text.rstrip("\n") + "\n" + still_open_line(body, when, link)
+                  + "\n" + m.group(0).rstrip() + "\n")
         tmp.close()
         path = tmp.name
     try:
@@ -3029,6 +3092,10 @@ def lint(b, days=None, now=None):
                 out.append(f"#{n1} and #{n2} look like twins (same file, same key terms): "
                            f"{r1['title']!r} / {r2['title']!r}")
     out += p0_label_gaps(every, b.c["REPO"])  # #2310
+    try:
+        out += user_key_label_gaps(every, b.c["REPO"])  # #5107
+    except Exception:
+        pass  # no ledger: no user keys to check
     for line in out:
         print(line)
 

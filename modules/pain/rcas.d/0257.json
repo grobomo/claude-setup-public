@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0257",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "P0 card event notes looped on claim gate refusals",
+  "text": "2269 post failed lines in 24 h for 41 cards; 23 close notes never reached the P0 card",
+  "evidence": "wiki/rca 0257: 2269 post failed lines in 24 h for 41 cards; 23 close notes never reached the P0 card"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

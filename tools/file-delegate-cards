@@ -25,6 +25,8 @@ planner (counted, never filed); user keys first, then supply keys, then the rest
 --clock = --budget 60 --max-adds 5 --max-age-h 24 (the 5 min job).
 A key named by a later "supersedes KEY" row is folded, not filed.
 Last line: "run: added A found F folded D old O capped C waits W".
+A card that asks for a live Reddit broker run gets the broker note of
+tools/broker_done_when.py on top (#5281).
 Prints one line per key acted on. Exit 0, 1 on a failed lookup, 2 usage.
 """
 import argparse
@@ -41,6 +43,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import delegate_ledger as dl  # noqa: E402
 import filer_route_label as frl  # noqa: E402
+import broker_done_when as bdw  # noqa: E402
 
 
 # #4980 (lesson 3604): a GraphQL/API limit is a skip, not a counted try
@@ -120,6 +123,9 @@ def add(key, text, labels_of=None, user=False):
     board = os.environ.get("DELEGATE_BOARD") or os.path.join(HERE, "board")
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
                                      encoding="utf-8") as f:
+        extra = bdw.note(text)  # #5281: no worker can do a live broker run
+        if extra:
+            f.write(extra + "\n\n")
         f.write(text + "\n\nFiled by tools/file-delegate-cards from delegate %s (#4834).\n" % key)
         body = f.name
     cmd = [board, "add", "Queued", dl.title_of(text), "-F", body, "--key", key]
@@ -161,7 +167,8 @@ def main(argv=None):
     if a.sweep_left:  # done condition: 0 cards a sweep would still label
         users = {k for k, e in led.items() if not e["band"]}
         todo, _, _ = frl.sweep(board_cards(), lambda n, p0: None, users,
-                               cap=10 ** 6, budget=60)
+                               cap=10 ** 6, budget=60,
+                               add=lambda n, lab: None)
         print("sweep-left: %d %s" % (len(todo), todo))
         return 1 if todo else 0
     if a.requeue:
@@ -189,8 +196,9 @@ def main(argv=None):
             if e["state"] == "pending" or e["state"].startswith("pending retry")]
     cnt["folded"] = sum(1 for e in led.values() if e["state"].startswith("folded by"))
     if a.budget or a.max_adds or a.max_age_h:
-        # #4945: user band first, then supply, rest; newest first in a band
-        todo.sort(key=lambda x: (x[1]["band"], -x[1]["t"]))
+        # #4945: user band first, then supply, rest. #5263: oldest first
+        # in a band (FIFO): newest first starved the oldest key (RCA 0259)
+        todo.sort(key=lambda x: (x[1]["band"], x[1]["t"]))
     rows = board_cards()
     titles = board_titles(rows)
     labs = {int(c["number"]): c.get("labels") or [] for c in rows
@@ -267,8 +275,11 @@ def sweep_open(rows, led):
     def adopt(n, p0):
         subprocess.run([act, "adopt", str(n), str(p0)], check=True,
                        capture_output=True, timeout=60)
+    def add(n, lab):  # #5107
+        subprocess.run([act, "label", str(n), lab], check=True,
+                       capture_output=True, timeout=60)
     users = {k for k, e in led.items() if not e["band"]}
-    done, failed, left = frl.sweep(rows, adopt, users)
+    done, failed, left = frl.sweep(rows, adopt, users, add=add)
     if not (done or failed or left):
         return
     msg = "labelled %s failed %s left %d" % (done, failed, len(left))

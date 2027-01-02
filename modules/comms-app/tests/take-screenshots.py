@@ -2345,6 +2345,42 @@ def shots(page, mode):
         fail("#3239 /scores scrolls sideways at 390 px")
     snap("3239-scores")
     page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
+    # #5117: Open asks at 390 px: blocks, 44 px targets, no sideways scroll,
+    # a tap removes its block, and the last one leaves the empty state
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.goto(base + "/open-asks")
+    page.wait_for_selector(".oa", timeout=15000)
+    n0 = page.locator(".oa").count()
+    if n0 < 1:
+        fail("#5117 /open-asks shows no ask block")
+    if page.evaluate("document.documentElement.scrollWidth>innerWidth"):
+        fail("#5117 /open-asks scrolls sideways at 390 px")
+    small = page.evaluate("[...document.querySelectorAll('.oa button,.oa a')].filter(e=>e.getBoundingClientRect().height<44).length")
+    if small:
+        fail(f"#5117 {small} targets under 44 px on /open-asks")
+    snap("5117-open-asks")
+    page.locator(".oaopt").first.click()
+    for _ in range(50):  # locator polls only: CSP blocks wait_for_function
+        if page.locator(".oa").count() < n0:
+            break
+        page.wait_for_timeout(100)
+    else:
+        fail("#5117 the block stays after a tap")
+    snap("5117-open-asks-after-answer")
+    while page.locator(".oaopt").count():
+        k = page.locator(".oa").count()
+        page.locator(".oaopt").first.click()
+        for _ in range(50):
+            if page.locator(".oa").count() < k:
+                break
+            page.wait_for_timeout(100)
+        else:
+            fail("#5117 the block stays after a tap")
+            break
+    if "Nothing needs you" not in page.inner_text("#oastat"):
+        fail("#5117 no empty state after the last answer")
+    snap("5117-open-asks-empty")
+    page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
     # #1011: plain words, and both tables fit 375 px with no sideways
     # scroll; the address column is hidden on a phone
     page.set_viewport_size({"width": PHONE_W, "height": 700})
@@ -2551,7 +2587,7 @@ def status_row(browser):
         fail("#956 first card top %.0f px, over 300: %r" % (m[0], m))
     # #1010: the wiki / sketch / chat links are 44 px tap targets, with #956 still green
     lk = page.evaluate("[...document.querySelectorAll('#links a')].map(a=>a.getBoundingClientRect().height)")
-    if len(lk) != 3 or min(lk) < 44:
+    if len(lk) != 4 or min(lk) < 44:  # #5117: asks link added
         fail("#1010 link row under the title not 44 px high: %r" % lk)
     if not m[1] or m[2] != "false":
         fail("#956 status details not folded by default: %r" % m)

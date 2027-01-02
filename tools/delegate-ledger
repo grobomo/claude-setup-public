@@ -74,6 +74,9 @@ def main(argv=None):
             if late else ", nothing pending")
         up = [k for k, e in late if e["user"] and age(e) > 10]
         s += "; user keys pending over 10 min: %d" % len(up)
+        nop1 = dl.user_cards_without_p1(led, cards)  # #5247
+        if nop1:
+            s += "; USER CARDS WITHOUT P1: %s" % " ".join("#" + x for x in nop1)
         if stale:
             s += "; %d older than %d h (planner: fold or file)" % (len(stale), mah)
         # #4880: backlog the filer skips (drafts + keys over 24 h); the drain

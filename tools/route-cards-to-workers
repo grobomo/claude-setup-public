@@ -3,6 +3,7 @@
 (#239, plan: wiki/plans/route-cards-to-workers.md).
 
   route-cards-to-workers [--dry-run | --stop-all | --stop-one NAME]
+  route-cards-to-workers --tick-killed RC SECS   (#5253, waker)
 
 One run (the wake timer calls it; a second run at the same time
 exits quietly, flock):
@@ -606,6 +607,7 @@ def log_ticks(path, v, queued_ok, now, startable=None):
             rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
                                     "why": why[:80], "queued_ok": len(queued_ok or []),
                                     **({"sub": str(x["sub"])} if x.get("sub") else {}),
+                                    **({"holds": str(x["holds"])[:200]} if x.get("holds") else {}),  # #4874
                                     **({"startable": startable} if isinstance(startable, int) else {})},
                                    sort_keys=True))
         with open(path, "a", encoding="ascii") as f:
@@ -3639,6 +3641,16 @@ class Router:
         n = read_assigns().get(worker) if worker else None
         return not (x and n is not None and assign_card(x, n))
 
+    def takeover_by(self, x, worker):
+        """#4597: the worker assigned to n whose assign-of-n card x is
+        owned by another worker; assign_fix takes its red PR under P0."""
+        if not x:
+            return None
+        for w, n in read_assigns().items():
+            if w != worker and assign_card(x, n):
+                return w
+        return None
+
     def broker(self, card, p):
         """#567: Reddit for workers (decision 0071). The PR body has up
         to 3 "Reddit-query:" lines (route-prs "reddit"); each one not
@@ -3879,6 +3891,55 @@ class Router:
                 return card
         return 0
 
+    def pr_holds(self, w, n, cards):
+        """#4874 (RCA 0217): [(pr number, reason)] for each open PR of worker
+        w on n or an assign-of-n card. Reason is why no run will move it:
+        fix cap spent, Reddit question open,
+        approved and waiting; "" when the fix flow can still move it. []
+        when w has no such PR (or a lookup failed: nothing is held)."""
+        holdc = self.__dict__.setdefault("holdc", {})  # bare Router: no tick
+        if w in holdc:
+            return holdc[w]
+        out = []
+        holdc[w] = out
+        if not hasattr(self, "c"):
+            return out  # no route db: nothing is known held
+        mine = {n} | {x["number"] for x in cards if assign_card(x, n)}
+        cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
+        try:
+            opens = json.loads(run(cmd, "--open") or "[]")
+            for o in sorted(opens, key=lambda o: o.get("number") or 0):
+                card = o.get("card")
+                if o.get("worker") != w or card not in mine:
+                    continue
+                rows = json.loads(run(cmd, w, card) or "[]")
+                p = next((x for x in rows if x.get("state") == "OPEN"
+                          and x.get("number") == o.get("number")), None)
+                if not p:
+                    continue
+                used, last = self.c.execute("SELECT n, last FROM fixes WHERE pr=?",
+                                            (p["url"],)).fetchone() or (0, 0)
+                newask = (p.get("changes") and (p.get("ask_at") or 0) > (last or 0)
+                          and used < MAX_FIXES + MAX_EXTRA)
+                if p.get("reddit"):
+                    why = "Reddit question open"
+                elif p.get("ok_head") and not p.get("changes"):
+                    why = "approved, waiting for merge"
+                elif (p.get("changes") or p.get("fix")) and used >= MAX_FIXES \
+                        and p.get("fix") != "conflict" and not newask:
+                    why = f"fix cap {min(used, MAX_FIXES)} of {MAX_FIXES}"
+                else:
+                    why = ""  # a fix run can still start
+                out.append((p["number"], why))
+        except (ValueError, TypeError, subprocess.SubprocessError, OSError):
+            del out[:]
+        return out
+
+    def all_held(self, w, n):
+        """#4874: w has an open PR on n and every one is held."""
+        h = self.pr_holds(w, n, getattr(self, "cards_now", None) or [])
+        return bool(h) and all(r for _, r in h)
+
     def assign_fix(self, w, n, now, cards=()):
         """#4209 (RCA 0073): worker w is assigned to n. Its own open PR on n
         or on an assign-of-n card that is red, conflicting or sent back gets
@@ -3893,25 +3954,36 @@ class Router:
         opens = json.loads(run(cmd, "--open") or "[]")
         for o in sorted(opens, key=lambda o: o.get("number") or 0):
             card = o.get("card")
-            if o.get("worker") != w or card not in mine:
+            owner = o.get("worker")
+            # #4597: under a P0 another worker's PR on an assign-of-n card
+            # is held (#555): w takes it over on the PR's own branch
+            take = bool(owner and owner != w and self.p0 and card in mine)
+            if (owner != w and not take) or card not in mine:
                 continue
             row = self.c.execute("SELECT worker, state FROM routes WHERE card=?",
                                  (card,)).fetchone()
-            if row and (row[0] != w or row[1] in ("running", "review")):
+            if take:
+                if row and row[1] == "running":
+                    continue  # the owner is on it
+            elif row and (row[0] != w or row[1] in ("running", "review")):
                 continue  # another worker's row, or check() already walks it
-            rows = json.loads(run(cmd, w, card) or "[]")
+            rows = json.loads(run(cmd, owner if take else w, card) or "[]")
             p = next((x for x in rows if x.get("state") == "OPEN"
                       and x.get("number") == o.get("number")), None)
             if not p or not (p.get("fix") or p.get("changes")):
                 continue
-            print(f"{w}: assigned to #{n}: own PR {p['number']} (#{card}) needs a fix"
-                  " -> fix run before any assign-step (#4209)")
+            if take:
+                print(f"{w}: assigned to #{n}: takes over {owner}'s PR {p['number']}"
+                      f" (#{card}) under P0 -> fix run (#4597)")
+            else:
+                print(f"{w}: assigned to #{n}: own PR {p['number']} (#{card}) needs a fix"
+                      " -> fix run before any assign-step (#4209)")
             if self.dry:
                 print("  would start a fix run")
                 return card
             if row:
-                self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
-                               (p["url"], card))
+                self.c.execute("UPDATE routes SET state='review', pr=?, worker=?"
+                               " WHERE card=?", (p["url"], w, card))
             else:
                 self.c.execute("INSERT INTO routes(card, worker, started, pid,"
                                " state, pr, st, miss) VALUES(?,?,?,0,'review',?,0,0)",
@@ -4061,6 +4133,10 @@ class Router:
                 # card anyway: its own red PR goes first, no borrow this tick
                 say(card, worker, f"fix run under P0: p0-standby past"
                       " borrow wait, own red PR first (#3764)")
+            elif (tk := self.takeover_by(x, worker)):
+                # #4597: assign_fix gives it to the assigned worker
+                say(card, worker, f"PR needs a fix; assigned {tk} takes it over (#4597)")
+                return
             else:
                 say(card, worker, f"PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
                 # assign() retries it if the worker has no P0 card; only a conflict or send-back passes then
@@ -5180,6 +5256,23 @@ class Router:
                 if m:
                     filed[title[:-len(suffix)]] = "#" + m.group(1)
             except RuntimeError as e:
+                if assign_n and "refused: the title and body show none" in str(e):
+                    # #4527: a mis-assigned draft is still real work: file it
+                    # again without the assign label, never lose it
+                    print(f"  split #{n}: assign-of-{assign_n} refused for "
+                          f"{title}: filed with {label} instead")
+                    try:
+                        labs = ["--label", label]
+                        out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")),
+                                  "add", "Queued", title, body, *labs)
+                        m = re.search(r"#(\d+)", out)
+                        made.append("#" + m.group(1) if m else "?")
+                        self.filed += 1
+                        if m:
+                            filed[title[:-len(suffix)]] = "#" + m.group(1)
+                        continue
+                    except RuntimeError as e2:
+                        e = e2
                 print(f"  WARNING: card not created: {e}")
                 tw = re.search(r"#(\d+) looks like a twin", str(e))
                 if tw:
@@ -6372,8 +6465,9 @@ class Router:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
         assigns = getattr(self, "assigns", None) or {}
         if w in assigns:  # #3384: assigned: only its card, P0 or not
-            if not assign_card(x, assigns[w]):
-                return False
+            if not assign_card(x, assigns[w]) and not (
+                    p0 and p0_card(x, p0) and self.all_held(w, assigns[w])):
+                return False  # #4874: all its PRs held -> a P0 card, ASSIGN kept
         elif any(assign_card(x, n) for v, n in assigns.items() if v != w):
             return False  # another worker's assigned card (#4454: no overflow)
         elif p0 and not p0_card(x, p0):
@@ -6665,7 +6759,12 @@ class Router:
             return pool
         prs = {n: (m[0], self._pr_created.get(n)) for n, m in self._pr_meta.items()}
         stuck = blocker_prio.stuck_p0_prs(prs, cards, now)
-        hit = blocker_prio.boosted(pool, self.card_text, stuck)
+        if not stuck:
+            return pool
+        texts, reads, skipped = blocker_prio.cached_texts(  # #5253: not 400 reads a tick
+            pool, self.card_text, os.path.join(env("STATE_DIR", STATE), "blocker-texts.json"))
+        print("boost: %d card reads, %d left for next tick (#5253)" % (reads, skipped))
+        hit = blocker_prio.boosted(pool, texts, stuck)
         for n, prl in sorted(hit.items()):
             print("#%d boosted to P%d: names P0 PR %s waiting over 4 h (#4927)" % (
                 n, blocker_prio.BOOST_PRIO, " ".join(map(str, prl))))
@@ -6736,6 +6835,8 @@ class Router:
         self.assigns = read_assigns()  # #3384
         self.busy_now = busy  # #3747: overflow needs the assigned worker busy
         self.pool_now = pool  # #3655: borrow_ok looks for a startable P0 card
+        self.cards_now = cards  # #4874: pr_holds reads assign-of-N cards
+        self.holdc = {}  # #4874: worker -> holds, one lookup per tick
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
@@ -6801,7 +6902,12 @@ class Router:
                     v["why"] = f"assign-step #{assign}"
                     continue
                 if assign is not None:  # #3384: no split, no fix of another PR
-                    print(f"{w}: assigned to #{assign}, nothing to start: assigned")
+                    hl = ", ".join(f"PR {a}: {b or 'not held'}" for a, b in
+                                   self.pr_holds(w, assign, cards))  # #4874
+                    print(f"{w}: assigned to #{assign}, nothing to start: assigned"
+                          + (f" (holds: {hl})" if hl else ""))
+                    if hl:
+                        v["holds"] = hl
                     v["state"] = "assigned"
                     v["why"] = f"assigned to #{assign}"
                     v["assign"] = assign  # #3439: the planner reads it
@@ -6863,6 +6969,10 @@ class Router:
                         assign_card(c, m) for m in self.assigns.values()) else 2)
                 x = next(x for x in order if self.may(w, x, p0))  # #1210: deploy cards first for DEPLOY_WORKER
                 pool.remove(x)
+                if assign is not None and not assign_card(x, assign):  # #4874
+                    print(f"{w}: assigned to #{assign}, all PRs held ("
+                          + ", ".join(f"PR {a}: {b}" for a, b in self.pr_holds(w, assign, cards))
+                          + f"); P0 card #{x['number']} meanwhile, ASSIGN kept")
                 if self.start(w, x, now):
                     ov = None if assign is not None else next(
                         (m for v, m in self.assigns.items() if v != w and assign_card(x, m)), None)
@@ -7003,6 +7113,61 @@ class Router:
         return True
 
 
+SLOW_TICK_S = 600  # #5253: a tick over this raises one pain signal
+
+
+def slow_tick_pain(total, how):
+    """#5253: one producer_stale pain (RCA 0245) for a router tick over SLOW_TICK_S
+    (ROUTE_SLOW_TICK_S); key per hour, so a run of slow ticks is one
+    signal an hour. Returns True when it raised."""
+    if total <= float(env("ROUTE_SLOW_TICK_S", str(SLOW_TICK_S))):
+        return False
+    try:
+        subprocess.run([env("PAIN_CMD", os.path.join(HERE, "pain-raise")), "--kind", "producer_stale", "--source", "rca.0245",
+                        "--severity", "2", "--subject", "router tick slow",
+                        "--key", "router-slow-tick-%d" % (int(time.time()) // 3600), "--retry-s", "0",
+                        "--text", "router tick %s after %d s (limit %s)" % (how, total, env("ROUTE_SLOW_TICK_S", str(SLOW_TICK_S))),
+                        "--evidence", "STATE_DIR/router-last.txt timing lines"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"slow tick: pain not raised: {e}")
+        return False
+    print(f"slow tick: {how} after {total:.0f}s; pain raised (#5253)")
+    return True
+
+
+def tick_killed(rc, secs):
+    """#5253: wake-idle-claude.sh calls this when the router tick was
+    killed by timeout (rc 124/137). The heartbeat keeps the last full
+    tick's content but gets a fresh "time" and a "tick: killed" error, so
+    it is never older than one tick; one tick-killed row per worker in the
+    tick log, and one slow-tick pain."""
+    p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE), "router-heartbeat.json"))
+    try:
+        with open(p) as f:
+            hb = json.load(f)
+        if not isinstance(hb, dict):
+            hb = {}
+    except (OSError, ValueError):
+        hb = {}
+    why = f"tick: killed after {secs} s (rc {rc})"
+    hb["time"] = int(time.time())
+    hb["errors"] = [e for e in hb.get("errors") or [] if not str(e).startswith("tick: killed")] + [why]
+    hb.setdefault("workers", {})
+    try:
+        with open(p + ".tmp", "w") as f:
+            json.dump(hb, f)
+        os.replace(p + ".tmp", p)
+    except OSError as e:
+        print(f"heartbeat not written: {e}")
+    workers = (roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0]
+    log_skip(workers, "tick-killed")
+    slow_tick_pain(float(secs), f"killed (rc {rc})")
+    print(why)
+    return 0
+
+
 def print_timing(timings, total):
     """#1350: one log line per slow step and per slow command, so a long
     tick shows where the time went. Quiet when the tick was fast."""
@@ -7039,6 +7204,8 @@ def main(a):
     # #3727: line by line, so a run killed by timeout keeps what it printed
     sys.stdout.reconfigure(line_buffering=True)
     os.environ["P0_LOG_OFF"] = "1"  # #4498: router actions are not manager P0 actions
+    if len(a) == 3 and a[0] == "--tick-killed" and a[1].isdigit() and a[2].isdigit():
+        return tick_killed(int(a[1]), int(a[2]))  # #5253
     dry = a == ["--dry-run"]
     RECORD_DECISIONS = not dry
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
@@ -7205,6 +7372,8 @@ def main(a):
     rc = 1 if errors else 0
     print(f"worker reports missing: {getattr(r, 'report_missing', 0)}")  # #4519
     print_timing(timings, time.monotonic() - t_start)
+    if not dry:
+        slow_tick_pain(time.monotonic() - t_start, "done")  # #5253
     qok = queued_ok_cards(cards) if ok else []
     sok = r.routable(cards) if ok else []  # #1426
     sn = startable_count(cards, sok, workers, p0, getattr(r, "assigns", None)) if ok else None

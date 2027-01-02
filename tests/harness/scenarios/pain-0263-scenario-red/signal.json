@@ -1,0 +1,8 @@
+{
+ "source": "rca.0263",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "card asked a worker for a live broker run",
+ "text": "PR 4105 waited on the manager: its Done-when asked a live Reddit broker run no worker can do",
+ "evidence": "wiki/rca 0263: PR 4105 waited on the manager: its Done-when asked a live Reddit broker run no worker can do"
+}

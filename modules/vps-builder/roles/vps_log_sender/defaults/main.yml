@@ -3,3 +3,7 @@ vps_log_server: ""        # log host address
 vps_log_server_name: ""   # name in the log host's cert
 vps_log_port: 6514
 vps_log_queue_max: 1g     # disk buffer while the log host is down
+# Box-only socket: lines sent to it are forwarded to the log host and
+# never written locally (#5427). "" turns it off.
+vps_log_box_socket: /run/console-runner/log.sock
+vps_log_box_dir: true       # make the socket directory (false: unit test, no root)

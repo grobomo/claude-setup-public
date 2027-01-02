@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# #4864: the 5 min filer run is bounded: cap, newest first, no old or
+# #4864: the 5 min filer run is bounded: cap, oldest first, no old or
 # superseded key, time budget, one board read, no twin after a crash.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,13 +36,13 @@ done
 printf '{"key":"dl-000000ff","t":%d,"text":"Plan: new. Steps: 1. x. It supersedes dl-0000000b, supersedes dl-0000000c and supersedes dl-0000000d."}\n' "$((NOW - 100))" >> "$T/delegate.jsonl"
 F=$R/tools/file-delegate-cards
 # an already carded fresh key is found on the one board read, no lookup
-echo '[{"number":9,"title":"dl-0000001e: job 30."}]' > "$T/cards.json"
+echo '[{"number":9,"title":"dl-00000010: job 16."}]' > "$T/cards.json"
 out=$("$F" --clock --now $NOW); adds=$(cat "$T/adds" 2>/dev/null)
 [ "$(wc -l < "$T/adds")" = 5 ] && ok "run 1 adds the cap (5)" || no "cap: $adds"
-[ "$(sed -n 1p "$T/adds")" = "new." ] && ok "newest first" || no "order: $adds"
-echo "$adds" | grep -q 'job 2[0-9]\.' && ok "fresh keys filed" || no "adds: $adds"
+[ "$(sed -n 1p "$T/adds")" = "job 14." ] && ok "oldest first" || no "order: $adds"
+echo "$adds" | grep -q 'job 1[4-9]\.' && ok "fresh keys filed" || no "adds: $adds"
 echo "$adds" | grep -Eq 'job (1|2|3|4|5|6|7|8|9|10|11|12|13)\.$' && no "old or superseded filed: $adds" || ok "no old or superseded key"
-grep -q 'dl-0000001e' "$T/lookups" && no "titled key looked up" || ok "titled key found without lookup"
+grep -q dl-00000010 "$T/lookups" && no "titled key looked up" || ok "titled key found without lookup"
 [ "$(wc -l < "$T/reads")" = 1 ] && ok "board read once" || no "reads"
 echo "$out" | grep -q '^run: added 5 found 1 folded 3 old 10 capped' && ok "counts line" || no "counts: $(echo "$out" | tail -1)"
 "$F" --clock --now $NOW >/dev/null
@@ -57,7 +57,7 @@ print(json.dumps([{"number":n,"title":"dl-%08x: job."%n} for n in list(range(14,
 [ ! -e "$T/adds" ] && ok "after a crash: found, nothing added twice" || no "twin after crash"
 # time budget: slow lookup, budget 1 s
 rm "$T/delegate-cards.jsonl" "$T/cards.json"; echo 2 > "$T/slow"
-s=$(date +%s); "$F" --now $NOW --budget 1 >/dev/null; e=$(( $(date +%s) - s ))
+s=$(date +%s); "$F" --now $NOW --budget 1 --max-age-h 24 >/dev/null; e=$(( $(date +%s) - s ))
 [ "$e" -lt 6 ] && ok "budget stops the run (${e}s)" || no "budget ${e}s"
 # ledger: old keys are counted apart
 "$R/tools/delegate-ledger" --summary --now $NOW | grep -q '10 older than 24 h' && ok "summary counts old keys" || no "summary: $("$R/tools/delegate-ledger" --summary --now $NOW)"

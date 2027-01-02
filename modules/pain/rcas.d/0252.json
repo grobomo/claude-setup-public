@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0252",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "Self-change send-back posted untagged",
+  "text": "send-back read as a user item (secretary item 11306)",
+  "evidence": "wiki/rca 0252: send-back read as a user item (secretary item 11306)"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

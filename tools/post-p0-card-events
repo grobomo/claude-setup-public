@@ -65,8 +65,11 @@ def kind(card):
 
 def merged_pr(n):
     repo = env("PUBLIC_REPO")
+    # #5213: search by card number; the last 100 merged PRs missed
+    # older cards, so their close note had no PR ref
     cmd = [env("GH_CMD", "gh"), "pr", "list", "--state", "merged",
-           "--limit", "100", "--json", "number,title"]
+           "--search", "#%d in:title" % n, "--limit", "20",
+           "--json", "number,title"]
     if repo:
         cmd[3:3] = ["-R", repo]
     try:

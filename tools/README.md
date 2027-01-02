@@ -45,6 +45,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
+- `broker_done_when.py`: rewrite a Reddit broker card's Done-when into a hermetic test plus a Live check (#5281)
 - `build-app-map.py`: build modules/comms-app/app-map.json, the list of areas the app watchdog cycles (#4812)
 - `build-decision-backpointers.py`: build or check wiki/decisions/superseded-by.md (which newer record changed an old one)
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
@@ -58,7 +59,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
 - `chore-agent`: run one recurring manager chore (kind refused-done) with a lock, run and daily caps, a result file and a SESSION FACTS health line (#4833)
-- `chore-kinds/`: one script per chore-agent kind; `deep-github-review` is the deep GitHub review: read-only agent, gated comment posting, ends ok / failed / needs manager (#4839)
+- `chore-kinds/`: one script per chore-agent kind; `deep-github-review` is the deep GitHub review: read-only agent, gated comment posting, ends ok / failed / needs manager (#4839); `manager-steps` runs waiting "Manager step from PR N" cards that name one tools/ or modules/ command, closes them with board close-step evidence, else "hand: #N reason" (#5404)
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)
@@ -117,7 +118,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
 - `delegate-ledger`: one state per delegate key (pending, carded, folded, dead) and the SESSION FACTS summary line (#4834)
-- `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142); --quote-item ID does the same for a GitHub ask stored as a secretary item (#5198)
 - `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834); --clock: one board read, 5 adds, 60 s, keys under 24 h, run every 5 min by the fast clock lane (#4864)
 - `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880, decision 0345)
 - `part_of.py`: the one "(part of #N)" parser; accepts ; and , after N (#4962)
