@@ -6648,7 +6648,12 @@ class Router:
             return pool
         prs = {n: (m[0], self._pr_created.get(n)) for n, m in self._pr_meta.items()}
         stuck = blocker_prio.stuck_p0_prs(prs, cards, now)
-        hit = blocker_prio.boosted(pool, self.card_text, stuck)
+        if not stuck:
+            return pool
+        texts, reads, skipped = blocker_prio.cached_texts(  # #5253: not 400 reads a tick
+            pool, self.card_text, os.path.join(env("STATE_DIR", STATE), "blocker-texts.json"))
+        print("boost: %d card reads, %d left for next tick (#5253)" % (reads, skipped))
+        hit = blocker_prio.boosted(pool, texts, stuck)
         for n, prl in sorted(hit.items()):
             print("#%d boosted to P%d: names P0 PR %s waiting over 4 h (#4927)" % (
                 n, blocker_prio.BOOST_PRIO, " ".join(map(str, prl))))

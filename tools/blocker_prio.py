@@ -52,3 +52,48 @@ def boosted(pool, texts, stuck):
         if hit:
             out[x["number"]] = hit
     return out
+
+
+READ_BUDGET = 20  # #5253: new card-text reads per tick, the rest next tick
+
+
+def cached_texts(pool, read, path, budget=READ_BUDGET):
+    """#5253: a texts function for boosted() that reads each card at most
+    once per board update. Cache file path: {"N": [updated, [PR numbers]]}.
+    A card whose "updated" matches its entry is not read; at most budget
+    new reads per call (a card past it answers None and is read on a later
+    tick). Returns (texts, number of reads, number skipped by budget)."""
+    import json
+    import os
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if not isinstance(old, dict):
+            old = {}
+    except (OSError, ValueError):
+        old = {}
+    new, reads, skipped = {}, 0, 0
+    for x in pool:
+        k, upd = str(x["number"]), x.get("updated")
+        e = old.get(k)
+        if isinstance(e, list) and len(e) == 2 and upd is not None and e[0] == upd:
+            new[k] = e
+        elif reads < budget:
+            reads += 1
+            txt = read(x["number"])
+            if txt is not None:
+                new[k] = [upd, named_prs(txt)]
+        else:
+            skipped += 1
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(new, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+    def texts(n):
+        e = new.get(str(n))
+        return None if e is None else " ".join("PR %d" % p for p in e[1])
+    return texts, reads, skipped
