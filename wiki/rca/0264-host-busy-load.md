@@ -32,3 +32,8 @@ host_busy(floor=True) when no local run is going: only low memory blocks. tests/
 
 ## Not fixed
 The pollers' own CPU (option 3) and a PSI gate (option 2). Measure after 24 h with tools/measure-worker-busy.
+
+## System that prevents it
+Enforced by: tests/test_host_busy_fix.sh
+Proof signal: host-busy minutes per local worker per 24 h (tools/measure-worker-busy): under 120
+Check: bash tests/test_host_busy_fix.sh
