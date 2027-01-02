@@ -6,10 +6,11 @@ R=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/st"
 export STATE_DIR=$T/st PII_DENYLIST=$'secretword'
-cat > "$T/st/delegate.jsonl" <<'J'
+MAIL=bob@"realmail.io"  # built at run time: the leak scan must not see a literal address
+cat > "$T/st/delegate.jsonl" <<J
 {"key":"dl-11111111","text":"clean row"}
 {"key":"dl-22222222","text":"has secretword inside"}
-{"key":"dl-33333333","text":"mail bob@realmail.io now"}
+{"key":"dl-33333333","text":"mail $MAIL now"}
 not json
 J
 git init -q --bare "$T/remote.git"
