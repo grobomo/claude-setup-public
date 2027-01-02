@@ -58,3 +58,15 @@ Proof signal: auto-review changes verdicts with "CI not finished" per week: 0
 - The sweep message should name the review verdict that holds the
   PR, not only decision 0068.
 - PR 4073: no new review at the refreshed head.
+
+## Why 0196 is in tests/pain/uncovered.d
+
+No sensor emits source `rca.0196` yet. The fix in
+tools/review-worker-pr removes the cause (CI still running is now a
+retry, not a changes verdict), so there is no live condition left to
+watch for. test_sensor_coverage.py fails on any RCA that has no sensor
+and no uncovered.d file, so the empty file is required. It is not a
+wider exemption. The harness scenario pain-0196-stuck-pr is a
+different thing: it checks that the pain row routes to the merger and
+the requeue-review runbook. It is not a sensor. Once a sensor emits
+this signal, delete the file (the test flags it as stale).
