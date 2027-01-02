@@ -1,8 +1,8 @@
 {
- "source": "rca.0261",
+ "source": "rca.0262",
  "kind": "scenario_red",
  "severity": 2,
  "subject": "fresh session compacted 9 min in; restart ask never fired",
  "text": "compaction at about 84k tokens 9 min after start; restart limit 150000 above the 120k window",
- "evidence": "wiki/rca 0261: compaction at about 84k tokens 9 min after start"
+ "evidence": "wiki/rca 0262: compaction at about 84k tokens 9 min after start"
 }

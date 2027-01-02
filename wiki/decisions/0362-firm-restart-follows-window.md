@@ -5,7 +5,7 @@ Topics: workers testing
 Status: accepted 2027-01-02 (worker, card #5383). Easy to undo: revert the PR. Part-supersedes 0036: the window stays 120000 until measured.
 
 ## Context
-0036 set the window to 120k; the firm restart ask stayed at a fixed 150k and never fired (RCA 0261).
+0036 set the window to 120k; the firm restart ask stayed at a fixed 150k and never fired (RCA 0262).
 
 ## Options
 - A: one fixed lower number (72000). Drifts again when the window changes.
