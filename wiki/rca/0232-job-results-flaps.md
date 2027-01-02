@@ -18,3 +18,7 @@ The check had no memory. A recovery needs evidence (a newer passing run), but ab
 
 ## Fix
 The check keeps a state file of failed jobs. A failure stays until the same job (or jobs-list entry) has a passing run newer than the failure. Entries expire after 7 days. Test replays the fail, then runs of other jobs only, and asserts FAIL.
+
+## System that prevents it
+Enforced by: modules/monitoring/health-checks/tests/test_check_job_results.sh
+Proof signal: job-results FAIL to ok flips with no new passing run per week: 0
