@@ -59,4 +59,34 @@ print("\n".join(b.p0_label_gaps([c(1728,"P0",[]),c(9,"A (part of #1728)",[])],"O
 P
 )
 case "$out" in "#9 is part of #1728"*) ok "lint flags direct P0 part";; *) no "lint: $out";; esac
+# #5107: user key card: P1 + p0-of-P from one sweep; P1 only with no P0
+cat > "$T/cards.json" <<'J'
+[{"number":1728,"state":"OPEN","status":"Queued","labels":[],"title":"P0"},
+ {"number":20,"state":"OPEN","status":"Queued","labels":["worker-ok"],"title":"dl-bbbbbbbb: unlabelled"},
+ {"number":21,"state":"OPEN","status":"Queued","labels":["p0-of-1728"],"title":"dl-bbbbbbbb: has p0 only"}]
+J
+cat > "$T/lint.py" <<'P'
+import importlib.machinery, json, os, sys
+b = importlib.machinery.SourceFileLoader("board", sys.argv[1]).load_module()
+rows = json.load(open(sys.argv[2]))
+ev = [{"content": {"number": r["number"]}, "title": r["title"], "labels": r["labels"],
+       "state": r["state"], "status": r["status"]} for r in rows]
+print("\n".join(b.user_key_label_gaps(ev, "O/R", {"dl-bbbbbbbb"})))
+P
+L=$(python3 -I "$T/lint.py" "$R/tools/board" "$T/cards.json")
+case "$L" in *"#20 user key card lacks P1, p0-of-1728"*"#21 user key card lacks P1"*) ok "lint flags unlabelled user keys";; *) no "lint1: $L";; esac
+printf '#!/bin/sh\necho "$*" >> "$STATE_DIR/acts"\nexit 0\n' > "$T/act"
+: > "$T/acts"
+"$F" --clock --now 1500 > "$T/out" 2>&1
+grep -q "^label 20 P1" "$T/acts" && grep -q "^adopt 20 1728" "$T/acts" && ok "one sweep: P1 + p0-of" || no "sweep20: $(cat "$T/acts")"
+grep -q "^label 21 P1" "$T/acts" && ! grep -q "^adopt 21" "$T/acts" && ok "has p0-of: only P1 added" || no "sweep21"
+sed -i 's/"labels":\["worker-ok"\]/"labels":["worker-ok","P1","p0-of-1728"]/;s/"labels":\["p0-of-1728"\]/"labels":["P1","p0-of-1728"]/' "$T/cards.json"
+: > "$T/acts"; "$F" --clock --now 1500 > "$T/out" 2>&1
+[ ! -s "$T/acts" ] && ok "second sweep changes nothing" || no "repeat2"
+[ -z "$(python3 -I "$T/lint.py" "$R/tools/board" "$T/cards.json")" ] && ok "lint clean after sweep" || no "lint2"
+# no P0 open: P1 only
+rm "$T/P0"
+sed -i 's/"labels":\["worker-ok","P1","p0-of-1728"\]/"labels":["worker-ok"]/' "$T/cards.json"
+: > "$T/acts"; "$F" --clock --now 1500 > "$T/out" 2>&1
+grep -q "^label 20 P1" "$T/acts" && ! grep -q adopt "$T/acts" && ok "no P0: P1 only" || no "nop0: $(cat "$T/acts")"
 exit $fail

@@ -2029,6 +2029,24 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
     return out
 
 
+def user_key_label_gaps(every, repo="OWNER/REPO", users=None):
+    """#5107 lint: open, not Done priority user key cards missing any
+    user_labels() entry (P1, p0-of-N while a P0 is open)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import filer_route_label
+    if users is None:
+        import delegate_ledger
+        users = {k for k, e in delegate_ledger.ledger().items() if not e["band"]}
+    rows = [{"number": i["content"]["number"], "title": i.get("title"),
+             "labels": i.get("labels") or [], "state": i.get("state"),
+             "status": i.get("status")} for i in every]
+    gaps = filer_route_label.user_label_gaps(rows, users)
+    return [f"#{n} user key card lacks {', '.join(m)}: gh issue edit {n} "
+            f"-R {repo} --add-label {m[0]}" for n, m in sorted(gaps.items())]
+
+
 def p0_label_heal(every, repo, add, done_path):
     """#4962 self-heal: give each card that p0_label_gaps names the
     parent's p0-of-M label (ADD(n, label) does it). One log line per
@@ -2063,8 +2081,13 @@ ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels to
 
 # #4271: card #1199 is the VPS-setup card. A card labelled assign-of-1199 must
 # show one of these words in its title or body (the one list of topic words).
+# #5116: #1199 is also the customer-deploy track (wiki/plans/new-customer-deploy.md):
+# its words and the pages that plan lists count too.
 ASSIGN_TOPICS = {"1199": ("vps", "almalinux", "dnf", "provision", "ansible", "sshd",
-                       "firewalld", "selinux", "new server", "server setup")}
+                       "firewalld", "selinux", "new server", "server setup",
+                       "customer", "console", "new-customer-deploy",
+                       "customer-quickstart", "terms-and-risks",
+                       "assisted-setup-consent", "customer-credential-drop")}
 
 
 def assign_off_topic(title, body, labels):
@@ -3050,6 +3073,10 @@ def lint(b, days=None, now=None):
                 out.append(f"#{n1} and #{n2} look like twins (same file, same key terms): "
                            f"{r1['title']!r} / {r2['title']!r}")
     out += p0_label_gaps(every, b.c["REPO"])  # #2310
+    try:
+        out += user_key_label_gaps(every, b.c["REPO"])  # #5107
+    except Exception:
+        pass  # no ledger: no user keys to check
     for line in out:
         print(line)
 

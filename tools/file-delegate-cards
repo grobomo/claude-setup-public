@@ -161,7 +161,8 @@ def main(argv=None):
     if a.sweep_left:  # done condition: 0 cards a sweep would still label
         users = {k for k, e in led.items() if not e["band"]}
         todo, _, _ = frl.sweep(board_cards(), lambda n, p0: None, users,
-                               cap=10 ** 6, budget=60)
+                               cap=10 ** 6, budget=60,
+                               add=lambda n, lab: None)
         print("sweep-left: %d %s" % (len(todo), todo))
         return 1 if todo else 0
     if a.requeue:
@@ -267,8 +268,11 @@ def sweep_open(rows, led):
     def adopt(n, p0):
         subprocess.run([act, "adopt", str(n), str(p0)], check=True,
                        capture_output=True, timeout=60)
+    def add(n, lab):  # #5107
+        subprocess.run([act, "label", str(n), lab], check=True,
+                       capture_output=True, timeout=60)
     users = {k for k, e in led.items() if not e["band"]}
-    done, failed, left = frl.sweep(rows, adopt, users)
+    done, failed, left = frl.sweep(rows, adopt, users, add=add)
     if not (done or failed or left):
         return
     msg = "labelled %s failed %s left %d" % (done, failed, len(left))
