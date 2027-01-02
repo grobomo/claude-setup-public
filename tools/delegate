@@ -41,6 +41,12 @@ is appended verbatim, curly quotes and dashes made ASCII, as
 The user (chat AT, verbatim): "...". A --priority user row needs
 --quote-chat or a double-quoted span of 20+ chars found in some q, else
 exit 2. A quoted span with "..." in a TEXT that says verbatim: exit 2.
+--quote-item ID (#5198): the user's ask came from GitHub. ID is a
+secretary item id (tools/secretary list); the item must be kind issue,
+comment or edit (text the secretary stored only from the repo owner),
+not a status note and not an L-tagged post; the double-quoted span of
+20+ chars in TEXT must be found in its body. Else exit 2. Counts for
+--priority user like --quote-chat. Reads SECRETARY_DB (read-only).
 Fix-cap takeover (#4654): a TEXT that says "past its fix cap" or
 "p0-support:fix-cap-takeover" must name "PR N" and contain every open
 item of PR N's newest auto-review (tools/takeover-job-text N --items),
@@ -130,16 +136,47 @@ def chat_rows():
 P0_TEXT = re.compile(r"\s*\(?P0\b")  # #5052: text that opens with P0
 
 
-def quote_problem(text, priority, has_quote):
-    """'' if fine; else a one-line reason (#4142)."""
+ITEM_KINDS = ("issue", "comment", "edit")
+# same tags as tools/secretary SPEAKER_RX: a post by us is never the user's
+TAGGED = re.compile(r"\[(?:claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]")
+
+
+def item_body(item_id):
+    """(body, '') of a user item in the secretary db, else ('', reason)."""
+    import sqlite3
+    db = (os.environ.get("SECRETARY_DB")
+          or os.path.expanduser("~/.local/state/claude-setup/secretary.db"))
+    try:
+        c = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
+        row = c.execute("SELECT kind, body, note FROM items WHERE id=?",
+                        (item_id,)).fetchone()
+    except sqlite3.Error:
+        return "", "cannot read secretary item %s in %s" % (item_id, db)
+    if not row:
+        return "", "no secretary item %s" % item_id
+    kind, body, note = row
+    body = (body or "").strip()
+    if kind not in ITEM_KINDS or (note or "").startswith("status note:"):
+        return "", "item %s is not a user post (kind %s)" % (item_id, kind)
+    if re.match(r"\s*" + TAGGED.pattern, body):
+        return "", "item %s is an L-tagged post, not the user's words" % item_id
+    return body, ""
+
+
+def quote_problem(text, priority, has_quote, item=None):
+    """'' if fine; else a one-line reason (#4142). item: body of a
+    --quote-item user item (#5198)."""
     spans = re.findall(r'"([^"]+)"', text)
     if re.search(r"verbatim", text, re.I) and any("..." in x for x in spans):
         return 'a quote with "..." cannot be verbatim: give the whole text or use --quote-chat AT'
     if priority == "user" and not has_quote:
         qs = [ascii_quotes(r["q"]) for r in chat_rows()]
+        if item is not None:
+            qs = [ascii_quotes(item)]
         if not any(len(x) >= 20 and any(x in q for q in qs) for x in spans):
             return ("--priority user needs the user's exact words: add"
-                    " --quote-chat 'YYYY-MM-DD HH:MM:SS TZ' (chat turn time)")
+                    " --quote-chat 'YYYY-MM-DD HH:MM:SS TZ' (chat turn time)"
+                    " or --quote-item ID (GitHub ask)")
     return ""
 
 
@@ -346,6 +383,7 @@ def main(argv=None):
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
+    ap.add_argument("--quote-item", metavar="ID", type=int)
     ap.add_argument("--brief", metavar="FILE",
                     help="a decision brief for the spec agent (wiki/howto/spec-brief.md)")
     ap.add_argument("--also-open", action="store_true",
@@ -425,8 +463,14 @@ def main(argv=None):
             return 2
         a.text += ' The user (chat %s, verbatim): "%s"' % (
             a.quote_chat, ascii_quotes(hit[-1]["q"]))
+    item = None
+    if a.quote_item is not None:
+        item, bad = item_body(a.quote_item)
+        if bad:
+            print("delegate: " + bad, file=sys.stderr)
+            return 2
     bad = quote_problem(a.text if a.quote_chat is None else a.text.split(" The user (chat ")[0],
-                        a.priority, a.quote_chat is not None)
+                        a.priority, a.quote_chat is not None, item)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2
