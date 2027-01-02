@@ -134,5 +134,16 @@ check "all 0 comments: plain line, reason on stderr, Haiku not called" '[ $rc = 
 run search linux "tool x" --threads 0
 check "all 0 comments with --threads 0: listing still summarized" '[ -e "$T/args" ]'
 
+# --- decision 0325: the search rules are always passed, never the reader defaults ---
+export REDDIT_BIN="$T/reddit2"; echo "- ok" > "$T/summary"
+rm -f "$T/calls"; run search linux "tool x"
+check "rules: search gets --sort relevance --time year --limit 25" 'grep -q "^search linux tool x --sort relevance --time year --limit 25$" "$T/calls"'
+check "rules: every thread read gets --limit 25 --depth 2" '[ "$(grep -c "^post .* --limit 25 --depth 2$" "$T/calls")" = 3 ]'
+check "rules: the summary's first line names the rules that ran" 'echo "$out" | grep -qx "Search rules: sort relevance, time year, limit 25; 3 threads, 25 top-level comments, reply depth 2"'
+rm -f "$T/calls"; run search linux "tool x" --sort top --time month --limit 10
+check "rules: a caller --sort/--time/--limit wins, none doubled" '[ "$(sed -n 1p "$T/calls")" = "search linux tool x --sort top --time month --limit 10" ] && echo "$out" | grep -q "^Search rules: sort top, time month, limit 10;"'
+rm -f "$T/calls"; run post "https://www.reddit.com/r/x/comments/1/y/"
+check "rules: a direct post gets --limit 25 --depth 2" 'grep -q "^post https://www.reddit.com/r/x/comments/1/y/ --limit 25 --depth 2$" "$T/calls"'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

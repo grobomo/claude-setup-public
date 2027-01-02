@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0141",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "reddit search sort",
+  "text": "The router asked the Reddit broker for a search with no sort, so the reader default sort new picked off-topic threads and nothing checked the sort",
+  "evidence": "wiki/rca 0141: The router asked the Reddit broker for a search with no sort, so the reader default sort new picked off-topic threads and nothing checked the sort"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}

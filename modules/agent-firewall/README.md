@@ -66,6 +66,11 @@ the comments with their scores. RAW_MAX is split between them. A STOPPED or
 failed thread read ends the reads; what was fetched is still summarized and
 a note goes to stderr.
 
+Search rules (decision 0325): it always passes `--sort relevance --time year
+--limit 25` to the search and `--limit 25 --depth 2` to every thread read, and
+the first summary line says which rules ran. See
+wiki/howto/reddit-broker-search-rules.md.
+
 One web page (needs a logged-in `claude`):
 
 ```
