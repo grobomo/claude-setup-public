@@ -16,3 +16,13 @@ A P0 request from the receptionist chat waited the 5 min grace, because `secreta
 - Step 1 research (Claude Code docs on text typed while busy, Esc, ctrl+x ctrl+s; Reddit and Stack Exchange): not done here. No Reddit access; the ctrl+x ctrl+s claim is unverified.
 - Steps 3-4 (nudge a busy session, Esc interrupt): need Step 1 and the #3332 security decision; typing into the session is a security boundary.
 - Step 5 ("sent to the manager HH:MM" in chat) and live pickup timing.
+
+## Why a P0 skips the hub
+Other chat hand-overs post a hub message and a task with a due time (#2752). The wake reads only the local queue (`secretary urgent`), never the hub, so a hub-only P0 would wait for the grace. A P0 therefore goes local only. The cost: no hub task and no due time for it. The handoff log line says "add-local (P0 fast path)". Follow-up: give a P0 a hub task as well, once the wake reads the hub.
+
+## Timing limit
+The wake timer (`claude-wake.timer`) ticks every 2 min (`OnUnitActiveSec=2min`). So an idle manager picks up a P0 within about 2 min, not the 1 min the card asks for. Reaching 1 min needs a faster tick or an event trigger; not done here. No live chat-to-pickup timing was measured.
+
+## Tests
+- tests/test_secretary_p0_chat_urgent.sh: urgent() counts.
+- tests/test_comms_chat_p0_fast_path.sh: a `Priority: P0` answer gives a "P0 " title, kept local; P1 does not.
