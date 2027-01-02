@@ -48,7 +48,9 @@ cat > "$T/cards.json" <<'X'
 X
 K="python3 -I tools/chore-kinds/manager-steps"
 
-out=$($K 2>&1); rc=$?
+out=$($K 2>&1)
+# shellcheck disable=SC2034 # rc is read in the check eval
+rc=$?
 check "1 card 1 closed with evidence" '[ $rc = 0 ] && [ "$(wc -l < "$CLOSED")" = 1 ] && grep -q "^close-step 1 --evidence .*/ev-.* ran tools/alpha" "$CLOSED"'
 check "1b evidence file holds the output" 'grep -q "alpha ran" "$(awk "{print \$4}" "$CLOSED")"'
 check "2 sudo step is hand" '[[ $out == *"hand: #2 needs sudo"* ]]'
