@@ -37,7 +37,7 @@ esac
 EOT
 printf '#!/bin/bash\necho "grade 7/7"\n' >"$T/bin/grade"
 printf '#!/bin/bash\necho "$@" >%s/approve.args\n' "$T" >"$T/bin/approve"; chmod +x "$T/bin/approve"
-printf '#!/bin/bash\ncat >/dev/null\necho x >>%s/claude.calls\ncat %s/claude.out\n' "$T" "$T" >"$T/bin/claude"
+printf '#!/bin/bash\ntee %s/claude.in >/dev/null\necho x >>%s/claude.calls\ncat %s/claude.out\n' "$T" "$T" "$T" >"$T/bin/claude"
 chmod +x "$T/bin/"*
 export PATH=$T/bin:$PATH
 echo '{"is_error":false,"structured_output":{"verdict":"no-blocking-findings","fixes":[]}}' >"$T/claude.out"
@@ -67,6 +67,12 @@ next; CI_RES=FAILURE run "$H"
 t "FAILURE: still a changes verdict" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "CI fails at the PR head: ci"'
 next; CI_RES=SUCCESS run "$H"
 t "SUCCESS: approved" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
+# #5216: the model sees the newest CI results at the head
+next; CI_RES=SUCCESS run "$H"
+t "CI results go to the model" 'grep -q "^- ci: success" "$T/claude.in" && grep -q "CI results at the PR head ${H:0:12}" "$T/claude.in"'
+next; run "$H"; echo '{"headRefOid":"'"$H"'","statusCheckRollup":[{"name":"leaks/scan","conclusion":"FAILURE","startedAt":"2027-01-01T01:00:00Z"},{"name":"leaks/scan","conclusion":"SUCCESS","startedAt":"2027-01-01T02:00:00Z"}]}' >"$T/ci.json"
+(cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); rc=$?
+t "older red run does not count; green shown" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o" && grep -q "^- leaks/scan: success" "$T/claude.in" && ! grep -q "leaks/scan: failure" "$T/claude.in"'
 # RCA 0196 sensor: a wait past CI_WAIT_PAIN_MIN at one head raises stuck_pr
 printf '#!/bin/bash\necho "$@" >>%s/pain.args\n' "$T" >"$T/bin/pain"; chmod +x "$T/bin/pain"
 export PAIN_CMD=$T/bin/pain

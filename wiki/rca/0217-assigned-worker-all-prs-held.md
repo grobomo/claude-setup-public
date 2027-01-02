@@ -40,3 +40,4 @@ Fixture test tests/test_route_assigned_all_held.sh: all PRs held -> holds named,
 ## System that prevents it
 Enforced by: tests/test_route_assigned_all_held.sh, tools/route-cards-to-workers
 Proof signal: measure-worker-busy --causes, claude6 "assigned to #1199" under 60 min per 3 h
+Check: bash tests/test_route_assigned_all_held.sh

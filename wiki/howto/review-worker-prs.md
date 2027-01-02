@@ -49,3 +49,7 @@ A PR that adds a dry-run mode needs `Dry run until:` and `Pass rule:` lines in i
 
 - Slot held by another PR: it prints "behind main, waits for the refresh slot (held by PR X)" and exits 6, with no update. Re-run it later; the slot frees when the holder merges, its new CI finishes, or after 90 minutes.
 - So a loop over many approved PRs is safe only one behind PR at a time: the first is refreshed, the rest answer rc 6 until it merges. Do not work around rc 6 with `gh pr update-branch` by hand: each update restarts every workflow of that PR (2026-12-19: about 2500 runs from one loop over 20 PRs).
+
+## CI results (#5216)
+
+The input has "CI results at the PR head": the newest GitHub check run per name. An earlier finding about CI (red checks, or a missing leak-scan or test result) is resolved when that list shows the check passing at this head; cite the line as evidence.

@@ -23,3 +23,4 @@ Also: a router tick over 600 s (ROUTE_SLOW_TICK_S) raises one idle_with_work pai
 
 Enforced by: tests/test_blocker_prio.sh (cache, real card_row shape) and tests/lib/route-parts/part-blocker-prio.sh BP4-BP13 (400-card board through Router.boost_blockers: cold at most 20 reads, warm 0, tick under 10x baseline; slow-tick pain; killed-tick heartbeat)
 Proof signal: router log "timing: step assign": under 60 s on 5 ticks in a row
+Check: bash tests/test_blocker_prio.sh
