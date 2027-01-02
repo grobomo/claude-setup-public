@@ -52,7 +52,7 @@ sys.path.insert(0, HERE)
 import board_repo  # noqa: E402  (B9b, #1691)
 from tail_error import error_tail  # noqa: E402  (#2068)
 import block_refs  # noqa: E402  (#4705)
-from block_refs import REF, refs, split_evidence  # noqa: E402,F401  (#1675: shared with board block)
+from block_refs import REF, refs, split_evidence, dl_keys, dl_state  # noqa: E402,F401  (#1675: shared with board block)
 GH = shlex.split(os.environ.get("GH") or "gh")
 SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
 CARDS = shlex.split(os.environ.get("CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
@@ -106,6 +106,18 @@ def blockers(comments):
             # #2225: refs in the Evidence: part are proof, not blockers
             return refs(split_evidence(c["body"][m.end():])[0])
     return [], []
+
+
+def blocker_keys(comments):
+    """#4948: delegate keys named by the newest Blocked: comment (same
+    rule as blockers())."""
+    for c in reversed(comments):
+        if USED.search(c.get("body") or ""):
+            return []
+        m = HEAD.search(c.get("body") or "")
+        if m:
+            return dl_keys(split_evidence(c["body"][m.end():])[0])
+    return []
 
 
 SEEN = {}  # (kind, n) -> bool: one lookup per blocker per run (#837)
@@ -366,7 +378,8 @@ def unblock(todo, status, repo, public, dry):
             if n not in comments:  # not in the list: fail closed
                 raise KeyError("not in the blocked list")
             iss, prs = blockers(comments[n])
-            if not iss and not prs:
+            keys = blocker_keys(comments[n])
+            if not iss and not prs and not keys:
                 continue
             ign = cycle_prs(n, titles.get(n, ""), prs, public, pcache) \
                 if is_after_reason(comments[n]) else set()
@@ -379,6 +392,8 @@ def unblock(todo, status, repo, public, dry):
             if selfi or selfp:
                 sname = ", ".join(["#%d" % i for i in selfi] + ["PR %d" % p for p in selfp])
                 selfwait = not iss and not prs
+            if any(dl_state(k) != "done" for k in keys):
+                continue  # #4948: an open or unknown key keeps it
             # #915: a card in Verify/Done is done without a gh lookup
             board = [i for i in iss if status.get(i) in DONE_STATUS]
             lifted = False
@@ -390,7 +405,7 @@ def unblock(todo, status, repo, public, dry):
                         and lift_after(n, iss, prs, status, repo, public, pcache)):
                     continue
                 lifted = True
-            names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs]
+            names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs] + keys
             note = f"Unblocked: {', '.join(names)} closed or merged."
             if board:
                 note = (f"Unblocked: {', '.join(names)} done; blockers in"

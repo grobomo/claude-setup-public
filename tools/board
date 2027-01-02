@@ -1423,7 +1423,8 @@ class Board:
         why = block_refs.block_note(why, manual)
         if why is None:
             die(f'#{number}: say what it waits on: board block {number} '
-                f'"waits on #M" or "waits on PR M" (--manual: a user wait '
+                f'"waits on #M", "waits on PR M" or "waits on dl-KEY" '
+                f'(open in delegate.jsonl) (--manual: a user wait '
                 f'with no ref)', 2)
         self.refuse_self_wait(number, why)
         secretary_say(number, f"Blocked: {why}", "the reason (not blocked)")
