@@ -20,7 +20,7 @@ Found: 2026-12-31 02:07 CST, planner draft dl-07839430. Part of #1728, follow-up
 - modules/runner/delegate_spec.py: one parser, imported by start-planner-run and tools/delegate. It also accepts a leading "p0-support:NAME " tag.
 - tools/delegate refuses (exit 2, no row) a text the parser rejects, names the missing parts and prints a template. --draft lets a non-spec ask through and marks the row "draft": true.
 - Tick rows carry "spec": N; planner-facts.py shows "fast path N of M keys 24h".
-- The replay test reads a fixture in the real row shape (tests/runner/fixtures/delegate-rows.jsonl) and checks that each real old-format row is rejected and a completed one is accepted. The fixture is 7 real delegate.jsonl rows from one kept run (sha256 5c5d6f92...0dd32a), home paths set to /home/USER; all 6 text rows are old-format and must be rejected.
+- The replay test reads a fixture in the real row shape (tests/runner/fixtures/delegate-rows.jsonl) and checks that each real old-format row is rejected and a completed one is accepted; one inline full-spec row (the only made-up text) must parse, so the test fails when 0 rows parse. The fixture is 7 real delegate.jsonl rows from one kept run (sha256 5c5d6f92...0dd32a), home paths set to /home/USER; all 6 text rows are old-format and must be rejected.
 
 ## Not done
 The 192 old rows are not rewritten; they stay on the draft path. Callers that file a non-spec (office-watchdog alarms, fix-cap takeover jobs) must pass --draft.
