@@ -1219,6 +1219,137 @@ def wait_detached(n):
     return bool(why)
 
 
+def state_once(name, key):
+    """#4928: True the first time KEY is seen in state file NAME, and
+    records it; False after. An unwritable state dir: True (no hide)."""
+    state = os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup")
+    path = os.path.join(state, name)
+    try:
+        if key in open(path, encoding="ascii").read().split("\n"):
+            return False
+    except OSError:
+        pass
+    try:
+        os.makedirs(state, exist_ok=True)
+        with open(path, "a", encoding="ascii") as f:
+            f.write(key + "\n")
+    except (OSError, UnicodeEncodeError):
+        pass
+    return True
+
+
+def queue_readers(wt):
+    """#4928: tests/*.sh and *.py in worktree wt that name wiki/queue."""
+    p = subprocess.run(["git", "-C", wt, "grep", "-l", "-F", "wiki/queue",
+                        "--", "tests/*.sh", "tests/*.py"],
+                       capture_output=True, text=True)
+    return sorted(p.stdout.split())
+
+
+def retire_tests_fail(wt, cards):
+    """#4928 (RCA 0229): run every test that reads wiki/queue inside the
+    retire worktree BEFORE the push. Returns "" when all pass, else the
+    failing test and the tail of its log. PR 4172 went red because two
+    lints counted live queue files; nothing ran them first."""
+    for t in queue_readers(wt):
+        cmd = ["python3", "-I", t] if t.endswith(".py") else ["bash", t]
+        try:
+            p = subprocess.run(cmd, cwd=wt, capture_output=True, text=True,
+                               timeout=int(os.environ.get("RETIRE_TEST_S", "300")))
+            rc, out = p.returncode, (p.stdout or "") + (p.stderr or "")
+        except subprocess.TimeoutExpired:
+            rc, out = 1, "timed out"
+        if rc:
+            return f"{t}\n" + "\n".join(out.strip().splitlines()[-30:])
+    return ""
+
+
+def file_retire_red_card(cards, log):
+    """One card per card set (state file), with the log."""
+    key = "-".join(map(str, cards))
+    if not state_once("retire-red-filed", key):
+        return
+    body = ("A retire PR for " + ", ".join(f"#{n}" for n in cards) +
+            " was not opened: a local test that reads wiki/queue fails on "
+            "the branch (#4928).\n\n" + log)
+    subprocess.run([BOARD, "add", "Queued",
+                    f"Retire steps {key}: local test fails, no PR", body],
+                   capture_output=True, text=True)
+
+
+def retire_pr_ok_reason(n, files, diff, head_cards, comments_ok, ci_ok):
+    """#4928 (decision 0347): "" when a retire PR may get the manager
+    .ok without a person, else why not. Only deletions of the steps
+    file, its test, local-tests.d confs and the hermetic allowlist."""
+    allowed = set()
+    for c in head_cards:
+        allowed |= {f"wiki/queue/{c}.steps", f"tests/test_queue_{c}_steps.sh"}
+    for f in files:
+        if f in allowed or f == "tests/hermetic-header-allowlist.txt":
+            continue
+        if f.startswith("tools/local-tests.d/") and f.endswith(".conf"):
+            continue
+        return f"extra file {f}"
+    if not files:
+        return "no files"
+    if any(l.startswith("+") and not l.startswith("+++") for l in diff.splitlines()):
+        return "the diff adds a line"
+    if not comments_ok:
+        return "a card lacks the 'steps passed' comment"
+    if not ci_ok:
+        return "CI is not green at head"
+    return ""
+
+
+def approve_retire_prs():
+    """#4928: give each open retire PR that passes retire_pr_ok_reason()
+    the .ok (tools/approve-pr), so it merges with no manager step."""
+    heads = {}
+    if open_retire_prs(heads) is None:
+        return
+    repo = os.environ.get("REPO", "")
+    for num, head in heads.items():
+        cards = retire_head_cards(head)
+        p = subprocess.run([GH, "pr", "view", str(num), "--json",
+                            "headRefOid,title,files,statusCheckRollup"],
+                           capture_output=True, text=True, cwd=REPO_DIR)
+        try:
+            v = json.loads(p.stdout)
+        except ValueError:
+            continue
+        if not str(v.get("title", "")).startswith("Retire applied gsu steps:"):
+            continue
+        sha = v.get("headRefOid", "")
+        roll = v.get("statusCheckRollup") or []
+        ci_ok = bool(roll) and all(
+            (c.get("conclusion") or c.get("state")) in ("SUCCESS", "NEUTRAL", "SKIPPED")
+            for c in roll)
+        d = subprocess.run([GH, "pr", "diff", str(num)], capture_output=True,
+                           text=True, cwd=REPO_DIR).stdout
+        comments_ok = bool(cards)
+        for c in cards:
+            try:
+                cm = gh_api("--paginate", f"repos/{repo}/issues/{c}/comments?per_page=100")
+            except SystemExit:
+                cm = []
+            if not any("gsu batch: your steps passed" in str(x.get("body", "")) for x in cm):
+                comments_ok = False
+        why = retire_pr_ok_reason(
+            num, [f.get("path", "") for f in v.get("files") or []], d,
+            cards, comments_ok, ci_ok)
+        if why:
+            print(f"retire PR {num}: no .ok: {why}", file=sys.stderr)
+            continue
+        if not state_once("retire-pr-approved", f"{num} {sha}"):
+            continue
+        r = subprocess.run([os.environ.get("APPROVE_PR", os.path.join(HERE, "approve-pr")),
+                            str(num), "--head", sha,
+                            "retire PR: deterministic check (decision 0347)"],
+                           capture_output=True, text=True)
+        print(f"retire PR {num}: approve-pr rc={r.returncode}", file=sys.stderr)
+
+
 def retire_steps(cards, freed=False):
     """#760: a card whose steps all passed no longer needs its
     wiki/queue/N.steps. git rm them on a branch cut from REF (a
@@ -1275,8 +1406,19 @@ def retire_steps(cards, freed=False):
         if add:
             steps.append(["-C", wt, "add", *dict.fromkeys(add)])
         steps += [["-C", wt, "commit", "-q", "-m",
-                  "Retire applied gsu steps: " + ", ".join(f"#{n}" for n in cards)],
-                  ["-C", wt, "push", "-q", "origin", f"HEAD:refs/heads/{br}"]]
+                  "Retire applied gsu steps: " + ", ".join(f"#{n}" for n in cards)]]
+        for a in steps:
+            p = git(*a)
+            if p.returncode:
+                print(f"retire steps: git {a[0] if a[0] != '-C' else a[2]} "
+                      f"failed: {p.stderr.strip()[:200]}", file=sys.stderr)
+                return
+        bad = retire_tests_fail(wt, cards)  # #4928: tests before the push
+        if bad:
+            print(f"retire steps: local test fails, no PR: {bad}", file=sys.stderr)
+            file_retire_red_card(cards, bad)
+            return
+        steps = [["-C", wt, "push", "-q", "origin", f"HEAD:refs/heads/{br}"]]
         for a in steps:
             p = git(*a)
             if p.returncode:
@@ -1465,6 +1607,7 @@ def queue_ask(run_url):
     # #4076: close a stale retire PR on every pass, gsu card or not; the
     # freed cards get their new PR in this same pass (one gh pr list).
     freed = close_stale_retire_prs()
+    approve_retire_prs()  # #4928
     if freed is None:
         print("retire steps: gh pr list failed: skipped this pass",
               file=sys.stderr)
