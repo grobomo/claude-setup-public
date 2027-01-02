@@ -11,6 +11,7 @@ export STATE_DIR=$T/st ROUTE_FLAGS=$T/st/worker-flags.jsonl ROUTE_OUT=$T/out
 mkdir -p "$T/st" "$T/out"
 CA="python3 -I tools/chore-agent"
 NOW=1800000000; export CHORE_NOW=$NOW
+# shellcheck disable=SC2034 # J, rc are read inside check eval strings
 J=$T/st/chore-agents/refused-done.json
 
 # 1 the real kind closes a refused DONE ALREADY: fake route-act and gh-free evidence (a path:LINE)
@@ -70,7 +71,9 @@ out=$(CHORE_NOW=$((NOW + 86400 + 3600)) $CA --facts)
 check "7 old result is STALE" '[[ $out == *STALE* ]]'
 out=$(STATE_DIR=$T/none $CA --facts)
 check "7b never ran" '[[ $out == *"never ran"* ]]'
-out=$($CA nosuch 2>&1); rc=$?
+out=$($CA nosuch 2>&1)
+# shellcheck disable=SC2034 # rc read in the check eval
+rc=$?
 check "8 unknown kind refused" '[ $rc = 2 ]'
 
 # 9 show-session-facts prints the line; the timer job starts chore-agent
