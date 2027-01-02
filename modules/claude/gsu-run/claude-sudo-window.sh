@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v15
+# claude-sudo-window.sh v18
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -73,7 +73,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v15
+VER=v18
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -507,7 +507,7 @@ audit() {
     # else stays CHANGED and raises the alert.
     step_words "$D" > "$D/cmdwords.txt"
     for f in /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers \
-             /root/.ssh/authorized_keys \
+             "$(getent passwd root | cut -d: -f6)/.ssh/authorized_keys" \
              "$(getent passwd "$U" | cut -d: -f6)/.ssh/authorized_keys"; do
       [ -n "$(find "$f" -newer "$D/start.stamp" 2>/dev/null)" ] || continue
       if by=$(explained_by "$f" "$D/cmdwords.txt"); then
@@ -574,6 +574,38 @@ audit_bg() {
     audit "$@"; rm -f "$LOGROOT/audit-running" ) &
 }
 
+# --- gsu session (v18, #4779) begin
+# A gsu run outlives a dropped SSH client (RCA 0192: a phone link
+# closed at the login-code step). On a terminal, grant re-runs itself
+# inside a root-owned tmux session; if that session is live, running
+# gsu again reattaches to it instead of "plan already ran". Only the
+# same user may reattach. No terminal, no tmux, or GSU_NO_SESSION set:
+# nothing changes (the run stays in the caller's session).
+# $1 = dir for socket + state, $2 = owner, rest = the command to run.
+session_wrap() {
+  sd=$1; owner=$2; shift 2
+  [ -z "${GSU_IN_SESSION:-}" ] && [ -z "${GSU_NO_SESSION:-}" ] || return 0
+  [ -t 0 ] && [ -t 1 ] && command -v tmux >/dev/null 2>&1 || return 0
+  sock=$sd/tmux.sock
+  if tmux -S "$sock" has-session -t gsu 2>/dev/null; then
+    [ "$(cat "$sd/session-owner" 2>/dev/null)" = "$owner" ] \
+      || fail "A gsu run is live for another user."
+    say "A gsu run is live: reattaching."
+    tmux -S "$sock" attach -t gsu || :
+  else
+    rm -f "$sd/session-rc"; printf '%s\n' "$owner" > "$sd/session-owner"
+    chmod 600 "$sd/session-owner"
+    tmux -S "$sock" -f /dev/null new-session -s gsu env GSU_IN_SESSION=1 \
+      sh -c '"$@"; echo $? > "$0"' "$sd/session-rc" "$@" || :
+  fi
+  if tmux -S "$sock" has-session -t gsu 2>/dev/null; then
+    box "gsu run still live." "Run gsu again to reattach."; exit 0
+  fi
+  rc=$(cat "$sd/session-rc" 2>/dev/null) || rc=1
+  exit "${rc:-1}"
+}
+# --- gsu session end
+
 case "$CMD" in
   install)
     U=${SUDO_USER:-}
@@ -614,6 +646,8 @@ UNITEOF
     ;;
   grant)
     U=$(user_of); [ -n "$U" ] || fail "Not installed. Run:" "sudo $NAME install"
+    prepare_logroot "$(planuser)"
+    session_wrap "$LOGROOT" "${SUDO_USER:-root}" "$0" "$@"
     # v13 (#292): grant [ACCOUNT] [MINUTES]. A number is never an
     # account name, so the two forms cannot be mixed up.
     case "${2:-}" in

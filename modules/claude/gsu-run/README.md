@@ -68,6 +68,14 @@ How a window works:
    card is held: left out of plan, count and the queue ask, one stderr
    line "#N held: switch NAME reads X, needs VALUE". A bad line or a
    failed read holds it too. It stays in Pending approval.
+   v18 (#4779): on a terminal, grant runs inside a root-owned tmux
+   session (socket in the log root). If your SSH link drops, the run
+   keeps going. Run gsu again as the same user: it reattaches (before
+   the plan-hash check, so no "plan already ran"). Another user is
+   refused. Detach with Ctrl-b d; the run stays live. No terminal,
+   no tmux, or GSU_NO_SESSION=1: the run stays in your session.
+   RCA: wiki/rca/gsu-run-dies-with-ssh-session.md. Test:
+   tests/test_gsu_session.sh.
    Watch: Claude's group can READ the run log live
    (/var/log/claude-sudo-window/<time>/run.log), never write it.
    Stop: Claude runs `touch ~/.local/state/claude-setup/gsu-stop`;

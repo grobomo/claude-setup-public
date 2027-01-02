@@ -256,7 +256,7 @@ fi  # part steps
 
 if want more; then
 # v11 (#107): gsu-ask steps get typed answers (a pty types like a person)
-DRV="timeout 150 python3 $HERE/tests/drive-pty.py"
+DRV="timeout 150 env GSU_NO_SESSION=1 python3 $HERE/tests/drive-pty.py"   # #4779: these checks drive grant directly, not inside tmux
 out=$(timeout 3 python3 "$HERE/tests/drive-pty.py" -- sh -c 'echo early-out; sleep 30' 2>&1); rc=$?
 check "42t driver killed by timeout: output still shown (#372)" '[ $rc -eq 124 ] && [[ "$out" == *early-out* ]]'
 printf '%s\n' '#!/bin/sh' "printf 'Name? '; read -r n; echo \"hi-\$n\"" "stty -echo; printf 'Pass? '; read -r p; stty echo; echo" '[ "$p" = PW-77 ] && echo pass-ok' > /tmp/csw-ask.sh
