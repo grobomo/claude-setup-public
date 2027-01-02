@@ -51,6 +51,19 @@ OUT=$(cv "$K" "$PB"); chk "owner under 60 min, no card yet: quiet" 'grep -q "own
 rm -f "$T/state/delegate.jsonl"
 defer "$PB" "no key" "$(date -u -d @$((NOW-1800)) +%FT%TZ)"
 OUT=$(cv "$K" "$PB"); chk "deferred 30 min ago: quiet" 'grep -q recent <<<"$OUT"'
+# #4888: first-sorted key uncarded, a later one carded -> owner
+rm -f "$T/s.db"
+dl dl-11111111 $((NOW-5*3600)) "PR 4300 old"
+dl dl-22222222 $((NOW-2*3600)) "PR 4300 older"
+dl dl-99999999 $((NOW-9*3600)) "PR 4300 carded"
+echo '{"items":[{"title":"dl-99999999 plan","state":"OPEN","status":"Queued"}]}' >"$T/cards.json"
+OUT=$(cv "$K" "$PB"); chk "later carded key owns (#4888)" 'grep -q "owner.*dl-99999999" <<<"$OUT"'
+echo '{"items":[]}' >"$T/cards.json"
+OUT=$(cv "$K" "$PB"); chk "only uncarded: oldest named (#4888)" 'grep -q "nocard.*dl-99999999 has no card after 9 h" <<<"$OUT"'
+rm -f "$T/state/delegate.jsonl"
+dl dl-33333333 $((NOW-9*3600)) "earlier cases: 4300"
+OUT=$(cv "$K" "$PB"); chk "bare number mention: not owner (#4888)" '[ "$OUT" = None ]'
+rm -f "$T/state/delegate.jsonl"
 # escalate(): owned alert files nothing; uncarded owner files worded item
 es() { WATCHDOG_ESCALATE=1 python3 -I - "$S" <<'P'
 import importlib.util as u, sys
@@ -100,4 +113,24 @@ dl dl-22222222 $((NOW-100)) "(part of #4814) PR 4287"; card dl-22222222 OPEN Que
 OUT=$(cv "worker:X" "OLD PR: #4814 PR 4287 open 41 h (limit 4)"); chk "card-number clash: PR key owns" 'grep -q "owner.*dl-22222222" <<<"$OUT"'
 rm -f "$T/state/delegate.jsonl"; dl dl-11111111 $((NOW-41*3600)) "fix board card #4287 closed"
 OUT=$(cv "worker:X" "OLD PR: #4814 PR 4287 open 41 h (limit 4)"); chk "bare #4287 alone is no owner" '[ "$OUT" = None ]'
+# #4888 step 4: replay 15 alerts (fixture of the 09:25 CST set: 6 owned
+# by a later carded key, 9 only uncarded) -> expect 6 owner, 9 nocard
+rl() { python3 -I - "$S" "$D/modules/claude/office-watchdog/tests/replay-4888.json" "$T" <<'P2'
+import importlib.util as u, json, sys
+f = json.load(open(sys.argv[2])); st = sys.argv[3] + "/state"
+with open(st + "/delegate.jsonl", "w") as o:
+    o.write("".join(json.dumps(x) + "\n" for x in f["delegates"]))
+json.dump({"items": f["cards"]}, open(sys.argv[3] + "/cards.json", "w"))
+sp = u.spec_from_file_location("co", sys.argv[1]); m = u.module_from_spec(sp); sp.loader.exec_module(m)
+n = {"owner": 0, "nocard": 0, "none": 0}; bad = []
+for a in f["alerts"]:
+    p = "OLD PR: #4802 PR %d open 5 h (limit 4)" % a["pr"]
+    c = m.cover(f["now"], "worker:" + p, p, "watchdog: worker:" + p)
+    g = c[0] if c else "none"; n[g] = n.get(g, 0) + 1
+    if g != a["expect"]: bad.append(a["pr"])
+print("owner=%d nocard=%d none=%d bad=%s" % (n["owner"], n["nocard"], n["none"], bad))
+P2
+}
+rm -f "$T/state/delegate.jsonl" "$T/s.db"
+OUT=$(rl); echo "  $OUT"; chk "replay 15 alerts: 6 owner, 9 nocard" '[ "$OUT" = "owner=6 nocard=9 none=0 bad=[]" ]'
 exit $F

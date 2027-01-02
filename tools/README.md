@@ -56,6 +56,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `card-repo-audit-modules.allowlist`: modules/ files that fail check-card-repo-audit
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
+- `chore-agent`: run one recurring manager chore (kind refused-done) with a lock, run and daily caps, a result file and a SESSION FACTS health line (#4833)
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)
@@ -114,7 +115,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `delegate-ledger`: one state per delegate key (pending, carded, folded, dead) and the SESSION FACTS summary line (#4834)
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
 - `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834); --clock: one board read, 5 adds, 60 s, keys under 24 h, run every 5 min by the fast clock lane (#4864)
-- `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880)
+- `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880, decision 0345)
 - `filer_route_label.py`: the one route label both card filers use (#4892)
 - `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
 - `delegate_ledger.py`: ledger logic behind `delegate-ledger` (states per key, SESSION FACTS line) (#4834)
@@ -185,7 +186,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `pin_word.py`: the one pin word rule, shared by secretary and the merge sweep (#4763)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
-- `cards-json-cached`: `board cards-json` that reads the shared copy (under 300 s old) first and makes no gh call on a hit (#4746, RCA 0178)
+- `cards-json-cached`: thin alias for `board cards-json`, which itself reuses the shared copy (under 300 s old, no board write since) with no gh call (#4746, #4913, RCA 0178)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)

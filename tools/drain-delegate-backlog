@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """drain-delegate-backlog [--now EPOCH] [--max N] [--dry-run] (#4880, part
-of #4834): the owner of the delegate keys the filer skips (decision 0346).
+of #4834): the owner of the delegate keys the filer skips (decision 0345).
 Backlog = a key with no card, not dead, not folded, and either a draft
 ("pending planner: not a full spec") or a full spec older than FILE_MAX_AGE_H.
 Per run the N oldest (default 5, env DRAIN_MAX) get one verdict:

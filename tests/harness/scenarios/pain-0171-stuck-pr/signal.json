@@ -1,0 +1,8 @@
+{
+ "source": "rca.0171",
+ "kind": "stuck_pr",
+ "severity": 2,
+ "subject": "PR of a card blocked on that PR",
+ "text": "PR 3905 sat 98 min with the OK because its card was blocked on it",
+ "evidence": "wiki/rca 0171: PR 3905 sat 98 min with the OK because its card was blocked on it"
+}

@@ -71,4 +71,12 @@ printf '#!/bin/sh\nprintf "%%s %%s\\n" "$1" "$CLAUDE_SETUP_STATE" >> "%s/warm.lo
 rm -f "$STATE_DIR/recall/warming" "$T/warm.log"
 out=$(RECALL_SEARCH_S=0.3 edit s9); out2=$(RECALL_SEARCH_S=0.3 edit s10); sleep 0.5
 check "18 slow search: silent, one detached warm-up per 2 min, same STATE" '[ -z "$out$out2" ] && [ "$(grep -c "^index warm-up" "$T/warm.log")" = 1 ] && grep -q "index warm-up $STATE_DIR" "$T/warm.log"'
+# #4987: at most 1 per-call injection per RECALL_EVERY (5) calls; tools/doing not limited
+printf '#!/bin/sh\nn=$(cat "%s/ctr" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/ctr"\nprintf "[{\\"kind\\":\\"lesson\\",\\"file\\":\\"wiki/lessons/9%%s-n.md\\",\\"title\\":\\"new %%s\\",\\"first\\":\\"x\\",\\"score\\":30}]" $n $n\n' "$T" "$T" > "$T/find"
+r=""; for i in 1 2 3 4 5 6; do o=$(edit g1); [ -n "$o" ] && r="$r$i"; done
+check "19 new notes every call: injected on calls 1 and 6 only" '[ "$r" = 16 ]'
+out=$(printf '{"hook_event_name":"PostToolUse","session_id":"g1","tool_name":"Bash","tool_input":{"command":"tools/doing \\"#7 Next\\""}}' | python3 -I "$H")
+check "20 tools/doing right after an injection: not limited" '[[ "$out" == *additionalContext* ]]'
+r=""; for i in 1 2; do o=$(RECALL_EVERY=1 edit g2); [ -n "$o" ] && r="$r$i"; done
+check "21 RECALL_EVERY=1: every call may inject" '[ "$r" = 12 ]'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

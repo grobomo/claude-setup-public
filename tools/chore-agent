@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""chore-agent: run one recurring manager chore as its own job (#4833, part of #1728).
+
+  chore-agent KIND     run the chore once: lock, daily cap, run cap, result file
+  chore-agent --facts  one health line per kind (for SESSION FACTS)
+  chore-agent --list   the kinds
+
+Plan: wiki/plans/scheduled-chore-agents.md (card 1, skeleton). A kind is a row
+in KINDS: a command that acts only through the existing gated tools, a run cap
+(seconds), a daily run cap, and a minutes interval (used to mark a dead timer
+STALE). First kind: refused-done = tools/recheck-refused-done, which checks the
+evidence of a refused DONE ALREADY, closes it ("rechecked") or sends it back
+("recheck-back"/"recheck-skip"). This kind is a plain tool; a later kind may
+start a claude -p job the same way.
+
+One run:
+  1. flock on KIND.lock (no wait): a run still going means this one ends at once.
+  2. over the daily cap: no run, result "failed daily cap N reached".
+  3. run the command under the run cap. Result line: "ok WHAT" or "failed WHY".
+  4. write STATE/chore-agents/KIND.json (t, result, runs today, handled today).
+The result line is also printed. A failed run leaves the item open (the tool
+does not mark it) so the next run retries; it shows FAILED in the health line.
+
+Env (tests): STATE_DIR, ROUTE_FLAGS, CHORE_NOW (epoch seconds), CHORE_CMD
+(replaces the kind's command), CHORE_TIMEOUT, CHORE_MAX_RUNS.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+DIR = os.path.join(STATE, "chore-agents")
+FLAGS = os.environ.get("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+
+# name: command, run cap s, max runs a day, interval min, flag-row kinds counted as handled
+KINDS = {
+    "refused-done": {
+        "cmd": ["python3", "-I", os.path.join(HERE, "recheck-refused-done")],
+        "cap": 300, "max_runs": 1500, "every": 1,
+        "rows": {"rechecked": "closed", "recheck-back": "sent back",
+                 "recheck-skip": "left to the manager"},
+    },
+}
+
+
+def now():
+    return int(os.environ.get("CHORE_NOW") or time.time())
+
+
+def day(t):
+    return time.strftime("%Y-%m-%d", time.localtime(t))
+
+
+def load(kind):
+    try:
+        with open(os.path.join(DIR, kind + ".json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(kind, d):
+    p = os.path.join(DIR, kind + ".json")
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(p + ".tmp", p)
+
+
+def flag_lines():
+    try:
+        with open(FLAGS, encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
+def handled_since(before, rows):
+    """Count rows the tool appended after line BEFORE, by the kinds in ROWS."""
+    got = {}
+    for l in flag_lines()[before:]:
+        try:
+            k = json.loads(l).get("kind")
+        except (ValueError, AttributeError):
+            continue
+        if k in rows:
+            got[rows[k]] = got.get(rows[k], 0) + 1
+    return got
+
+
+def run_kind(kind):
+    k = KINDS[kind]
+    os.makedirs(DIR, exist_ok=True)
+    lock = open(os.path.join(DIR, kind + ".lock"), "w")  # plain-write: flock file, holds no data
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print(f"chore-agent {kind}: busy (a run is still going)")
+        return 0
+    t = now()
+    d = load(kind)
+    if d.get("day") != day(t):
+        d["day"], d["runs"], d["handled"] = day(t), 0, 0
+    cap_runs = int(os.environ.get("CHORE_MAX_RUNS") or k["max_runs"])
+    if d["runs"] >= cap_runs:
+        result, n = f"failed daily cap {cap_runs} runs reached", 0
+    else:
+        d["runs"] += 1
+        before = len(flag_lines())
+        cmd = os.environ.get("CHORE_CMD")
+        argv = ["/bin/sh", "-c", cmd] if cmd else k["cmd"]
+        cap = int(os.environ.get("CHORE_TIMEOUT") or k["cap"])
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=cap)
+            err = [x for x in r.stderr.splitlines() if x.strip()]
+            got = handled_since(before, k["rows"])
+            n = sum(got.values())
+            if r.returncode != 0:
+                result = "failed rc=%d %s" % (r.returncode, (err[-1] if err else "")[:150])
+            elif got:
+                result = "ok " + ", ".join(f"{v} {w}" for w, v in got.items())
+            else:
+                result = "ok nothing to do"
+        except subprocess.TimeoutExpired:
+            result, n = f"failed run cap {cap} s hit", 0
+        except OSError as e:
+            result, n = f"failed cannot start: {e}", 0
+    d["handled"] = d.get("handled", 0) + n
+    d["t"], d["result"] = t, " ".join(result.split())
+    save(kind, d)
+    print(f"chore-agent {kind}: {d['result']}")
+    return 0 if result.startswith("ok") else 1
+
+
+def facts():
+    for kind, k in KINDS.items():
+        d = load(kind)
+        if not d.get("t"):
+            print(f"Chore agent {kind}: never ran (job not running?)")
+            continue
+        at = time.strftime("%H:%M", time.localtime(d["t"]))
+        head = d.get("result", "")
+        if not head.startswith("ok"):
+            head = "FAILED " + head.removeprefix("failed ")
+        stale = now() - d["t"] > max(2 * k["every"], 10) * 60
+        today = d["runs"] if d.get("day") == day(now()) else 0
+        hand = d.get("handled", 0) if today else 0
+        print(f"Chore agent {kind}: {head} at {at}, {hand} handled and {today} runs today"
+              + (" (STALE: the job is not running?)" if stale else ""))
+
+
+def main(argv):
+    if argv[:1] == ["--facts"]:
+        facts()
+        return 0
+    if argv[:1] == ["--list"]:
+        print("\n".join(KINDS))
+        return 0
+    if len(argv) != 1 or argv[0] not in KINDS:
+        print("usage: chore-agent KIND | --facts | --list; kinds: " + " ".join(KINDS), file=sys.stderr)
+        return 2
+    return run_kind(argv[0])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

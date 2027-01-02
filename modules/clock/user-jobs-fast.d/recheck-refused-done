@@ -5,4 +5,4 @@ here=$(cd "$(dirname "$0")" && pwd)
 if [ "${1:-}" != "--run" ]; then
   exec "$here/../start-detached-job" recheck-refused-done 600 /bin/bash "$here/recheck-refused-done" --run
 fi
-exec python3 -I "$here/../../../tools/recheck-refused-done"
+exec python3 -I "$here/../../../tools/chore-agent" refused-done  # #4833: lock, caps, result file, health line
