@@ -28,6 +28,7 @@ export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
 # #1744: this test may run inside a claude -p (worker): not headless
 export MARK_HEADLESS=0
+export TASK_BOUNDARY_TOKENS=0  # #5018: off except in test 21
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 # The hook walks up the parent processes to the first "claude" and skips
