@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0258",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "CI-red send-back never cleared by a green body fix",
+  "text": "PR 3931 waited about 9 min after its body fix turned lint green: the sweep only cleared a CI-red send-back on a push",
+  "evidence": "wiki/rca 0258: PR 3931 waited about 9 min after its body fix turned lint green: the sweep only cleared a CI-red send-back on a push"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}
