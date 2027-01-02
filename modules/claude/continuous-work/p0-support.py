@@ -135,7 +135,7 @@ def fresh_cards(now):
         pass
     try:
         os.makedirs(sd(), exist_ok=True)
-        with open(stamp, "w"):
+        with open(stamp, "w"):  # plain-write: empty mtime stamp, no content
             pass
     except OSError:
         pass
