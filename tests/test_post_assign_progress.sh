@@ -79,4 +79,18 @@ t "kept file has card rows, PR rows and a count line" "grep -q 'card #11: state 
 t "each count line is tagged (evidence 1)" "[ \$(grep -c '(evidence 1)' $T/st/posts) = 4 ]"
 "$P" --bogus >/dev/null 2>&1
 t "bad arg exits 2" "[ \$? = 2 ]"
+# #5007: an open ask on the card: the post repeats its marker as the
+# last line, so the ask stays visible; secretary refuses it otherwise.
+cat >"$T/sec2" <<'S'
+#!/bin/sh
+if [ "$1" = open-ask ]; then echo "<!-- ask: ok|problem -->"; exit 0; fi
+# like the real secretary: no marker, no post
+for a; do last=$a; done
+printf '%s' "$last" | tail -n 1 | grep -q '^<!-- ask:' || { echo "refused: would hide the open question" >&2; exit 2; }
+printf '%s' "$last" >"$STATE_DIR/ask-post"
+S
+chmod +x "$T/sec2"; rm -f "$T/st/assign-progress.last"
+PROGRESS_SECRETARY=$T/sec2 "$P" >/dev/null 2>&1
+t "open ask: daily post goes out" "[ -s $T/st/ask-post ] && [ -s $T/st/assign-progress.last ]"
+t "open ask: its marker is the last line" "tail -n 1 $T/st/ask-post | grep -q '^<!-- ask: ok|problem -->'"
 exit $fail

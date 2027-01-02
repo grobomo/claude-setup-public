@@ -132,6 +132,42 @@ def _mlog(kind, name, msg, level=1):
         pass
 
 
+def _track_fails(state_dir, name, failed):
+    """Repeat failure alarm (#5007, part of #1728): count consecutive failed
+    runs in STATE/NAME.fails; the 2nd in a row raises one pain under the
+    fingerprint clock-job-repeat:NAME (the pain route files a card; nothing
+    goes to the user). A good run resets. Best effort, never fails a job."""
+    p = os.path.join(state_dir, name + ".fails")
+    try:
+        if not failed:
+            if os.path.exists(p):
+                os.remove(p)
+            return 0
+        try:
+            k = int(open(p).read().strip() or 0)
+        except (OSError, ValueError):
+            k = 0
+        k += 1
+        with open(p, "w") as f:
+            f.write("%d\n" % k)
+        return k
+    except OSError:
+        return 0
+
+
+def _pain_repeat(hub, name, tick_no, k, why):
+    """The pain for the 2nd and later failure in a row (see _track_fails)."""
+    if k < 2:
+        return
+    try:
+        hub.call("POST", "/pain",
+                 {"kind": "clock-job-repeat", "fingerprint": "clock-job-repeat:" + name,
+                  "text": "Clock job %s failed %d runs in a row: %s" % (name, k, why)},
+                 key="clock-job-repeat-%s-%d" % (name, tick_no))
+    except Exception:
+        pass
+
+
 def job_command(job, user_scope=False):
     """argv for a job: its path, wrapped in a capped scope (MemoryMax and MemorySwapMax=100M) when memory_max is set (#2604, #2873)."""
     if not job.get("memory_max"):
@@ -164,16 +200,20 @@ def run_job(job, state_dir, hub, tick_no, user_scope=False):
         except subprocess.TimeoutExpired:
             _pain(hub, name, tick_no, "timed out after %gs" % job["timeout"])
             _mlog("job.failed", name, "timed out after %gs" % job["timeout"], 2)
+            _pain_repeat(hub, name, tick_no, _track_fails(state_dir, name, True), "timed out after %gs" % job["timeout"])
             return "timeout"
         except Exception as e:  # cannot exec, etc.
             _pain(hub, name, tick_no, "could not run: %s" % e)
             _mlog("job.failed", name, "could not run: %s" % e, 2)
+            _pain_repeat(hub, name, tick_no, _track_fails(state_dir, name, True), "could not run: %s" % e)
             return "failed"
         if r.returncode != 0:
             tail = r.stderr.decode("utf-8", "replace").strip()[-200:]
             _pain(hub, name, tick_no, "exit %d. %s" % (r.returncode, tail))
             _mlog("job.failed", name, "exit %d. %s" % (r.returncode, tail), 2)
+            _pain_repeat(hub, name, tick_no, _track_fails(state_dir, name, True), "exit %d. %s" % (r.returncode, tail))
             return "failed"
+        _track_fails(state_dir, name, False)
         _mlog("job.done", name, "ok in %.1f s" % (time.monotonic() - t0))
         return "ok"
     finally:

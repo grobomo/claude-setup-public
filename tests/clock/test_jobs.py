@@ -65,6 +65,23 @@ class T(unittest.TestCase):
         self.assertIn("boom", body["text"])
         self.assertEqual(key, "clock-job-a-bad-1")
 
+    def test_two_failures_in_a_row_raise_one_repeat_pain(self):
+        """#5007: the 2nd failed run in a row adds a clock-job-repeat pain; a good run resets."""
+        flag = os.path.join(self.d.name, "bad")
+        open(flag, "w").close()
+        self.add("j", "[ -e %s ] && exit 1; true" % flag)
+        kinds = lambda: [b["kind"] for b, _ in self.hub.pains]
+        self.run_tick()
+        self.assertEqual(kinds(), ["clock-job-failed"])
+        self.run_tick()
+        self.assertEqual(kinds(), ["clock-job-failed"] * 2 + ["clock-job-repeat"])
+        self.assertEqual(self.hub.pains[-1][0]["fingerprint"], "clock-job-repeat:j")
+        os.remove(flag)
+        self.assertEqual(self.run_tick()["j"], "ok")
+        open(flag, "w").close()
+        self.run_tick()  # first failure after a good run: no repeat
+        self.assertEqual(kinds().count("clock-job-repeat"), 1)
+
     def test_lock_held_by_previous_run(self):
         self.add("j", "true")
         os.makedirs(self.sd)

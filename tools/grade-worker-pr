@@ -146,6 +146,26 @@ def howto_fence(body):
     return False
 
 
+SERVER_STEP = re.compile(
+    r"\b(?:tools|wiki|modules|tests)/\S|\bcheck-[a-z]+(?:-[a-z]+)*\b"
+    r"|\b(?:grep|journalctl|systemctl|ssh|cat|sudo)\b|\.(?:sh|py|log)\b", re.I)
+
+
+def howto_server_step(body):
+    """#5007: the first line of '## How to test' that asks the user to check
+    server files, logs or services (rule 2026-12-30, #4137), else ''."""
+    lines = body.split("\n")
+    at = howto_start(lines)
+    if at is None:
+        return ""
+    for x in lines[at + 1:]:
+        if re.match(r"\s{0,3}#{1,6}\s", x):
+            break
+        if SERVER_STEP.search(x):
+            return x.strip()[:80]
+    return ""
+
+
 def stat_problem(body, files):
     """#886: '' if the body has no stat or lists every file."""
     if howto_fence(body):
@@ -539,6 +559,11 @@ def main(a):
             print(f"part: '{pn}' names a part number without '(part of #N)'"
                   " or '(PR n of m)'; add one of those two forms to the title")
             must.append("part")
+        hs = howto_server_step(body)
+        if hs:
+            print("howto: a How to test step asks the user to check the server: " + hs
+                  + " (the worker verifies it and posts the output; #4137, #5007)")
+            must.append("howto")
         # #3758: the CI job lint-live-check refuses a bad Live check line
         # (shell characters, not allowed); catch it here, before the push
         rlc = os.path.join(os.path.dirname(os.path.realpath(__file__)), "run-live-checks")
