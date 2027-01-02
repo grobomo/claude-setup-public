@@ -1,0 +1,5 @@
+{
+ "kind": "clock_lane_full",
+ "owner": "ingest",
+ "runbook": "diagnose-only"
+}

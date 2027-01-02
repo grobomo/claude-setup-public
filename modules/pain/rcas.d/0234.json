@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "clock_lane_full",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0234",
+  "kind": "clock_lane_full",
+  "severity": 2,
+  "subject": "slow clock lane full with no alarm",
+  "text": "clock lane worst tick was 1500 s of 1500 s (100%) with no warning, so each PR adding a job failed the budget test alone",
+  "evidence": "wiki/rca 0234: clock lane worst tick was 1500 s of 1500 s (100%) with no warning, so each PR adding a job failed the budget test alone"
+ },
+ "expect": {
+  "kind": "clock_lane_full",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}
