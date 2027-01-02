@@ -19,7 +19,9 @@ export APPROVE_CMD=$T/bin/approve
 export REVIEW_GIT_DIR=$T/g
 unset REPO AUTO_APPROVE PROTECTED_REVIEW
 G() { git -C "$T/g" -c user.name=t -c user.email=t@example.com "$@"; }
-G init -q
+G init -q -b main
+G commit -q --allow-empty -m base
+G checkout -q -b pr
 mkdir -p "$T/g/wiki/queue" "$T/g/modules"
 echo 'echo hi' >"$T/g/modules/a.sh"
 SHA=$(sha256sum "$T/g/modules/a.sh" | cut -d' ' -f1)
