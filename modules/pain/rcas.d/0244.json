@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "storm",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0244",
+  "kind": "storm",
+  "severity": 2,
+  "subject": "graphql budget still runs out",
+  "text": "GraphQL budget still ran out after 4746",
+  "evidence": "wiki/rca 0244: GraphQL budget still ran out after 4746"
+ },
+ "expect": {
+  "kind": "storm",
+  "owner": "manager",
+  "runbook": "diagnose-only"
+ },
+ "owner": "manager"
+}
