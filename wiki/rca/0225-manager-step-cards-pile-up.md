@@ -23,7 +23,8 @@ Tests cover verify with steps and verify with `--no-test` for routers. None asks
 `board close-step N --evidence FILE PROOF`: checks the title is "Manager step from PR N" and FILE (kept output of the step) exists and is not empty; posts one proof line with the file name, size and sha256 prefix; moves the card to Verify with no ask. The proof is the newest comment, so `qa-close` closes the card when the watch is due (a user reply still wins). The 116 old cards are not closed by hand: the card 5 chore agent rechecks each step and calls this.
 
 ## Prevention
-- tests/test_board_close_step.sh with mutations (empty evidence, wrong card kind).
+- tests/test_board_close_step.sh with mutations (5 caught: title guard, empty evidence, missing file, blank proof, no-ask path).
+- Catalog kind `past_due` (diagnose-only): work left open past the time it should have closed. There is no sensor yet (tests/pain/uncovered.d/0225), so no auto-fix runbook fits; the kind is not `state_mismatch`, whose resync-from-hub would not close anything.
 - Card 5 of the chore plan uses the command; a count of open manager-step cards belongs in its health line.
 
 ## System that prevents it
