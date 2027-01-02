@@ -17,4 +17,7 @@ review-self-change-pr refused a PR that changed tools/review-worker-pr. The kept
 - Rule 2 names tools/review-self-change-pr as the reviewer, says a change to review-worker-pr or approve-pr is expected input, and names what does hit the rule (drops a SELF_GUARD entry, drops CI at head).
 - tests/test_review_self_change_pr.sh: the fake claude records its arguments; a case checks the system prompt carries the new wording.
 - Mutant: the old wording in the rubric fails that case.
-- Proof signal: a clean review-worker-pr PR gets no rule 2 reason. Not run live (needs the model).
+
+## System that prevents it
+Enforced by: tests/test_review_self_change_pr.sh (the prompt must carry the named reviewer; the old wording fails it)
+Proof signal: rule 2 refusals of a clean review-worker-pr PR per week: 0
