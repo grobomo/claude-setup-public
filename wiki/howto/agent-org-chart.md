@@ -697,6 +697,15 @@ How to read it:
 - Channel: manager-rules.log file, counted by check-office
 - Level does: none of its own
 
+### sort-pending-approval-close (clock job)
+- Does: sorts the Pending approval cards and closes superseded ones through board drop, naming the newer card (#4837, RCA 0204)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-fast runs this launcher hourly (every 60 x 1 min; timeout 10 s); it starts a detached unit (300 s cap)
+- Restarts: not restarted: the next due tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the board (a drop comment naming the newer card)
+- Channel: board drop via tools/board
+- Level does: none of its own
+
 ### pain-rca-check (clock job)
 - Does: hand each pain case fingerprint seen in the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card. Live (a board card) only ...
 - Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-jobs (every 15 min) runs this (every 1 tick(s))
