@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""chore-kinds/deep-github-review: the deep GitHub review as a chore agent (#4839, part of #4734).
+
+Called by tools/chore-agent (kind deep-github-review). One run:
+  1. tools/github-review-report (the one allow-listed wrapper; REST via GH)
+     lists what needs attention. No findings: "ok nothing to review".
+  2. One read-only agent (claude -p --tools Read,Grep,Glob, prompt
+     modules/chore-agents/deep-github-review.md plus the report) answers with
+     "COMMENT OWNER/REPO#N: text" lines. It cannot post.
+  3. This script is the only writer and it is gated: a comment is posted only
+     for an issue named in the report, at most MAX_COMMENTS, "[claude] " prefix
+     so the next report sees it as ours, text under 600 chars. A comment whose
+     text names a protected path (tier S or P) (tools/check-protected-paths) is not
+     posted: the run ends "needs manager PATH" (exit 1).
+Last stdout line: "ok WHAT", "failed WHY" or "needs manager WHY" (the last two
+also on stderr, which tools/chore-agent shows in the health line).
+
+Env (tests): GH (gh), REVIEW_REPORT_CMD, CHORE_AGENT_CMD (shell string replacing
+claude; the prompt is on stdin).
+"""
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+ROOT = os.path.dirname(TOOLS)
+GH = os.environ.get("GH", "gh")
+MAX_COMMENTS = 5
+AGENT = ["claude", "-p", "--model", "sonnet", "--tools", "Read,Grep,Glob",
+         "--permission-mode", "dontAsk", "--strict-mcp-config", "--max-turns", "40"]
+COMMENT = re.compile(r"^COMMENT ([\w.-]+/[\w.-]+)#(\d+): (.+)$")
+PATHISH = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+")
+
+
+def end(line, rc=0):
+    print(line)
+    if rc:
+        print(line, file=sys.stderr)
+    return rc
+
+
+def allowed(report):
+    """{(repo, n)} for each finding line of the report that carries a #N."""
+    out, repo = set(), None
+    for l in report.splitlines():
+        m = re.match(r"== (\S+): \d+ finding", l)
+        if m:
+            repo = m.group(1)
+        elif repo and l.startswith("  ") and not l.startswith("  OUTSIDER"):
+            out.update((repo, int(n)) for n in re.findall(r"#(\d+)", l.split(":", 1)[0]))
+    return out
+
+
+def protected(text):
+    """First protected path (tier S or P) named in TEXT, or None."""
+    paths = sorted(set(PATHISH.findall(text)))
+    if not paths:
+        return None
+    r = subprocess.run(["python3", "-I", os.path.join(TOOLS, "check-protected-paths")],
+                       input="\n".join(paths), capture_output=True, text=True)
+    if r.returncode in (1, 4):  # 1 tier S, 4 tier P only: both are the manager's
+        for l in r.stdout.splitlines():
+            if l.startswith(("protected: ", "tier-p: ")):
+                return l.split(": ", 1)[1]
+        return paths[0]
+    return None
+
+
+def main():
+    rep_cmd = os.environ.get("REVIEW_REPORT_CMD")
+    r = subprocess.run(["/bin/sh", "-c", rep_cmd] if rep_cmd
+                       else ["python3", "-I", os.path.join(TOOLS, "github-review-report")],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        why = (r.stderr.strip().splitlines() or ["no output"])[-1][:150]
+        return end("failed github-review-report: " + why, 1)
+    ok = allowed(r.stdout)
+    if not ok:
+        return end("ok nothing to review")
+    with open(os.path.join(ROOT, "modules/chore-agents/deep-github-review.md"), encoding="utf-8") as f:
+        prompt = f.read() + "\n## Report\n" + r.stdout
+    cmd = os.environ.get("CHORE_AGENT_CMD")
+    a = subprocess.run(["/bin/sh", "-c", cmd] if cmd else AGENT, input=prompt,
+                       capture_output=True, text=True, cwd=ROOT)
+    if a.returncode != 0:
+        why = (a.stderr.strip().splitlines() or ["no output"])[-1][:150]
+        return end(f"failed agent rc={a.returncode} {why}", 1)
+    posted, dropped, blocked = 0, 0, []
+    for l in a.stdout.splitlines():
+        m = COMMENT.match(l.strip())
+        if not m:
+            continue
+        repo, n, text = m.group(1), int(m.group(2)), m.group(3)[:600]
+        if (repo, n) not in ok or posted >= MAX_COMMENTS:
+            dropped += 1
+            continue
+        p = protected(text)
+        if p:
+            blocked.append(f"{p} in a reply to {repo}#{n}")
+            continue
+        w = subprocess.run([GH, "api", f"repos/{repo}/issues/{n}/comments",
+                            "-f", "body=[claude] " + text], capture_output=True, text=True)
+        if w.returncode != 0:
+            why = (w.stderr.strip().splitlines() or ["no output"])[-1][:120]
+            return end(f"failed post to {repo}#{n}: {why}", 1)
+        posted += 1
+    if blocked:
+        return end("needs manager " + "; ".join(blocked)[:200] + f" ({posted} other posted)", 1)
+    return end(f"ok {posted} comment(s) posted" + (f", {dropped} dropped" if dropped else ""))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
