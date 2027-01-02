@@ -1,6 +1,5 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# shellcheck disable=SC2034 # rc is read inside check eval strings
 # Test for tools/chore-kinds/deep-github-review (#4839): the kind runs against a
 # fake gh and a fake agent; one ok line, a protected path gives "needs manager",
 # and only issues named in the report are posted to.
@@ -57,7 +56,9 @@ check "4b gh failed" '[ $rc = 1 ] && [[ $out == "failed github-review-report"* ]
 
 # 5 through tools/chore-agent: the health result is the kind's ok line
 export CHORE_AGENT_CMD='cat >/dev/null; echo "COMMENT O/R#1: hi"'
-out=$($CA deep-github-review); rc=$?
+out=$($CA deep-github-review)
+# shellcheck disable=SC2034 # rc is read in the check eval
+rc=$?
 check "5 chore-agent result is the ok line" '[ $rc = 0 ] && [[ $out == "chore-agent deep-github-review: ok 1 comment(s) posted" ]]'
 unset CHORE_AGENT_CMD
 check "5b --list has the kind" '$CA --list | grep -qx deep-github-review'
