@@ -85,10 +85,11 @@ acc=$(awk '/^## Accepting the terms/{s=1;next} /^## /{s=0} s' "$PAGE")
 for t in record-terms-acceptance record-consent-acceptance; do
   blk=$(awk -v t="$t" '/^```/{if(b){if(h)printf "%s",buf;h=0;b=0}else{b=1;buf=""};next} b{ if(index($0,"tools/" t)==1)h=1; buf=buf $0 "\n" }' <<<"$acc")
   chk "$t block runs the tool" grep -q "^tools/$t" <<<"$blk"
-  for f in --issue --log --line; do
+  for f in --issue --log --from; do
     chk "$t block has $f, tool knows it" \
       bash -c 'grep -q -- "$1" <<<"$2" && grep -q -- "$1" "$3"' _ "$f" "$blk" "$D/tools/$t"
   done
+  chk "$t block has no --line" bash -c '! grep -q -- --line <<<"$1"' _ "$blk"
   chk "$t block log is outside the repo" grep -q -- '--log /PRIVATE/' <<<"$blk"
 done
 chk "consent block has --profile, tool knows it" \
