@@ -45,6 +45,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
+- `broker_done_when.py`: rewrite a Reddit broker card's Done-when into a hermetic test plus a Live check (#5281)
 - `build-app-map.py`: build modules/comms-app/app-map.json, the list of areas the app watchdog cycles (#4812)
 - `build-decision-backpointers.py`: build or check wiki/decisions/superseded-by.md (which newer record changed an old one)
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
