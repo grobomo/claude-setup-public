@@ -351,7 +351,11 @@ def program_name(args):
 def parent_name(pid=None, depth=6):
     """#819: name of the nearest ancestor that is a real program (skips
     wrappers and `bash -c`), e.g. route-cards-to-workers, doing, claude.
-    "?" when /proc cannot tell (not Linux, parent gone)."""
+    "?" when /proc cannot tell (not Linux, parent gone).
+    #5211: GH_LIMIT_PARENT names a detached child (its real parent has
+    exited, so /proc says systemd): board's background refresh sets it."""
+    if os.environ.get("GH_LIMIT_PARENT"):
+        return os.environ["GH_LIMIT_PARENT"]
     pid = os.getppid() if pid is None else pid
     for _ in range(depth):
         if pid <= 1:

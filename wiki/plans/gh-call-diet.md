@@ -56,4 +56,6 @@ The card's numbers (16822 calls/day, 3152 cards-json) are from the manager host:
 4. Build one caller per PR, top spender first (board cards-json), each with a before/after test on recorded output.
 5. Measure again: calls and points per hour, board read p95.
 
+Step 4 part done (#5211, RCA 0244): p0-support.py reads the board at most once per 10 min, and the detached board refresh is named `board-refresh` in calls.tsv. Open: run-secretary qa-close, a failed-read stamp in board, pr view batching.
+
 Reddit: asked via broker.

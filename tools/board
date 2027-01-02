@@ -1634,7 +1634,8 @@ class Board:
         try:
             p = subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "cards-json"],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                                 stderr=subprocess.DEVNULL, start_new_session=True,
+                                 env=dict(os.environ, GH_LIMIT_PARENT="board-refresh"))
             with open(lock, "w") as f:  # plain-write: pid lock; a bad one is ignored above
                 f.write(str(p.pid))
             p.wait(timeout=STALE_WAIT)

@@ -56,4 +56,19 @@ ck "11 last good run over 30 min old: runs" '[ "$(grep -c sync-now "$T/calls")" 
 mkdir -p "$T/gl"; echo $(( $(date +%s) + 600 )) > "$T/gl/blocked-until"; echo changed > "$STATE_DIR/P0"
 python3 -I "$G" "$T/board"
 ck "12 gh rate-limit blocked: skipped, no call" '[ "$(grep -c sync-now "$T/calls")" = 4 ]'
+# #5211: p0-support fallback read: twice in a row makes one board call
+PS=$R/modules/claude/continuous-work/p0-support.py
+cat > "$T/pyt.py" <<'EOS'
+import importlib.util, sys, time
+spec = importlib.util.spec_from_file_location("p0s", sys.argv[1]); m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+now = time.time()
+m.fresh_cards(now); m.fresh_cards(now + 5)
+EOS
+rm -f "$T/calls"; mkdir -p "$T/p0st"
+STATE_DIR=$T/p0st BOARD_CARDS_CACHE=$T/none.json P0_BOARD_CMD=$T/board python3 -I "$T/pyt.py" "$PS"
+ck "13 p0-support, no copy, failed read: 2nd run makes no board call" '[ "$(grep -c cards-json "$T/calls")" = 1 ]'
+# #5211: the detached refresh names itself, not systemd
+ck "14 board refresh sets GH_LIMIT_PARENT" 'grep -q "GH_LIMIT_PARENT=\"board-refresh\"" "$R/tools/board"'
+ck "15 parent_name honours GH_LIMIT_PARENT" '[ "$(GH_LIMIT_PARENT=board-refresh python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import gh_limit; print(gh_limit.parent_name())" "$R/tools")" = board-refresh ]'
 exit $fail

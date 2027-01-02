@@ -40,6 +40,7 @@ import json, os, subprocess, sys, time
 from datetime import datetime
 
 LOW, TICK_MAX_MIN, APPROVAL_MAX_H, CACHE_MAX_H = 60, 30, 12, 1
+RETRY_MIN = 10  # #5211: gap between live board reads
 CARD_MAX_H = 24  # #4631: default age cap of a card that covers its key
 IDLE_CAUSES = ("p0-standby", "none-startable")
 NOT_IDLE = ("busy", "no-data")
@@ -123,6 +124,21 @@ def fresh_cards(now):
         pass
     cmd = os.environ.get("P0_BOARD_CMD") or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "board")
+    # #5211: one live read per RETRY_MIN, good or bad. A failed read saves no
+    # copy, so without this stamp every run retried it (132 calls an hour
+    # while the limit was hit): a reader run twice makes zero board calls.
+    stamp = os.path.join(sd(), "p0-support-board-read.stamp")
+    try:
+        if now - os.path.getmtime(stamp) < RETRY_MIN * 60:
+            return None
+    except OSError:
+        pass
+    try:
+        os.makedirs(sd(), exist_ok=True)
+        with open(stamp, "w"):
+            pass
+    except OSError:
+        pass
     try:
         r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
                            timeout=60, stdin=subprocess.DEVNULL)
