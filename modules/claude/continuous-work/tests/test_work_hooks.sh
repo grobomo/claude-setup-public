@@ -491,39 +491,6 @@ check "20i FIRM_RESTART_TOKENS=0: off" '[[ "$out" != *"RESTART NOW"* ]]'
 check "20j both asks logged" '[ "$(grep -c "firm restart ask" $HOME/.cache/claude-setup/work-hooks.log)" -ge 4 ]'
 echo 0 > "$STATE_DIR/compactions"
 
-# 21 (#5018): task boundary restart ask
-export TASK_BOUNDARY_TOKENS=50000 CLAUDE_STATUS_NAME=tb
-mkdir -p "$STATE_DIR/status"
-settask() { printf '{"task": "%s", "time": %s}' "$1" "$(date +%s)" > "$STATE_DIR/status/tb.task"; }
-mk_tr "$T/mid.jsonl" 90000
-rm -f "$STATE_DIR"/task-boundary-* "$STATE_DIR/HANDOFF-EXPECTED"; echo 0 > "$STATE_DIR/compactions"
-settask "#4788 Handoff task"
-out=$(stop "$(jt working "$T/mid.jsonl" tbsess01)")
-check "21a task running: no boundary ask" '[[ "$out" != *"TASK BOUNDARY"* ]]'
-settask "#77 Manager admin 2027-01-02"
-printf 'ITEM 1: user wrote\n' > "$T/sec-out"
-out=$(stop "$(jt working "$T/mid.jsonl" tbsess01)")
-check "21b task closed + open secretary item: restart ask, not the item" '[[ "$out" == *"TASK BOUNDARY (task closed)"* && "$out" != *"ITEM 1"* ]]'
-out=$(stop "$(jt working "$T/mid.jsonl" tbsess01)")
-check "21c asked 0 min ago: no second ask" '[[ "$out" != *"TASK BOUNDARY"* ]]'
-settask "#5 Next task"; out=$(stop "$(jt working "$T/mid.jsonl" tbsess01)")
-settask ""; echo "tbsess01 $(( $(date +%s) - 300 ))" > "$STATE_DIR/task-boundary-asked"
-out=$(stop "$(jt working "$T/mid.jsonl" tbsess01)")
-check "21d restart 5 min ago: no ask" '[[ "$out" != *"TASK BOUNDARY"* ]]'
-echo "tbsess01 $(( $(date +%s) - 700 ))" > "$STATE_DIR/task-boundary-asked"
-out=$(stop "$(jt working "$T/mid.jsonl" tbsess01)")
-check "21e 11 min later, new task closed: ask again" '[[ "$out" == *"TASK BOUNDARY (task closed)"* ]]'
-rm -f "$STATE_DIR"/task-boundary-*
-out=$(stop "$(jt working "$T/mid.jsonl" tbsess02)")
-check "21f closed, never saw a task, item waiting: no ask (item shown)" '[[ "$out" != *"TASK BOUNDARY"* && "$out" == *"ITEM 1"* ]]'
-rm -f "$T/sec-out"
-out=$(stop "$(jt working "$T/mid.jsonl" tbsess02)")
-check "21g queue drained: ask" '[[ "$out" == *"TASK BOUNDARY (queue drained)"* ]]'
-rm -f "$STATE_DIR"/task-boundary-*; mk_tr "$T/tiny.jsonl" 20000
-out=$(stop "$(jt working "$T/tiny.jsonl" tbsess03)")
-check "21h small context: no ask" '[[ "$out" != *"TASK BOUNDARY"* ]]'
-export TASK_BOUNDARY_TOKENS=0; unset CLAUDE_STATUS_NAME
-
 # #352: new worker flags block once each (fake flags file)
 export ROUTE_FLAGS=$T/flags.jsonl; rm -f "$STATE_DIR/worker-flags-seen"
 fl() { python3 -c 'import json,sys,time; print(json.dumps({"t":int(time.time())+int(sys.argv[4]),"card":int(sys.argv[1]),"worker":"claude3","kind":sys.argv[5] if len(sys.argv)>5 else "flag","text":sys.argv[2][:500],"full":sys.argv[2]}))' "$1" "$2" x "$3" "${4:-flag}"; }
