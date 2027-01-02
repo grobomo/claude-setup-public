@@ -250,3 +250,12 @@ DEPLOY_WORKER=claude2 r
 chk "DW3 no deploy card: normal card" '[[ $LOG == *"start claude2 5"* ]]'
 reset; cards "$(card 5 Queued 1 "$D")"; r
 chk "DW4 unset: old behaviour" '[[ $LOG == *"start claude2 5"* ]]'
+
+# #4962: each tick with a P0 set runs the heal command; no P0: not
+HC=$T/heal.calls; printf '#!/bin/sh\necho "$@" >>%s\n' "$HC" >"$T/heal-stub"; chmod +x "$T/heal-stub"
+reset; : >"$HC"; cards "$(card 5 Queued 1 "$W")" "$(card 9 Now 0 "$W")"; p0 9
+ROUTE_HEAL_CMD="$T/heal-stub" r
+chk "HL1 P0 set: router calls heal-p0-labels" '[[ $(cat "$HC") == "heal-p0-labels" ]]'
+reset; : >"$HC"; cards "$(card 5 Queued 1 "$W")"
+ROUTE_HEAL_CMD="$T/heal-stub" r
+chk "HL2 no P0: heal not called" '[[ ! -s "$HC" ]]'
