@@ -313,6 +313,7 @@ def keep_timer_named(title):
                 return base
     return ""
 sys.path.insert(0, HERE)
+from atomic_write import write_atomic  # noqa: E402  #4810
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 import planner_why  # noqa: E402  #4768: one Why parser (board, feed, router)
 import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
@@ -6126,14 +6127,32 @@ class Router:
         # #2047: the cheap idle test first: split_backoff runs read-card
         # on the P0 card (41 s for a long thread).
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
+        starved = False
+        last = self.c.execute("SELECT max(started) FROM splits").fetchone()[0]
+        last = last or to_epoch(p0.get("when")) or now
         if not idle:
-            print(f"split #{n}: no worker in p0-standby; wait")
-            return
-        if self.split_backoff(n, now, cards):  # #1745
+            # #4810: with no standby worker for hours no Plan was split (6 h,
+            # 23 Plans). Past ROUTE_SPLIT_STARVE_S since the last split start
+            # the split runs on any free worker (the pick below), k >= 1.
+            try:
+                lim = int(env("ROUTE_SPLIT_STARVE_S", "1800"))
+            except ValueError:
+                lim = 1800
+            if now - last < lim:
+                print(f"split #{n}: no worker in p0-standby; wait")
+                return
+            starved = True
+            print(f"split #{n}: no split for {int(now - last) // 60} min and no"
+                  " worker in p0-standby: starved split (#4810)")
+        backoff = self.split_backoff(n, now, cards)  # #1745
+        if starved:
+            self.split_starve_alarm(n, key, now, last)  # #4810 step 4
+        if backoff:
             if getattr(self, "split_read_failed", False):  # #2489
                 print(f"split #{n}: the Plan comment read failed; wait for the floor")
             else:
                 print(f"split #{n}: the last split found nothing, same Plan comment; wait")
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
@@ -6143,6 +6162,7 @@ class Router:
             print(f"split #{n}: card cap reached ({self.card_cap()} per {CARD_WINDOW}s); wait")
             if self.card_cap():
                 self.split_cap_item(n, key, now, CARD_WINDOW)
+            self.split_reserve(key, False)  # #4810: no start, free the held worker
             return
         # #1568: supply = startable Queued p0-of-N cards (assign's pool test).
         # Now cards are not counted: a Now card is on a busy worker (not idle)
@@ -6153,12 +6173,16 @@ class Router:
         # #1593: target startable >= free + SPARE, so a worker that frees
         # up next finds a card waiting; capped by the hourly card cap.
         k = min(len(idle) + SPLIT_SPARE - supply, left)
+        if starved:
+            k = max(k, min(1, left))  # #4810: file the Plan even with supply
         if k < 1:
             print(f"split #{n}: no room: {len(idle)} standby, {supply} startable p0 cards")
             return
         why = limits_or_local_busy(now)
         if why or os.path.exists(stop_file()):
             print(f"split #{n}: not now ({why or 'STOP-ALL set'})")
+            if starved and why:  # #4810: the first worker after the load drops
+                self.split_reserve(key, True)
             return
         w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
         if not w:
@@ -6168,6 +6192,11 @@ class Router:
             w = next((w for w in self.workers if not self.where(w) and not worker_stopped(w)
                       and self.verdict.get(w, {}).get("state") not in ("busy", "error", "stop-all")), None)
         if not w:
+            if starved:  # #4810: every worker busy: hold the next free one
+                self.split_reserve(key, True)
+                print(f"split #{n}: every worker busy; the next free local"
+                      " worker is held for the starved split (#4810)")
+                return
             print(f"split #{n}: no free local worker for the split (standby ones are remote or stopped)")
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
@@ -6189,6 +6218,74 @@ class Router:
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
             print(f"split #{n}: start failed: {e}")
             self.c.execute("UPDATE splits SET state='failed' WHERE id=?", (cur.lastrowid,))
+            return
+        self.split_reserve(key, False)
+
+    def split_reserve(self, key, on=None):
+        """#4810: STATE/split-reserve holds the P0 key of a starved split
+        that found every worker busy. on=None: is it set for key? True:
+        set it; False: clear it. assign() then keeps the next free local
+        worker out of a new card, so the split gets it (incident: workers
+        busy or host-busy for 6 h, every freed worker took a card)."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-reserve")
+        if on is None:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return f.read().strip() == key
+            except OSError:
+                return False
+        if self.dry:
+            return None
+        if on:
+            write_atomic(path, key + "\n")
+        else:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return None
+
+    def split_starve_alarm(self, n, key, now, last):
+        """#4810 step 4: no split start for ROUTE_SPLIT_ALARM_S (2 h) while
+        the planner posted new Plans: one p0 watchdog item with counts,
+        once per key per window (STATE/split-starve-alarm.json)."""
+        path = os.path.join(env("STATE_DIR", STATE), "split-starve-alarm.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                st = json.load(f)
+            st = st if isinstance(st, dict) and st.get("key") == key else {}
+        except (OSError, ValueError):
+            st = {}
+        if float(st.get("last", 0) or 0) != float(last):
+            st = {"key": key, "last": last, "plans": [], "sent": 0}
+        try:
+            win = int(env("ROUTE_SPLIT_ALARM_S", "7200"))
+        except ValueError:
+            win = 7200
+        due = now - last >= win and now - float(st.get("sent", 0) or 0) >= win
+        ph = getattr(self, "split_seen_plan", None)
+        if ph is None and due:  # a read only when the alarm could fire
+            ph = self.plan_hash(n)
+        if ph and ph != "none" and ph not in st["plans"]:
+            st["plans"].append(ph)
+        send = due and st["plans"]
+        if send:
+            states = [self.verdict.get(w, {}).get("state", "?") for w in self.workers]
+            busy = sum(s_ in ("busy", "host-busy", "assigned") for s_ in states)
+            text = (f"No split for {int(now - last) // 60} min while the planner posted "
+                    f"{len(st['plans'])} new Plan(s); workers {len(states)}, busy {busy}, "
+                    f"p0-standby {states.count('p0-standby')} (#4810).")
+            print(f"split #{n}: alarm: {text}")
+            if not self.dry:
+                try:
+                    run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")),
+                        "add-local", "p0", f"P0 #{n}: split starved", text)
+                    st["sent"] = now
+                except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+                    print(f"split #{n}: alarm not queued ({e})")
+        if self.dry:
+            return
+        write_atomic(path, json.dumps(st))
 
     def p0_pass(self, cards, p0, now):
         """#382: stop every running worker that is not on the P0 card or a
@@ -6697,6 +6794,12 @@ class Router:
                     v["state"] = "busy"
                     v["why"] = f"own PR fix first: orphan PR #{oc}"
                     continue
+            if p0 and not self.where(w) and not any(
+                    x.get("state") == "split-reserved" for x in self.verdict.values()
+            ) and self.split_reserve(f"{p0['card']} {p0.get('when', '')}"):  # #4810: one worker
+                print(f"{w}: held for the starved split; no new card")
+                v["state"] = "split-reserved"
+                continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
             v["state"] = "start-fails"
