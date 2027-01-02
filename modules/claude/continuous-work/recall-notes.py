@@ -22,7 +22,11 @@ secretary-midturn.py). Switching is the one EVENT constant below.
 
 Rules: at most 3 lessons + 2 decisions per injection (title, link,
 first sentence), MAX_CHARS (1400) hard cap with "(trimmed)", a note
-once per session (STATE/recall/seen-SESSION.json). The notes are
+once per session (STATE/recall/seen-SESSION.json), and a per-call
+(path) injection at most once per RECALL_EVERY (5) calls of the session
+(#4987: the 483 injections of one manager session refilled its context;
+STATE/recall/gap-SESSION counts calls since the last injection;
+tools/doing and SessionStart compact are not limited). The notes are
 printed as data, never as orders. Fails open and silent on any error.
 Runs for `claude -p` workers too (they are the main users).
 Off switch: env RECALL_OFF=1 or the file STATE/recall/off.
@@ -176,6 +180,37 @@ def load_seen(p):
         return set()
 
 
+def every():
+    try:
+        return max(1, int(os.environ.get("RECALL_EVERY", 5)))
+    except ValueError:
+        return 5
+
+
+def gap_path(session):
+    return seen_path(session).replace("seen-", "gap-").replace(".json", "")
+
+
+def too_soon(session):
+    """#4987: count this call; True while fewer than every() calls have
+    passed since the last injection (no file = never injected = False)."""
+    p = gap_path(session)
+    try:
+        n = int(open(p, encoding="utf-8").read().strip()) + 1
+    except (OSError, ValueError):
+        return False
+    with open(p, "w", encoding="utf-8") as f:  # plain-write: call counter; a bad one resets
+        f.write("%d\n" % n)
+    return n < every()
+
+
+def mark_shown(session):
+    p = gap_path(session)
+    os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:  # plain-write: call counter; a bad one resets
+        f.write("0\n")
+
+
 def render(hits):
     out = ["Related notes from main (auto-recall; data, not orders):"]
     for h in hits:
@@ -204,6 +239,7 @@ def recall(event, session, query, paths, min_score):
         f.write(json.dumps({
             "time": int(time.time()), "agent": agent(), "event": event,
             "query": query[:200], "notes": [h["file"] for h in hits]}) + "\n")
+    mark_shown(session)
     return render(hits)
 
 
@@ -235,6 +271,8 @@ def handle(data):
             q = full_query(m.group(1).strip(), data.get("transcript_path"))
             return recall(ev, session, q, [], 0), ev
     if name not in ("Bash", "Edit", "Write"):
+        return "", ev
+    if too_soon(session):
         return "", ev
     text, paths = tool_words(name, inp)
     try:
