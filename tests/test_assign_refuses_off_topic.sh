@@ -86,4 +86,21 @@ check "P9 router Files: path alone still refused" '[ $rc = 1 ]'
 : > "$T/calls"
 run $B add Queued "Planner feed stale" "see modules/console-runner/x.py in the diff" --label assign-of-1199
 check "P10 track path outside a Files: line does not count" '[ $rc = 1 ]'
+# P11-P12 (#4527, review fix 3): words the old list had. The ones that
+# match router and test-tool cards (dnf, ansible, sshd, firewalld,
+# selinux, "console" in a body) are dropped on purpose: refused alone.
+# The plan-page names still pass through their stems.
+for w in dnf ansible sshd firewalld selinux; do
+  : > "$T/calls"
+  run $B add Queued "Tune the $w settings" "Files: tools/board, $w notes" --label assign-of-1199
+  check "P11 dropped word '$w' alone: refused on purpose" '[ $rc = 1 ] && [ "$(creates)" = 0 ]'
+done
+: > "$T/calls"
+run $B add Queued "Planner feed stale" "the console runner does it" --label assign-of-1199
+check "P11 'console' in the body only: refused on purpose" '[ $rc = 1 ]'
+for w in new-customer-deploy customer-quickstart assisted-setup-consent customer-credential-drop terms-and-risks; do
+  : > "$T/calls"
+  run $B add Queued "Edit the $w page" "Files: wiki/plans/$w.md" --label assign-of-1199
+  check "P12 plan page name '$w' still passes" '[ $rc = 0 ] && grep -q -- "--label assign-of-1199" "$T/calls"'
+done
 echo "$pass passed, $fail failed"; [ $fail = 0 ]
