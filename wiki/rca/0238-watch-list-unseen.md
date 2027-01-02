@@ -26,9 +26,9 @@ No one looked at the list; the alarm that was meant to show it was the list. An 
 ## Fix
 - show-session-facts.sh: the watch list (due first, 8 lines, 140 chars each) comes right after the mode line; the open ask shows 300 chars plus the handoff file path.
 - watch-midturn.py (PostToolUse, manager only): "WATCH: N due: ID OWNER QUOTE(60)", at most once per 10 min.
-- claude-watch.timer (5 min): `manager-watch check --due` closes duplicates and notes whose key is done, then runs overdue checks.
+- claude-merge-sweep.service (ExecStartPost, every 2 min; no new timer, the keep cap is full): `manager-watch check --due` closes duplicates and notes whose key is done, then runs overdue checks.
 - tools/delegate prints "watch w-ID opened, next check HH:MM"; drafts get a note too.
-- watch_notes.add: one open note per owner and check. A merged card already wrote the done row (key-done); the timer now applies it to every note.
+- watch_notes.add: one open note per owner and check. A merged card already wrote the done row (key-done); the sweep now applies it to every note.
 - manager-watch key-started: the router's "start" row for the key's card; each note shows its stage (no card yet, card not started, started).
 
 ## Prevention
@@ -36,4 +36,4 @@ Tests assert the order and size of the first 1.5 KB, the rate limit, dedupe, aut
 
 ## System that prevents it
 Enforced by: tests/test_watch_list_unseen.sh (the watch list must sit inside the first 1.5 KB of session facts)
-Proof signal: open watch notes with a passing check after one timer run: 0
+Proof signal: open watch notes with a passing check after one sweep run: 0

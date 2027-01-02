@@ -5,7 +5,7 @@
   manager-watch list       open notes, overdue first (exit 0)
   manager-watch check ID   run ID's check now; exit 0 = closed
   manager-watch check --due  close duplicates and notes whose key is done, then
-      run every overdue check (the 5-min timer, #4988)
+      run every overdue check (run after each merge sweep, #4988)
   manager-watch list --short  at most 8 compact lines, overdue first
   manager-watch key-started KEY  exit 0 if the key's card has a "start" row
       in STATE_DIR/router-decisions.jsonl

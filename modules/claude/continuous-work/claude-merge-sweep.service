@@ -12,4 +12,8 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Same settings as claude-wake: MERGE_SWEEP_ENABLED=1 turns it on.
 EnvironmentFile=-%h/.config/claude-setup/claude-wake.env
 ExecStart=/bin/sh %h/claude-setup/modules/claude/continuous-work/run-merge-sweep.sh
+# Manager watch list (#4988): close duplicate and done notes, run overdue
+# checks. "-" = a failing check never fails the sweep. Rides this timer
+# (every 2 min) because the keep cap of 12 timers is full (decision 0350).
+ExecStartPost=-/usr/bin/python3 -I %h/claude-setup/tools/manager-watch check --due
 TimeoutStartSec=12min

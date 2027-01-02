@@ -50,7 +50,7 @@ import json, sys
 d = {"id": "w-twin0001", "quote": "twin", "at": "t", "owner": "dl-0000000a", "check": "tools/manager-watch key-done dl-0000000a", "every": 5, "next": 9, "t": 99999999999}
 json.dump(d, open(sys.argv[1] + "/w-twin0001.json", "w"))
 X
-# 4. stage and auto-close: card merged -> done row -> note closed by one timer run
+# 4. stage and auto-close: card merged -> done row -> note closed by one check run
 G=$T/g; mkdir -p "$G"; git -C "$G" init -q
 printf '{"key": "dl-0000000a", "state": "carded", "card": "77", "t": 1}\n' >"$STATE_DIR/delegate-cards.jsonl"
 check "not started before a start row" '! $W key-started dl-0000000a'
