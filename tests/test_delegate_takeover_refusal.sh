@@ -21,6 +21,7 @@ tools/delegate --draft "a p0-support:fix-cap-takeover job with no number" 2>/dev
 job=$(tools/takeover-job-text 4045)
 tools/delegate --draft "$job" >/dev/null; rc=$?
 [ $rc = 0 ] && ok "tool job accepted" || no "tool job rc=$rc"
+grep -q 'Takeover: PR 4045\.' "$STATE_DIR/delegate.jsonl" && ok "tool job carries Takeover line (#4665)" || no "no Takeover line"
 tools/delegate --draft "PR 77 is past its fix cap: merge it. RCA: none because no findings open" >/dev/null; rc=$?
 [ $rc = 0 ] && ok "no open fix: no check" || no "pr77 rc=$rc"
 tools/delegate --draft "write a doc page about logs" >/dev/null; rc=$?

@@ -1930,6 +1930,54 @@ def card_target_pr(card):
     return m.group(1) if m else None
 
 
+def takeover_pr(card):
+    """#4665: N when the card body has "Takeover: PR N" (a fix-cap
+    takeover, tools/delegate writes it), else None. The run is then
+    judged by PR N: see pr_touched. Body is DATA: only digits used."""
+    try:
+        txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), card)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"(?i)\bTakeover:\s*PR\s*#?(\d{1,7})\b", txt or "")
+    return m.group(1) if m else None
+
+
+def pr_touched(n, started):
+    """#4665: True when PR n had a body edit or a human/worker comment
+    after epoch started (a takeover run's work that is no commit).
+    Router comments ("[L4 ...") do not count. ROUTE_PREDIT_CMD (tests)
+    is called as CMD N and prints JSON {"lastEditedAt": T, "comments":
+    [{"createdAt": T, "body": B}]}. Failure -> False (today's path)."""
+    repo = public_repo()
+    if not repo:
+        return False
+
+    def ts(t):
+        try:
+            return datetime.datetime.fromisoformat((t or "").replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return 0
+    try:
+        if os.environ.get("ROUTE_PREDIT_CMD"):
+            j = json.loads(run(os.environ["ROUTE_PREDIT_CMD"], n))
+        else:
+            q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r)"
+                 "{pullRequest(number:$n){lastEditedAt comments(last:30){nodes{createdAt body}}}}}")
+            o, r = repo.split("/", 1)
+            g = json.loads(run("gh", "api", "graphql", "-f", "query=" + q, "-F", "o=" + o,
+                               "-F", "r=" + r, "-F", f"n={int(n)}"))
+            pr = g["data"]["repository"]["pullRequest"]
+            j = {"lastEditedAt": pr.get("lastEditedAt"), "comments": pr["comments"]["nodes"]}
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+        return False
+    if ts(j.get("lastEditedAt")) >= started:
+        return True
+    return any(ts(c.get("createdAt")) >= started
+               and not (c.get("body") or "").lstrip().startswith("[L4")
+               and not (c.get("body") or "").rstrip().endswith("<!-- router -->")
+               for c in j.get("comments") or [])
+
+
 def other_open_prs(card):
     """#2327: numbers of open PRs whose head branch is ANYWORKER/CARD-*
     (a fix by another worker for the same card). ROUTE_OPENPRS_CMD
@@ -3549,6 +3597,14 @@ class Router:
                     continue
                 tp = card_target_pr(card)
                 hit = pushed_to_pr(tp, started) if tp else None
+                tk = None
+                if not tp:  # #4665: a takeover card is judged by its PR
+                    tk = takeover_pr(card)
+                    if tk:
+                        tp = tk
+                        hit = pushed_to_pr(tp, started)
+                        if not hit and pr_touched(tp, started):
+                            hit = ("OPEN", f"https://github.com/{public_repo()}/pull/{tp}")
                 if not tp:  # #2327: another worker's open PR for this card
                     for o in other_open_prs(card):
                         hit = pushed_to_pr(o, started)
@@ -3557,7 +3613,8 @@ class Router:
                             break
                 if hit:  # #1518: pushed to the PR the card named: not a failure
                     say(card, worker, f"pushed to PR {tp} ({hit[0].lower()})")
-                    self.act("note", card, f"{worker} pushed to PR {tp}")
+                    self.act("note", card, f"{worker} updated PR {tp} (takeover)"
+                             if tk else f"{worker} pushed to PR {tp}")
                     if hit[0] == "OPEN":
                         if not self.dry:
                             self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
