@@ -38,6 +38,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `audit-board-writers`: static audit that each board field has one writer
 - `audit-manager-day`: daily read-only audit of the manager's work
 - `audit-manager-role`: weekly self-audit of the manager role
+- `blocker_prio.py`: a card naming P0 PRs stuck over 4 h ranks as prio 1 in the router (#4927)
 - `block_refs.py`: the blocker references unblock-cards can read
 - `board`: the glanceable todo board (add, move and read cards)
 - `board-card-title`: print the title of card N (board or public repo)
