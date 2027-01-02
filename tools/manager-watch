@@ -6,7 +6,8 @@
   manager-watch check ID   run ID's check now; exit 0 = closed
   manager-watch check --due  run every overdue check
   manager-watch key-done KEY exit 0 if KEY has a done row in
-      STATE_DIR/delegate.jsonl (default check of a delegate note)
+      STATE_DIR/delegate.jsonl, or its carded card N is merged
+      (origin/main subject "#N "): then writes the done row
 Store and fields: modules/claude/continuous-work/watch_notes.py.
 """
 import argparse
@@ -14,13 +15,45 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location(
     "watch_notes", os.path.join(HERE, "..", "modules", "claude", "continuous-work", "watch_notes.py"))
 wn = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(wn)
+
+
+def merged_card(key, st):
+    """(card, sha) when key's last carded row names card N and origin/main
+    has a commit whose subject starts with "#N " (no gh call), else None."""
+    card = None
+    try:
+        with open(os.path.join(st, "delegate-cards.jsonl")) as f:
+            for l in f:
+                try:
+                    r = json.loads(l)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("key") == key and r.get("state") == "carded" and r.get("card"):
+                    card = str(r["card"]).lstrip("#")
+    except OSError:
+        return None
+    if not card or not card.isdigit():
+        return None
+    repo = os.environ.get("WATCH_REPO") or os.path.join(HERE, "..")
+    try:
+        out = subprocess.run(["git", "-C", repo, "log", "origin/main", "--format=%h %s"],
+                             capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for l in out.splitlines():
+        sha, _, subj = l.partition(" ")
+        if subj.startswith("#%s " % card):
+            return card, sha
+    return None
 
 
 def key_done(key):
@@ -36,6 +69,12 @@ def key_done(key):
                     return 0
     except OSError:
         pass
+    m = merged_card(key, st)
+    if m:
+        with open(os.path.join(st, "delegate.jsonl"), "a") as f:  # plain-write: append-only log
+            f.write(json.dumps({"key": key, "t": int(time.time()), "done": True,
+                                "by": "key-done", "card": m[0], "commit": m[1]}, sort_keys=True) + "\n")
+        return 0
     return 1
 
 
