@@ -51,6 +51,8 @@ takes over the same PR N past its fix cap, exit 2, no row, naming the card
 and key; --also-open files it anyway (a real second job). Open cards come
 from gh, or DELEGATE_OPEN_CARDS (a command printing JSON
 [{"number","title","body"}]).
+Several cards (#5212): a TEXT that asks for "three cards" or "cards for
+parts" exits 2, no row: one key is one card. --several-cards overrides.
 """
 import argparse
 import hashlib
@@ -348,6 +350,8 @@ def main(argv=None):
                     help="a decision brief for the spec agent (wiki/howto/spec-brief.md)")
     ap.add_argument("--also-open", action="store_true",
                     help="file a takeover although one of the same PR is open")
+    ap.add_argument("--several-cards", action="store_true",
+                    help="TEXT names several cards but is one job (#5212)")
     ap.add_argument("--draft", action="store_true",
                     help="not a full spec: let the planner draft it")
     a = ap.parse_args(argv)
@@ -425,6 +429,12 @@ def main(argv=None):
                         a.priority, a.quote_chat is not None)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
+        return 2
+    if delegate_spec.asks_several_cards(a.text) and not a.several_cards:
+        print("delegate: TEXT asks for several cards; one key is one card"
+              " (the feed drops the key when the first card is filed,"
+              " #5212): file one delegate per card, or --several-cards",
+              file=sys.stderr)
         return 2
     bad = takeover_problem(a.text)
     if bad:
