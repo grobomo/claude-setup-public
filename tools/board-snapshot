@@ -74,11 +74,11 @@ def export(outdir, publish=None):
             else:
                 kept.append(line)
         data = "".join(k + "\n" for k in kept).encode()
-        with open(os.path.join(outdir, name), "wb") as f:
+        with open(os.path.join(outdir, name), "wb") as f:  # plain-write: one-shot output, rebuilt each run
             f.write(data)
         man["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(),
                               "rows": len(kept), "dropped": dropped}
-    with open(os.path.join(outdir, "MANIFEST"), "w") as f:
+    with open(os.path.join(outdir, "MANIFEST"), "w") as f:  # plain-write: one-shot output, rebuilt each run
         json.dump(man, f, indent=1, sort_keys=True)
         f.write("\n")
     if publish:

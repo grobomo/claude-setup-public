@@ -41,6 +41,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `blocker_prio.py`: a card naming P0 PRs stuck over 4 h ranks as prio 1 in the router (#4927)
 - `block_refs.py`: the blocker references unblock-cards can read
 - `board`: the glanceable todo board (add, move and read cards)
+- `board-snapshot`: write scrubbed board data workers can fetch
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
