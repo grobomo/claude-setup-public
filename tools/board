@@ -1975,7 +1975,9 @@ def parent_p0_labels(repo, title, labels):
 
 def p0_now():
     """#5002: card number in STATE_DIR/P0, or None."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
     import filer_route_label
     return filer_route_label.p0_card()
 
