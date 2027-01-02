@@ -28,3 +28,7 @@ A: patch the two tests only (fixes 1-2, not 3-4). B: also run tests before the p
 - approve_retire_prs(): a PR gets the .ok (tools/approve-pr) only if every file is the steps file, its test, a local-tests.d conf or the hermetic allowlist, the diff adds no line, each card has the "gsu batch: your steps passed" comment, and CI is green at head. Decision 0347.
 - Tests: tests/test_retire_pr_gate_4928.sh. Mutants: skip the pre-push tests; allow an extra file; break the fixture: each fails a test.
 - Proof signal: no retire PR open longer than 1 h without a merge (watchdog OLD PR alert stays silent for them).
+
+## System that prevents it
+Enforced by: tests/test_retire_pr_gate_4928.sh and tools/approval-queue (retire_tests_fail, retire_pr_ok_reason)
+Proof signal: retire PRs open over 1 h without a merge: 0
