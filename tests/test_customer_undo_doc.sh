@@ -86,6 +86,27 @@ else
   chmod 600 "$T/h3/.ssh/authorized_keys"
   [ "$(cat "$T/h3/.ssh/authorized_keys")" = "$(cat "$T/.ssh/authorized_keys")" ] && [ ! -e "$T/h3/.ssh/authorized_keys.new" ] && ok "unreadable file: nothing changed" || bad "unreadable case changed files"
 fi
+# #5193: the deploy-account step removes the account and its sudoers file
+# (name and path come from the vps_deploy_user role, so a rename fails here)
+R=$D/modules/vps-builder/roles/vps_deploy_user
+UN=$(sed -n 's/^vps_deploy_user: *//p' "$R/defaults/main.yml")
+SF=$(sed -n 's|.*dest: "\(/etc/sudoers.d/\)90-{{ vps_deploy_user }}".*|\190-'"$UN"'|p' "$R/tasks/main.yml")
+[ -n "$UN" ] && [ -n "$SF" ] && ok "role gives account $UN and file $SF" || bad "role name/path not found"
+db() { awk '/^### [0-9]+\. /{f=0} /^### [0-9]+\. Remove the deploy account/{f=1} f && /^```/{c++; next} f && c==1' "$1"; }
+db "$PAGE" > "$T/deploy.sh"
+[ -s "$T/deploy.sh" ] && ok "deploy-account box found" || bad "no deploy-account step"
+mkdir -p "$T/bin"
+for c in sudo userdel rm; do
+  printf '#!/bin/sh\necho "%s $*" >> "$LOG"\n' "$c" > "$T/bin/$c"
+  chmod +x "$T/bin/$c"
+done
+# stand-in sudo only logs: it never runs the command after it
+printf '#!/bin/sh\necho "$WHO"\n' > "$T/bin/whoami"; chmod +x "$T/bin/whoami"
+LOG=$T/log1 WHO=other PATH=$T/bin:$PATH bash "$T/deploy.sh" >/dev/null 2>&1
+[ "$(cat "$T/log1" 2>/dev/null)" = "sudo userdel -r $UN
+sudo rm -f $SF" ] && ok "box calls userdel -r and rm -f on the role's names" || { cat "$T/log1" 2>/dev/null; bad "deploy box calls differ"; }
+LOG=$T/log2 WHO=$UN PATH=$T/bin:$PATH bash "$T/deploy.sh" > "$T/out2" 2>&1
+[ ! -e "$T/log2" ] && [ -s "$T/out2" ] && ok "logged in as $UN: message, nothing removed" || bad "box ran as the account itself"
 # the provider step comes after the key-list step and names KEYHASH12 fingerprints
 awk '/^### [0-9]+\. /{n++} /List the keys/ && /^###/{a=n} /provider/ && /^### /&&/Remove the key/{b=n} END{exit !(a && b>a)}' "$PAGE" && ok "provider removal after key list" || bad "provider removal not after key list"
 awk '/^### [0-9]+\. Remove the key at/{f=1;next} /^### /{f=0} f' "$PAGE" | grep -q 'fingerprint shown next to KEYHASH12' && ok "provider step matches fingerprint" || bad "provider step lacks fingerprint match"
