@@ -61,4 +61,14 @@ s=$(date +%s); "$F" --now $NOW --budget 1 >/dev/null; e=$(( $(date +%s) - s ))
 [ "$e" -lt 6 ] && ok "budget stops the run (${e}s)" || no "budget ${e}s"
 # ledger: old keys are counted apart
 "$R/tools/delegate-ledger" --summary --now $NOW | grep -q '10 older than 24 h' && ok "summary counts old keys" || no "summary: $("$R/tools/delegate-ledger" --summary --now $NOW)"
+# #4945: one user key older than 6 newer normal keys, cap 5: the user key goes first
+rm -f "$T/delegate-cards.jsonl" "$T/adds" "$T/cards.json"; : > "$T/delegate.jsonl"
+printf '{"key":"dl-0000aaaa","t":%d,"priority":"user","text":"Plan: user job. Steps: 1. x"}\n' "$((NOW - 3000))" >> "$T/delegate.jsonl"
+for i in 1 2 3 4 5 6; do printf '{"key":"dl-0000bb0%d","t":%d,"text":"Plan: normal %d. Steps: 1. x"}\n' "$i" "$((NOW - 100 + i))" "$i" >> "$T/delegate.jsonl"; done
+"$F" --clock --now $NOW >/dev/null
+[ "$(sed -n 1p "$T/adds")" = "user job." ] && ok "user key carded first" || no "user order: $(cat "$T/adds")"
+[ "$(wc -l < "$T/adds")" = 6 ] && ok "user key not counted in the cap (6 adds)" || no "cap: $(wc -l < "$T/adds")"
+"$R/tools/delegate-ledger" --summary --now $NOW | grep -q 'user keys pending over 10 min: 0' && ok "summary shows 0 user keys pending" || no "summary line"
+rm "$T/delegate-cards.jsonl"; printf '{"key":"dl-0000cccc","t":%d,"priority":"user","text":"Plan: u2. Steps: 1. x"}\n' "$((NOW - 3000))" >> "$T/delegate.jsonl"
+"$R/tools/delegate-ledger" --summary --now $NOW | grep -q 'user keys pending over 10 min: 2' && ok "summary counts waiting user keys" || no "summary 1"
 exit $fail

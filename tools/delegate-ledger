@@ -65,6 +65,8 @@ def main(argv=None):
         s += (", oldest pending %d min (%s)%s" % (
             age(late[0][1]), late[0][0], " OVER %d" % mx if over else "")
             if late else ", nothing pending")
+        up = [k for k, e in late if e["user"] and age(e) > 10]
+        s += "; user keys pending over 10 min: %d" % len(up)
         if stale:
             s += "; %d older than %d h (planner: fold or file)" % (len(stale), mah)
         # #4880: backlog the filer skips (drafts + keys over 24 h); the drain

@@ -21,7 +21,7 @@ titles only): a key with a "KEY:" title there is carded with no lookup. A
 failed read is not fatal: each add still does its own lookup first.
 Bounds (#4864): --budget S stops the run after S s; --max-adds N stops
 after N adds; --max-age-h H leaves keys older than H hours to the
-planner (counted, never filed); newest first when any bound is set.
+planner (counted, never filed); user keys first, then supply keys, then the rest, newest first in a band, when any bound is set (#4945); a user key never counts against --max-adds.
 --clock = --budget 60 --max-adds 5 --max-age-h 24 (the 5 min job).
 A key named by a later "supersedes KEY" row is folded, not filed.
 Last line: "run: added A found F folded D old O capped C waits W".
@@ -163,11 +163,13 @@ def main(argv=None):
     mx = int(os.environ.get("FILE_MAX_TRIES", "5"))
     start = time.monotonic()
     cnt = dict(added=0, found=0, folded=0, old=0, capped=0, waits=0)
+    users = 0  # #4945: user-band adds, not counted against the cap
     todo = [(k, e) for k, e in led.items()
             if e["state"] == "pending" or e["state"].startswith("pending retry")]
     cnt["folded"] = sum(1 for e in led.values() if e["state"].startswith("folded by"))
     if a.budget or a.max_adds or a.max_age_h:
-        todo.sort(key=lambda x: -x[1]["t"])
+        # #4945: user band first, then supply, rest; newest first in a band
+        todo.sort(key=lambda x: (x[1]["band"], -x[1]["t"]))
     rows = board_cards()
     titles = board_titles(rows)
     labs = {int(c["number"]): c.get("labels") or [] for c in rows
@@ -181,7 +183,8 @@ def main(argv=None):
         if a.budget and time.monotonic() - start > a.budget:
             print("budget of %d s used up; the rest waits for the next run" % a.budget)
             break
-        if a.max_adds and cnt["added"] >= a.max_adds:
+        # #4945: a user key never counts against the cap
+        if a.max_adds and e["band"] and cnt["added"] - users >= a.max_adds:
             cnt["capped"] += 1
             continue
         if e["tries"]:
@@ -208,11 +211,13 @@ def main(argv=None):
             continue
         if a.dry_run:
             cnt["added"] += 1
+            users += 1 if not e["band"] else 0
             print("%s would add: %s" % (key, dl.title_of(e["text"])))
             continue
         ok, card, why, perm = add(key, e["text"], labels_of)
         if ok:
             cnt["added"] += 1
+            users += 1 if not e["band"] else 0
             dl.log(key, "carded", now, card=card)
             print("%s carded #%s" % (key, card))
         elif perm:
