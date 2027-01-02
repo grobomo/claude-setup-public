@@ -390,6 +390,14 @@ rm -rf ~/.ansible
 ```
 <!-- ci-skip: step 10 only, needs a real VPS -->
 ```
+C=~/.config
+```
+<!-- ci-skip: step 10 only, needs a real VPS -->
+```
+rmdir --ignore-fail-on-non-empty $C
+```
+<!-- ci-skip: step 10 only, needs a real VPS -->
+```
 sudo loginctl disable-linger ${U:?}
 ```
 <!-- ci-skip: step 10 only, needs a real VPS -->
@@ -429,7 +437,7 @@ ssh-keygen -R ${S#*@}
 ```
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
-Does: removes Claude Code, its settings, the two downloaded files, (step 10 only) the Claude Code package, its repo file, the `ansible-core`, `rhel-system-roles`, `openscap-scanner` and `scap-security-guide` packages that the guide and its scan installed, the `~/.ansible` folder (Ansible's own scratch files; the guide installs no collections there) and the `claude` account with its home, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` of your login and from the one of `root` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
+Does: removes Claude Code, its settings, the two downloaded files, (step 10 only) the Claude Code package, its repo file, the `ansible-core`, `rhel-system-roles`, `openscap-scanner` and `scap-security-guide` packages that the guide and its scan installed, the `~/.ansible` folder (Ansible's own scratch files; the guide installs no collections there), the `~/.config` folder (only if it is empty: a folder with other files in it stays) and the `claude` account with its home, `~/vb` and `~/.config/claude-setup` from the VPS, the `vps.pub` key line from `~/.ssh/authorized_keys` of your login and from the one of `root` on the VPS, the VPS host key from the phone's `known_hosts`, and the key from the phone.
 Stays: your own login from step 7b (and its password; remove it with `userdel -r` as in step 7b), the `tmux` package (step 7b added it; remove it with `sudo dnf -y remove tmux` if you do not want it), the `dnf-plugins-core` package (step 10 may only have added it; it is a small dnf helper that other tools use and the VPS may have had it before; remove it with `sudo dnf -y remove dnf-plugins-core` if you do not want it), the `/root/.ansible` folder (`sudo rm -rf /root/.ansible` removes it), root's `.ssh` folder and its `authorized_keys` file (they keep every key line except ours, since the folder may hold keys from your provider's key field or from you; to get rid of them, edit or remove them by hand) and the step 10 hardening, which is not undone here: key-only login and the other hardening changes stay on the VPS. Because passwords are off, the key line you removed was your way in; to log in again, add a key from your provider's console, or ask for help (below).
 Check: on the VPS, `command -v claude` does not print a path under your home (`/home/...`). In both cases (with or without step 10) it prints nothing (an empty line is the good result) once the boxes above are done; `/usr/bin/claude` would mean the step 10 package is still there. The imported Claude Code signing key stays in the rpm key list (harmless, it only checks packages).
 Undo: none; reinstall from step 8.

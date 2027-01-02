@@ -35,7 +35,3 @@
 
 # --- Cause: ldconfig rewrites the library cache after any package install or removal ---
 ^etc /etc/ld\.so\.cache [0-9a-f]+$
-
-# --- NOT named by the Stays line: fix card pending (filed from #4445) ---
-# rm -rf ~/.config/claude-setup (Uninstall) leaves the empty ~/.config folder behind.
-^home \.config$
