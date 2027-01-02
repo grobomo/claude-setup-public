@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0240",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "open cards never got a route label",
+  "text": "open cards sat unrouted for 3 h because every filer fix labelled new cards only and no check swept open cards",
+  "evidence": "wiki/rca 0240: open cards sat unrouted for 3 h because every filer fix labelled new cards only and no check swept open cards"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}
