@@ -7154,6 +7154,8 @@ def main(a):
         step("now_orphans", r.now_orphans, cards, int(time.time()), p0_raw)
     if ok and not dry and env("ROUTE_ASSIGNMENT_CHECK") != "off":  # #1680: report-only; #2466: tests skip the spawn
         step("assignment_check", assignment_check, cards)
+    if ok and not dry and p0:  # #4962: part-of cards missing the parent's p0-of label
+        step("p0_part_of_heal", lambda: run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "heal-p0-labels"))
     star = []
     if assigned and p0:  # #597
         step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)

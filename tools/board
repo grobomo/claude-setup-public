@@ -121,6 +121,7 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     tools/route-cards-to-workers:
                                     [{number,status,prio,pin,state,labels,agent,updated}]
   board news                        user's new comments + cards new on the board
+  board heal-p0-labels              add that missing p0-of-M label (#4962)
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
                                     issue state vs column (closed but not Done),
                                     Verify cards with no QA watch (#593),
@@ -1039,7 +1040,7 @@ class Board:
                      "--json", "number,title", parse=True)
         except (SystemExit, ValueError):
             return ""
-        pat = re.compile(rf"^#{p}(?!\d)|\(part of #{p}\)")
+        pat = re.compile(rf"^#{p}(?!\d)|\(part of #{p}(?!\d)[;,)]")
         for pr in prs:
             if pat.search(pr.get("title", "")):
                 return str(pr["number"])
@@ -1871,7 +1872,7 @@ BLOCKED_LABEL = "blocked"
 MANAGER_LABEL = "manager"  # #830/#838: held for the manager, never routed
 BLOCKED_TAG = "{blocked}"
 MANAGER_TAG = "{manager}"  # #4649
-PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
+from part_of import PART_OF_RE  # noqa: E402  #655, #4962: one parser
 FROM_RE = re.compile(r"\(from #(\d+)\)\s*$")  # #1208
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
 
@@ -1993,6 +1994,35 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
                            f"gh issue edit {n} -R {repo} --add-label {want[0]}")
                 break
     return out
+
+
+def p0_label_heal(every, repo, add, done_path):
+    """#4962 self-heal: give each card that p0_label_gaps names the
+    parent's p0-of-M label (ADD(n, label) does it). One log line per
+    card, kept in DONE_PATH, so a tick that repeats stays quiet."""
+    try:
+        with open(done_path) as f:
+            done = set(f.read().split())
+    except OSError:
+        done = set()
+    fixed = []
+    for line in p0_label_gaps(every, repo):
+        m = re.match(r"#(\d+) is part of #\d+ but lacks (p0-of-\d+):", line)
+        if not m:
+            continue
+        n, lab = int(m.group(1)), m.group(2)
+        try:
+            add(n, lab)
+        except SystemExit:
+            continue  # gh failed: try again next tick
+        fixed.append(n)
+        if f"{n}:{lab}" not in done:
+            print(f"board: #{n} got {lab} (part-of parent has it) (#4962)")
+            done.add(f"{n}:{lab}")
+    if fixed:
+        os.makedirs(os.path.dirname(done_path), exist_ok=True)
+        write_atomic(done_path, "\n".join(sorted(done)) + "\n")
+    return fixed
 
 
 ASSIGN_OF_RE = re.compile(r"(?:assign|pin)-of-\d+")  # retired-ok: old labels too
@@ -3239,6 +3269,12 @@ def main(a):
         except OSError:
             lines = []
         print("\n".join(qa_stats(b.cached_items(), qa_rows(), log_issues(b.c["REPO"]), lines, time.time())))
+    elif cmd == "heal-p0-labels" and len(a) == 1:  # #4962
+        st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+        every = [i for i in b.cached_items() if i.get("content", {}).get("number")]
+        p0_label_heal(every, b.c["REPO"], lambda n, l: gh(
+            "issue", "edit", str(n), "-R", b.c["REPO"], "--add-label", l),
+            os.path.join(st, "p0-heal-done"))
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:

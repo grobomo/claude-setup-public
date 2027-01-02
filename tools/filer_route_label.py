@@ -9,9 +9,10 @@ this is the shared fix (RCA wiki/rca/ filer-clock-no-route-label).
 """
 import json
 import os
-import re
+import sys
 
-PART_OF_RE = re.compile(r"\(part of #(\d+)\)")
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from part_of import PART_OF_RE  # noqa: E402  #4962: one parser
 
 
 def p0_card(state_dir=None):
