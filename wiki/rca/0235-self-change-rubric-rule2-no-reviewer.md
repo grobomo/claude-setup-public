@@ -21,3 +21,4 @@ review-self-change-pr refused a PR that changed tools/review-worker-pr. The kept
 ## System that prevents it
 Enforced by: tests/test_review_self_change_pr.sh (the prompt must carry the named reviewer; the old wording fails it)
 Proof signal: rule 2 refusals of a clean review-worker-pr PR per week: 0
+Check: bash tests/test_review_self_change_pr.sh

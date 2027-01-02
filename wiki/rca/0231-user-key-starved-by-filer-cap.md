@@ -19,5 +19,6 @@ One function, `band_of`, in tools/delegate_ledger.py. p0_step.py and tools/file-
 ## System that prevents it
 Enforced by: tests/test_file_delegate_cards_clock.sh
 Proof signal: user keys pending over 10 min in delegate-ledger --summary, 24 h after merge: 0
+Check: bash tests/test_file_delegate_cards_clock.sh
 
 tests/test_file_delegate_cards_clock.sh: one user key older than 6 newer normal keys, cap 5: the user key is carded first. Dropping the band from the sort fails it.

@@ -42,3 +42,4 @@ The alarm existed (scorecard line, #4447) and was silent: "no data" is not a fai
 ## System that prevents it
 Enforced by: modules/runner/start-planner-run (user lane) and tests/runner/test_planner_user_lane.py
 Proof signal: session-facts lines "user key no card" and the scorecard line "user keys older than 1 h with no card": 0
+Check: manual no command measures this signal yet, a person reads it

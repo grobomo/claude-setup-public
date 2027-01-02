@@ -21,3 +21,4 @@ Limit: a PR number that equals no card is ignored; a PR number equal to a P0 car
 ## System that prevents it
 Enforced by: tests/runner/test_collect_planner_feeds_p0_number.py
 Proof signal: delegate keys naming a p0-of-* card by number found in the rest band of a planner feed, target 0 per day
+Check: manual no command measures this signal yet, a person reads it

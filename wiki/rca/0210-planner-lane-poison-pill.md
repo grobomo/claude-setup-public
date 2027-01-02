@@ -28,3 +28,4 @@ Found: 2027-01-01, card #4865 (dl-674b53bb). Evidence is the card text (planner 
 ## System that prevents it
 Enforced by: tests/runner/test_planner_user_lane.py
 Proof signal: user-lane failed runs per 24 h: under 2
+Check: manual no command measures this signal yet, a person reads it

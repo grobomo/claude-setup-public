@@ -18,5 +18,6 @@ The line now names the real wait (wording only, no change to which cards wait or
 ## System that prevents it
 Enforced by: tests/router/test_review_wait_text.py
 Proof signal: review rows with a .ok or blocked label shown as "waiting for the auto reviewer": 0
+Check: python3 -I tests/router/test_review_wait_text.py
 
 The test fails if any case falls back to the generic text (mutation shown in the PR). Lesson: wiki/lessons/4887-status-line-names-the-real-wait.md.

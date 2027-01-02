@@ -21,6 +21,7 @@ Part of #1728. Card #4828 (planner draft dl-137a2e17).
 ## System that prevents it
 Enforced by: tests/test_claim_gate_bare_status_quote.sh (both posts pass with a judge stub that always says no; absent quote, other PR number and exit 1 still refuse)
 Proof signal: claim-gate.log refusals whose quote is a whole line of the cited kept file per week: 0
+Check: bash tests/test_claim_gate_bare_status_quote.sh
 
 ## Pain files
 0202 has a catalog row (modules/pain/rcas.d/0202.json), its generated scenario and an empty tests/pain/uncovered.d/0202. All three are expected: no sensor emits 0202 yet, so tests/pain/test_sensor_coverage.py requires the uncovered file (same as 0198, 0199).

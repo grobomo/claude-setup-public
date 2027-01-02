@@ -27,3 +27,4 @@ tests/test_worker_alarm_budget.sh B1-B5 (B1b: slow board gives a visible alarm);
 ## System that prevents it
 Enforced by: tests/test_worker_alarm_budget.sh
 Proof signal: out of time rows in watchdog.log without an ALARM-BUDGET alarm, target 0 per day
+Check: bash tests/test_worker_alarm_budget.sh
