@@ -7,6 +7,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+# #2085: the daily ask cap is not under test here; many asks share one outbox.
+export ASK_DAY_MAX=1000
 cat > "$T/gh" <<'G'
 #!/usr/bin/env python3
 import os, sys
