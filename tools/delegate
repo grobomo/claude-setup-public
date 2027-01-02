@@ -38,6 +38,11 @@ Fix-cap takeover (#4654): a TEXT that says "past its fix cap" or
 item of PR N's newest auto-review (tools/takeover-job-text N --items),
 else exit 2; build the text with tools/takeover-job-text N. No review
 file for PR N: no check.
+Second takeover (#4961): if an open card or a pending ledger row already
+takes over the same PR N past its fix cap, exit 2, no row, naming the card
+and key; --also-open files it anyway (a real second job). Open cards come
+from gh, or DELEGATE_OPEN_CARDS (a command printing JSON
+[{"number","title","body"}]).
 """
 import argparse
 import hashlib
@@ -146,6 +151,62 @@ def takeover_problem(text):
                 " e.g. %r: build it with tools/takeover-job-text %s"
                 % (len(miss), m.group(1), miss[0][:80], m.group(1)))
     return ""
+
+
+def open_takeovers(pr):
+    """Lines naming open cards / pending ledger rows that take over PR pr (#4961)."""
+    same = lambda t: bool(TAKEOVER.search(t or "")) and bool(
+        re.search(r"\bPR #?%s\b" % re.escape(pr), t))
+    out = []
+    cmd = os.environ.get("DELEGATE_OPEN_CARDS")
+    try:
+        if cmd:
+            r = subprocess.run([cmd], capture_output=True, text=True, timeout=60)
+        else:
+            cfg = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+                "~/.config/claude-setup/board.env")
+            repo = []
+            try:
+                for line in open(cfg, encoding="utf-8"):
+                    if line.startswith("REPO="):
+                        repo = ["-R", line.split("=", 1)[1].strip()]
+            except OSError:
+                pass
+            r = subprocess.run(
+                ["gh", "issue", "list"] + repo + ["--state", "open", "--limit",
+                 "200", "--json", "number,title,body"],
+                capture_output=True, text=True, timeout=30)
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = []
+    for c in rows:
+        if not isinstance(c, dict):
+            continue
+        t = "%s\n%s" % (c.get("title", ""), c.get("body", ""))
+        if same(t):
+            k = re.search(r"dl-[0-9a-f]{8}", t)
+            out.append("card #%s (key %s)" % (c.get("number"), k.group(0) if k else "none"))
+    state = (os.environ.get("STATE_DIR")
+             or os.path.expanduser("~/.local/state/claude-setup"))
+    rows, done = {}, set()
+    try:
+        for line in open(os.path.join(state, "delegate.jsonl"), encoding="utf-8"):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or not d.get("key"):
+                continue
+            if d.get("done"):
+                done.add(d["key"])
+            elif d.get("text"):
+                rows[d["key"]] = d["text"]
+    except OSError:
+        pass
+    for k, t in rows.items():
+        if k not in done and same(t):
+            out.append("ledger row %s" % k)
+    return out
 
 
 def append(d):
@@ -267,6 +328,8 @@ def main(argv=None):
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
+    ap.add_argument("--also-open", action="store_true",
+                    help="file a takeover although one of the same PR is open")
     ap.add_argument("--draft", action="store_true",
                     help="not a full spec: let the planner draft it")
     a = ap.parse_args(argv)
@@ -327,6 +390,14 @@ def main(argv=None):
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2
+    m = TAKEOVER.search(a.text) and re.search(r"\bPR #?([0-9]+)", a.text)
+    if m and not a.also_open:
+        dup = open_takeovers(m.group(1))
+        if dup:
+            print("delegate: PR %s already has an open takeover: %s; use"
+                  " --also-open for a real second job" % (m.group(1), "; ".join(dup)),
+                  file=sys.stderr)
+            return 2
     if not a.draft:
         miss = delegate_spec.missing_parts(a.text)
         if miss:
