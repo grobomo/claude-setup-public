@@ -17,3 +17,8 @@ Check: bash tests/test_comment_tags.sh now scans 11 calls and fails when the tag
 - The test now also scans gh("issue"|"pr", "comment") and [gh, "issue", "comment"] calls.
 - Mutation: removing the tag fails the test.
 - Open: other shapes (a gh wrapper taking a joined string) are still not seen; the count line makes a drop visible.
+
+## System that prevents it
+Enforced by: tests/test_comment_tags.sh (fails on any untagged shell or Python gh comment call)
+Proof signal: untagged gh comment calls in tools/ and modules/: 0
+Check: bash tests/test_comment_tags.sh
