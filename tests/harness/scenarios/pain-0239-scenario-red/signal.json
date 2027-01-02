@@ -1,0 +1,8 @@
+{
+ "source": "rca.0239",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "user repeated a topic after a rule existed",
+ "text": "the user asked again for automation and less compaction after a written rule existed, and no check compared the user's messages with the rules",
+ "evidence": "wiki/rca 0239: the user asked again for automation and less compaction after a written rule existed, and no check compared the user's messages with the rules"
+}
