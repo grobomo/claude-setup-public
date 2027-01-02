@@ -26,3 +26,4 @@ Gap left: twin rows and board cards are not in FILES yet (their state file names
 ## System that prevents it
 Enforced by: tests/test_board_snapshot.sh and tools/board-snapshot
 Proof signal: a worker clone runs `tools/board-snapshot fetch DIR` and gets a MANIFEST with rows > 0; count of cards flagged "needs a pasted dump": 0
+Check: bash tests/test_board_snapshot.sh
