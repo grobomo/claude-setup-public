@@ -1,7 +1,7 @@
 # Plan: recurring manager chores run as scheduled agents (#4734, part of #1728)
 <!-- Index: Plan: recurring manager chores as scheduled agents (#4734) || inventory by kind, one claude -p job each, health line, Hand work 24h down; draft -->
 
-Status: draft. Source: the user on 2026-12-31 20:06 CST: recurring chores run as their own agents; the manager only checks that they run and stay aligned. Draft key dl-8c384ae2. RCA: [0174](../rca/0174-manager-ran-chore-item-by-hand.md). Builds on [manager-duties](manager-duties.md), [3957-workers-never-wait-on-manager](3957-workers-never-wait-on-manager.md), [count-manager-hand-chores](../howto/count-manager-hand-chores.md).
+Status: draft; card 1 (tools/chore-agent skeleton, #4833) built. Source: the user on 2026-12-31 20:06 CST: recurring chores run as their own agents; the manager only checks that they run and stay aligned. Draft key dl-8c384ae2. RCA: [0174](../rca/0174-manager-ran-chore-item-by-hand.md). Builds on [manager-duties](manager-duties.md), [3957-workers-never-wait-on-manager](3957-workers-never-wait-on-manager.md), [count-manager-hand-chores](../howto/count-manager-hand-chores.md).
 
 ## How I read the card
 The manager spends its tool calls on chores that repeat: each arrives as a secretary item or a manager-labelled card with a list of steps. `tools/count-hand-chores` measures it ("Hand work 24h"). The fix is not more tools for the manager; it is that a chore has an owner that is not the manager: one scheduled `claude -p` job per kind, with its own gates, that ends in a one-line result. The manager reads health, not steps.

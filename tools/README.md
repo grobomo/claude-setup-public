@@ -55,6 +55,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `card-repo-audit-modules.allowlist`: modules/ files that fail check-card-repo-audit
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
+- `chore-agent`: run one recurring manager chore (kind refused-done) with a lock, run and daily caps, a result file and a SESSION FACTS health line (#4833)
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)
