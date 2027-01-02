@@ -300,6 +300,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
 - `chat_memory.py`: shared search over live and rotated chat files (#4259). Test: `tests/test_chat_memory.py`.
 - `chat_topics.py`: topic key per chat turn, newest topic first in recent.md (#4522, decision 0323). Test: `tests/test_chat_topics.sh`.
+- `worker_status.py`: worker-status reader shared by the app and the office watchdog (#4989). Test: `tests/test_watchdog_router_quiet.py`.
 - `assign_view.py`: Assign button data: check, apply, view of assignments per card (#4322). Test: `tests/test_comms_app_assign.py`.
 - `request_notes.py`: routed chat requests as sticky notes, history modal, closed dropdown (#4866). Test: `tests/test_comms_app_request_notes.py`.
 - `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
