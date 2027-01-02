@@ -93,6 +93,13 @@ if [ -s "$HF" ]; then
     echo "- $(head -n 1 "$HF")"
   fi
 fi
+# Chore agents (#4833, part of #1728): one health line per kind, written
+# by tools/chore-agent itself; a dead timer shows as STALE.
+# Env (tests): CHORE_FACTS_CMD (empty = off).
+CF=${CHORE_FACTS_CMD-python3 -I $P/tools/chore-agent --facts}
+if [ -n "$CF" ] && cfl=$(timeout 5 $CF 2>/dev/null) && [ -n "$cfl" ]; then
+  printf '%s\n' "$cfl" | sed 's/^/- /'
+fi
 # Count context compactions in this session (card #37): the Stop hook
 # suggests a fresh restart at the next logical break once it is >= 1.
 # Hook input (stdin JSON) has "source": startup|resume|clear|compact.
