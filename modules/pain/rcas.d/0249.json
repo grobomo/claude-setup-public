@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0249",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "After gate held a card on needs-main-review PRs",
+  "text": "card waited 9 h behind PRs that only a hand review could move",
+  "evidence": "wiki/rca 0249: card waited 9 h behind PRs that only a hand review could move"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

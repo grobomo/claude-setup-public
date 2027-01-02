@@ -592,7 +592,12 @@ def open_question(repo, number):
 
 
 def open_ask_body(repo, number):
-    """The body carrying the open ask, or None. Claude's newest word on #number asks the user something:
+    """The body carrying the open ask, or None (see open_ask_info)."""
+    return open_ask_info(repo, number)[0]
+
+
+def open_ask_info(repo, number):
+    """(body, date, link) of the open ask, or (None, "", ""). The body carrying the open ask, or None. Claude's newest word on #number asks the user something:
     its latest reply still in the secretary outbox, else the issue's last
     comment, is Claude's and carries the ask marker (#8, 2026-12-08: a card
     must not sit in 'Waiting on user' when nothing is asked)."""
@@ -601,28 +606,42 @@ def open_ask_body(repo, number):
         "~/.local/state/claude-setup/secretary.db")
     try:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        row = c.execute("SELECT body FROM outbox WHERE issue=? AND sent_at IS NULL"
+        row = c.execute("SELECT body, created FROM outbox WHERE issue=? AND sent_at IS NULL"
                         " AND (repo=? OR repo IS NULL) ORDER BY id DESC LIMIT 1",
                         (int(number), repo)).fetchone()
         if row:
-            return row[0] if has_ask(row[0]) else None
+            return (row[0], row[1] or "", "") if has_ask(row[0]) else (None, "", "")
     except sqlite3.Error:
         pass  # no queue: GitHub alone decides
     lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
-               "--jq", ".[] | .body | @json").splitlines()
+               "--jq", ".[] | {body, created_at, html_url} | @json").splitlines()
     # Walk back over my own trailing comments: a short "[claude]
     # replied: ..." note after the question must not hide it (#107,
     # 2026-12-10). Any user comment after it closes the question.
     for line in reversed(lines):
-        body = json.loads(line)
+        item = json.loads(line)
+        # #5098: date and link name the ask a carried marker belongs to
+        if not isinstance(item, dict):
+            item = {"body": item}
+        body = item.get("body") or ""
         if not ours(body):
-            return None
+            return None, "", ""
         if has_ask(body):
-            return body
+            return body, item.get("created_at") or "", item.get("html_url") or ""
     # No user comment at all: an issue Claude opened as a question
     # (reflection cards, #271-273) carries the marker in its body.
     body = gh("api", f"repos/{repo}/issues/{number}", "--jq", ".body")
-    return body if has_ask(body) else None
+    return (body, "", "") if has_ask(body) else (None, "", "")
+
+
+def still_open_line(body, when, link):
+    """#5098: 'Still open: FIRST LINE, DATE, LINK' for a carried marker,
+    so the note's buttons name the question they answer."""
+    first = next((l.strip() for l in ask_rules.ASK.sub("", body).splitlines()
+                  if l.strip()), "(no text)")
+    if len(first) > 80:
+        first = first[:77] + "..."
+    return ", ".join(["Still open: " + first] + [x for x in (when[:10], link) if x])
 
 
 TEST_RX = re.compile(r"^\s*(?:\[[^\]]*\]\s*)?#*\s*how to test", re.I | re.M)
@@ -2227,13 +2246,14 @@ def qa_note(number, path, voice=None):
     # a copy of the note, never to the user's file.
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    body = open_ask_body(conf()["REPO"], number)
+    body, when, link = open_ask_info(conf()["REPO"], number)
     m = ask_rules.ASK.search(body or "")
     tmp = None
     if m and not has_ask(text):
         tmp = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
                                           encoding="utf-8")
-        tmp.write(text.rstrip("\n") + "\n" + m.group(0).rstrip() + "\n")
+        tmp.write(text.rstrip("\n") + "\n" + still_open_line(body, when, link)
+                  + "\n" + m.group(0).rstrip() + "\n")
         tmp.close()
         path = tmp.name
     try:
