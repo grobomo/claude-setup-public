@@ -16,5 +16,8 @@ Key dl-3cc413fc (comms app load, priority user, filed 13:46 CST) was not carded.
 ## Fix
 One function, `band_of`, in tools/delegate_ledger.py. p0_step.py and tools/file-delegate-cards both use it. A user key never counts against --max-adds. `delegate-ledger --summary` prints "user keys pending over 10 min: N" so a starved key shows up.
 
-## Prevention
+## System that prevents it
+Enforced by: tests/test_file_delegate_cards_clock.sh
+Proof signal: user keys pending over 10 min in delegate-ledger --summary, 24 h after merge: 0
+
 tests/test_file_delegate_cards_clock.sh: one user key older than 6 newer normal keys, cap 5: the user key is carded first. Dropping the band from the sort fails it.
