@@ -216,12 +216,14 @@ v "URL outside repo" '{"verdict":"changes","fixes":["see https://evil.example/x"
 v "www link" '{"verdict":"changes","fixes":["see www.evil.example"]}'
 v "lookalike repo URL" '{"verdict":"changes","fixes":["https://github.com/o/pevil/x"]}'
 v "token shape" '{"verdict":"changes","fixes":["use ghp_abcdefghij1234"]}'
+v "Token: and /home/u (#4785)" '{"verdict":"changes","fixes":["Token: x","edit /home/u/f"]}'
 v "token=" '{"verdict":"changes","fixes":["set token=abc"]}'
 v "home path" '{"verdict":"changes","fixes":["edit /home/x/f"]}'
-v "non-ASCII" '{"verdict":"changes","fixes":["café"]}'
+v "non-ASCII" '{"verdict":"changes","fixes":["caf\u00e9"]}'
 v "newline" '{"verdict":"changes","fixes":["a\nb"]}'
 v "only blank fixes" '{"verdict":"changes","fixes":["  ",""]}'
 v "not a string" '{"verdict":"changes","fixes":[5]}'
+t "R router never says review by hand (#4785)" '! grep -q "review by hand" "$D/tools/route-cards-to-workers"'
 reset; raw '{"verdict":"changes","fixes":["see https://github.com/o/p/blob/main/x"]}'; run 12
 t "V repo URL allowed" 'rc 0'
 
@@ -254,8 +256,8 @@ t "B diff truncated" 'rc 0 && grep -q "diff truncated by the review tool" "$T/cl
 
 
 # ---- #569: refusal reason kept; too long = one more ask ----
-reset; raw '{"verdict":"changes","fixes":["see www.evil.example"]}'; run 12
-t "W1 refusal reason kept" 'rc 3 && [ "$(cat "$RF")" = "URL outside the repo" ] && [ "$(ncalls)" = 1 ]'
+reset; raw '{"verdict":"changes","fixes":[]}'; run 12
+t "W1 refusal reason kept" 'rc 3 && [ "$(cat "$RF")" = "changes with no fix" ] && [ "$(ncalls)" = 2 ]'
 reset; raw '{"verdict":"changes","fixes":[5]}'
 printf '{"is_error":false,"structured_output":{"verdict":"changes","fixes":["short fix"]}}\n' >"$T/claude.out2"; run 12
 t "W2 not a string: asked again, short fix kept" 'rc 0 && [ "$(ncalls)" = 2 ] && grep -qx "1. short fix" "$F" && [ ! -e "$RF" ]'
@@ -285,8 +287,8 @@ import json,sys
 r=json.loads(open(sys.argv[1]).readline())
 assert r[\"pr\"]==12 and r[\"head\"]==sys.argv[2] and r[\"check\"]==\"verdict not in enum\" and r[\"t\"]>0 and r[\"time\"].endswith(\"Z\"), r
 " "$REFUSALS_LOG" "${H:0:12}"'
-reset; raw '{"verdict":"changes","fixes":["see https://evil.example/x"]}'; run 12
-t "L2 second refusal appends, own check name" '[ "$(wc -l <"$REFUSALS_LOG")" = 2 ] && tail -1 "$REFUSALS_LOG" | grep -q "\"check\": \"URL outside the repo\""'
+reset; raw '{"verdict":"changes","fixes":[]}'; run 12
+t "L2 second refusal appends, own check name" '[ "$(wc -l <"$REFUSALS_LOG")" = 2 ] && tail -1 "$REFUSALS_LOG" | grep -q "\"check\": \"changes with no fix\""'
 reset; run 12
 t "L3 a good review logs nothing" 'rc 0 && [ "$(wc -l <"$REFUSALS_LOG")" = 2 ]'
 reset; raw '{"verdict":"approve","fixes":[]}'; REFUSALS_LOG=$T/nodir/x/y run 12; mkdir -p "$T/ro"; chmod 500 "$T/ro"
