@@ -40,21 +40,22 @@ SNAP=${SNAPSHOT_LOG:-$HOME/.cache/claude-setup/config-snapshot.log}
 
 echo "SESSION FACTS ($(date '+%Y-%m-%d %H:%M %Z'))"
 echo "- Mode: assume the user is away; keep working until interrupted."
+# #4988 (RCA 0237): the watch list comes right after the mode line, inside
+# the first 1.5 KB (the harness shows a 2 KB preview): due first, 8 lines max.
+WL=$(timeout 5 python3 -I "$P/tools/manager-watch" list --short 2>/dev/null | cut -c1-140)
+if [ -n "$WL" ]; then
+  echo "- WATCH LIST (due first; tools/manager-watch check ID):"
+  printf '%s\n' "$WL" | sed 's/^/  /'
+fi
 # #4832: resume point first: the four fixed handoff fields (task, open ask,
 # last finding, next command), written at compaction by precompact-save-state.py.
 # Refused (not shown) unless all four are filled: handoff_schema.py --check.
 HFF=${HANDOFF_FIELDS_FILE:-${STATE_DIR:-$HOME/.local/state/claude-setup}/handoff-fields.md}
 if [ -s "$HFF" ] && python3 -I "$(dirname "$0")/../../runner/handoff_schema.py" --check "$HFF" >/dev/null 2>&1; then
   echo "- RESUME HERE (last handoff, $(sed -n 's/^written: //p' "$HFF" | head -1); pick up exactly here):"
-  grep -v '^written:' "$HFF" | head -c 3000 | sed 's/^/    /'
+  # #4988: the open ask is capped at 300 chars; the file has the rest
+  grep -v '^written:' "$HFF" | head -c 3000 | awk -v f="$HFF" '/^open ask:/ && length($0) > 300 { $0 = substr($0, 1, 300) " ... (full text: " f ")" } { print }' | sed 's/^/    /'
 fi
-# #4747: the shared watch list shows first (open problems, overdue first).
-WL=$(timeout 5 python3 -I "$P/tools/manager-watch" list 2>/dev/null)
-if [ -n "$WL" ]; then
-  echo "- WATCH LIST (open problems; tools/manager-watch check ID):"
-  printf '%s\n' "$WL" | head -10 | sed 's/^/  /'
-fi
-
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 # Weekly usage pace (#783, decision 0083): one line + the mode's rule.
 # Env (tests): PACE_CMD (empty = off).

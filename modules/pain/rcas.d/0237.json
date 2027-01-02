@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0237",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "watch list unseen",
+  "text": "the manager never saw its watch list: the session facts preview cut it off and notes never checked themselves",
+  "evidence": "wiki/rca 0237: the manager never saw its watch list: the session facts preview cut it off and notes never checked themselves"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

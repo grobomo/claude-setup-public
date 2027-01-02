@@ -125,6 +125,9 @@ if judge != "0":
 # secretary items older than 30 min, told mid-turn (#580): every tool
 want.setdefault("PostToolUse", []).append(
     dict(c(f'python3 -I "{rel}/remind-secretary-midturn.py"'), _matcher=""))
+# due manager watch notes, told mid-turn (#4988)
+want["PostToolUse"].append(
+    dict(c(f'python3 -I "{rel}/watch-midturn.py"'), _matcher=""))
 # auto-recall of lessons and decisions (#1415, wiki/plans/auto-recall-notes.md)
 want["PostToolUse"].append(
     dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="Bash|Edit|Write"))
@@ -172,7 +175,7 @@ if [ "$CMD" = install ]; then
   mkdir -p "$U"
   # the unit runs the script from wherever this module lives
   ROOT=$(cd "$HERE/../../.." && pwd)
-  for n in claude-work claude-wake cleanups claude-merge-sweep; do
+  for n in claude-work claude-wake cleanups claude-merge-sweep claude-watch; do
     D=$HERE
     [ "$n" = cleanups ] && D=$ROOT/modules/monitoring/cleanups
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
@@ -208,15 +211,15 @@ if [ "$CMD" = install ]; then
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake cleanups claude-merge-sweep; do
+  for n in claude-work claude-wake cleanups claude-merge-sweep claude-watch; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done
   # #1413 verify: no inline "# comment" in env files the units load
   python3 -I "$ROOT/tools/lint-env-files" "$U" || echo "WARN: fix the env file lines above (comment on its own line)"
 else
-  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer office-watchdog.timer task-line-writer.timer sweep-needs-you.timer queue-ask.timer archive-done-cards.timer log-memory-hogs.timer ux-walk.timer ux-walk-trigger.timer ci-health.timer alarm-agent.timer qa-notes.timer claude-route-now.timer claude-merge-sweep.timer gh-limit-alert.timer claude-flow.timer cleanups.timer >/dev/null 2>&1 || true
-  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer" "$U/task-line-writer.service" "$U/task-line-writer.timer" "$U/sweep-needs-you.service" "$U/sweep-needs-you.timer" "$U/queue-ask.service" "$U/queue-ask.timer" "$U/archive-done-cards.service" "$U/archive-done-cards.timer" "$U/log-memory-hogs.service" "$U/log-memory-hogs.timer" "$U/ux-walk.service" "$U/ux-walk.timer" "$U/ux-walk-trigger.service" "$U/ux-walk-trigger.timer" "$U/ci-health.service" "$U/ci-health.timer" "$U/alarm-agent.service" "$U/alarm-agent.timer" "$U/qa-notes.service" "$U/qa-notes.timer" "$U/claude-route-now.service" "$U/claude-route-now.timer" "$U/claude-merge-sweep.service" "$U/claude-merge-sweep.timer" "$U/gh-limit-alert.service" "$U/gh-limit-alert.timer" "$U/claude-flow.service" "$U/claude-flow.timer" "$U/cleanups.service" "$U/cleanups.timer" "$U/cleanups-failed.service"
+  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer office-watchdog.timer task-line-writer.timer sweep-needs-you.timer queue-ask.timer archive-done-cards.timer log-memory-hogs.timer ux-walk.timer ux-walk-trigger.timer ci-health.timer alarm-agent.timer qa-notes.timer claude-route-now.timer claude-merge-sweep.timer claude-watch.timer gh-limit-alert.timer claude-flow.timer cleanups.timer >/dev/null 2>&1 || true
+  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer" "$U/task-line-writer.service" "$U/task-line-writer.timer" "$U/sweep-needs-you.service" "$U/sweep-needs-you.timer" "$U/queue-ask.service" "$U/queue-ask.timer" "$U/archive-done-cards.service" "$U/archive-done-cards.timer" "$U/log-memory-hogs.service" "$U/log-memory-hogs.timer" "$U/ux-walk.service" "$U/ux-walk.timer" "$U/ux-walk-trigger.service" "$U/ux-walk-trigger.timer" "$U/ci-health.service" "$U/ci-health.timer" "$U/alarm-agent.service" "$U/alarm-agent.timer" "$U/qa-notes.service" "$U/qa-notes.timer" "$U/claude-route-now.service" "$U/claude-route-now.timer" "$U/claude-merge-sweep.service" "$U/claude-merge-sweep.timer" "$U/claude-watch.service" "$U/claude-watch.timer" "$U/gh-limit-alert.service" "$U/gh-limit-alert.timer" "$U/claude-flow.service" "$U/claude-flow.timer" "$U/cleanups.service" "$U/cleanups.timer" "$U/cleanups-failed.service"
   rm -f "$U/claude-workers.slice"
   sh "$HERE/../weekly-report/install-weekly-report.sh" --off weekly-process-note
   # folded weekly-report jobs (claude-usage-report) stay on: the
