@@ -1,0 +1,8 @@
+{
+ "source": "rca.0264",
+ "kind": "idle_with_work",
+ "severity": 2,
+ "subject": "tools/route-cards-to-workers",
+ "text": "local workers idle behind the load gate while background jobs made the load",
+ "evidence": "wiki/rca 0264: local workers idle behind the load gate while background jobs made the load"
+}
