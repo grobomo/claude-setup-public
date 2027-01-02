@@ -43,6 +43,10 @@ import delegate_ledger as dl  # noqa: E402
 import filer_route_label as frl  # noqa: E402
 
 
+# #4980 (lesson 3604): a GraphQL/API limit is a skip, not a counted try
+LIMIT_RE = re.compile(r"rate limit|RATE_LIMITED|secondary rate|abuse detection", re.I)
+
+
 class LookupFailed(Exception):
     pass
 
@@ -164,9 +168,15 @@ def main(argv=None):
         a.budget = a.budget or 60
         a.max_adds = a.max_adds or 5
         a.max_age_h = a.max_age_h or 24
+    if not a.dry_run:  # #4980: a key that died of a limit comes back
+        for k, e in led.items():
+            if e["dead"] and LIMIT_RE.search(e["dead"]) and not e["card"]:
+                dl.log(k, "requeue", now)
+                print("%s re-queued (died of a limit)" % k)
+        led = dl.ledger()
     mx = int(os.environ.get("FILE_MAX_TRIES", "5"))
     start = time.monotonic()
-    cnt = dict(added=0, found=0, folded=0, old=0, capped=0, waits=0)
+    cnt = dict(added=0, found=0, folded=0, old=0, capped=0, waits=0, limited=0)
     users = 0  # #4945: user-band adds, not counted against the cap
     todo = [(k, e) for k, e in led.items()
             if e["state"] == "pending" or e["state"].startswith("pending retry")]
@@ -224,6 +234,10 @@ def main(argv=None):
             users += 1 if not e["band"] else 0
             dl.log(key, "carded", now, card=card)
             print("%s carded #%s" % (key, card))
+        elif LIMIT_RE.search(why):
+            cnt["limited"] += 1
+            print("%s skipped: API limit (%s); the next run retries" % (key, why))
+            break  # the block holds for every key: stop, no try counted
         elif perm:
             dl.log(key, "dead", now, reason="refused: " + why)
             print("%s dead refused: %s" % (key, why))
