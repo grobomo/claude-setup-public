@@ -2975,15 +2975,33 @@ def drop(b, number, reason):
     print(f"dropped #{number}: {why}")
 
 
-def find_twin(repo, title, body):
+def merged_work_numbers(b):
+    """#4760: numbers of open cards whose work is merged: in Verify on the
+    board, or on the QA watch list (a PR merged, the card waits for the
+    check). A new card that follows one up is no twin of it. A failed read
+    only warns (the twin check then sees every open card, as before)."""
+    got = {r[0].lstrip("#") for r in qa_rows()}
+    try:
+        got |= {str(i["content"]["number"]) for i in b.cached_items()
+                if i.get("status") == "Verify" and i.get("content", {}).get("number")}
+    except (SystemExit, Exception):  # noqa: BLE001 - never block filing
+        print("board: Verify list unread for the twin check", file=sys.stderr)
+    return got
+
+
+def find_twin(repo, title, body, skip=()):
     """#1641: (number, title) of the first open card that looks like a
     twin of the new one, else None. A failed read only warns: filing is
-    never blocked by a gh outage."""
+    never blocked by a gh outage. #4760 skip: card numbers whose work is
+    merged (merged_work_numbers); they are no twin, and not counted in
+    crowded paths either."""
     try:
         rows = open_issue_rows(repo)
     except (SystemExit, ValueError):
         print("board: twin check skipped (gh read failed)", file=sys.stderr)
         return None
+    skip = {str(n) for n in skip}
+    rows = [r for r in rows if str(r["number"]) not in skip]
     crowded = crowded_paths(rows)  # #3463
     for r in rows:
         if names_card(r["number"], title, body):
@@ -3277,7 +3295,7 @@ def main(a):
             if tw:
                 die(f"#{tw[0]} has the same title and body: {tw[1]} "
                     f"(override: --not-twin \"#{tw[0]}: reason\")", 3)
-            tw = find_twin(board_card_repo.add_repo(ADD_MANAGER, b.c["REPO"]), pos[1], body)
+            tw = find_twin(repo, pos[1], body, merged_work_numbers(b))
             if tw:
                 die(f"#{tw[0]} looks like a twin: {tw[1]} "
                     f"(override: --not-twin \"#{tw[0]}: reason\")", 3)

@@ -12,7 +12,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export GH_LIMIT_DIR=$T/gl GH=$T/gh BOARD_CONFIG=$T/board.env
 export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
 export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd REFLECT_ENV=$T/none.env LINK_REPO=
-export CALLS=$T/calls EXTRA=$T/extra.json SEARCH=$T/search.json
+export BOARD_QA=$T/qa.tsv CALLS=$T/calls EXTRA=$T/extra.json SEARCH=$T/search.json
 mkdir -p "$T/sd"; : > "$T/snap"
 printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
 pass=0; fail=0
@@ -162,4 +162,31 @@ echo '{"x":1}' > "$SEARCH"
 add "Zeta: wholly odd wording" "Plain words, no path."
 check "30 bad search answer: warns, files" '[ $rc = 0 ] && echo "$out" | grep -q "exact twin check skipped"'
 rm -f "$SEARCH"
+# #4760: a card whose work is merged (QA watch row, or Verify) is no twin
+printf '1591\tPR9\tmerged\n' > "$BOARD_QA"
+add "Fix tier P exit 4 in approve-pr (3rd report)" "see tools/approve-pr, modules/x"
+check "31 twin of a QA-watch card: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
+add "Deploy tool reload units (same work)" "Edit tools/deploy-main."
+check "32 control: twin of an unmerged card still refused" '[ $rc = 3 ]'
+rm -f "$BOARD_QA"
+cat > "$T/unit2.py" <<'PY'
+import importlib.machinery, sys
+b = importlib.machinery.SourceFileLoader("board", sys.argv[1]).load_module()
+class B:
+    def cached_items(self):
+        return [{"status": "Verify", "content": {"number": 1591}},
+                {"status": "Now", "content": {"number": 1700}}, {"status": "Verify", "content": {}}]
+got = b.merged_work_numbers(B())
+tw = b.find_twin("O/R", "Fix tier P exit 4 in approve-pr", "tools/approve-pr", got)
+r = [got == {"1591"}, tw is None, b.find_twin("O/R", "Fix tier P exit 4 in approve-pr", "tools/approve-pr") is not None]
+print(r); sys.exit(0 if all(r) else 1)
+PY
+out=$(python3 -I "$T/unit2.py" "$ROOT/tools/board" 2>&1); rc=$?
+check "33 Verify card skipped; without skip it is a twin" '[ $rc = 0 ]'
+# #4760 review: the twin check reads the manager repo for a --manager card
+printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\nMANAGER_REPO=O/M\n' > "$T/board.env"
+add "Fix tier P exit 4 in approve-pr (3rd report)" "see tools/approve-pr, modules/x" --manager
+check "34 --manager: twin check and exact check read the manager repo" '[ $rc = 3 ] && grep -q "issue list -R O/M --state open" "$CALLS" && grep -q "issue list -R O/M .*--search" "$CALLS" && ! grep -q "issue list -R O/R" "$CALLS"'
+add "Fix tier P exit 4 in approve-pr (3rd report)" "see tools/approve-pr, modules/x"
+check "35 no --manager: reads the worker repo" '[ $rc = 3 ] && grep -q "issue list -R O/R --state open" "$CALLS" && ! grep -q "issue list -R O/M" "$CALLS"'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
