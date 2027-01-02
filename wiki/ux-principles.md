@@ -353,4 +353,6 @@ Test: [test_open_asks_route.py](../modules/comms-app/tests/test_open_asks_route.
 
 The user saw "I did not change item 11443: the EDIT had no new text." and said "We should change that system so you see that note not me". Rule: when the server refuses an action an agent wrote (the receptionist's EDIT, CANCEL, REMIND), it tells the agent, which gets one retry in the same turn. The user sees only the final result, or one plain sentence if the retry is refused too; the raw server line goes only to the chat log (`refused` field). Same-turn, at most 1 retry (manager decision): a next-turn note would leave the request undone until the user writes again. RCA: [0260](rca/0260-receptionist-refusal-shown-to-user.md).
 
+Screenshot at 390 px (a refused EDIT): [5121-refused-edit-390.png](shots/5121-refused-edit-390.png), taken by [shot_refusal_retry.py](../modules/comms-app/tests/shot_refusal_retry.py). Server test: [test_refusal_retry_server.py](../modules/comms-app/tests/test_refusal_retry_server.py).
+
 Test: [test_refusal_retry.py](../modules/comms-app/tests/test_refusal_retry.py) (empty EDIT retried and fixed; refused twice -> one sentence; success unchanged, no retry; REMIND refusal). Mutation: treating no line as refused FAILS it (CAUGHT).
