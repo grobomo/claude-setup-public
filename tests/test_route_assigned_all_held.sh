@@ -73,5 +73,16 @@ chk "H1 no P0, all held: each hold named" '[[ $OUT == *"holds: PR 9: fix cap 2 o
 reset; p0; opn 9 20; sent 9 20; init; used u/pull/9 2; r
 chk "H5 P0 start also names the hold" '[[ $OUT == *"PR 9: fix cap 2 of 2"* ]]'
 
+# bare Router (no tick state), default route-prs: nothing held, no crash
+cat >"$T/bare.py" <<'PY'
+import importlib.machinery, importlib.util, sys
+l = importlib.machinery.SourceFileLoader("rc", sys.argv[1]); sp = importlib.util.spec_from_loader("rc", l)
+m = importlib.util.module_from_spec(sp); l.exec_module(m)
+R = m.Router.__new__(m.Router)
+print("held" if R.all_held("claude2", 20) else "free")
+PY
+OUT=$(env -u ROUTE_PRS_CMD python3 -I "$T/bare.py" "$S" 2>&1)
+chk "B1 bare Router: all_held false, no lookup" '[ "$OUT" = free ]'
+
 echo "$P passed, $F failed"
 [ "$F" = 0 ]

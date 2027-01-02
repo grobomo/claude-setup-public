@@ -3856,10 +3856,13 @@ class Router:
         fix cap spent, Reddit question open,
         approved and waiting; "" when the fix flow can still move it. []
         when w has no such PR (or a lookup failed: nothing is held)."""
-        if w in self.holdc:
-            return self.holdc[w]
+        holdc = self.__dict__.setdefault("holdc", {})  # bare Router: no tick
+        if w in holdc:
+            return holdc[w]
         out = []
-        self.holdc[w] = out
+        holdc[w] = out
+        if not hasattr(self, "c"):
+            return out  # no route db: nothing is known held
         mine = {n} | {x["number"] for x in cards if assign_card(x, n)}
         cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
         try:
