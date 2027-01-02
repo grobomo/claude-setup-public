@@ -6,7 +6,8 @@ Without a board read (the default) the state comes from delegate.jsonl
 and the filer's delegate-cards.jsonl only; --titles FILE adds board
 titles ("N<TAB>TITLE" lines) so a card made by hand also counts.
 --cards-cache FILE does the same from the board's saved copy (#4871).
---summary: one SESSION FACTS line: dead count, oldest pending full-spec
+--missed: lines "KEY STAGE AGE_MIN LIMIT_MIN" for keys past the
+deadline of their funnel stage (#4980). --summary: one SESSION FACTS line: dead count, oldest pending full-spec
 age (a pending with a reason, e.g. "planner: not a full spec", is not
 counted), and the re-queue command for the oldest dead key.
 Keys older than FILE_MAX_AGE_H (24) are counted apart (the timer does not
@@ -27,6 +28,7 @@ def main(argv=None):
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--now", type=float)
     ap.add_argument("--titles")
+    ap.add_argument("--missed", action="store_true")  # #4980
     ap.add_argument("--cards-cache")  # #4871: the board's saved copy (JSON)
     a = ap.parse_args(argv)
     now = a.now or time.time()
@@ -48,6 +50,11 @@ def main(argv=None):
         except (OSError, ValueError, AttributeError):
             pass  # no copy: same as no board read
     led = dl.ledger(titles)
+    cards = dl.load_cards(a.cards_cache) if a.cards_cache else {}
+    if a.missed:  # #4980: "KEY STAGE AGE LIMIT" per missed deadline
+        for k, st, ag, lim in dl.misses(led, cards, now):
+            print("%s %s %d %d" % (k, st, ag, lim))
+        return 0
     mx = float(os.environ.get("PENDING_MAX_MIN", "60"))
     late = [(k, e) for k, e in led.items()
             if e["state"].startswith("pending")
@@ -78,6 +85,8 @@ def main(argv=None):
                 hist[-2], hist[-1])
         elif hist:
             s += "; backlog %d" % hist[-1]
+        fn = dl.funnel(led, cards)
+        s += "; funnel " + " ".join("%s %d" % (x, fn[x]) for x in dl.STAGES)
         if dead:
             s += "; re-queue: tools/file-delegate-cards --requeue " + dead[0]
         print(s)

@@ -111,9 +111,12 @@ def ledger(titles=None):
         k = r["key"]
         e = led.setdefault(k, {"t": r.get("t", 0), "text": "", "done": False,
                                "card": None, "dead": None, "tries": 0,
-                               "last": 0, "folded_by": None, "user": False})
+                               "last": 0, "folded_by": None, "user": False,
+                               "held": False})
         if r.get("priority") == "user":
             e["user"] = True
+        if r.get("held"):
+            e["held"] = True
         if r.get("done"):
             e["done"] = True
         elif r.get("text"):
@@ -126,8 +129,10 @@ def ledger(titles=None):
         if s == "carded":
             e["card"] = r.get("card")
         elif s == "retry":
-            e["tries"] += 1
-            e["last"] = r.get("t", 0)
+            # #4980: a try that failed on an API limit is a skip
+            if not re.search(r"rate limit|RATE_LIMITED", r.get("reason") or "", re.I):
+                e["tries"] += 1
+                e["last"] = r.get("t", 0)
         elif s == "dead":
             e["dead"] = r.get("reason") or "no reason"
         elif s == "requeue":
@@ -154,6 +159,8 @@ def ledger(titles=None):
             e["state"] = "folded by " + e["folded_by"]
         elif e["dead"]:
             e["state"] = "dead " + e["dead"]
+        elif e["held"]:
+            e["state"] = "pending planner: held, pipe was full"
         elif not full_spec(e["text"]):
             e["state"] = "pending planner: not a full spec"
         elif e["tries"]:
@@ -161,6 +168,90 @@ def ledger(titles=None):
         else:
             e["state"] = "pending"
     return led
+
+
+# #4980: funnel. Stages: filed -> carded -> started -> merged.
+# Deadlines (minutes from the key's first row) for user/P0 keys; other
+# keys only have to be carded within OTHER_CARDED_MIN.
+DEADLINES = (("filed", 15), ("carded", 30), ("started", 240))
+OTHER_CARDED_MIN = 24 * 60
+MISS_MAX_AGE_MIN = 3 * 24 * 60  # older misses are history, not alarms
+STAGES = ("filed", "carded", "started", "merged")
+IDLE_COLUMNS = ("", "queued", "backlog", "pending approval")
+
+
+def load_cards(path):
+    """{card number str: item} from the board's saved copy, {} if none."""
+    try:
+        items = json.load(open(path, encoding="utf-8")).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {str(c["number"]): c for c in items
+            if isinstance(c, dict) and c.get("number") is not None}
+
+
+def stage(e, cards):
+    """One of STAGES for a ledger entry; cards as from load_cards()."""
+    if e["done"]:
+        return "merged"
+    if not e["card"]:
+        return "filed"
+    c = cards.get(str(e["card"]))
+    if c is None:
+        return "carded"
+    if str(c.get("state", "")).upper() == "CLOSED" or \
+            str(c.get("status", "")).lower() in ("done", "verify"):
+        return "merged"
+    if str(c.get("status") or "").lower() not in IDLE_COLUMNS:
+        return "started"
+    return "carded"
+
+
+def funnel(led, cards):
+    """{stage: count} over keys that are not folded, dead or planner notes."""
+    out = dict.fromkeys(STAGES, 0)
+    for e in led.values():
+        if e["state"].startswith(("dead", "pending planner")) or e["folded_by"]:
+            continue
+        out[stage(e, cards)] += 1
+    return out
+
+
+def misses(led, cards, now):
+    """[(key, stage, age_min, limit_min)] for keys past the deadline of
+    the stage they sit in (user/P0: DEADLINES; others: carded within
+    OTHER_CARDED_MIN)."""
+    out = []
+    for k, e in led.items():
+        if e["folded_by"] or e["state"].startswith(("dead", "pending planner")):
+            continue
+        st = stage(e, cards)
+        age = int((now - e["t"]) // 60)
+        if st == "merged" or age > MISS_MAX_AGE_MIN:
+            continue
+        if e["band"] <= 1:
+            lim = dict(DEADLINES).get(st)
+        else:
+            lim = OTHER_CARDED_MIN if st == "filed" else None
+        if lim is not None and age > lim:
+            out.append((k, st, age, lim))
+    return out
+
+
+def pressure(led, now, max_n=40, max_min=60):
+    """(count, oldest_min, reason or None): fresh (under 24 h) pending
+    full-spec keys. Reason is set when the pipe is full (#4980)."""
+    ages = [int((now - e["t"]) // 60) for e in led.values()
+            if e["state"].startswith("pending")
+            and not e["state"].startswith("pending planner")
+            and now - e["t"] <= 24 * 3600]
+    n, old = len(ages), max(ages or [0])
+    why = None
+    if n > max_n:
+        why = "%d full-spec keys pending (limit %d)" % (n, max_n)
+    elif old > max_min:
+        why = "oldest pending key waits %d min (limit %d)" % (old, max_min)
+    return n, old, why
 
 
 def log(key, state, now, card=None, reason=None):

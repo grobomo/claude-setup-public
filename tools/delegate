@@ -411,6 +411,17 @@ def main(argv=None):
             print("delegate: evidence must be an absolute path that"
                   " exists: %s" % p, file=sys.stderr)
             return 2
+    if not a.draft and a.priority != "user":
+        # #4980: backpressure. A full pipe holds a new non-user key as a
+        # draft (the planner folds or files it); user keys always pass.
+        import delegate_ledger as dlg
+        n, old, why = dlg.pressure(dlg.ledger(), time.time())
+        if why:
+            a.draft = held = True
+            print("delegate: pipe is full (%s; pending %d, oldest %d min):"
+                  " held as a draft for the planner" % (why, n, old),
+                  file=sys.stderr)
+    held = locals().get("held", False)
     key = "dl-" + hashlib.sha1(a.text.encode("utf-8")).hexdigest()[:8]
     d = {"key": key, "t": int(time.time()), "text": a.text,
          "evidence": a.evidence}
@@ -418,6 +429,8 @@ def main(argv=None):
         d["priority"] = a.priority
     if a.draft:
         d["draft"] = True
+    if held:
+        d["held"] = True  # #4980: the filer leaves it to the planner
     append(d)
     log_p0(a.text, key)
     if a.priority == "user":

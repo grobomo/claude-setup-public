@@ -1,0 +1,8 @@
+{
+ "source": "rca.0236",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "delegate stalled silently",
+ "text": "Delegated work stalled: 12 dead, oldest pending 1437 min, workers idle 50 min while a P0 key sat uncarded (#4980)",
+ "evidence": "wiki/rca 0236: Delegated work stalled: 12 dead, oldest pending 1437 min, workers idle 50 min while a P0 key sat uncarded (#4980)"
+}
