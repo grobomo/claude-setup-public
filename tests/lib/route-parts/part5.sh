@@ -45,7 +45,7 @@ ROUTE_WORKERS="claude2 claude3 claude4" r
 chk "QO3 P0 not in the saved list beats saved P3 cards" '[[ $LOG == *"start claude2 45"* && $LOG == *"start claude3 42"* && $LOG == *"start claude4 43"* ]]'
 # the router must survive a missing queue_order module (old sort + stderr note)
 reset; echo '[43, 42]' >"$STATE_DIR/queue-order.json"; cards "$(card 42 Queued 3 "$W")" "$(card 43 Queued 3 "$W")" "$(card 45 Queued 0 "$W")"
-mkdir -p "$T/nomod/tools"; cp "$S" "$T/nomod/tools/route-cards-to-workers"; S0=$S; S=$T/nomod/tools/route-cards-to-workers; cp "$(dirname "$S0")/worker_card.py" "$(dirname "$S0")/flag_retry.py" "$(dirname "$S0")/giveback.py" "$(dirname "$S0")/atomic_write.py" "$(dirname "$S0")/plan_files.py" "$(dirname "$S0")/tail_error.py" "$(dirname "$S0")/reddit_hold.py" "$(dirname "$S0")/ci_state.py" "$(dirname "$S0")/planner_why.py" "$(dirname "$S0")/blocker_prio.py" "$(dirname "$S0")/../modules/runner/handoff_schema.py" "$T/nomod/tools/"
+mkdir -p "$T/nomod/tools"; cp "$S" "$T/nomod/tools/route-cards-to-workers"; S0=$S; S=$T/nomod/tools/route-cards-to-workers; cp "$(dirname "$S0")/worker_card.py" "$(dirname "$S0")/part_of.py" "$(dirname "$S0")/flag_retry.py" "$(dirname "$S0")/giveback.py" "$(dirname "$S0")/atomic_write.py" "$(dirname "$S0")/plan_files.py" "$(dirname "$S0")/tail_error.py" "$(dirname "$S0")/reddit_hold.py" "$(dirname "$S0")/ci_state.py" "$(dirname "$S0")/planner_why.py" "$(dirname "$S0")/blocker_prio.py" "$(dirname "$S0")/../modules/runner/handoff_schema.py" "$T/nomod/tools/"
 ROUTE_WORKERS="claude2 claude3 claude4" r
 S=$S0
 chk "QO4 queue_order missing: router runs, old order (45, 42, 43), stderr note" '[[ $LOG == *"start claude2 45"* && $LOG == *"start claude3 42"* && $LOG == *"start claude4 43"* && $OUT == *"queue_order unavailable"* ]]'
@@ -250,3 +250,12 @@ DEPLOY_WORKER=claude2 r
 chk "DW3 no deploy card: normal card" '[[ $LOG == *"start claude2 5"* ]]'
 reset; cards "$(card 5 Queued 1 "$D")"; r
 chk "DW4 unset: old behaviour" '[[ $LOG == *"start claude2 5"* ]]'
+
+# #4962: each tick with a P0 set runs the heal command; no P0: not
+HC=$T/heal.calls; printf '#!/bin/sh\necho "$@" >>%s\n' "$HC" >"$T/heal-stub"; chmod +x "$T/heal-stub"
+reset; : >"$HC"; cards "$(card 5 Queued 1 "$W")" "$(card 9 Now 0 "$W")"; p0 9
+ROUTE_HEAL_CMD="$T/heal-stub" r
+chk "HL1 P0 set: router calls heal-p0-labels" '[[ $(cat "$HC") == "heal-p0-labels" ]]'
+reset; : >"$HC"; cards "$(card 5 Queued 1 "$W")"
+ROUTE_HEAL_CMD="$T/heal-stub" r
+chk "HL2 no P0: heal not called" '[[ ! -s "$HC" ]]'

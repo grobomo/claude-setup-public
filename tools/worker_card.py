@@ -292,7 +292,8 @@ def first_order(cards, names_of, waited_of, root=None, cap_s=FIRST_CAP_S):
     return [c for c, _ in out]
 
 
-PART_OF = re.compile(r"\(part of #(\d+)\)")
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from part_of import PART_OF_RE as PART_OF  # noqa: E402  #4962
 
 
 def open_parents(cards):
