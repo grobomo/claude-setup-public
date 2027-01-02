@@ -1,0 +1,8 @@
+{
+ "source": "rca.0236",
+ "kind": "idle_with_work",
+ "severity": 2,
+ "subject": "router idle through gh limit",
+ "text": "All workers idle 1 h+ while queued cards waited: the router dropped its cards list after 10 min of a GraphQL limit",
+ "evidence": "wiki/rca 0236: All workers idle 1 h+ while queued cards waited: the router dropped its cards list after 10 min of a GraphQL limit"
+}
