@@ -83,4 +83,16 @@ grep -o '"action": "[^"]*"' "$A"
 Check: every line is something you approved. A line you did not approve: tell the helper at once and follow [customer-undo-assisted-session.md](customer-undo-assisted-session.md).
 Undo: nothing changed; this step only reads.
 
-Repeat steps 1 to 5 for the second file (type `F=` and its name again).
+### 6. Match the end of the log with your posted line
+
+```
+tail -n 1 "$D/actions.jsonl" |
+  sed 's/.*"hash": "\(.\{12\}\).*/\1/'
+```
+
+It prints 12 characters: the start of the hash in the last log line.
+
+Check: they are the same as HASH12 in the line you posted on your setup issue (`survey ok ID HASH12` for the survey file, `change done ID HASH12` for the change file). Use the line you posted, not a value that came with the file. If they differ, stop and tell the helper.
+Undo: nothing changed; this step only reads.
+
+Repeat steps 1 to 6 for the second file (type `F=` and its name again).
