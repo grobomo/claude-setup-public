@@ -28,3 +28,8 @@ Research (rule 7): not done by this worker. No Reddit access; no web sources wer
 ci_red_cleared() in tools/route-merge-green-prs. Any doubt (no match, moved head, a named check missing or not success) keeps the old wait. A manual manager marker is unchanged. Test: tests/test_route_merge_green_prs_ci_red_cleared.sh.
 
 Proof signal (from the draft): 7 days with no "waiting for a fix push" line on a PR whose head checks are all green.
+
+## System that prevents it
+Enforced by: tests/test_route_merge_green_prs_ci_red_cleared.sh
+Proof signal: "waiting for a fix push" sweep lines on a PR whose head checks are all green, per week: 0
+Check: bash tests/test_route_merge_green_prs_ci_red_cleared.sh
