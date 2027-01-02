@@ -16,4 +16,6 @@ Card #4665 (claude5) showed "waiting for the auto reviewer (PR 4170)" on every r
 The line now names the real wait (wording only, no change to which cards wait or merge): "card blocked after PR X, Y" when the card has the blocked label (refs from the unblock-cards After: cache, no network), "card blocked, waiting for unblock" when the cache has no refs, "reviewed, waiting for merge" when an auto review .ok exists at head, else the old text. tests/router/test_review_wait_text.py pins all four.
 
 ## System that prevents it
-The new test fails if any case falls back to the generic text (mutation shown in the PR). Lesson: wiki/lessons/4887-status-line-names-the-real-wait.md.
+Enforced by: tests/router/test_review_wait_text.py
+
+The test fails if any case falls back to the generic text (mutation shown in the PR). Lesson: wiki/lessons/4887-status-line-names-the-real-wait.md.
