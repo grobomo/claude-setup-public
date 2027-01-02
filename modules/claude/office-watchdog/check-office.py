@@ -953,12 +953,17 @@ def cover(now, k, problem, title):
                 if any(re.search(r"\bPR %s(?!\d)" % n, x) for n in prs):
                     return 0
                 return 1 if any(re.search(r"#%s(?!\d)" % n, x) for n in cards) else 2
+            # #4888: check every match; any owner wins, else the oldest uncarded.
+            gaps = []
             for t in sorted((t for t in live if rank(t) < 2), key=lambda t: (rank(t), t)):
                 st = owner_status(t, live[t], now)
                 if st == "owns":
                     return ("owner", t)
                 if st:
-                    return ("nocard", "%s has no card after %d h" % (t, st[1]))
+                    gaps.append((-st[1], t))
+            if gaps:
+                h, t = min(gaps)
+                return ("nocard", "%s has no card after %d h" % (t, -h))
     except Exception:  # never stop the watchdog
         return None
     return None
