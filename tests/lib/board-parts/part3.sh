@@ -113,7 +113,7 @@ check "QN4 no open ask: text unchanged" '[ "$(cat "$T/say.body")" = status ]'
 $B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
 icomment 92 "[claude] Which? <!-- ask: a|b -->"
 out=$($B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
-check "QN5 open ask: marker appended, post works" '[ $rc -eq 0 ] && [ "$(cat "$T/say.body")" = "$(printf "status\n<!-- ask: a|b -->")" ] && grep -q "^92	" "$BOARD_QA.notes"'
+check "QN5 open ask: Still-open line (#5098) + marker appended, post works" '[ $rc -eq 0 ] && [ "$(cat "$T/say.body")" = "$(printf "status\nStill open: [claude] Which?\n<!-- ask: a|b -->")" ] && grep -q "^92	" "$BOARD_QA.notes"'
 check "QN6 the user file is not changed" 'cmp -s "$T/note.txt" "$T/note.keep"'
 $B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
 printf 'status\n<!-- ask: a|b -->\n' > "$T/note2.txt"
