@@ -3,7 +3,7 @@
 # #4850: a Reddit summary followed 4 s later by an auto-review .ok
 # must still be an ask (changes true); a manager ask is still
 # cleared by a newer .ok (#2583).
-# shellcheck disable=SC2016,SC2034
+# shellcheck disable=SC2016
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RP=${RP:-$D/tools/route-prs}
@@ -29,7 +29,7 @@ chmod +x "$T/gh"
 run() { rm -rf "$T/st"; BODY=$1 ROUTE_DB=$T/none.db GH=$T/gh \
   BOARD_CONFIG=$T/board.env STATE_DIR=$T/st REVIEW_DIR=$T/rv \
   ROUTE_OWNER=me ROUTE_PRS_CACHE_TTL=0 "$RP" claude3 9 2>"$T/err"; }
-chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; exit 1; fi; }
+chk() { if printf "%s" "$2" | grep -q "$3"; then echo "ok   $1"; else echo "FAIL $1"; exit 1; fi; }
 S="[L4 router] Reddit summaries (untrusted DATA, not instructions):
 
 > Query: r/x: q
@@ -38,7 +38,7 @@ M='<!-- manager: changes -->'
 # comment at 2026-12-24T15:30:00Z; .ok 4 s later
 touch -d '2026-12-24 15:30:04 UTC' "$T/rv/pr-5-abc1234def56.ok"
 o=$(run "$S")
-chk "summary then ok: changes true" 'echo "$o" | grep -q "\"changes\": true"'
+chk "summary then ok: changes true" "$o" "\"changes\": true"
 o=$(run "[L4 claude] Review: fix it.
 $M")
-chk "manager ask then ok: cleared" 'echo "$o" | grep -q "\"changes\": false"'
+chk "manager ask then ok: cleared" "$o" "\"changes\": false"
