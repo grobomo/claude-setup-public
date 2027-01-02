@@ -1,0 +1,8 @@
+{
+ "source": "rca.0264",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "worker flagged no browser while the tool exists",
+ "text": "card 4811 flagged no browser although tools/check-comms-app-browser exists",
+ "evidence": "wiki/rca 0264: card 4811 flagged no browser although tools/check-comms-app-browser exists"
+}
