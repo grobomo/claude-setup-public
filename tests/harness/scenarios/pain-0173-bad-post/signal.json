@@ -1,0 +1,8 @@
+{
+ "source": "rca.0173",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "gsu prompt for a system value",
+ "text": "gsu run asked the user for a VPS host and path",
+ "evidence": "wiki/rca 0173: gsu run asked the user for a VPS host and path"
+}

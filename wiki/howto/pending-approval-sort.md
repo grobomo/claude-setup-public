@@ -22,7 +22,7 @@ Source: the card text the router read (board repo text). I read each card's wiki
 - #3703, bucket 4: the user pastes a read-only token; the last run failed on a wrong token type.
 - #3646, bucket 4: needs #3703 first (skipped for that reason).
 - #3382, bucket 4: the user pastes a Claude login code.
-- #1970, bucket 4: VPS target and a GitHub token are secrets.
+- #1970, bucket 4: the GitHub token is the only secret typed (the VPS target comes from the sysadmin inventory, #4732).
 - #3998, bucket 3: superseded by #4144 (same updates, with the fix).
 
 Bucket 1 is empty: every card had a steps file or a step only root can do.
