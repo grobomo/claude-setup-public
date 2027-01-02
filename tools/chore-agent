@@ -50,6 +50,11 @@ KINDS = {
         "cmd": ["python3", "-I", os.path.join(HERE, "chore-kinds", "deep-github-review")],
         "cap": 1700, "max_runs": 8, "every": 360, "rows": {}, "line": True,
     },
+    # #5404: waiting "Manager step from PR N" cards with a scripted form.
+    "manager-steps": {
+        "cmd": ["python3", "-I", os.path.join(HERE, "chore-kinds", "manager-steps")],
+        "cap": 900, "max_runs": 12, "every": 120, "rows": {}, "line": True,
+    },
 }
 
 
