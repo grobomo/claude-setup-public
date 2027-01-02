@@ -14,15 +14,16 @@ PR 4285 used all 5 fix runs on 4 auto-review fixes "<file>: has a secret or home
 5. Why 5 runs burned? The fix cap counts runs, not whether the finding is in the diff, and a finding outside the diff was not recognised as unfixable.
 
 ## Fix
-A pinned source (its sha256 already equals the pin) is scanned with SECRET_VALUE: literal token, key and private-key values only. The steps file keeps the full regex. IPs are still checked in both. Test: tests/test_review_worker_pr_source_scan.sh; mutation (scan back to SECRET) is caught.
+A pinned source the PR does not touch (so it is already on main) is scanned with SECRET_VALUE: the same value shapes as SECRET, without the word (password =) and path (/home/) checks. A pinned source the PR adds or changes, and the steps file, keep the full SECRET regex, so a PR cannot smuggle new code words or paths in. IPs are checked everywhere. Test: tests/test_review_worker_pr_source_scan.sh; mutation (scan back to SECRET) is caught.
 
 ## Options not taken
 - Reviewed allow marker: another thing to forge and maintain.
-- Skip sources already on main: a steps file may pin a new hash of a main file; content still deserves the literal-secret check.
+- Skip sources already on main: a steps file may pin a new hash of a main file; content still deserves the value check, so the value shapes stay as strong as SECRET.
+- Loosen every pinned source (first version, refused by the self-change review): a PR could pin a new file with home paths; now only untouched sources are loosened.
 
 ## Left open
 The fix cap still counts out-of-diff findings; a separate card if it recurs.
 
 ## System that prevents it
-Enforced by: tests/test_review_worker_pr_source_scan.sh (a pinned source with code words must be approved; a literal token or key must be refused)
+Enforced by: tests/test_review_worker_pr_source_scan.sh (an untouched pinned source with code words is approved; the same words in a changed source, a short sk- key, a token or a key are refused)
 Proof signal: auto-review fixes naming a file outside the PR diff: 0 per week

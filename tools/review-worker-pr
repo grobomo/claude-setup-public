@@ -85,10 +85,12 @@ SELF_GUARD = re.compile(r"^(tools/(review-worker-pr|approve-pr)$|wiki/howto/revi
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
                     r"|/home/|/root/|/Users/", re.I)
-# #4895: a pinned gsu-file source is code, not notes: words like "password ="
-# or "/home/" are normal there. Only literal secret values refuse it.
-SECRET_VALUE = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]{16}"
-                          r"|xox[abprs]-[A-Za-z0-9]|AKIA[0-9A-Z]{12}|-----BEGIN [A-Z ]*PRIVATE KEY")
+# #4895: a pinned gsu-file source the PR does not touch is already on main
+# and is code: words like "password =" or "/home/" are normal there. It is
+# scanned for the value shapes of SECRET (same strength); the word and path
+# checks apply to everything the PR adds or changes.
+SECRET_VALUE = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
+                          r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN", re.I)
 SCHEMA = {"type": "object", "additionalProperties": False,
           "required": ["verdict", "fixes"],
           "properties": {"verdict": {"type": "string", "enum": list(VERDICTS)},
@@ -280,7 +282,8 @@ def root_findings(n, head, files):
             elif hashlib.sha256(s[1]).hexdigest() != want:
                 out.append(f"{sp}: sha256 of {src} at head is not the pinned hash; re-pin")
             else:
-                scan(src, s[1], SECRET_VALUE)  # #4895
+                # #4895: full scan for a source this PR adds or changes
+                scan(src, s[1], SECRET if src in files else SECRET_VALUE)
     return out[:MAX_FIXES]
 
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # eval strings; rc read in them
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# #4895: a pinned gsu-file source is scanned for literal secret values only.
+# #4895: an untouched pinned gsu-file source skips the word and path checks only.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RV=$D/tools/review-worker-pr
@@ -42,7 +42,7 @@ chmod +x "$T/bin/"*
 export PATH=$T/bin:$PATH
 echo '{"is_error":false,"structured_output":{"verdict":"no-blocking-findings","fixes":[]}}' >"$T/claude.out"
 run() {
-  printf '{"number":12,"title":"#133 x","body":"design","headRefName":"claude2/133-x","headRefOid":"%s","state":"OPEN","files":[{"path":"wiki/queue/9.steps"},{"path":"modules/a.sh"}],"comments":[]}\n' "$1" >"$T/pr.json"
+  printf '{"number":12,"title":"#133 x","body":"design","headRefName":"claude2/133-x","headRefOid":"%s","state":"OPEN","files":[{"path":"wiki/queue/9.steps"}%s],"comments":[]}\n' "$1" "${TOUCH:-}" >"$T/pr.json"
   printf '{"headRefOid":"%s","statusCheckRollup":[{"name":"ci","conclusion":"%s"}]}\n' "$1" "${CI_RES:-SUCCESS}" >"$T/ci.json"
   rm -rf "$T/approve.args" "$T/claude.calls"
   (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); rc=$?
@@ -50,15 +50,26 @@ run() {
 run_noci() { rm -f "$T/ci.json"; (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); rc=$?; }
 fx() { grep -h "" "$REVIEW_DIR"/pr-12-*.md 2>/dev/null; }
 pin() { printf 'gsu-file modules/a.sh /opt/x/a.sh %s\n' "$(sha256sum "$T/g/modules/a.sh" | cut -d' ' -f1)" >"$T/g/wiki/queue/9.steps"; }
+TOUCH=''
 printf 'password = os.environ["P"]\nsecret: x\nHOME=/home/app\n' >"$T/g/modules/a.sh"; pin; H=$(head_of code)
 run "$H"
-t "code words in a pinned source: approved" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
+t "code words in an untouched pinned source: approved" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
+TOUCH=',{"path":"modules/a.sh"}'
+run "$H"
+t "same code words in a source the PR changes: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
+printf 'HOME=/home/app\n' >"$T/g/modules/a.sh"; pin; H=$(head_of home)
+run "$H"
+t "home path in a changed source: changes" 'grep -qx "verdict: changes" "$T/o"'
+TOUCH=''
+printf 'k = "sk-abc"\n' >"$T/g/modules/a.sh"; pin; H=$(head_of sk)
+run "$H"
+t "short sk- key in an untouched source: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
 printf 'k = "ghp_abcdefghij1234"\n' >"$T/g/modules/a.sh"; pin; H=$(head_of tok)
 run "$H"
-t "literal token in a pinned source: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
+t "literal token in an untouched source: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
 printf -- '%s RSA PRIVATE KEY-----\n' '-----BEGIN' >"$T/g/modules/a.sh"; pin; H=$(head_of key)
 run "$H"
-t "private key in a pinned source: changes" 'grep -qx "verdict: changes" "$T/o"'
+t "private key in an untouched source: changes" 'grep -qx "verdict: changes" "$T/o"'
 echo 'echo hi' >"$T/g/modules/a.sh"; printf 'password = x\n# gsu-file modules/a.sh /opt/x/a.sh\n' >"$T/g/wiki/queue/9.steps"; H=$(head_of steps)
 run "$H"
 t "code word in the steps file itself: still changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "9.steps: has a secret"'
