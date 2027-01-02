@@ -20,3 +20,8 @@ Part of #1728, #4843. Extends [RCA 0227](0227-overlap-gate-cycle-block.md); see 
 
 ## Prevention
 cycle_prs also ignores a PR whose saved auto-review at its current head says needs-main-review (decision 0356). Proof: tests/test_after_gate_review_verdict.sh.
+
+## System that prevents it
+Enforced by: tests/test_after_gate_review_verdict.sh (R1 fails if a needs-main-review After: PR holds a card again)
+Proof signal: cards held on a needs-main-review After: PR for over 2 h: 0
+Check: bash tests/test_after_gate_review_verdict.sh
