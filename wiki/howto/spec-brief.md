@@ -8,14 +8,15 @@ A full spec costs the manager about 3 KB of context, mostly the RCA chain and ev
 One file, five parts, each starting a line:
 
 ```
-Quote: "the user's exact words" (chat 2027-01-01 10:00:00 CST)
-Decision: 3-5 lines: what to build and why
+Quote: "user's exact words"
+  (chat AT)
+Decision: 3-5 lines: what, why
 Evidence:
 - /kept/path/one.log
 - /kept/path/two.md
-Tried: what was tried and failed (so the agent does not repeat it)
+Tried: what failed before
 Done when:
-- one checkable item per line
+- one checkable item a line
 ```
 
 Evidence paths are kept files (absolute, must exist). Code lines are not in the brief: the spec agent looks them up itself.
