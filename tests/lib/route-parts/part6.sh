@@ -72,7 +72,10 @@ chk "CC1 good cards-json writes the cache" '[ -s "$STATE_DIR/cards-json-cache.js
 reset; cards "$(card 5 Queued 3 "$W")"; r  # seeds the cache
 SAVE=$ROUTE_CARDS_CMD; export ROUTE_CARDS_CMD=$T/bin/cards-slow
 reset_keep() { rm -rf "$T/proc"/*; : >"$T/log"; rm -f "$T/routes.db"; }
-reset_keep; ROUTE_CMD_TIMEOUT=1 r
+# #4981: a stale list makes start re-check the card over REST: fake gh says open
+printf '#!/bin/bash\necho %s\n' "'{\"state\":\"open\",\"labels\":[]}'" >"$T/bin/gh-open"
+chmod +x "$T/bin/gh-open"; echo "REPO=OWNER/BOARD" >"$T/board-cc2.env"
+reset_keep; ROUTE_GH_CMD=$T/bin/gh-open BOARD_CONFIG=$T/board-cc2.env ROUTE_CMD_TIMEOUT=1 r
 chk "CC2 timeout + fresh cache: rc 0, stale cards, routed" '[ $RC = 0 ] && [[ $OUT == *"stale cards"* ]] && [[ $OUT != *Traceback* ]] && [[ $LOG == *"start claude2 5"* ]]'
 reset_keep; touch -d "-11 min" "$STATE_DIR/cards-json-cache.json"; ROUTE_CMD_TIMEOUT=1 r
 chk "CC3 timeout + old cache: one-line skip, rc 0" '[ $RC = 0 ] && [[ $OUT == *"tick skipped"* ]] && [[ $OUT != *Traceback* ]] && [ -z "$LOG" ]'
