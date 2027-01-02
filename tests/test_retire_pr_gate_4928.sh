@@ -35,6 +35,7 @@ print("red=" + r(f, ci=False))
 PY
 )
 export APPROVAL_QUEUE_TEST=1
+# shellcheck disable=SC2034  # used in the eval strings
 out=$(python3 -I -c "$Z" "$Q" 2>&1)
 ok "(b) clean retire PR gets the .ok" 'echo "$out" | grep -qx "clean="'
 ok "(b) extra file: no .ok" 'echo "$out" | grep -q "^extra=extra file"'

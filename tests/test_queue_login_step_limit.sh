@@ -30,6 +30,7 @@ for f in "$D"/wiki/queue/*.steps; do
 done
 # #4928: no count assert on live data (all login steps may be retired);
 # the fixture proves the match and the limit read work.
+# shellcheck disable=SC2034  # used in the eval strings
 fx=$D/tests/fixtures/login-step.steps
 ok "fixture login step matches" 'awk '"'"'!/^#/ && $1 ~ /\/(login-claude-with-setup-token|renew-claude-logins-root)\.sh$/'"'"' "$fx" | grep -q .'
 ok "fixture limit read" '[ "$(sed -n "s/^# limit \([0-9]*\)\$/\1/p" "$fx")" = 25 ]'
