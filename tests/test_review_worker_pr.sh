@@ -92,7 +92,7 @@ nofile() {
   local f
   for f in "$T/out"/*; do
     [ -e "$f" ] || continue
-    case $f in *.refused|*.retry|*.raw) ;; *) return 1 ;; esac
+    case $f in *.refused|*.retry) ;; *) return 1 ;; esac
   done
   return 0
 }
@@ -208,24 +208,22 @@ reset; run 1x; t "E7 bad N -> 4" 'rc 4'
 
 # ---- validation refusals: exit 3, nothing written ----
 v() { reset; raw "$2"; run 12; t "V $1" 'rc 3 && nofile && grep -q "review refused" "$T/e"'; }
-# #4785: a shape refusal is asked again with the reason, then redacted: saved, rc 0
-r() { reset; raw "$2"; run 12; t "R $1" 'rc 0 && [ "$(ncalls)" = 2 ] && [ -e "$F" ] && ! grep -Eiq "evil|ghp_|token=|/home/" "$F" && [ "$(stat -c %a "$T"/out/*.raw)" = 600 ]'; }
 v "approve verdict" '{"verdict":"approve","fixes":[]}'
 v "extra key" '{"verdict":"changes","fixes":["x"],"note":"y"}'
 v "six fixes" '{"verdict":"changes","fixes":["a","b","c","d","e","f"]}'
 v "changes, no fix" '{"verdict":"changes","fixes":[]}'
-r "URL outside repo" '{"verdict":"changes","fixes":["see https://evil.example/x"]}'
-r "www link" '{"verdict":"changes","fixes":["see www.evil.example"]}'
-r "lookalike repo URL" '{"verdict":"changes","fixes":["https://github.com/o/pevil/x"]}'
-r "token shape" '{"verdict":"changes","fixes":["use ghp_abcdefghij1234"]}'
-r "Token: and /home/u (#4785)" '{"verdict":"changes","fixes":["Token: x","edit /home/u/f"]}'
-r "token=" '{"verdict":"changes","fixes":["set token=abc"]}'
-r "home path" '{"verdict":"changes","fixes":["edit /home/x/f"]}'
-r "non-ASCII" '{"verdict":"changes","fixes":["caf\u00e9"]}'
-r "newline" '{"verdict":"changes","fixes":["a\nb"]}'
+v "URL outside repo" '{"verdict":"changes","fixes":["see https://evil.example/x"]}'
+v "www link" '{"verdict":"changes","fixes":["see www.evil.example"]}'
+v "lookalike repo URL" '{"verdict":"changes","fixes":["https://github.com/o/pevil/x"]}'
+v "token shape" '{"verdict":"changes","fixes":["use ghp_abcdefghij1234"]}'
+v "Token: and /home/u (#4785)" '{"verdict":"changes","fixes":["Token: x","edit /home/u/f"]}'
+v "token=" '{"verdict":"changes","fixes":["set token=abc"]}'
+v "home path" '{"verdict":"changes","fixes":["edit /home/x/f"]}'
+v "non-ASCII" '{"verdict":"changes","fixes":["caf\u00e9"]}'
+v "newline" '{"verdict":"changes","fixes":["a\nb"]}'
 v "only blank fixes" '{"verdict":"changes","fixes":["  ",""]}'
 v "not a string" '{"verdict":"changes","fixes":[5]}'
-t "R router never says review by hand" '! grep -q "review by hand" "$D/tools/route-cards-to-workers"'
+t "R router never says review by hand (#4785)" '! grep -q "review by hand" "$D/tools/route-cards-to-workers"'
 reset; raw '{"verdict":"changes","fixes":["see https://github.com/o/p/blob/main/x"]}'; run 12
 t "V repo URL allowed" 'rc 0'
 

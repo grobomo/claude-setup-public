@@ -119,7 +119,7 @@ t "E7 unknown status refused (rc 3, .refused)" 'rc 3 && ls "$T"/out/*.refused >/
 reset; raw '{"verdict":"no-blocking-findings","fixes":[],"earlier":[{"finding":"E1","evidence":"x"}]}'; run
 t "E8 missing status refused" 'rc 3 && grep -q "status missing" "$T/e"'
 reset; raw '{"verdict":"no-blocking-findings","fixes":[],"earlier":[{"finding":"E1","status":"resolved","evidence":"see https://evil.example/x"}]}'; run
-t "E9 evidence URL redacted after the re-ask (#4785)" 'rc 0 && ! grep -rq evil.example "$T"/out/*.md'
+t "E9 evidence URL outside the repo refused" 'rc 3 && [ ! -e "$OK" ]'
 
 # ---- TOO_LONG retry keeps working with earlier findings ----
 reset; saved "pr-12-${H:0:12}-aaaaaaaa.md" changes "$DEP"

@@ -17,9 +17,9 @@ tools/review-worker-pr exited 3 twice (21:21Z, 21:30Z) on PR 4164 head 3433911: 
 ## Options (rule 7)
 Not researched with Reddit: no access, asked via broker in the PR. Known pattern (model-API docs, validate-and-reprompt): feed the validation error back once, then fall back deterministically.
 - A: retry with the reason only: the model may repeat it.
-- B: redact the span only: safe, but loses the model's hint that it was wrong.
-- C (chosen): ask again with the reason, then redact; keep raw output in a 0600 file.
+- B: redact the span and save: turns a refusal into a pass and keeps the raw text on disk; the self-change review refused it (rules 1, 3).
+- C (chosen): ask again with the reason; still refused -> exit 3, reason in the .refused file. No redaction, no raw file.
 
 ## Fix
-review-worker-pr: one generic re-ask with the reason; still refused -> redact shape spans (secret, home path, link, non-ASCII) and check again; raw output in pr-N-HEAD-TAG.raw (0600, never posted). Structural refusals (bad verdict, no fix) still exit 3.
-Open: a structural rc 3 still ends in "gave up"; the text no longer says "by hand". Routing that to a worker is a follow-up.
+review-worker-pr: one generic re-ask with the refusal reason (secret, path, link, non-ASCII, structure). Still refused -> exit 3 as before. The router text no longer says "by hand"; it points to the .refused file.
+Open: a repeat rc 3 is still unrouted to a worker; follow-up.
