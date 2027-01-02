@@ -1,0 +1,8 @@
+{
+ "source": "rca.0251",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "test ask asked user server commands",
+ "text": "A How-to-test ask asked the user to run server commands with follow-up cards open; fixed in #5099",
+ "evidence": "wiki/rca 0251: A How-to-test ask asked the user to run server commands with follow-up cards open; fixed in #5099"
+}

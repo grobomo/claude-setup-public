@@ -104,6 +104,16 @@ out=$(curl -s $U/api/issue/8?show=7 | python3 -c "import json,sys; print(json.lo
 check "NO2 issue detail: same rule, second #8 is not Now, board Queued (#395)" '[ "$out" = "Queued" ]'
 out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i.get(\"w\",\"\") for i in json.load(sys.stdin)))")
 check "WC1 Now card carries its worker (task line owner), others none (#265)" '[ "$out" = "4:cx,2:,1:" ]'
+# #4540: issue detail carries the block of the worker holding the card
+# (#1 is Now on the raw board; #4 is not, its worker would be idle)
+printf '{"name":"cw","time":%s,"text":"editing the file"}' "$now" > "$SD/cw.json"
+printf '{"time":%s,"task":"#1 writing"}' "$now" > "$SD/cw.task"
+blk() { curl -s $U/api/issue/$1 | python3 -c "import json,sys; b=json.load(sys.stdin).get(\"block\"); print(b and (b[\"name\"]+\"|\"+b[\"task\"]+\"|\"+b[\"step\"]))"; }
+b2=$(blk 1); b8=$(blk 2); b2s=$(curl -s $U/api/status | python3 -c "import json,sys; print([b[\"name\"]+\"|\"+b[\"task\"]+\"|\"+b[\"step\"] for b in json.load(sys.stdin)[\"blocks\"] if b[\"name\"]==\"cw\"][0])")
+out="$b2 / $b8 / $b2s"
+rm -f "$SD/cw.json" "$SD/cw.task"
+check "IB1 issue detail: held card -> the worker's block, same as /api/status; free card -> none (#4540)" '[ "$b2" = "cw|#1 writing|editing the file" ] && [ "$b2" = "$b2s" ] && [ "$b8" = None ]'
+check "IB2 issue detail draws the block with the main page builder cblock, no second renderer (#4540)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cblock(b,d,T){"* && "$J" == *"S.appendChild(cblock(b,d,T))"* && "$J" == *"MW.appendChild(cblock(d.block,{},0))"* ]]'
 # #463: the manager's task line names the worker's card too; the
 # manager's file is read first, the card must still be the worker's
 printf '{"name":"claude","time":%s,"text":"x"}' "$now" > "$SD/claude.json"
@@ -224,7 +234,7 @@ check "PV3 big view: one finger pans only when zoomed; tap zoomed = reset, tap 1
 check "PV4 big view closes on swipe down at 1x (>120px) or pinch below 0.7x; fades while dragging (#201)" 'J=$(curl -s $U/app.js); [[ "$J" == *"else if(!g){z.y=Math.max(0,z.y+dy);ap()}"* && "$J" == *"if(!g&&(z.s<.7||(z.s<=1&&z.y>120&&!pts().length))){v.remove();return}"* && "$J" == *"v.style.opacity=z.s>1?\"\":String(Math.min(z.s,1-Math.min(.6,Math.max(0,z.y)/400)))"* ]]'
 check "AN1 answered card leaves its Needs group at once, held 15 s (#218)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function show(d){if(!Array.isArray(d))return;d=ansfix(d);"* && "$J" == *"if(!i.grp||!ANS[i.n]||t-ANS[i.n]>15000)return;"* && "$J" == *"grp:\"\",status:i.status==\"Waiting on user\"?\"Queued\":i.status"* && "$J" == *"if(r.ok){answered(n);"* && "$J" == *"localStorage.setItem(k,\"1\");answered(i.n);load(true)"* ]]'
 check "CV3 reply box, Back and Send pinned to the bottom of the issue page (#100)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<div id=\"foot\"><div id=\"picprev\" hidden>"*"</div><textarea id=\"text\""* && "$C" == *"#foot{position:sticky;bottom:0"* && "$C" == *"#frow{display:flex"* ]]'
-check "HL1 wiki/sketch/chat links and theme button (#4227) in own row, not in h1 (one line)" 'P=$(curl -s $U/); [[ "$P" == *"</h1><nav id=\"links\"><a id=\"wikilink\" href=\"wiki/\">wiki</a> <a id=\"sketchlink\" href=\"sketch\">sketch</a> <a id=\"chatlink\" href=\"chat\">chat</a><button type=\"button\" id=\"theme\">Dark mode</button></nav>"* && "$P" != *"<h1>Claude todo <a"* ]] && curl -s $U/app.css | grep -q "#links a{"'
+check "HL1 wiki/sketch/chat links (#4227, no theme button #4776) in own row, not in h1 (one line)" 'P=$(curl -s $U/); [[ "$P" == *"</h1><nav id=\"links\"><a id=\"wikilink\" href=\"wiki/\">wiki</a> <a id=\"sketchlink\" href=\"sketch\">sketch</a> <a id=\"chatlink\" href=\"chat\">chat</a> <a id=\"askslink\" href=\"open-asks\">asks</a></nav>"* && "$P" != *"<h1>Claude todo <a"* ]] && curl -s $U/app.css | grep -q "#links a{"'
 check "TT1 top.js: button shows after scroll, taps to top (#95)" 'J=$(curl -s $U/top.js); [[ "$J" == *"b.id=\"totop\""* && "$J" == *"b.hidden=y<300"* && "$J" == *"scrollTo({top:0,behavior:\"smooth\"})"* && "$J" == *"aria-label"* ]]'
 check "TT2 list, chat and sketch load top.js" 'n=0; for q in / /chat /sketch; do curl -s $U$q | grep -q "<script src=\"top.js\"></script>" && n=$((n+1)); done; [ $n = 3 ]'
 check "TT3 css: fixed lower right, under sheets" 'curl -s $U/app.css | grep -q "#totop{position:fixed;right:1em;bottom:1.5em;z-index:5"'
@@ -247,7 +257,7 @@ check "NC1 Now view tight: rows .35em pad, 44px min height, 3px gap, 1.2 header 
 check "FH2 scroll up: back-to-top grows a label (#175)" 'J=$(curl -s $U/top.js); [[ "$J" == *"<span>back to top</span>"* && "$J" == *"Math.abs(d)<8)return"* && "$J" == *"b.classList.toggle(\"wide\",d<0)"* && "$J" == *"B.classList.toggle(\"sup\",d<0&&y>0)"* ]] && curl -s $U/app.css | grep -q "#totop span{display:none}#totop.wide{width:auto"'
 check "FH3 list back-to-top: .5in higher, label+arrow 2pt bigger (#266)" 'C=$(curl -s $U/app.css); [[ "$C" == *"--fs-up2pt:calc(1em + 2pt)"* && "$C" == *"body.list #totop{bottom:calc(1.5em + .5in)}body.list #totop>*{font-size:var(--fs-up2pt)}"* ]]'
 check "GR1 reply box grows with the text up to 30% of the screen (#179)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"Math.min(t.scrollHeight+2,innerHeight*.3)"* && "$J" == *"addEventListener(\"input\",grow)"* && "$C" == *"#text{max-height:30vh;overflow-y:auto"* ]]'
-check "GR2 head title and foot are capped so comments keep room (#280)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box>#head h2{max-height:30vh;overflow-y:auto}"* && "$C" == *"#box>#foot{max-height:45vh;overflow-y:auto}"* ]]'
+check "GR2 head title and foot are capped so comments keep room (#280)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box>#head h2.open{display:block;max-height:30vh;overflow-y:auto}"* && "$C" == *"-webkit-line-clamp:2"* && "$C" == *"#box>#foot{max-height:35vh;overflow-y:auto}"* ]]'
 check "SW1 swipe down closes all three sheets (#91)" 'J=$(curl -s $U/app.js); [[ "$J" == *"swipe(\"box\",\"close\",\"scr\")"* && "$J" == *"swipe(\"newbox\",\"newclose\")"* && "$J" == *"swipe(\"setbox\",\"setclose\")"* ]]'
 check "SW2 only when scrolled to top; past 138px (90 + 0.5 in, #124) it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>138"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
 check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap,#pins li.tap{background:"* ]]'

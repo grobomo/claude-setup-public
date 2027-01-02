@@ -1,0 +1,36 @@
+#!/bin/bash
+# Clock user job (#4624, part of #1728): file the cards of cardless
+# user keys (#4488, modules/runner/p0_step.py file-cards). It runs as
+# its own transient unit, not as a child of a router pass: the old
+# detached child shared the pass unit's cgroup and died with it, so no
+# card was ever filed. A 10 s launcher (#3052): flock -n inside the
+# unit, unit still running or stopping skips the tick. Log:
+# planner-run/p0-step-file-cards.log (dated lines).
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+sc=${SYSTEMCTL:-/usr/bin/systemctl}
+u=p0-file-cards-run.service
+st=$("$sc" --user is-active "$u" 2>/dev/null) && {
+  echo "p0-file-cards: skipped, still running"
+  exit 0
+}
+case $st in
+activating)
+  echo "p0-file-cards: skipped, still running"
+  exit 0 ;;
+deactivating)
+  echo "p0-file-cards: skipped, still stopping"
+  exit 0 ;;
+failed) "$sc" --user reset-failed "$u" ;;
+esac
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+  --no-block --unit=p0-file-cards-run \
+  --property=RuntimeMaxSec=300 \
+  -p "ExecStopPost=$here/../log-detached-result p0-file-cards" \
+  --setenv=PATH \
+  --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" \
+  --working-directory="$r" \
+  /usr/bin/flock -n "$HOME/.cache/p0-file-cards.lock" \
+  /usr/bin/python3 -I "$r/tools/route-start" --file-cards

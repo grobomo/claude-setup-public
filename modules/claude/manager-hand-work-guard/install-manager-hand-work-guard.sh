@@ -1,7 +1,8 @@
 #!/bin/sh
 # install-manager-hand-work-guard.sh (#4380): adds the hand-work guard
-# to the MANAGER's settings.json (PreToolUse). Never run it for a worker
+# to the MANAGER's settings.json (PreToolUse).  Also adds the nudge hook (#4683). Never run it for a worker
 # account or the auto reviewer. Backs up settings.json; safe to re-run.
+# deploy-rerun: run
 # Env: CLAUDE_SETTINGS (default ~/.claude/settings.json).
 # "remove" as first argument takes the hook out again.
 set -eu
@@ -23,6 +24,12 @@ if cmd != "remove":
     groups.append({"matcher": "Bash|Edit|Write|NotebookEdit", "hooks": [
         {"type": "command",
          "command": f'python3 -I "{here}/deny-manager-hand-work.py"'}]})
+    groups.append({"matcher": "Bash", "hooks": [
+        {"type": "command",
+         "command": f'python3 -I "{here}/deny-chore-hand-work.py"'}]})
+    groups.append({"matcher": "Bash", "hooks": [
+        {"type": "command",
+         "command": f'python3 -I "{here}/nudge-manager-hand-work.py"'}]})
 with open(path, "w", encoding="utf-8") as f:
     json.dump(s, f, indent=2)
     f.write("\n")

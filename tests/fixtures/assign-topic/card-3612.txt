@@ -1,0 +1,34 @@
+#4007 Test janitor roots claims-raw and disk-snapshots
+## Plan
+Card #4007 lists review gaps in PR #3604. The code change is one test: roots are behavior, so run the shipped janitor-roots.conf on a fixture and check an old file under each of claims-raw and disk-snapshots moves to the purgatory. The other items are facts for this body, below.
+
+## Design
+test_janitor.sh now runs run-janitor.py with the real conf, XDG_STATE_HOME pointed at a temp dir. Two checks (one per root).
+
+## Items
+1. Mutation (run here): deleted the claims-raw line from janitor-roots.conf -> "FAIL real conf: old file under claims-raw moved". Restored. Also deleted the cleanups line from tools/local-tests.d/janitor-1728.conf: tests/test_no_orphan_tests.sh still passed (1366 files, none orphaned), because other confs map that folder. So that line is not guarded by a test; I claim no more than that.
+2. Done (the test above).
+3. Follow-up cards for scratch, .wt* worktrees, archive/: this worker cannot read the board (404), so it cannot see or file the card numbers. Still open for the manager: link them here.
+4. Which suite was red at 2f816ed: not knowable from here (no CI log access). Not claimed. Real state dirs: claims-raw is written by tools/check-claims (state dir claims-raw/), disk-snapshots by modules/monitoring/disk-monitor/snapshot-disk-fill.py. test_janitor.sh passes on this branch, 2026-12-29.
+
+Source: #3604, #3999.
+Lesson: none because a one-test follow-up with no new reusable point.
+
+## Mutation
+See item 1.
+
+## git diff --stat
+
+## git diff --stat
+
+```
+ modules/monitoring/janitor/tests/test_janitor.sh | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+```
+
+## How to test
+1. Nothing visible changes. The janitor test runs in CI on this PR.
+Tap ok if it works, problem if not.
+
+
+Files: [tools/board](https://github.com/OWNER/claude-setup-public/blob/main/tools/board), [wiki](https://github.com/OWNER/claude-setup-public/blob/main/wiki/howto/set-up-new-vps.md)

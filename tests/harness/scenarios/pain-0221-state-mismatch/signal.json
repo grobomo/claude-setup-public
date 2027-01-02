@@ -1,0 +1,8 @@
+{
+ "source": "rca.0221",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "filer clock no route label",
+ "text": "Delegate filer clock filed cards part of the P0 with no p0-of-N label, so no worker could start them; the #4561 fix reached one filer only. Fix: one shared route-label helper for every filer.",
+ "evidence": "wiki/rca 0221: Delegate filer clock filed cards part of the P0 with no p0-of-N label, so no worker could start them; the #4561 fix reached one filer only. Fix: one shared route-label helper for every filer."
+}

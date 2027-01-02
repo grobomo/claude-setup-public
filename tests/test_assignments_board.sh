@@ -54,6 +54,7 @@ R.assigns = {"claude6": 1199}
 R.single = lambda x: False; R.fits = lambda w, x: True; R.file_overlap = lambda x: False
 R.too_small = lambda w, x: False; R.remote_for_local = lambda w, x: False; R.local_for_remote = lambda w, x: False
 R.pool_now = []; R.busy_now = {"claude6"}
+R.all_held = lambda w, n: False  # #4874: no PR lookup here
 p0 = {"card": 1728}
 c = lambda n, l: {"number": n, "labels": ["worker-ok"] + l}
 out = []

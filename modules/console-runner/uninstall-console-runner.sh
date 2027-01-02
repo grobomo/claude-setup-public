@@ -7,6 +7,7 @@
 #   /var/lib/console-runner    state dir (sessions, credential file)
 #   /etc/console-runner        pinned image conf
 #   /usr/local/lib/console-runner   code copy
+#   /dev/shm/cred-console-runner   credential folder (gsu-console-step.sh)
 #   user console-runner (and its same-name group)
 # Refuses (exit 1, nothing removed) if any of those paths, or any
 # parent below the root, is a symlink.
@@ -37,7 +38,7 @@ fi
 if [ -n "$ROOT" ]; then
   if [ ! -d "$ROOT" ] || [ -L "$ROOT" ]; then die "CR_ROOT must be a real directory"; fi
 fi
-PATHS="$ROOT/var/lib/console-runner $ROOT/etc/console-runner $ROOT/usr/local/lib/console-runner"
+PATHS="$ROOT/var/lib/console-runner $ROOT/etc/console-runner $ROOT/usr/local/lib/console-runner $ROOT/dev/shm/cred-console-runner"
 
 # Refuse a symlink at PATH or any parent below ROOT (or / if no ROOT).
 nolink() {
@@ -90,4 +91,4 @@ done
 if [ -z "$ROOT" ] && getent passwd "$USERN" >/dev/null; then
   userdel "$USERN" || die "userdel $USERN failed (running processes?)"
 fi
-say "done: removed state, config, code and user $USERN (if they existed)"
+say "done: removed state, config, code, credential folder and user $USERN (if they existed)"

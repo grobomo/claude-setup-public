@@ -28,6 +28,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `answer-flag`: answer a worker's FLAG on a card and hand it back to the workers
 - `approval-queue`: one gsu plan and run for every card waiting on a sudo step
 - `approve-pr`: the manager approves a PR's current head for the merge sweep
+- `app-watchdog-next`: print the next N areas of the app map and keep the resume cursor (#4812)
 - `as-claude2`: run one command as the claude2 user, logged
 - `as-worker`: run one command as a worker user, logged
 - `assignment`: wrapper that runs assignment.py
@@ -37,11 +38,14 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `audit-board-writers`: static audit that each board field has one writer
 - `audit-manager-day`: daily read-only audit of the manager's work
 - `audit-manager-role`: weekly self-audit of the manager role
+- `blocker_prio.py`: a card naming P0 PRs stuck over 4 h ranks as prio 1 in the router (#4927)
 - `block_refs.py`: the blocker references unblock-cards can read
 - `board`: the glanceable todo board (add, move and read cards)
+- `board-snapshot`: write scrubbed board data workers can fetch
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
+- `build-app-map.py`: build modules/comms-app/app-map.json, the list of areas the app watchdog cycles (#4812)
 - `build-decision-backpointers.py`: build or check wiki/decisions/superseded-by.md (which newer record changed an old one)
 - `build-merge-batch`: build a batch of approved PRs (dry run by default)
 - `build-wiki-index.py`: build or check wiki/INDEX.md from the pages
@@ -53,8 +57,11 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `card-repo-audit-modules.allowlist`: modules/ files that fail check-card-repo-audit
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
+- `chore-agent`: run one recurring manager chore (kind refused-done) with a lock, run and daily caps, a result file and a SESSION FACTS health line (#4833)
+- `chore-kinds/`: one script per chore-agent kind; `deep-github-review` is the deep GitHub review: read-only agent, gated comment posting, ends ok / failed / needs manager (#4839)
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
+- `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)
 - `check-pacing-text`: refuse the 15-min tick as a pacing rule in docs (#3716)
 - `check-pacing-text.allow`: lines check-pacing-text lets through, with the reason
 - `check-console-provider`: check a console provider profile JSON against every key the runner reads
@@ -64,6 +71,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-container-exec`: check rootless podman can exec a script from a bind mount
 - `check-file-modes`: check that private files are private
 - `check-flip-live-diff`: a flip-live PR may change only one mode line
+- `check-item-text-no-hand-work`: fail when a tool's secretary item text asks for review, fix or take-over by hand (#4683)
 - `check-main-red`: file one revert card when main's head is red
 - `check-manager-off-acceptance`: acceptance check for the manager-off run
 - `check-manager-repo-project`: check the manager repo's Project has the Status columns
@@ -77,6 +85,9 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-added-pin-words`: fails a diff that adds a worker-sense "pin" word; we say "assign" (#4338)
 - `check-queued-cards`: watch the Queued column
 - `check-remote-worker-status`: is every remote worker's status set
+- `check-rca-proof`: run each landed RCA's Check: line an hour after it merged; one alert per failing RCA (#4882)
+- `check-rca-system`: every RCA page from 0193 on needs a "System that prevents it" section with Enforced by and Proof signal (#4782)
+- `check-self-change-wait`: fail while an open non-draft PR touching the reviewer paths is over 2 h old (RCA 0206, #4882)
 - `check-steps-pins`: pinned python files may import only pinned repo modules
 - `check-test-env-leaks`: find tests whose result depends on inherited env
 - `check-test-tool-copies`: a test that copies a tool must copy what it imports
@@ -86,6 +97,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-wiki-numbers`: fail when two records share a number prefix
 - `check-workflow-images`: fail if a CI workflow pulls an image from Docker Hub
 - `check-workflow-push-triggers`: fail if a workflow runs twice for one PR push
+- `chore-playbooks-stop-hook`: Stop hook wrapper: blocks once if a chore kind has no playbook page (#4692)
 - `ci-only-tests.txt`: test files that run in CI only
 - `ci-pick-jobs`: pick the test-modules jobs for a CI run
 - `ci_state.py`: one shared reader of gh's statusCheckRollup: the newest run of a check name wins (#3942)
@@ -95,6 +107,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `claude-unattended`: old path, forwards to modules/claude/lock/claude-unattended
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
+- `count-hand-chores`: the manager's tool calls by chore, calls and minutes (#4580)
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
@@ -103,7 +116,15 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deadline`: add, finish and list manager deadlines; tick sends alerts
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
-- `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
+- `delegate-ledger`: one state per delegate key (pending, carded, folded, dead) and the SESSION FACTS summary line (#4834)
+- `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142); --quote-item ID does the same for a GitHub ask stored as a secretary item (#5198)
+- `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834); --clock: one board read, 5 adds, 60 s, keys under 24 h, run every 5 min by the fast clock lane (#4864)
+- `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880, decision 0345)
+- `part_of.py`: the one "(part of #N)" parser; accepts ; and , after N (#4962)
+- `filer_route_label.py`: the one route label both card filers use (#4892)
+- `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
+- `delegate_ledger.py`: ledger logic behind `delegate-ledger` (states per key, SESSION FACTS line) (#4834)
+- `log-p0-action`: log one P0 action row (saw, did, why, key) for the manager-only log card; `--post` sends new rows as one comment (clock job post-p0-action-log), `--check` flags a P0 day with no row (job check-p0-log); callers answer-flag, route-act, board, delegate (decision 0319, #4498, #4627)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
 - `draft-shadow-reply`: one draft reply for the replies shadow
@@ -114,6 +135,9 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `enable-pre-push-hook`: point this clone's git hooks at the tracked .githooks
 - `error-tick-report`: name the causes of worker error ticks
 - `emit-stuck-card-lines`: write one master-log card.stuck line per card in Now for over 12 h with no card or PR change (state file; run by the clock job modules/clock/user-jobs-fast.d/emit-stuck-card-lines hourly; #2936)
+- `ensure-manager-hand-work-guard`: re-install the manager hand-work guard hook if settings.json lost it; deploy-main runs it (#4682)
+- `extract-transcript-topics`: short topic summary of new transcript lines, no model call; run by the clock job summarize-held-card-topics (#4656)
+- `feeling-causes.conf`: closed list of cause words for feeling records; feeds the scorer prompt and its check (#4707)
 - `fail-loud-pain-raise`: test stand-in for pain-raise that leaves a file
 - `file-manager-reminders`: file a manager card when a reminder is due
 - `file-standing-card`: file the first due standing job as a card
@@ -121,6 +145,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `follow-up`: check an announced fix after a delay (#3522)
 - `journal-flag-waits`: journal worker FLAGs as manager_wait / manager_done hub rows (#4378)
+- `journal-secretary-waits`: journal open secretary items as manager_wait / manager_done hub rows, read-only (#4579)
 - `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
@@ -137,7 +162,10 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `gh-shim/`: a stand-in `gh` for tests
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
+- `giveback.py`: the one list of router give-back comment markers; free-specced job skips a given-back card (#4775)
+- `hand-work-item-text.allow`: item texts check-item-text-no-hand-work lets pass (#4683)
 - `grade-worker-review`: record how a worker review was graded and say when a check is due (#4466)
+- `log-card-label-change`: append one JSON line per card label change so a relabel is traceable (#4668)
 
 ## Tools H-Z
 
@@ -160,8 +188,10 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `list-unenforced-memories`: print each feedback memory file with no 'Enforced by:' line (#4004)
 - `measure-drafts-per-card`: print the planner's drafts per card as JSON (#3636)
 - `pick_effort.py`: pick a worker's --effort level per task (#4012, decision 0279)
+- `pin_word.py`: the one pin word rule, shared by secretary and the merge sweep (#4763)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
+- `cards-json-cached`: thin alias for `board cards-json`, which itself reuses the shared copy (under 300 s old, no board write since) with no gh call (#4746, #4913, RCA 0178)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
@@ -175,6 +205,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `log-memory-hogs`: record who uses memory when RAM or swap runs low Also adds a master-log line (resource.swap or resource.ram, #2909).
 - `log-server-change`: add one row to the server changelog repo
 - `major_digest_rules.py`: the rule table of what counts as a major event
+- `manager-watch`: shared watch list of delegated open problems (`add`, `list`, `check ID|--due`, `key-done KEY`), #4747
 - `manager-off`: stop claude-wake from starting the manager for a while
 - `master-log`: the one writer of the master log (`add PART KIND LEVEL SUBJECT MSG [EV]`, jsonl, self-rotating; #2892)
 - `master-log-baseline`: learned baseline for the master log, shadow mode (#2894)
@@ -182,6 +213,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `measure-batch-ratio`: the merge batch train's landed/built ratio as JSON
 - `measure-cards-with-pr`: cards moved to Now per hour and the share that opened a PR
 - `measure-cpu-load`: where the CPU goes over a window: cgroup CPU, new procs by name, PSI, sys% (#4185)
+- `check-idle-fix`: for a Verify card whose Plan names an idle cause, measure the cause before and after the merge; back to Queued if it did not fall by half (#4778)
 - `measure-ci-per-merge`: CI minutes per merge
 - `measure-manager-actions`: how many manager actions happened in the worker path
 - `measure-merge-wait`: how long approved PRs wait to merge
@@ -202,11 +234,13 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `phase5-measure`: Phase 5 targets and clean days, read-only
 - `phase5-ready`: go/no-go checks before a Phase 5 shadow flip
 - `phase5-preflight`: read-only, one BLOCK line per thing that blocks the Phase 5 shadow start (#2634)
+- `pick-peer-verify`: pick a P0 Verify card for an idle worker to check; pass or fail it (#4515)
 - `plan_files.py`: the repo file paths named in a card's plan
 - `plan-missing-files`: list plan step files that are absent at a git ref
 - `planner-filed`: what the planner filed (wrapper for modules/phase5/planner_inputs.py)
 - `planner-input-check`: check the planner's inputs (wrapper for modules/phase5/planner_inputs.py)
 - `planner-would-file`: what the planner would file (wrapper for modules/phase5/planner_inputs.py)
+- `planner_why.py`: find the "Why: planner draft KEY" line in a card body, also mid-line (#4768)
 - `post-daily-briefing`: build the daily briefing and post it once a day
 - `post-assign-progress`: one short progress post a day on the assign card
 - `post-major-digest`: the twice-daily digest of major events
@@ -219,6 +253,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed
 - `read-card`: print a card like a person reads it, with reactions
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
+- `rca_proof.py`: the code behind check-rca-proof: parse and run Check: lines, track alert state (#4882)
+- `rca_system.py`: the lint behind check-rca-system and the delegate gate: does an RCA page have its system section (#4782)
 - `reap-worker-orphans`: stop worker processes that lost their parent
 - `record-consent-acceptance`: log a customer's consent acceptance (#3603)
 - `record-terms-acceptance`: log a customer's terms acceptance (#3608)
@@ -243,10 +279,13 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `report-pr-workflow-times`: minutes per workflow over the last 50 PR runs
 - `report-reflection-cost`: daily reflection cost against its caps
 - `report-subagent-models`: which model each subagent really ran on
+- `report-token-usage`: per project tokens, turns, minutes and flags (compaction loops, idle spin) from transcripts; no AI; read-only (#4736)
 - `report-worker-signals`: the weekly signals line per worker
 - `rerun-network-flakes`: rerun CI runs that failed only on network errors
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `retest-refused-done`: re-run the check behind a refused DONE ALREADY on a health card (#3886)
+- `recheck-refused-done`: check the evidence of a refused DONE ALREADY by machine; close it or send it back once (#4685)
+- `review-self-change-pr`: an independent review of PRs that change the reviewer itself (#4843)
 - `review-coverage`: which part to review next, changed parts first (#4466)
 - `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
@@ -281,6 +320,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-rca-review-agent`: one read-only reviewer for tools/run-rca-review (#4025)
 - `run-release-audit`: the release audit list as one command
 - `snapshot-host-state`: `snap` lists users, groups, units, packages, /etc hashes and HOME entries; `diff [--keep FILE] BEFORE AFTER` shows what a quickstart run left (#4291)
+- `sort-pending-approval`: sort the Pending approval cards into buckets and write a record (#4773)
 - `run-runner-tests`: run each runner test file in its own process
 - `run-worker-exam`: run one worker exam item
 - `run-worker-start-prep`: the shared run-start housekeeping (heal, units, tmp, gzip) for local and remote worker runs
@@ -289,6 +329,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `scan-allowlist.txt`: reviewed false positives for the private-data scan
 - `scan-for-private-data.py`: find secrets and personal data before publishing
 - `score-user-messages`: score new user messages pain, neutral or pleasure with claude -p (#4446)
+- `secretary-kind-owners.map`: each secretary item kind and the scheduled job that owns it; `tests/test_secretary_kind_owners.py` fails on a kind without a row (#4756)
 - `secretary`: feed Claude GitHub updates one at a time and relay replies
 - `select-ci-jobs`: which test-module CI jobs a change needs
 - `self-merge-pr`: a worker merges its own PR when every gate passes
@@ -306,12 +347,15 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
 - `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
 - `split-pain-rcas`: one-shot: split the old pain RCA maps into one file each in modules/pain/rcas.d (#4480)
+- `spec-brief-gate`: `BRIEF SPEC`: checks a spec keeps every quote, evidence path and done-when item of its decision brief verbatim (#5008)
+- `split_followups.py`: a merged PR's split list -> delegate, once
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server
 - `summarize-cpu-load`: load against Claude sessions and test runs
 - `swap-live-tree`: replace the live tree by a clone of main
 - `sync-worker-rules`: check a worker has the same global rules file as the manager; the clock job `sync-worker-rules` (hourly) runs it with `--fix` for each local worker that differs (#2654)
 - `tail_error.py`: the useful part of a failed command's output
+- `takeover-job-text`: the job text for a fix-cap takeover of PR N, built from its newest auto-review so no open fix is dropped (#4654, RCA 0159)
 - `unblock-cards`: lift blocked from cards whose blockers are done
 - `update-pr-branch-if-stale`: merge main into a red PR's branch before a fix run
 - `usage-pace`: how hard the manager may work, given the weekly usage limit
@@ -320,8 +364,11 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `worker-alarm`: alarm when a worker sits idle or stuck
 - `worker_card.py`: checks on a card before a worker takes it
 - `write-browser-tar-env`: print the browser pin file check-comms-app-browser reads
+- `write-chore-playbooks`: one wiki page per manager chore kind; --missing for the Stop hook (#4686)
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
 - `write-receptionist-rules`: write wiki/howto/receptionist-rules.md from the comms app (#3434)
 - `check-org-chart-live`: list running units, cron lines and claude processes the org chart does not name; also gives the named parts to the chart test (#4420)
+- `check-fix-worked`: 3+ days after a prevention card closes, run its "Proof signal:" check; note pass/miss/unchecked once, requeue a miss via `board move` (#4859)
+- `fix_worked.py`: the code behind check-fix-worked (#4859)

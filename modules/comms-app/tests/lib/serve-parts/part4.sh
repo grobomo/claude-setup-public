@@ -34,13 +34,17 @@ check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s 
 # #504: worker alarm row, from the REAL tools/worker-alarm show on a
 # fixture heartbeat; settings come from the router's env file (WAE)
 # shellcheck disable=SC2317,SC2329  # called inside check strings
+# #4622: the alarm refreshes in the background, so a request may
+# still see the previous copy: wait up to 5 s for the expected one
+# shellcheck disable=SC2053  # $1 is a glob on purpose (WA3)
+alw() { local v i; for i in $(seq 50); do v=$(al); [[ $v == $1 ]] && return 0; sleep 0.1; done; echo "got: $v" >&2; return 1; }
 al() { curl -s $U/api/status | python3 -c "import json,sys; a=json.load(sys.stdin)['alarm']; print(a['state'], '|', ' / '.join(a['lines'])[:40])"; }
 WAE=$T/claude-wake.env; HB=$T/st/router-heartbeat.json; rm -f "$T/st/STOP-ALL"
 check "WA1 no router env file: off, not a false OK (#504)" '[ "$(al)" = "off | Router is off" ]'
 printf '# router settings\nROUTE_ENABLED="1"\nROUTE_WORKERS=claude2\n' > "$WAE"
 WA=$(cd "$(dirname "$S")/../.." && pwd)/tools/worker-alarm
 printf '{"time": %s, "workers": {}}' "$(date +%s)" > "$HB"
-check "WA2 fresh heartbeat: OK even with a fake gh and stale status planted (#504, #1185)" '[ "$(al)" = "ok | " ]'
+check "WA2 fresh heartbeat: OK even with a fake gh and stale status planted (#504, #1185)" 'alw "ok | "'
 # positive control: without the isolation the planted gh IS used,
 # so WA2 would not stay quiet if the isolation broke
 check "WA2b control: without ALARM_PRS_CMD the planted gh is used (#1185)" 'X=$(env -u ALARM_PRS_CMD ALARM_PRS_TTL=0 ROUTE_ENABLED=1 ROUTE_WORKERS=claude2 STATE_DIR=$T/wa2b python3 -I "$WA" show 2>&1); echo "$X" | grep -q "OLD PR: #9"'
@@ -48,11 +52,14 @@ check "WA2b control: without ALARM_PRS_CMD the planted gh is used (#1185)" 'X=$(
 # alarm row shows a wrong dir; assert the isolation env directly
 check "WA2c isolation env: status dir and PR cmd are the test's (#1185)" '[ "$WORKER_STATUS_DIR" = "$T/wstatus" ] && [ -f "$WORKER_STATUS_DIR/claude2.json" ] && [ "$ALARM_PRS_CMD" = "echo []" ] && [ "$XDG_STATE_HOME" = "$T/xdg" ]'
 printf '{"time": 1, "workers": {}}' > "$HB"
-check "WA3 stale heartbeat: alarm row names it (#504)" '[[ "$(al)" == "alarm | router ROUTER DEAD: last run "* ]]'
+check "WA3 stale heartbeat: alarm row names it (#504)" 'alw "alarm | router ROUTER DEAD: last run *"'
 echo "ALARM_DEAD_MIN=999999999" >> "$WAE"
-check "WA4 threshold read from the router env, no new number (#504)" '[ "$(al)" = "ok | " ]'
+check "WA4 threshold read from the router env, no new number (#504)" 'alw "ok | "'
 echo "WORKER_ALARM_CMD=false" >> "$WAE"
-check "WA5 tool fails: error row, not OK (#504)" '[ "$(al)" = "error | check failed (exit 1)" ]'
+# #4636: the failed run keeps the young OK copy (the error row is
+# tested in tests/test_comms_worker_alarm_single_flight.sh); the 15 s
+# back-off only gates refreshes, and WA6+ never ask for the alarm again
+check "WA5 tool fails: the young OK copy is kept, the page still answers (#504, #4636)" 'sleep 1; alw "ok | "'
 rm -f "$WAE" "$HB"
 check "WA6 app.js draws the alarm chip left on the Stop all row, bold when on (#504, #641)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);"* && "$J" == *"if(ac)b.appendChild(ac);var sp="* && "$J" == *"\"Alarm: \")+x"* && "$C" == *"#stopbar .alarm.on{color:var(--fg);font-weight:bold}"* ]]'
 
@@ -118,7 +125,7 @@ print("ok")
 PY
 out=$(STATE_DIR=$T/r5/st SECRETARY_DB=$T/r5/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r5/t.py" "$S" "$T/r5/st" 2>&1 | grep -v "^comms-app: board list built")
 check "RC5 #N named in chat (question, last 3 turns) -> its comments in recent.md (#135)" '[ "$out" = ok ]'
-check "RC6 prompt: search the files first, never say not checked (#135)" 'grep -q "Grep all files here" "$S" && grep -q "Never say you have not checked" "$S" && grep -q "refresh_reception(text, sid)" "$S"'
+check "RC6 prompt: search the files first, never say not checked (#135)" 'grep -q "Grep all files here" "$S" && grep -q "Never say you have not checked" "$S" && grep -q "refresh_reception(text, sid, topic)" "$S"'
 # RC7: each Claude's status line goes into recent.md (#270)
 mkdir -p "$T/r7/st/status"; cat > "$T/r7/t.py" <<'PY'
 import importlib.util as u, json, os, sys, time

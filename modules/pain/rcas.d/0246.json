@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "delegate_pending_late",
+  "fixes_cause": "n"
+ },
+ "signal": {
+  "source": "rca.0246",
+  "kind": "delegate_pending_late",
+  "severity": 2,
+  "subject": "proof signals never measured",
+  "text": "RCA proof signals were never measured, so a prevention fix could merge and do nothing unseen",
+  "evidence": "wiki/rca 0246: RCA proof signals were never measured, so a prevention fix could merge and do nothing unseen"
+ },
+ "expect": {
+  "kind": "delegate_pending_late",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

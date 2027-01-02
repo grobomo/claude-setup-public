@@ -14,7 +14,7 @@ chmod +x "$T/board"
 export BOARD_CMD=$T/board
 # #1379: fake gh (never the real one); GHOUT is its output, GHRC its rc
 mkdir "$T/bin"
-printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\nprintf "%%s" "${GHOUT-}"\n' > "$T/bin/gh"
+printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\ncase "$*" in *"issue view"*) case "${GHOUT-}" in label:*) printf "%%s" "$GHOUT" ;; *) echo label:manager ;; esac ;; *) printf "%%s" "${GHOUT-}" ;; esac\n' > "$T/bin/gh"
 chmod +x "$T/bin/gh"
 export PATH=$T/bin:$PATH
 pass=0; fail=0
@@ -126,13 +126,21 @@ check "7 empty clears" '[ $rc -eq 0 ]'
 # #1631: the manager with no card works on today's admin card
 TODAY=$(date +%F)
 waitlog() { for _ in $(seq 50); do grep -q "$1" "$CALLS" && return 0; sleep 0.1; done; return 1; }
+# #4599: the first call only starts the one background job (line unchanged);
+# the card number is then read from the state file, so later calls use it.
 run ""
-waitlog admin-log
-check "33 #1631 empty line (manager): ensure today's admin card, line = that card" '[ $rc -eq 0 ] && grep -qx "ensure Manager admin $TODAY" "$CALLS" && grep -rq "#77 Manager admin $TODAY" "$STATE_DIR" && grep -q sync-now "$CALLS"'
+waitlog admin-close
+check "33a #4599 empty line, card unknown: rc 0, line unchanged, ensure runs in the background" '[ $rc -eq 0 ] && [[ "$out" == *"not known yet"* ]] && grep -qx "ensure Manager admin $TODAY" "$CALLS" && ! grep -rq "Manager admin" "$STATE_DIR"/*task* 2>/dev/null'
+sleep 0.3
+runkeep() { : > "$CALLS"; out=$("$ROOT/tools/doing" "$@" 2>&1); rc=$?; }
+runkeep ""
+waitlog admin-close
+check "33 #1631 empty line (manager), card known: line = that card, no new ensure" '[ $rc -eq 0 ] && ! grep -q "^ensure" "$CALLS" && grep -rq "#77 Manager admin $TODAY" "$STATE_DIR" && grep -q sync-now "$CALLS"'
 check "34 #1631 ... and one admin-log line (no text placeholder)" 'grep -qx "admin-log 77 (no text)" "$CALLS"'
-run "admin restart session"
-waitlog admin-log
-check "35 #1631 admin TEXT: same card, TEXT logged" '[ $rc -eq 0 ] && grep -qx "ensure Manager admin $TODAY" "$CALLS" && grep -qx "admin-log 77 restart session" "$CALLS" && grep -rq "#77 Manager admin" "$STATE_DIR"'
+runkeep "admin restart session"
+waitlog admin-close
+check "35 #1631 admin TEXT: same card, TEXT logged, no second ensure" '[ $rc -eq 0 ] && ! grep -q "^ensure" "$CALLS" && grep -qx "admin-log 77 restart session" "$CALLS" && grep -rq "#77 Manager admin" "$STATE_DIR"'
+sleep 0.3
 CLAUDE_AGENT=claude3 run ""
 check "36 #1631 a worker still clears: no ensure, no admin-log" '[ $rc -eq 0 ] && ! grep -q "ensure\|admin-log" "$CALLS"'
 run "administer the thing"
@@ -146,5 +154,7 @@ check "39 #1631 a hanging admin-log never blocks doing" '[ $rc -eq 0 ] && [ $(( 
 run ""
 waitlog admin-close
 check "40 #1631 day rollover: doing runs admin-close for today's card" 'grep -qx "admin-close 77" "$CALLS"'
+GHOUT=$'label:tracking\nDesk\nbody' run "#4156 work"
+check "41 #4667 tracking card refused with the board add hint" '[ $rc -eq 1 ] && [[ "$out" == *"board add Now"*"--manager"* ]]'
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]

@@ -11,6 +11,7 @@ tools/write-qa-notes|exempt|fixed 24 h QA note, machine text, posts with the L4 
 tools/route-prs|mention|reads only; posts nothing
 tools/route-start|exempt|two_processes: fixed router text, no result claim
 tools/route-act|exempt|fixed "[auto-review] changes" text built by the script
+tools/review-self-change-pr|exempt|fixed self-change refusal send-back, machine text built by the script (#4881)
 tools/deploy-main|exempt|fixed deploy notes, machine text
 tools/post-major-digest|exempt|fixed twice-daily digest, posts with the L4 service voice (#1823)
 tools/build-merge-batch|exempt|gh pr create with fixed batch body
@@ -72,3 +73,6 @@ tools/push-and-open-pr|exempt|fixed title and body from the caller; opens the PR
 modules/clock/user-jobs.d/update-wiki-daily|exempt|fixed PR title and body built by the script from merged PR titles; the wiki text comes from a claude -p run limited to listed pages, no result claim (#3967)
 modules/claude/continuous-work/post-direct-chat.py|via-secretary|posts only through secretary say, gated there (#4000)
 tools/post-assign-progress|via-secretary|daily VPS progress, gate called here and in secretary, L4 service voice (#4270)
+modules/claude/manager-hand-work-guard/nudge-manager-hand-work.py|mention|only names gh pr review/comment as a pattern it nudges on, posts nothing (#4683)
+tools/check-idle-fix|exempt|fixed "[L4 fix-worked]" numbers text built by the script, machine voice, no result claim (#4778)
+tools/fix_worked.py|exempt|comments on a closed card with fixed text, no result claim (#4859)

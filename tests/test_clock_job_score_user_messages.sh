@@ -13,7 +13,7 @@ chk "job is executable" "[ -x '$J/score-user-messages' ]"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^score-user-messages'"
 cat >"$T/stub.py" <<'PY'
-print('{"score":"neutral","reason":"r","quote":"hi"}')
+print('{"score":"neutral","strength":0,"cause":"","reason":"r","quote":"hi"}')
 PY
 mkdir -p "$T/home/.claude/projects/p"
 echo '{"type":"user","timestamp":"2099-01-01T00:00:00Z","message":{"content":"hi there"}}' >"$T/home/.claude/projects/p/s.jsonl"

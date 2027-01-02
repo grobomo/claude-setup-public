@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0216",
+  "kind": "past_due",
+  "severity": 2,
+  "subject": "own PR fix run starved",
+  "text": "A worker's own PR with a changes verdict waited about 16 h for a fix run while the worker kept starting new cards, because the orphan send-back rescue ran only in p0-standby",
+  "evidence": "wiki/rca 0216: A worker's own PR with a changes verdict waited about 16 h for a fix run while the worker kept starting new cards, because the orphan send-back rescue ran only in p0-standby"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}

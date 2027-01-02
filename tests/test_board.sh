@@ -333,6 +333,15 @@ check "1424c routes: again, nothing moves; review row (#90) not kept" '[ "$out" 
 printf '91 claude\n' > "$T/now.txt"
 out=$(ASSIGNMENT_SOURCE=routes $B sync-now 2>&1)
 check "1424d routes: a task line naming the same card changes nothing" '[ "$out" = "Now: #91" ]'
+: > "$T/now.txt"
+out=$(env -u ASSIGNMENT_SOURCE $B sync-now 2>&1)
+check "4493 default (variable unset) is routes: a running row keeps its card in Now" '[ "$out" = "Now: #91" ]'
+# #4762: a review row (PR open, worker busy elsewhere) keeps its card in Now
+$B promote 90 >/dev/null; : > "$T/now.txt"
+out=$(env -u ASSIGNMENT_SOURCE $B sync-now 2>&1)
+check "4762a review row: card stays in Now past the grace, no task line" '[[ "$out" != *"#90 ->"* ]] && $B list Now | grep -q "^#90 " && $B list Now | grep -q "^#91 "'
+out=$(ASSIGNMENT_SOURCE=tasklines $B sync-now 2>&1)
+check "4762b rollback (tasklines): the review row no longer holds it" '[[ "$out" == *"#90 -> "* ]]'
 : > "$T/now.txt"; rm -f "$ROUTE_DB"
 out=$(ASSIGNMENT_SOURCE=routes $B sync-now 2>&1)
 check "1424e routes: db missing -> task lines decide (Now emptied, no crash)" '[[ "$out" == *"Now: (empty)"* ]]'

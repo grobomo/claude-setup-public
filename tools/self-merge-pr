@@ -208,7 +208,15 @@ def gate_ci(head, repo):
         raise Stop(1, "CI not green: " + ", ".join(bad[:5]))
 
 
-def gate_paths(n, repo):
+def protected_hold(n, head, tag):
+    """#4878: the hold line names the auto-review verdict file and head
+    that withhold the OK (decision 0302), then the 0068 hint."""
+    f = f"pr-{n}-{head[:12]}-{tag}.md"
+    return (f"auto-review verdict file {f} (head {head[:7]}) withholds the"
+            f" OK (decision 0302). " + PROTECTED_HINT)
+
+
+def gate_paths(n, repo, head="", tag=""):
     if not os.access(CHECKER, os.X_OK):
         raise Stop(1, "tools/check-protected-paths is missing (#285)")
     # --slurp: all pages as one list of pages. A rename lists both its
@@ -226,7 +234,7 @@ def gate_paths(n, repo):
     if r.returncode == 1:
         hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
         raise Stop(1, "protected path: " + ", ".join(hits[:5])
-                   + "\n" + PROTECTED_HINT)
+                   + "\n" + protected_hold(n, head, tag))
     if r.returncode == 4:
         return True  # #1552: tier P only -> the review gate blocks
     if r.returncode != 0:
@@ -396,7 +404,7 @@ def main(a):
             return 3
         gate_ci(head, repo)
         print("gate ci: ok")
-        tier_p = gate_paths(n, repo)
+        tier_p = gate_paths(n, repo, head, tag)
         print("gate protected-paths: ok"
               + (" (tier P: review gate blocks, #1552)" if tier_p else ""))
         if mgr:

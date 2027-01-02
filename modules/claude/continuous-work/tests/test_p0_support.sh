@@ -11,8 +11,9 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export HOME=$T STATE_DIR=$T/state PLANNER_STATE_DIR=$T/planner BOARD_CARDS_CACHE=$T/cards.json \
   PROJECT_DIR=$T/p BOARD_CMD='' SECRETARY_CMD='' SYSTEMCTL_CMD=true SNAPSHOT_LOG=$T/snap.log \
-  PACE_CMD='' MEMHOGS_CMD='' FLEET_BUSY_CMD='' GROUP_STATUS_CMD='' P0_SUPPORT_CMD=$PS
+  PACE_CMD='' MEMHOGS_CMD='' FLEET_BUSY_CMD='' GROUP_STATUS_CMD='' P0_SUPPORT_CMD=$PS P0_BOARD_CMD=$T/board
 mkdir -p "$STATE_DIR" "$PLANNER_STATE_DIR" "$PROJECT_DIR"
+printf "#!/bin/sh\nexit 1\n" > "$T/board"; chmod +x "$T/board"
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: ${out:-}"; fail=$((fail+1)); fi; }
 facts() { out=$(sh "$HERE/show-session-facts.sh" </dev/null 2>&1 | grep -A1 'P0 support' || true); }
@@ -64,7 +65,7 @@ check "7 busy 80%: calm" '[ -z "$out" ]'
 
 echo '[{"worker":"claude1","busy":40,"causes":{"none-startable":90}}]' > "$STATE_DIR/fleet-busy.cache"
 DEL=$HERE/../../../tools/delegate
-k=$(python3 "$DEL" "p0-support:fleet-busy feed standby workers") || exit 1
+k=$(python3 "$DEL" --draft "p0-support:fleet-busy feed standby workers") || exit 1
 facts
 check "8 open key covers it: line names the key" '[[ "$out" == *"$k for fleet-busy"* ]] && [[ "$out" != *"none for"* ]]'
 out=$(python3 -I "$PS" --stop)
@@ -72,9 +73,27 @@ check "9 covered: --stop prints nothing" '[ -z "$out" ]'
 out=$(python3 -I "$PS" --key)
 check "10 --key is the key" '[ "$out" = "$k" ]'
 
+card() { echo "{\"items\": [{\"number\": 5, \"state\": \"$1\", \"title\": \"#5 $k job\", \"status\": \"$2\", \"updated\": \"$(date -u -d "@$((now-$3))" +%Y-%m-%dT%H:%M:%SZ)\"}]}" > "$BOARD_CARDS_CACHE"; }
+card OPEN Queued 3600
+out=$(python3 -I "$PS" --key)
+check "11a fresh open card names the key: still covered (#4631)" '[ "$out" = "$k" ]'
+card OPEN Queued $((30*3600))
+out=$(python3 -I "$PS" --key)
+check "11b card older than the 24 h cap: not covered" '[ "$out" = none ]'
+out=$(P0_CARD_MAX_H=48 python3 -I "$PS" --key)
+check "11c P0_CARD_MAX_H=48 lifts the cap: covered" '[ "$out" = "$k" ]'
+card OPEN Done 3600
+out=$(python3 -I "$PS" --key)
+check "11d Done status: not covered" '[ "$out" = none ]'
+card OPEN Verify 3600
+out=$(python3 -I "$PS" --key)
+check "11e Verify status: not covered" '[ "$out" = none ]'
+card CLOSED Queued 3600
+out=$(python3 -I "$PS" --key)
+check "11f closed card: not covered" '[ "$out" = none ]'
 echo "{\"items\": [{\"number\": 5, \"state\": \"OPEN\", \"title\": \"#5 $k job\", \"status\": \"Queued\"}]}" > "$BOARD_CARDS_CACHE"
 out=$(python3 -I "$PS" --key)
-check "11 a card names the key: it no longer covers" '[ "$out" = none ]'
+check "11g card with no time: not covered" '[ "$out" = none ]'
 echo '{"items": []}' > "$BOARD_CARDS_CACHE"
 python3 "$DEL" --done "$k" >/dev/null
 out=$(python3 -I "$PS" --key)
@@ -90,6 +109,23 @@ old=$(date -u -d "@$((now-50000))" +%FT%TZ)
 echo "{\"items\": [{\"number\": 7, \"state\": \"OPEN\", \"status\": \"Pending approval\", \"title\": \"x\", \"updated\": \"$old\"}]}" > "$BOARD_CARDS_CACHE"
 out=$(python3 -I "$PS" --facts)
 check "14 approval card 13 h old: none for approval-age" '[[ "$out" == *"none for approval-age"* ]]'
+# #4613: age counts from the move into Pending approval; a stale cache is re-read
+recent=$(date -u -d "@$((now-3600))" +%FT%TZ)
+row="{\"number\": 7, \"state\": \"OPEN\", \"status\": \"Pending approval\", \"title\": \"x\", \"updated\": \"$old\", \"status_at\": \"$recent\"}"
+echo "{\"items\": [$row]}" > "$BOARD_CARDS_CACHE"
+out=$(python3 -I "$PS" --facts)
+check "14b moved in 1 h ago, edited 13 h ago: no approval-age" '[[ "$out" != *"approval-age"* ]]'
+echo "{\"items\": [{\"number\": 7, \"state\": \"OPEN\", \"status\": \"Pending approval\", \"title\": \"x\", \"updated\": \"$old\"}]}" > "$BOARD_CARDS_CACHE"
+touch -d "@$((now-8*3600))" "$BOARD_CARDS_CACHE"
+printf '#!/bin/sh\necho "$@" >> %s/board.calls\necho %s\n' "$T" "'[$row]'" > "$T/board"; chmod +x "$T/board"
+out=$(python3 -I "$PS" --facts)
+check "14c 8 h old cache: refreshed with board cards-json, fresh row not old" '[[ "$out" != *"approval-age"* ]] && grep -qx cards-json "$T/board.calls"'
+rm -f "$T/board.calls"
+out=$(python3 -I "$PS" --facts)
+check "14c2 good read inside the gap: reused, no second board call" '[[ "$out" != *"approval-age"* ]] && [ ! -e "$T/board.calls" ]'
+printf '#!/bin/sh\nexit 1\n' > "$T/board"
+out=$(python3 -I "$PS" --facts)
+check "14d stale cache, refresh fails: no alarm from stale data" '[[ "$out" != *"approval-age"* ]]'
 echo 'garbage' > "$BOARD_CARDS_CACHE"; echo garbage > "$STATE_DIR/fleet-busy.cache"
 out=$(python3 -I "$PS" --facts); rc=$?
 check "15 bad input: no alarm, exit 0" '[ $rc = 0 ] && [ -z "$out" ]'
@@ -105,7 +141,7 @@ out=$(stop)
 check "16 Stop hook blocks: P0 SUPPORT MISSING" '[[ "$out" == *"P0 SUPPORT MISSING"* ]] && [[ "$out" == *"none for fleet-busy"* ]]'
 out=$(echo '{"model":{"display_name":"M"}}' | python3 -I "$HERE/../usage/show-claude-statusline.py")
 check "17 status line shows P0 none" '[[ "$out" == *"| P0 none" ]]'
-k=$(python3 "$DEL" "p0-support:fleet-busy again") || exit 1
+k=$(python3 "$DEL" --draft "p0-support:fleet-busy again") || exit 1
 out=$(stop)
 check "18 covered: Stop hook does not block on P0 support" '[[ "$out" != *"P0 SUPPORT MISSING"* ]]'
 out=$(echo '{"model":{"display_name":"M"}}' | python3 -I "$HERE/../usage/show-claude-statusline.py")

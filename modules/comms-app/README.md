@@ -210,7 +210,7 @@ Routing (#80 step 3): when a chat is about an issue or asks for
 work, the receptionist ends with `ROUTE: #N why`; the app hides that line and
 queues the whole session as a local secretary item (kind chat).
 Nothing goes to GitHub from the receptionist: Claude checks it first.
-With no open issue that fits it ends `ROUTE: new why` and writes the request itself: Title:, Details:, Priority: P0-P4 (#3880). A `ROUTE: new` answer with no Title: line gets one follow-up turn in the same session asking for the three lines; still none: it is queued anyway and the server logs one stderr line. A queued request adds "I sent it as request ID." to the answer; the receptionist says "I sent it", never "I filed" (a card number exists only once Claude files one).
+With no open issue that fits it ends `ROUTE: new why` and writes the request itself: Title:, Details:, Priority: P0-P4 (#3880). A `ROUTE: new` answer with no Title: line gets one follow-up turn in the same session asking for the three lines; still none: it is queued anyway and the server logs one stderr line. The server then posts one separate update in the chat, "Sent as requests item 7 and item 8" (#4495, every id of the turn in order, edits and cancels too; it is not part of the answer); the receptionist says "I sent it", never "I filed" (a card number exists only once Claude files one).
 recent.md lists each request routed from that chat (chat-watch.json) with its state, read-only from the secretary DB: waiting, being worked on, answered on #N, card #N filed or closed: NOTE (#3888).
 When a chat is routed to #N, the app itself adds an update bubble "Passed to #N (tap to open)", also after a reload (the log keeps `routed` per turn, #152). Limit: `routed` is logged before the hand-over, so if queueing fails the bubble still shows.
 
@@ -278,6 +278,8 @@ A write that times out (90 s, `tfetch`) says "could not reach the server (check 
 
 ## Agents page (#1220)
 
+`/open-asks` (and `/api/open-asks`, #5117) list every open ask as a block: summary, option buttons (a tap posts `api/reply`), "Chat with manager" (chat with `?ask=` prefilled). Code: `open_asks_view`, `ask_rules.ask_summary`. Test: `tests/test_open_asks_route.py`.
+
 `/agents` (and `/api/agents`) show one 38-column block per role agent:
 state (ok / working / stuck / off / no data), last and next run (Chicago time, with the real
 CST or CDT label), inbox, cards filed today, last
@@ -299,11 +301,18 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `status_page.py`: the hub status page (#1842).
 - `notes_chain.py`: sticky-note chain for chat notes (#3733, decision 0260).
 - `chat_memory.py`: shared search over live and rotated chat files (#4259). Test: `tests/test_chat_memory.py`.
+- `chat_topics.py`: topic key per chat turn, newest topic first in recent.md (#4522, decision 0323). Test: `tests/test_chat_topics.sh`.
+- `worker_status.py`: worker-status reader shared by the app and the office watchdog (#4989). Test: `tests/test_watchdog_router_quiet.py`.
 - `assign_view.py`: Assign button data: check, apply, view of assignments per card (#4322). Test: `tests/test_comms_app_assign.py`.
+- `request_notes.py`: routed chat requests as sticky notes, history modal, closed dropdown (#4866). Test: `tests/test_comms_app_request_notes.py`.
 - `edit_cancel.py`: the receptionist's `EDIT: item-N` and `CANCEL: item-N` lines; act only on a waiting item from this chat (#4248). Test: `tests/test_edit_cancel_routed.py`.
+- `reminders.py`: the receptionist's `REMIND: +4h TEXT` and `REMIND-DONE: rN` lines, stored by the server in the notes chain and listed in recent.md with all open requests from every chat (#4867). Test: `tests/test_receptionist_reminders.py`.
 - `activity_chain.py`: receptionist activity chain, one line per turn, file `receptionist-activity` beside the notes (#3819, decision 0264). Test: `tests/test_activity_chain.py`.
-- `page_header.py`: the one page header (home link "Claude todo", page name, theme button) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
+- `card_history.py`: card history view: milestone lines, people comments in full, bot notes folded (#4666). Test: `tests/test_card_history.py`.
+- `page_header.py`: the one page header (home link "Claude todo", page name, optional wiki/sketch/chat row) for comms-app pages and the wiki viewer (#3913). Test: `tests/test_page_header.py` (also guards against hand-written `<h1>` headers).
 - `agents_view.py`: the agents page.
+- `app-map.json`: map of the app's pages and routes, built by `tools/build-app-map.py` for the app watchdog (#4812). Test: `tests/test_app_watchdog_map.sh`.
+- `app-map-extra.json`: hand-kept extra areas merged into `app-map.json` (#4812).
 - `case_summary.py`: picks the case items inside a Summarize time range (#3568).
 - `route_quote.py`: accepts a ROUTE quote only when it is a substring of a user turn, and picks the request lines from it (#4217). Test: `modules/comms-app/tests/test_route_quote.py`.
 - `route_tags.py`: reads every ROUTE line of a receptionist reply, so one reply can queue several cards (#4240). Test: `tests/test_comms_app_multi_route.py`.
@@ -325,6 +334,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `session_restore.py`: session restore.
 - `wiki_comments.py`: comments on wiki text.
 - `relay_line.py`: one short line per case update (#4216).
+- `quote_target.py`: finds the author of a quoted update or worker message and flags a reply that takes the change on itself, so the server retries once (#4524).
 - `deck.js`: the phone page script.
 - `pin-browser-tar.sh`: pins the browser image tar.
 - `comms-app.service`: the live app unit.

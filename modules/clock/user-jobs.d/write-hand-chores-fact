@@ -1,0 +1,22 @@
+#!/bin/bash
+# Clock user job (#4688, part of #4684, RCA 0165): once a day save the
+# manager's hand-work count as one line for show-session-facts.sh.
+# Runs tools/count-hand-chores --fact from the clone root (its default
+# reads only the project dir of the current directory, so only the
+# manager's own calls count). Writes the file only when the count
+# worked (temp file, then mv): a failure keeps yesterday's line and
+# the clock raises its pain signal.
+# Env (tests): STATE_DIR (default ~/.local/state/claude-setup),
+# COUNT_CMD (default tools/count-hand-chores), COUNT_CWD.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$here/../../..
+st=${STATE_DIR:-$HOME/.local/state/claude-setup}
+cmd=${COUNT_CMD:-$root/tools/count-hand-chores}
+mkdir -p "$st" || exit 1
+tmp=$(mktemp "$st/hand-chores.fact.XXXXXX") || exit 1
+cd "${COUNT_CWD:-$root}" || exit 1
+if python3 -I "$cmd" --fact > "$tmp" && [ -s "$tmp" ]; then
+  mv "$tmp" "$st/hand-chores.fact"
+else
+  rm -f "$tmp"; echo "write-hand-chores-fact: count failed" >&2; exit 1
+fi

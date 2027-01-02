@@ -6,7 +6,8 @@ Library + CLI. Rows live in STATE_DIR/user-corrections.jsonl:
 A case is closed when a wiki/rca page (working tree of PROJECT_DIR, plus
 origin/main and open-PR branches via git when RCA_REFS is unset) has a
 line "Correction: WHEN" and, on that line or a "Prevents:" line, at least
-one dl- key or #N. Env (tests): STATE_DIR, PROJECT_DIR, RCA_REFS (empty =
+one dl- key or #N. An open delegate row (#4756) whose text has a line exactly
+'Correction: WHEN' also covers the case. Env (tests): STATE_DIR, PROJECT_DIR, RCA_REFS (empty =
 working tree only).
 CLI: --facts (one summary line, none when no open case),
      --open [MIN] (JSON list of open cases older than MIN minutes).
@@ -26,6 +27,8 @@ WRONG = re.compile(
     r"you (were|are) wrong|you (should ?n'?t|should not|shouldnt|didn'?t|did not|keep|forgot)|"
     r"why (did|are|do) you|stop (doing|reviewing|asking|pushing)|"
     r"(don'?t|dont|never) (do|review|ask|push|touch)|wrong (thing|way|approach)|"
+    r"(need|have) to fix your|"
+    r"you'?(ll| will) (forget|lose|miss)|"
     r"(the |a )?(worker|manager|claude\d?)s? (did|is|are|was|keeps?|should)", re.I)
 ADDRESS = re.compile(r"\b(you|your|manager|worker|workers|claude\d?)\b", re.I)
 
@@ -104,6 +107,29 @@ def pages(when):
             pass
 
 
+def delegate_covers(when):
+    """#4756: True when an open delegate row (STATE_DIR/delegate.jsonl, not
+    marked done) has a line that is exactly 'Correction: WHEN', so the manager
+    is not held while a worker publishes the RCA page."""
+    want = "Correction: " + when
+    allr = []
+    try:
+        with open(os.path.join(ST, "delegate.jsonl"), encoding="utf-8", errors="replace") as f:
+            for l in f:
+                try:
+                    r = json.loads(l)
+                except ValueError:
+                    continue
+                if isinstance(r, dict):
+                    allr.append(r)
+    except OSError:
+        return False
+    done = {r.get("key") for r in allr if r.get("done")}
+    return any(not r.get("done") and r.get("key") not in done
+               and want in [x.strip() for x in str(r.get("text") or "").splitlines()]
+               for r in allr)
+
+
 def open_cases(min_age=0):
     now = time.time()
     out = []
@@ -111,7 +137,7 @@ def open_cases(min_age=0):
         age = int((now - float(r.get("t") or now)) // 60)
         if age < min_age:
             continue
-        if any(closes(p, r["when"]) for p in pages(r["when"])):
+        if delegate_covers(r["when"]) or any(closes(p, r["when"]) for p in pages(r["when"])):
             continue
         out.append(dict(r, age=age))
     return out

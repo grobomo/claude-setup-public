@@ -1,0 +1,38 @@
+#4194 allowlist-frozen test counts added lines with numstat
+## Plan
+Card #4194 (follow-up to #3762, part of #4188). (1) Re-run tools/run-local-tests on the PR files; (2) fix the added-line count in tests/test_allowlist_frozen.sh; (3) report the real runner result here. Simplest fix: `git diff --numstat` column 1 counts every added line (blank lines and lines starting with '+' too) and never exits non-zero on zero.
+
+## Design and why
+- `grep -c '^+[^+]'` missed an appended blank line and a line like `++c`, and returned 1 on a count of 0. Replaced by `git diff --numstat ... | cut -f1`.
+- Self-test: two new cases, appended blank line and appended `++c` line, both must fail.
+- Item 1: tests/lib/hermetic-header.sh sets neither -e nor pipefail (grep found none); the conf uses real tabs (cat -A shows ^I). The runner is green for these files on main now, so the 76b8938 failure was the PR-branch state, not a lasting bug.
+
+## Test
+tools/run-local-tests tests/test_allowlist_frozen.sh wiki/queue/allowlist.txt tools/local-tests.d/allowlist-frozen.conf: all ok, no FAIL lines (on main before the fix and on this branch after).
+`bash tests/test_allowlist_frozen.sh`: ok.
+
+## Mutation
+tools/run-mutation put the old grep count back: test fails with "appended blank line must fail" and "appended '+' line must fail".
+
+Lesson: none because this repeats the known rule "grep -c exits 1 on zero; count with numstat".
+Source: #3762, #4188.
+
+## Diff stat
+
+## Live check:
+bash tests/test_allowlist_frozen.sh
+
+## git diff --stat
+
+```
+ tests/test_allowlist_frozen.sh | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+```
+
+## How to test
+1. Open card #4194 in the app after the merge.
+2. Expected: the live check line says ok.
+Tap ok if it works, problem if not.
+
+
+Files: [tools/board](https://github.com/OWNER/claude-setup-public/blob/main/tools/board), [wiki](https://github.com/OWNER/claude-setup-public/blob/main/wiki/howto/set-up-new-vps.md)

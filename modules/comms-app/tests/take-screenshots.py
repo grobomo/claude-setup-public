@@ -321,6 +321,33 @@ def shots(page, mode):
     page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread"); tap44("card")
+    # #4540: the worker holding the card shows its status block in the
+    # details view (same builder as the main page); the live poll
+    # (5 s) draws it, nothing above the thread before.
+    if page.query_selector("#mwork .cb"):
+        fail("#4540 status block shown for a free card")
+    def iw(d):
+        d["block"] = {"name": "claude2", "task": "#2 fixing",
+                      "step": "Writing tests", "idle": "", "effort": "low"}
+    iw = route_issue(page, base, 2, iw)  # #378: fetch once, then route
+    try:
+        page.wait_for_selector("#mwork .cb[data-w=claude2]", timeout=12000)
+    except Exception:
+        fail("#4540 details view shows no status block for the held card")
+    if "Writing tests" not in page.inner_text("#mwork"):
+        fail("#4540 status block has no step text")
+    # #4660: the thread opens scrolled to the newest comment, so the
+    # block (top of #scr) was off screen in this shot. Scroll it in
+    # and check it is inside the phone viewport before the snap.
+    page.eval_on_selector("#mwork", "e=>e.scrollIntoView({block:'start'})")
+    wb = page.locator("#mwork .cb").bounding_box()
+    sb = page.locator("#scr").bounding_box()
+    if (not wb or not sb or wb["y"] < sb["y"]
+            or wb["y"] + wb["height"] > sb["y"] + sb["height"]):
+        fail("#4660 status block off screen in the shot: %r" % wb)
+    snap("3-thread-worker-block")
+    page.unroute("**/api/issue/2*", iw)
+    page.wait_for_selector("#mwork:empty", state="attached", timeout=12000)
     # #973: status chip and priority select: one row, equal height, one line.
     sp = page.evaluate("(()=>{var a=document.getElementById('ms'),"
                        "b=document.getElementById('mp'),"
@@ -2318,6 +2345,42 @@ def shots(page, mode):
         fail("#3239 /scores scrolls sideways at 390 px")
     snap("3239-scores")
     page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
+    # #5117: Open asks at 390 px: blocks, 44 px targets, no sideways scroll,
+    # a tap removes its block, and the last one leaves the empty state
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.goto(base + "/open-asks")
+    page.wait_for_selector(".oa", timeout=15000)
+    n0 = page.locator(".oa").count()
+    if n0 < 1:
+        fail("#5117 /open-asks shows no ask block")
+    if page.evaluate("document.documentElement.scrollWidth>innerWidth"):
+        fail("#5117 /open-asks scrolls sideways at 390 px")
+    small = page.evaluate("[...document.querySelectorAll('.oa button,.oa a')].filter(e=>e.getBoundingClientRect().height<44).length")
+    if small:
+        fail(f"#5117 {small} targets under 44 px on /open-asks")
+    snap("5117-open-asks")
+    page.locator(".oaopt").first.click()
+    for _ in range(50):  # locator polls only: CSP blocks wait_for_function
+        if page.locator(".oa").count() < n0:
+            break
+        page.wait_for_timeout(100)
+    else:
+        fail("#5117 the block stays after a tap")
+    snap("5117-open-asks-after-answer")
+    while page.locator(".oaopt").count():
+        k = page.locator(".oa").count()
+        page.locator(".oaopt").first.click()
+        for _ in range(50):
+            if page.locator(".oa").count() < k:
+                break
+            page.wait_for_timeout(100)
+        else:
+            fail("#5117 the block stays after a tap")
+            break
+    if "Nothing needs you" not in page.inner_text("#oastat"):
+        fail("#5117 no empty state after the last answer")
+    snap("5117-open-asks-empty")
+    page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
     # #1011: plain words, and both tables fit 375 px with no sideways
     # scroll; the address column is hidden on a phone
     page.set_viewport_size({"width": PHONE_W, "height": 700})
@@ -2524,7 +2587,7 @@ def status_row(browser):
         fail("#956 first card top %.0f px, over 300: %r" % (m[0], m))
     # #1010: the wiki / sketch / chat links are 44 px tap targets, with #956 still green
     lk = page.evaluate("[...document.querySelectorAll('#links a')].map(a=>a.getBoundingClientRect().height)")
-    if len(lk) != 3 or min(lk) < 44:
+    if len(lk) != 4 or min(lk) < 44:  # #5117: asks link added
         fail("#1010 link row under the title not 44 px high: %r" % lk)
     if not m[1] or m[2] != "false":
         fail("#956 status details not folded by default: %r" % m)
@@ -3028,10 +3091,8 @@ def header_taps(browser):
     """#3978 (#3913): the one header on the list, a case, chat, sketch,
     alerts and a wiki page, at 390x844 (the plan's phone) and 375: home
     link there, the row on one line and left of "?", a home tap goes
-    to the app root. Every page has a theme button: on screen, and a
-    tap flips its label. On the list it sits in the #links row under
-    the title (#4227: in the title it covered #new, #281, and moved
-    the rows, #196): it must cover neither #new, "?" nor a row.
+    to the app root. No page has a theme button (#4776). The list and
+    a wiki page have the same wiki/sketch/chat row.
     Picture of each: hdr-390-NAME.png."""
     import mimetypes
     from urllib.parse import urlparse
@@ -3042,7 +3103,7 @@ def header_taps(browser):
     wiki_page = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
                  '<meta name="viewport" content="width=device-width, initial-scale=1">'
                  '<link rel="stylesheet" href="wiki.css"><script src="theme.js"></script></head>'
-                 '<body><div id="topbar">' + page_header("Wiki", home="../")
+                 '<body><div id="topbar">' + page_header("Wiki", home="../", links=True)
                  + '</div><h1 class="title">A</h1><p>hi</p></body></html>')
     def wiki_route(r):
         n = r.request.url.split("?")[0].rsplit("/", 1)[1]
@@ -3067,14 +3128,13 @@ def header_taps(browser):
                     page.click("#list li:not(.grp):has-text('needs you')")
                     page.wait_for_selector("#modal:not([hidden])")
                 page.wait_for_selector("#apphdr #home")
-                has_theme = name != "case"
-                sel = "#links #theme" if name == "list" else "#apphdr #theme"
-                if has_theme and not page.is_visible(sel):
-                    fail(f"{where}: no theme button")
-                    continue
+                if page.query_selector("#theme"):
+                    fail(f"{where}: theme button present (#4776)")
+                if name in ("list", "wiki") and not page.is_visible("#links #chatlink"):
+                    fail(f"{where}: no wiki/sketch/chat row")
                 g = page.evaluate("""(()=>{const r=s=>{const e=document.querySelector(s);
                     return e&&e.offsetParent?e.getBoundingClientRect():null};
-                    const h=document.getElementById('apphdr'),t=r('#apphdr #theme')||r('#new')||r('#home'),
+                    const h=document.getElementById('apphdr'),t=r('#new')||r('#home'),
                     q=r('#help'),hm=r('#home');
                     return {over:h.scrollWidth>h.clientWidth,tr:t.right,tl:t.left,
                     hh:h.getBoundingClientRect().height,
@@ -3083,36 +3143,14 @@ def header_taps(browser):
                 if g["over"] or g["ky"] > w:
                     fail(f"{where}: header row overflows: {g}")
                 if g["tl"] < 0 or g["tr"] > w:
-                    fail(f"{where}: theme button off screen: {g}")
+                    fail(f"{where}: header end off screen: {g}")
                 if g["hq"] is not None and g["tr"] > g["hq"] + 1:
-                    fail(f"{where}: theme button runs under ?: {g}")
+                    fail(f"{where}: header end runs under ?: {g}")
                 if name == "list" and (abs(g["hy"] - g["ty"]) > 8 or g["hh"] > 70):
                     fail(f"{where}: header row not one line: {g}")
-                if name == "list":
-                    # #4227: the theme button overlaps none of #new,
-                    # "?", the home link or the first row.
-                    o = page.evaluate("""(()=>{const b=s=>{const e=
-                        document.querySelector(s);return e&&e.offsetParent?
-                        e.getBoundingClientRect():null};const t=b('#links #theme'),
-                        x=(a,c)=>a&&c&&a.left<c.right&&c.left<a.right&&
-                        a.top<c.bottom&&c.top<a.bottom;
-                        return {t:t&&[t.left,t.top,t.right,t.bottom],
-                        n:x(t,b('#new')),q:x(t,b('#help')),h:x(t,b('#home')),
-                        r:x(t,b('#list>li'))}})()""")
-                    if not o["t"] or o["n"] or o["q"] or o["h"] or o["r"]:
-                        fail(f"{where}: theme button covers something: {o}")
                 if w == 390:
                     page.wait_for_timeout(300)
                     page.screenshot(path=os.path.join(out, f"hdr-390-{name}.png"))
-                if has_theme:
-                    a = page.inner_text("#theme")
-                    page.click("#theme")
-                    page.wait_for_timeout(200)
-                    if name == "list" and page.is_checked("#darkmode") != (a == "Dark mode"):
-                        fail(f"{where}: Settings Dark mode switch not in step")
-                    if page.inner_text("#theme") == a:
-                        fail(f"{where}: theme tap did not change the button ({a!r})")
-                    page.click("#theme")  # back, so the next page starts alike
                 page.click("#home", force=True)
                 page.wait_for_timeout(500)
                 if name not in ("list", "case") and urlparse(page.url).path != "/":

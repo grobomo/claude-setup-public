@@ -94,11 +94,22 @@ Undo: paste `rm -f "$B"` to delete the copy from the phone.
 
 ### 9. Put the copy back
 
-Log in again as in quickstart step 7, leave the VPS with `exit`, then on the phone paste these two boxes. The first sets `T` again (skip it if you did step 8 just now). The second writes the files into your home folder on the VPS and overwrites files of the same name:
+Log in again as in quickstart step 7, leave the VPS with `exit`, then on the phone paste these three boxes, in order. They work in a new terminal session too: nothing from step 8 needs to be left over.
+
+First box: sets `B` to the newest copy on the phone and prints its name. Check the date in the printed name: it must be the day of the copy you want back.
+
+```
+B=$(ls -t ~/vps-*.tgz | head -1)
+echo "$B"
+```
+
+Second box: sets `T` again.
 
 ```
 T="ssh -i ~/.ssh/vps $S"
 ```
+
+Third box: writes the files into your home folder on the VPS and overwrites files of the same name:
 
 ```
 $T 'tar xzf - -C "$HOME"' < "$B"

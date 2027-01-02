@@ -7,6 +7,7 @@ One directory per module of the rebuild (part of #1728). Each bullet names the m
 - `backup/`: backs up Claude state and personal configs, checks them, logs traffic. [README](backup/README.md)
 - `briefing/`: the daily briefing timer and its units. [README](briefing/README.md)
 - `browsing/`: a sandboxed headless browser Claude can drive. [README](browsing/README.md)
+- `chore-agents/`: prompt files for the read-only agents that chore-agent kinds run (#4839). See [tools/chore-agent](../tools/chore-agent).
 - `claude/`: setup parts for running Claude Code unattended. [README](claude/README.md)
 - `clock/`: the clock tick against the hub. [README](clock/README.md)
 - `cloud-access/`: view-only AWS, Azure and GCP access for the assistant. [README](cloud-access/README.md)

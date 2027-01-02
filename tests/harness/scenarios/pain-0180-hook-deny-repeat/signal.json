@@ -1,0 +1,8 @@
+{
+ "source": "rca.0180",
+ "kind": "hook_deny_repeat",
+ "severity": 2,
+ "subject": "manager ran chore review by hand",
+ "text": "Manager ran the 6-hourly Deep GitHub review by hand for 35 min (card 4701) instead of an agent doing it",
+ "evidence": "wiki/rca 0180: Manager ran the 6-hourly Deep GitHub review by hand for 35 min (card 4701) instead of an agent doing it"
+}

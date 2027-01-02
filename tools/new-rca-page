@@ -79,7 +79,10 @@ def main():
     open(page, "w", encoding="ascii").write(  # plain-write: new page in a checkout, not state
         "# RCA: %s\n<!-- Index: RCA: %s || #%s -->\n\n## Symptom\n%s\n\n## Timeline\nTODO\n\n"
         "## Cause chain (5 whys)\nTODO\n\n## Why tests missed it\nTODO\n\n"
-        "## Why nobody noticed sooner (missing alarm?)\nTODO\n\n## Fix\nTODO\n\n## Prevention\nTODO\n"
+        "## Why nobody noticed sooner (missing alarm?)\nTODO\n\n## Fix\nTODO\n\n## Prevention\nTODO\n\n"
+        "## System that prevents it\nEnforced by: TODO (repo path or dl- key)\n"
+        "Proof signal: TODO (metric: target)\n"
+        "Check: TODO (bash tests/X.sh, tools/NAME, or manual WHY)\n"
         % (title, title, o.issue, o.text))
     subj = o.subject or o.slug.replace("-", " ")
     ev = "wiki/rca %s: %s" % (n, o.text)

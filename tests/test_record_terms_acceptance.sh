@@ -11,7 +11,7 @@ export TERMS_PAGE="$T/page.md"
 export TERMS_VERSIONS="$T/versions"
 echo "v1 $(sha256sum <"$TERMS_PAGE" | cut -d' ' -f1)" >"$TERMS_VERSIONS"
 L="$T/log"
-rec() { $R --issue "${I:-o/setup-a#1}" --log "${F:-$L}" --line "${LN:-I accept terms v1}" >"$T/out" 2>&1; }
+rec() { $R --issue "${I:-o/setup-a#1}" --log "${F:-$L}" --line "${LN:-I accept terms ${V:-v1}}" >"$T/out" 2>&1; }
 
 rec; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$L")" = 1 ] && ok "1 appends one line, exit 0" || bad "1 appends one line"
@@ -54,6 +54,7 @@ TERMS_VERSIONS="$T/none" F="$T/unp2" rec; rc=$?
 [ $rc = 2 ] && [ ! -e "$T/unp2" ] && ok "6c missing pin file exit 2" || bad "6c no pin file"
 unset TERMS_PAGE TERMS_VERSIONS
 sed -n 's/^Version: \(v[^ ]*\).*/\1/p' wiki/legal/terms-and-risks.md >"$T/v"
+V=$(cat "$T/v")
 F="$T/def" LN="I accept terms $(cat "$T/v")" rec; rc=$?
 [ $rc = 0 ] && grep -q "\"version\": \"$(cat "$T/v")\"" "$T/def" \
   && ok "7 default page is wiki/legal/terms-and-risks.md" || bad "7 default page"
@@ -75,34 +76,43 @@ echo "$*" >>"$FAKE_ARGS"; cat "$FAKE_JSON"
 SH
 chmod +x "$T/gh"; export GH_CMD="$T/gh" FAKE_ARGS="$T/args"
 fr() { FAKE_JSON="$T/c.json" $R --issue "${I:-o/r#5}" --log "${F:-$T/flog}" --from "${U:-cust}" >"$T/out" 2>&1; }
-python3 -I - "$T/c.json" <<'PY'
+python3 -I - "$T/c.json" <<PY
 import json, sys
-c = lambda u, b: {"user": {"login": u}, "body": b}
-json.dump([c("mgr", "I accept terms v1"), c("cust", "hello"),
-           c("cust", "I accept terms v1 \r\n")], open(sys.argv[1], "w"))
+c = lambda u, b, i, t: {"user": {"login": u}, "body": b, "id": i, "created_at": t}
+# the earlier accept is listed last: the entry must still name it
+json.dump([c("mgr", "I accept terms $V", 1, "2026-01-01T00:00:00Z"),
+           c("cust", "hello", 2, "2026-01-02T00:00:00Z"),
+           c("Cust", "I accept terms $V", 9, "2026-03-01T00:00:00Z"),
+           c("cust", "I accept terms $V \r\n", 5, "2026-02-01T00:00:00Z")],
+          open(sys.argv[1], "w"))
 PY
 fr; rc=$?
 [ $rc = 0 ] && [ "$(wc -l <"$T/flog")" = 1 ] && grep -q '"issue": "o/r#5"' "$T/flog" \
   && grep -q 'repos/o/r/issues/5/comments' "$T/args" \
   && ok "10 --from: CRLF + trailing space comment recorded once" || bad "10 from"
-fr; [ $? = 0 ] && [ "$(wc -l <"$T/flog")" = 1 ] && ok "10 --from repeat: no second line" || bad "10 repeat"
-python3 -I - "$T/c.json" <<'PY'
+python3 -I - "$T/flog" <<'PY' && ok "10b --from entry names the earliest comment" || bad "10b comment ref"
 import json, sys
-json.dump([{"user": {"login": "mgr"}, "body": "I accept terms v1"}], open(sys.argv[1], "w"))
+e = json.loads(open(sys.argv[1]).readline())
+assert (e["login"], e["comment_id"], e["created_at"]) == ("cust", 5, "2026-02-01T00:00:00Z"), e
+PY
+fr; [ $? = 0 ] && [ "$(wc -l <"$T/flog")" = 1 ] && ok "10 --from repeat: no second line" || bad "10 repeat"
+python3 -I - "$T/c.json" <<PY
+import json, sys
+json.dump([{"user": {"login": "mgr"}, "body": "I accept terms $V"}], open(sys.argv[1], "w"))
 PY
 F="$T/f2" fr; rc=$?
 [ $rc = 1 ] && [ ! -s "$T/f2" ] && ok "11 same line by another author: exit 1, nothing" || bad "11 other author"
-python3 -I - "$T/c.json" <<'PY'
+python3 -I - "$T/c.json" <<PY
 import json, sys
-json.dump([{"user": {"login": "cust"}, "body": "I accept terms v1."}], open(sys.argv[1], "w"))
+json.dump([{"user": {"login": "cust"}, "body": "I accept terms $V."}], open(sys.argv[1], "w"))
 PY
 F="$T/f3" fr; rc=$?
-[ $rc = 2 ] && [ ! -s "$T/f3" ] && grep -q "I accept terms v1\." "$T/out" \
-  && grep -q "expected 'I accept terms v1'" "$T/out" \
+[ $rc = 2 ] && [ ! -s "$T/f3" ] && grep -q "I accept terms $V\\." "$T/out" \
+  && grep -q "expected 'I accept terms $V'" "$T/out" \
   && ok "12 trailing period: exit 2, found and expected shown" || bad "12 near miss"
-python3 -I - "$T/c.json" <<'PY'
+python3 -I - "$T/c.json" <<PY
 import json, sys
-json.dump([{"user": {"login": "cust"}, "body": "i Accept terms v1"}], open(sys.argv[1], "w"))
+json.dump([{"user": {"login": "cust"}, "body": "i Accept terms $V"}], open(sys.argv[1], "w"))
 PY
 F="$T/f4" fr; [ $? = 2 ] && ok "12 case near miss exit 2" || bad "12 case"
 $R --issue o/r#5 --log "$T/f5" --from cust --line x >/dev/null 2>&1; [ $? = 2 ] && ok "13 --from with --line refused" || bad "13 both"

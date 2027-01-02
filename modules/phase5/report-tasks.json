@@ -11,6 +11,7 @@
     {"name": "idle-minutes", "kind": "code", "ref": "tools/report-idle-minutes"},
     {"name": "l1-dispatch", "kind": "code", "ref": "tools/report-l1-dispatch"},
     {"name": "no-cards-causes", "kind": "code", "ref": "tools/report-no-cards-causes"},
+    {"name": "token-usage", "kind": "code", "ref": "tools/report-token-usage"},
     {"name": "major-digest", "kind": "code", "ref": "tools/post-major-digest",
      "at": {"tz": "America/Chicago", "hours": [8, 18]}},
     {"name": "pain-margins", "kind": "code", "ref": "tools/report-pain-margins"},

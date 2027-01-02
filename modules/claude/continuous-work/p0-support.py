@@ -10,12 +10,22 @@ its threshold:
                 (STATE_DIR/fleet-busy.cache)
   planner-gap   newest planner tick older than 30 min
                 ($PLANNER_STATE_DIR/planner-ticks.jsonl)
-  approval-age  a card in Pending approval untouched for 12 h
-                (BOARD_CARDS_CACHE, the board's cards-v2.json)
+  approval-age  a card in Pending approval for 12 h, counted from its
+                move into the column ("status_at" when the row has it,
+                else "updated", the project item's updatedAt, which a
+                Status move bumps) (BOARD_CARDS_CACHE, cards-v2.json).
+                A cache older than 1 h is refreshed once with
+                `board cards-json` (P0_BOARD_CMD, 60 s); if that fails, a
+                stale cache gives no signal (#4613, RCA 0146)
 A signal is covered when STATE_DIR/delegate.jsonl has a row (tools/delegate)
-whose text contains "p0-support:SIGNAL", that is not done, and whose key no
-card title names yet (the planner has not made it a card). Unreadable
-input means no signal (never a false alarm).
+whose text contains "p0-support:SIGNAL" and is not done. A key no card
+names yet is covered. Once the planner makes it a card, the key stays
+covered only while an open card (not Done or Verify) naming it is within
+an age cap (P0_CARD_MAX_H, default 24 h; age from "status_at", else
+"updated"; a card with no readable time does not cover). Past the cap, or
+with the card closed, the signal shows again, so a stale card does not
+hide it (#4631, RCA 0152). Unreadable input means no signal (never a
+false alarm).
 usage: p0-support.py MODE
   --facts  SESSION FACTS lines: "- P0 support: KEY for SIGNAL (open Nm)" or
            "- P0 support: none for SIGNAL" + a Rule line; nothing when calm;
@@ -26,10 +36,12 @@ usage: p0-support.py MODE
   --key    the covering key(s), space separated, or "none" when a signal
            is over with no key, or nothing when calm (status line)
 Never fails: any error prints nothing and exits 0."""
-import json, os, sys, time
+import json, os, subprocess, sys, time
 from datetime import datetime
 
-LOW, TICK_MAX_MIN, APPROVAL_MAX_H = 60, 30, 12
+LOW, TICK_MAX_MIN, APPROVAL_MAX_H, CACHE_MAX_H = 60, 30, 12, 1
+RETRY_MIN = 10  # #5211: gap between live board reads
+CARD_MAX_H = 24  # #4631: default age cap of a card that covers its key
 IDLE_CAUSES = ("p0-standby", "none-startable")
 NOT_IDLE = ("busy", "no-data")
 
@@ -100,16 +112,120 @@ def planner(now):
     return None
 
 
-def approval(now):
+def fresh_cards(now):
+    """Card rows from the cache; if it is older than CACHE_MAX_H, from a
+    live `board cards-json` read instead (#4613). None: no fresh data."""
+    p = cards_path()
     try:
-        with open(cards_path(), encoding="utf-8") as f:
-            items = json.load(f).get("items") or []
-        old = []
-        for c in items:
+        if now - os.path.getmtime(p) <= CACHE_MAX_H * 3600:
+            with open(p, encoding="utf-8") as f:
+                return json.load(f).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        pass
+    cmd = os.environ.get("P0_BOARD_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "board")
+    # #5211: one live read per RETRY_MIN, good or bad. A failed read saves no
+    # copy, so without this stamp every run retried it (132 calls an hour
+    # while the limit was hit): a reader run twice makes zero board calls.
+    stamp = os.path.join(sd(), "p0-support-board-read.stamp")
+    good = os.path.join(sd(), "p0-support-board-read.json")
+    try:
+        in_gap = now - os.path.getmtime(stamp) < RETRY_MIN * 60
+    except OSError:
+        in_gap = False
+    if in_gap:
+        # inside the gap: reuse the last good read, else no retry
+        try:
+            if os.path.getmtime(good) >= os.path.getmtime(stamp):
+                with open(good, encoding="utf-8") as f:
+                    rows_ = json.load(f)
+                if isinstance(rows_, list):
+                    return rows_
+        except (OSError, ValueError):
+            pass
+        return None
+    try:
+        os.makedirs(sd(), exist_ok=True)
+        with open(stamp, "w"):  # plain-write: empty mtime stamp, no content
+            pass
+    except OSError:
+        pass
+    try:
+        r = subprocess.run([cmd, "cards-json"], capture_output=True, text=True,
+                           timeout=60, stdin=subprocess.DEVNULL)
+        got = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(got, list):
+        return None
+    try:  # keep the good read for the rest of the gap
+        with open(good + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(got, f)
+        os.replace(good + ".tmp", good)
+    except OSError:
+        pass
+    return got
+
+
+INFO = []  # #4773: info lines for --facts (no rule break)
+
+
+def sort_record():
+    try:
+        with open(os.path.join(sd(), "pending-approval-sort.json"), encoding="utf-8") as f:
+            r = json.load(f)
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def user_only(c, rec, upd):
+    """#4773: sorted bucket 2 or 4 and not edited since: waits silently (0069)."""
+    r = rec.get(str(c.get("number")))
+    return isinstance(r, dict) and r.get("bucket") in (2, 4) \
+        and isinstance(r.get("sorted_at"), (int, float)) and upd <= r["sorted_at"]
+
+
+def autosort(cards, rec):
+    """#4773: run tools/sort-pending-approval when a Pending approval card
+    has no record row or was edited after it (P0_AUTOSORT=0 turns it off).
+    Read-only watch: --no-close, so it never drops a card."""
+    if os.environ.get("P0_AUTOSORT") == "0":
+        return rec
+    for c in cards:
+        if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
+            r = rec.get(str(c.get("number")))
+            try:
+                upd = datetime.fromisoformat(str(c.get("updated") or c.get("status_at")).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+            if not isinstance(r, dict) or not isinstance(r.get("sorted_at"), (int, float)) or upd > r["sorted_at"]:
+                tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "sort-pending-approval")
+                try:
+                    subprocess.run([sys.executable, "-I", tool, "--no-close"], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                return sort_record()
+    return rec
+
+
+def approval(now):
+    del INFO[:]
+    try:
+        cards = fresh_cards(now) or []
+        old, silent, rec = [], [], autosort(cards, sort_record())
+        for c in cards:
             if c.get("state") == "OPEN" and c.get("status") == "Pending approval":
-                t = datetime.fromisoformat(str(c.get("updated")).replace("Z", "+00:00")).timestamp()
-                if now - t > APPROVAL_MAX_H * 3600:
+                since = c.get("status_at") or c.get("updated")  # the move, else any edit
+                t = datetime.fromisoformat(str(since).replace("Z", "+00:00")).timestamp()
+                upd = datetime.fromisoformat(str(c.get("updated") or since).replace("Z", "+00:00")).timestamp()
+                if user_only(c, rec, upd):
+                    silent.append(now - t)
+                elif now - t > APPROVAL_MAX_H * 3600:
                     old.append(now - t)
+        if silent:
+            INFO.append("Pending approval: %d user-only, oldest %d h, waits silently (0069)"
+                        % (len(silent), max(silent) // 3600))
         if old:
             return "approval queue: oldest card waits %d h" % (max(old) // 3600)
     except (OSError, ValueError, TypeError, AttributeError):
@@ -120,25 +236,47 @@ def approval(now):
 SIGNALS = (("fleet-busy", fleet), ("planner-gap", planner), ("approval-age", approval))
 
 
-def titles():
+def card_cap_h():
+    try:
+        v = float(os.environ.get("P0_CARD_MAX_H") or CARD_MAX_H)
+        return v if v > 0 else CARD_MAX_H
+    except ValueError:
+        return CARD_MAX_H
+
+
+def cards():
     try:
         with open(cards_path(), encoding="utf-8") as f:
-            return [str(c.get("title") or "") for c in json.load(f).get("items") or []]
+            return [c for c in json.load(f).get("items") or [] if isinstance(c, dict)]
     except (OSError, ValueError, TypeError, AttributeError):
         return []
+
+
+def card_covers(c, now):
+    """#4631: an open card (not Done/Verify) within the age cap."""
+    try:
+        if c.get("state") != "OPEN" or c.get("status") in ("Done", "Verify"):
+            return False
+        since = c.get("status_at") or c.get("updated")
+        t = datetime.fromisoformat(str(since).replace("Z", "+00:00")).timestamp()
+        return now - t <= card_cap_h() * 3600
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 def open_keys(signal, now):
     """[(key, age_min)] of delegate rows that cover SIGNAL and are open."""
     allr = rows(os.path.join(sd(), "delegate.jsonl"))
     done = {r.get("key") for r in allr if r.get("done")}
-    tl = titles()
+    cs = cards()
     out = []
     for r in allr:
         k = str(r.get("key") or "\0")
         if r.get("done") or k in done or ("p0-support:" + signal) not in str(r.get("text") or ""):
             continue
-        if any(k in t for t in tl) or not isinstance(r.get("t"), (int, float)):
+        named = [c for c in cs if k in str(c.get("title") or "")]
+        if (named and not any(card_covers(c, now) for c in named)) \
+                or not isinstance(r.get("t"), (int, float)):
             continue
         out.append((k, int((now - r["t"]) // 60)))
     return out
@@ -195,6 +333,9 @@ def main(mode):
             ks.append("none")
         print(" ".join(dict.fromkeys(ks)))
         return
+    if mode == "--facts":
+        for ln in INFO:
+            print("- " + ln)
     for name, why, kk in st:
         if kk:
             if mode == "--facts":

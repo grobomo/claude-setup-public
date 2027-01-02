@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One SessionStart facts line about the planner (card 3350 of #1728).
 usage: planner-facts.py STATE_DIR CARDS_CACHE
-Prints: - Planner 24h: P0 cards N (planner P, manager M, adopted A); delegate
+Prints: - Planner 24h: P0 cards N (planner P, manager M, adopted A); fast path S of M keys 24h
+(#4759: S = sum of "spec" over posted tick rows, M = their keys); delegate
 open D (oldest Xm); last tick RESULT at HH:MM TZ
 Sources: STATE_DIR/claude-work.log ('split: #1728 by W: #A' lines under 24 h
 old name the cards filed) with CARDS_CACHE (the board's cards-v2.json, open or
@@ -68,6 +69,13 @@ def main(sd, cache):
     def adopted():
         return str(sum(1 for r in rows(os.path.join(sd, "route-adopted.jsonl")) if now - r["t"] <= 86400))
 
+    def fast():  # #4759: tick rows' "spec" = fast-path items posted
+        rs = [r for r in rows(os.path.join(planner_dir(), "planner-ticks.jsonl"))
+              if now - r["t"] <= 86400]
+        n = sum(len(r.get("keys") or []) for r in rs if r.get("result") == "posted")
+        sp = sum(int(r.get("spec") or 0) for r in rs if r.get("result") == "posted")
+        return "fast path %d of %d keys 24h" % (sp, n)
+
     def delegate():
         with open(cache, encoding="utf-8") as f:
             titles = [str(c.get("title") or "") for c in json.load(f)["items"]]
@@ -77,13 +85,20 @@ def main(sd, cache):
 
     def tick():
         r = max(rows(os.path.join(planner_dir(), "planner-ticks.jsonl")), key=lambda r: r["t"])
-        return "%s at %s" % (str(r.get("result") or "unknown")[:20],
-                             time.strftime("%H:%M %Z", time.localtime(r["t"])))
+        out = "%s at %s" % (str(r.get("result") or "unknown")[:20],
+                            time.strftime("%H:%M %Z", time.localtime(r["t"])))
+        ref = r.get("refused")  # #4588: dropped key -> gate reason lines
+        if isinstance(ref, dict) and ref:
+            out += "; refused " + ", ".join(
+                "%s (%s)" % (str(k)[:40], str((v or [""])[0] if isinstance(v, list) else v)[:120])
+                for k, v in ref.items())
+        return out
 
     c, a, d, k = part(cards), part(adopted), part(delegate), part(tick)
+    f = part(fast)
     c = c or "P0 cards unknown (planner unknown, manager unknown"
-    print("- Planner 24h: %s, adopted %s); delegate open %s; last tick %s" % (
-        c, a or "unknown", d or "unknown", k or "unknown"))
+    print("- Planner 24h: %s, adopted %s); %s; delegate open %s; last tick %s" % (
+        c, a or "unknown", f or "fast path unknown", d or "unknown", k or "unknown"))
 
 
 try:

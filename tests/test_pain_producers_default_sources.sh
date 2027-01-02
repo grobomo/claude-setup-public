@@ -115,7 +115,7 @@ tr=$t/tree; mkdir -p "$tr/modules/pain/producers" "$tr/tools"
 cp "$P/state-mismatch" "$tr/modules/pain/producers/"; SM=$tr/modules/pain/producers/state-mismatch
 fake() { printf '#!/bin/bash\n%s\n' "$2" >"$tr/tools/$1"; chmod +x "$tr/tools/$1"; }
 fake print-hub-tasks 'echo "{\"tasks\":[{\"state\":\"ready\"}]}"'
-fake board '[ "$1" = cards-json ] && echo "[{\"number\":7,\"status\":\"Now\",\"labels\":[]}]"'
+fake cards-json-cached 'echo "[{\"number\":7,\"status\":\"Now\",\"labels\":[]}]"'
 fake list-status-block-cards 'echo 7'
 unset PAIN_HUB_TASKS_CMD PAIN_BOARD_CMD PAIN_STATUS_BLOCKS_CMD PAIN_TASK_LINE_CMD
 out=$("$SM"); rc=$?
@@ -124,7 +124,7 @@ out=$(PAIN_BOARD_CMD='echo []' "$SM"); rc=$?
 chk "state-mismatch env wins" "sm env: rc $rc $out" $rc = 0 -a "$(echo "$out" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["board"]["cards"]))')" = 0
 out=$(PAIN_BOARD_CMD='' "$SM"); rc=$?
 chk "state-mismatch empty env uses default" "sm empty: rc $rc" $rc = 0 -a "$(echo "$out" | grep -c '"card": 7')" = 1
-for n in print-hub-tasks board list-status-block-cards; do
+for n in print-hub-tasks cards-json-cached list-status-block-cards; do
   mv "$tr/tools/$n" "$tr/tools/$n.off"
   err=$("$SM" 2>&1 >/dev/null); rc=$?
   chk "state-mismatch $n missing exit 3" "sm rc $rc" $rc = 3 -a "$(echo "$err" | wc -l)" = 1 -a "$err" != "${err#no source: }"

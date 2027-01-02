@@ -20,6 +20,10 @@ Environment=TLS_PORT=8444
 Environment=STATE_DIR=%h/.local/state/claude-setup-dev
 Environment=RECEPTION_DIR=%h/.local/share/claude-setup-dev/receptionist
 Environment=GH=%h/.local/bin/gh
+# #5031 stopgap: GH= alone turns gh_limit off (tools/gh_limit.py
+# ENABLED), so the app skipped the call log, block check and
+# the shared cards copy. The default dir turns it back on.
+Environment=GH_LIMIT_DIR=%h/.local/state/claude-setup/gh-limit
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/comms-app/serve-comms-app.py
 # always, not on-failure: SIGTERM is a clean exit (#1615).
 Restart=always

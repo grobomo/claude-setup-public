@@ -28,6 +28,13 @@ UTC hour, newest TOP_KEEP files kept (#3601). A secondary hit writes none.
 Only stderr is matched (stdout may be card text). Log files over 1 MB are cut
 to their newest half (GH_LIMIT_MAX_LOG_BYTES).
 
+Per-caller pace (#4586, RCA gh-runaway-caller-blocks-fleet): pace(caller)
+keeps a token bucket per caller in pace/CALLER (flock), GH_LIMIT_CALLER_PER_MIN
+tokens a minute (150; 0 = off), holding at most one minute of tokens. A call
+with no token sleeps until its token when that is <= MAX_SLEEP, else rc 75;
+each paced call adds a "paced" row to hits.tsv. One runaway caller then waits
+alone; the shared block is never written for it.
+
 Env: GH_LIMIT_DIR (state dir), GH_LIMIT_RETRIES (2), GH_LIMIT_MAX_SLEEP (120),
 GH_LIMIT_SLEEP_LOG (tests: append the seconds here instead of sleeping).
 """
@@ -241,6 +248,58 @@ def _sleep(sec):
         time.sleep(sec)
 
 
+PACE_DIR = os.path.join(DIR, "pace")
+# #4586: the busiest normal minute in calls.tsv (12k rows, to 2026-12-31) was
+# 112 (collect-planner-feeds); a runaway minute had 774.
+PACE_DEFAULT = 150
+
+
+def pace(caller, args=()):
+    """#4586: take one token from caller's bucket. Returns (wait, msg):
+    (0, "") go now; (S, "") sleep S s first (already slept unless
+    GH_LIMIT_SLEEP_LOG); (S, msg) S > MAX_SLEEP: refuse with rc 75 and msg.
+    Off (0, "") when state is off or GH_LIMIT_CALLER_PER_MIN is 0. Never
+    raises. GH_LIMIT_NOW (tests) replaces the clock."""
+    try:
+        rate = float(os.environ.get("GH_LIMIT_CALLER_PER_MIN", PACE_DEFAULT))
+    except ValueError:
+        rate = PACE_DEFAULT
+    if not ENABLED or rate <= 0:
+        return 0.0, ""
+    import fcntl
+    cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", caller or "?")[:60] or "_"
+    wait = 0.0
+    try:
+        os.makedirs(PACE_DIR, exist_ok=True)
+        with open(os.path.join(PACE_DIR, name), "a+") as f:  # plain-write: flocked state
+            fcntl.flock(f, fcntl.LOCK_EX)
+            now = float(os.environ.get("GH_LIMIT_NOW") or time.time())
+            f.seek(0)
+            try:
+                tokens, ts = (float(x) for x in f.read().split()[:2])
+            except ValueError:
+                tokens, ts = rate, now
+            tokens = min(rate, tokens + max(0.0, now - ts) * rate / 60)
+            if tokens < 1:
+                wait = (1 - tokens) * 60 / rate
+            if wait <= cap:
+                tokens -= 1  # a sleeper reserves its token (may go below 0)
+            f.seek(0)
+            f.truncate()
+            f.write(f"{tokens:.4f} {now:.3f}\n")
+    except OSError:
+        return 0.0, ""
+    if wait <= 0:
+        return 0.0, ""
+    _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(list(args)[:2])}\tpaced")
+    if wait > cap:
+        return wait, (f"gh paced: {caller} is over {rate:g} gh calls a minute; "
+                      f"next call in {int(wait)} s (GH_LIMIT_CALLER_PER_MIN)")
+    _sleep(wait)
+    return wait, ""
+
+
 def blocked_for():
     if not ENABLED:
         return 0.0
@@ -292,7 +351,11 @@ def program_name(args):
 def parent_name(pid=None, depth=6):
     """#819: name of the nearest ancestor that is a real program (skips
     wrappers and `bash -c`), e.g. route-cards-to-workers, doing, claude.
-    "?" when /proc cannot tell (not Linux, parent gone)."""
+    "?" when /proc cannot tell (not Linux, parent gone).
+    #5211: GH_LIMIT_PARENT names a detached child (its real parent has
+    exited, so /proc says systemd): board's background refresh sets it."""
+    if os.environ.get("GH_LIMIT_PARENT"):
+        return os.environ["GH_LIMIT_PARENT"]
     pid = os.getppid() if pid is None else pid
     for _ in range(depth):
         if pid <= 1:
@@ -522,6 +585,10 @@ def run(argv, timeout=60, caller=None, out_path=None):
                 f"gh blocked by a GitHub secondary rate limit for {int(b)} more seconds")
         if b > 0:
             _sleep(b)
+        if attempt == 0:  # #4586: retries are already slowed by the block
+            pw, pmsg = pace(caller, argv[1:3])
+            if pmsg:
+                return subprocess.CompletedProcess(argv, RC_BLOCKED, "", pmsg)
         if ENABLED and _parent is None:  # #819: once per process
             _parent = parent_name()
         log_call(caller, argv[1:3], SUB, _parent)

@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0256",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "a refiled user key lost its user priority",
+  "text": "a refile of a user key got no P1: its card sat Queued 5.5 h",
+  "evidence": "wiki/rca 0256: a refile of a user key got no P1: its card sat Queued 5.5 h"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

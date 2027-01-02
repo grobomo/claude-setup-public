@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Stop hook wrapper (#4692, part of #4686): asks Claude to document
+# a manager chore kind that has calls but no playbook page.
+# usage: chore-playbooks-stop-hook [write-chore-playbooks args]
+# stdin: Stop hook JSON. If stop_hook_active is true: do nothing, so
+# the hook cannot loop. Prints {"decision":"block","reason":...} when
+# `write-chore-playbooks --missing` exits 1, else prints nothing.
+here=$(dirname "$(readlink -f "$0")")
+in=$(cat)
+case $in in *'"stop_hook_active": true'*|*'"stop_hook_active":true'*) exit 0;; esac
+out=$("$here/write-chore-playbooks" --missing "$@") && exit 0
+python3 -I -c 'import json,sys; print(json.dumps({"decision":"block","reason":sys.argv[1]}))' "$out"
+exit 0

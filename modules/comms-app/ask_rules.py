@@ -53,7 +53,10 @@ NOT_READY_RX = re.compile(r"\b(blocked|not (yet )?ready|(waits?|waiting) (on|for
 QUOTE_RULE = ("A question that starts with a line '> [AUTHOR, TIME] text' is "
               "about that quoted message: answer about what its author "
               "claimed. Do not apologize for a message you did not write "
-              "(an update is from the router or a worker, not from you). ")
+              "(an update is from the router or a worker, not from you). "
+              "A request to change a quoted message goes to its author (an "
+              "update -> the update writer, a worker -> that worker), never "
+              "to your own replies (#4524). ")
 
 Pick = namedtuple("Pick", "state buttons k total")
 NONE = Pick("none", [], 0, 0)
@@ -182,3 +185,17 @@ def bad_commands(text):
         if w and w not in USER_COMMANDS:
             out.append(" ".join(line.split()))
     return out
+
+
+def ask_summary(body, limit=240):
+    """#5117: the question of a Claude comment in plain words for the
+    Open asks page: no markers, no [tag], the first sentence or two,
+    cut at `limit` characters. Pure; never calls a model."""
+    t = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
+    t = re.sub(r"^\s*\[[^\]]{1,40}\]\s*", "", t)
+    t = " ".join(t.split())
+    if len(t) <= limit:
+        return t
+    cut = t[:limit]
+    i = max(cut.rfind(". "), cut.rfind("? "))
+    return cut[:i + 1] if i > 60 else cut.rstrip() + "..."

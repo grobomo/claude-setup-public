@@ -29,6 +29,7 @@ ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
 DISP = os.path.join(ROOT, "tools", "report-l1-dispatch")
 IDLE = os.path.join(ROOT, "tools", "report-no-cards-causes")
 FLOW = os.path.join(ROOT, "tools", "report-card-flow")
+BOARD = os.path.join(ROOT, "tools", "board")
 RCA = os.path.join(ROOT, "wiki", "rca")
 LESSONS = os.path.join(ROOT, "wiki", "lessons.md")
 HOOKLOG = os.path.expanduser("~/.cache/claude-setup/work-hooks.log")
@@ -172,7 +173,13 @@ def gather(repo, days, out, now, runner=run):
                 str(days)], timeout=300)
     if r.returncode:
         raise RuntimeError("facts: " + r.stderr.strip()[:200])
-    write(out, "facts.md", r.stdout)
+    facts = r.stdout
+    # #3260: Verify column state from the board; a failure is a line.
+    b = runner([sys.executable, "-I", BOARD, "qa-stats"], timeout=120)
+    facts = facts.rstrip("\n") + "\n" + (
+        b.stdout.strip() if b.returncode == 0 and b.stdout.strip()
+        else "Verify now: unknown (board qa-stats failed)") + "\n"
+    write(out, "facts.md", facts)
     r = runner([ASKS, "--days", str(days)], timeout=300)
     write(out, "ask-answers.txt", r.stdout if r.returncode == 0
           else "report-ask-answers failed: " + r.stderr[:200])
@@ -263,6 +270,56 @@ def retro(out, now, runner=run):
     return cost[0]
 
 
+def _themes():
+    """user_themes.py (#4994), loaded by path."""
+    spec = importlib.util.spec_from_file_location(
+        "user_themes", os.path.join(HERE, "user_themes.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def themes_stage(out, now, runner=run):
+    """#4994: the user-themes stage -> out/themes.md. Returns the
+    cost. Any failure leaves no themes.md (optional section)."""
+    ut = _themes()
+    home = os.path.expanduser("~/.claude")
+    mem = os.environ.get("MEMORY_DIR") or next(iter(sorted(glob.glob(
+        os.path.join(home, "projects", "*", "memory")))), "")
+    rules = os.environ.get("USER_CLAUDE_MD",
+                           os.path.join(home, "CLAUDE.md"))
+    rd = os.path.join(out, "rules")
+    os.makedirs(rd, exist_ok=True)
+    for src, name in ((rules, "user-CLAUDE.md"),
+                      (os.path.join(ROOT, "CLAUDE.md"), "project-CLAUDE.md")):
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(rd, name))
+    for src, name in ((mem, "memory"),
+                      (os.path.join(ROOT, "modules", "claude",
+                                    "work-hooks"), "hooks"),
+                      (os.path.join(ROOT, "wiki", "decisions"),
+                       "decisions")):
+        if src and os.path.isdir(src) and not os.path.exists(
+                os.path.join(rd, name)):
+            shutil.copytree(src, os.path.join(rd, name))
+    cost = [0.0]
+
+    def ask(p):
+        text, c = stage("sonnet", p, out, 20, 0.5, runner)
+        cost[0] += c
+        return text
+    try:
+        ut.run(out, now, ask, runner, BOARD, rules, mem, STATE,
+               collector_kw={"repos": [x for x in (
+                   os.environ.get("BOARD_REPO"),
+                   os.environ.get("PUBLIC_REPO")) if x],
+                   "login": os.environ.get("ROUTE_OWNER", "")})
+    except (RuntimeError, OSError, ValueError,
+            subprocess.SubprocessError) as e:
+        print(f"user themes skipped: {e}", file=sys.stderr)
+    return cost[0]
+
+
 def main(argv, runner=run, now=None):
     args = list(argv)
     opts = {"--days": "1", "--out": None}
@@ -291,11 +348,12 @@ def main(argv, runner=run, now=None):
     try:
         commit = gather(args[0], int(opts["--days"]), out, now,
                         runner)
-        # Caps 0.6 + 0.4 keep the Sonnet column inside its $1 cap
+        # Caps 0.6 + 0.4 (+ themes, #4994) keep the Sonnet column inside its $1 cap
         # (tools/report-reflection-cost).
         pat, c2 = stage("sonnet", PATTERNS, out, 25, 0.6, runner)
         write(out, "patterns.md", pat)
         c2 += retro(out, now, runner)
+        c2 += themes_stage(out, now, runner)
         pro, c3 = stage("opus", PROPOSALS, out, 25, 2, runner)
         write(out, "proposals.md", pro)
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:

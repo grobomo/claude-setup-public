@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#5006, part of #1728): one CPU, RAM, disk and PSI sample a minute.
+# Reads /proc and cgroup files only (under 1 s), so it runs inline, no launcher.
+here=$(cd "$(dirname "$0")" && pwd)
+exec nice -n 10 /usr/bin/python3 -I "$here/../../monitoring/host-resources/sample-host-resources.py"

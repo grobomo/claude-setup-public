@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0228",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "blocker card kept default prio",
+  "text": "a Queued fix card naming P0 PRs waiting over 4 h sat 25th at prio 3, because the router sorted by board prio only",
+  "evidence": "wiki/rca 0228: a Queued fix card naming P0 PRs waiting over 4 h sat 25th at prio 3, because the router sorted by board prio only"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}

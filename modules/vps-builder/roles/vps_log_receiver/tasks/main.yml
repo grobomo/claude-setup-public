@@ -117,3 +117,21 @@
     job: >-
       find /var/log/remote -type f -name 'console-runner*'
       -mtime +{{ vps_log_retention_days }} -delete
+
+# Rotation, so a line is deleted once it is older than the retention
+# even when the live file keeps being written (#4752). Same switch
+# and dry-run guard as the cron tasks above.
+- name: Logrotate is there
+  ansible.builtin.package:
+    name: logrotate
+    state: present
+  when: vps_log_retention_cron | bool and not ansible_check_mode
+
+- name: Daily rotation of received console-runner logs
+  ansible.builtin.template:
+    src: vps-log-remote.j2
+    dest: /etc/logrotate.d/vps-log-remote
+    owner: root
+    group: root
+    mode: "0644"
+  when: vps_log_retention_cron | bool and not ansible_check_mode

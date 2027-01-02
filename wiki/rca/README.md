@@ -37,6 +37,9 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
 ## Template (copy to NNNN-short-name.md)
 
     # NNNN: short name
+    Correction: YYYY-MM-DD HH:MM CST
+    Prevents: dl-xxxxxxxx
+    (only if the user corrected us)
     Found: DATE CST, by WHO, issue #N. Fix: commit/ship.
     Auto-fix: ID      (only for an auto-fix; ID from the
                       queued item, e.g. cpu-load-20261215-0930)
@@ -48,6 +51,36 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
     ## Fix          what changed, which test pins it
     ## Prevention   test, alarm or rule so this class can't recur;
                     each item done (link) or a board card
+    ## System that prevents it   (#4782, pages from 0193 on)
+    Enforced by: tools/X or tests/X or dl-xxxxxxxx   (what makes a repeat fail)
+    Proof signal: METRIC: TARGET, e.g. "repeats per week: 0"
+    Check: COMMAND (exit 0 = holds; #4882) or "manual WHY"
+
+## The system that prevents a repeat (#4782, RCA 0193)
+
+Ask after every mistake: what system stops it next time? "Be careful" is
+not a system. Every page from 0193 on has a section `## System that
+prevents it` with `Enforced by:` (a repo path such as tools/..., tests/...,
+or a dl- key) and `Proof signal:` (a metric and a target with a number).
+`tools/check-rca-system` lints it (pre-push hook when a push touches
+wiki/rca); `tools/delegate` refuses "RCA: wiki/rca/X" when X lacks it.
+`Check:` (#4882) is one command: `bash tests/X.sh`, `python3 -I tests/X.py`, `tools/NAME [args]`, `grep -q TEXT FILE` or `test -f FILE`; exit 0 means the signal holds, it must finish in 55 s. `tools/check-rca-proof` (clock job, every 6 h) runs it from 1 h after the page landed and raises one alert per failing RCA. `Check: manual WHY` is for a metric no command can read yet. Older pages are not checked.
+
+## Closing a user correction (#4370)
+
+A user correction (user-corrections.py, manager Stop hook) stays open until
+a page here has BOTH lines, each on its own line:
+
+    Correction: 2026-12-31 15:13 CST
+    Prevents: dl-dae51c90
+
+`Correction:` is the "when" printed in the hook message, character for
+character. `Prevents:` (or the same line) needs a dl- key or #N. The page
+counts from the working tree, origin/main or any open PR branch, so open
+the PR early. Check: `user-corrections.py --facts` (in
+modules/claude/continuous-work) prints nothing when no case is
+open. Example: the page for the 15:13 CST Reddit-skip correction
+is `0166-manager-skipped-reddit-check.md`.
 
 ## Pages
 - [0001: secretary "since" mark stuck](0001-secretary-since-mark-stuck.md)
@@ -79,3 +112,5 @@ A new `tests/*.sh` needs the hermetic header (`tests/lib/hermetic-header.sh`).
 - [0028: stop-all did not save a remote worker's work](0028-remote-work-not-saved-on-stop.md)
 - [0031: stacked gh shims looped, OOM took down the web app](0031-gh-shim-loop-oom.md)
 - [0110: new RCA pages missed the pain rows and scenario](0110-rca-scaffold-missed.md)
+- [0193: manager did chores by hand, asked the user after the rule](0193-manager-did-chores-by-hand.md)
+- [0194: a user-priority delegate key had no card for 4.5 days](0194-planner-user-lane-missing.md)

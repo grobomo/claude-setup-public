@@ -471,7 +471,6 @@ tests/test_qa_note_keeps_due.sh
 tests/test_qa_note_voice.sh
 tests/test_queue_1970_steps.sh
 tests/test_queue_2148_steps.sh
-tests/test_queue_3382_steps.sh
 tests/test_queue_3512_steps.sh
 tests/test_queue_3646_steps.sh
 tests/test_queue_credstore_needs.sh

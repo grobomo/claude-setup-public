@@ -14,7 +14,7 @@ printf '#!/bin/sh\nexit 0\n' > "$T/board"
 chmod +x "$T/board"
 export BOARD_CMD=$T/board
 mkdir "$T/bin"
-printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\ncase "$*" in *"issue view"*) printf "%%s\\n" "${LABELS-}" ;; esac\n' > "$T/bin/gh"
+printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\ncase "$*" in *"issue view"*) printf "label:%%s\\n" $LABELS ;; esac\n' > "$T/bin/gh"
 chmod +x "$T/bin/gh"
 export PATH=$T/bin:$PATH
 fail=0

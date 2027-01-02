@@ -1,0 +1,12 @@
+#!/bin/bash
+# Clock user job (#4864, part of #4834): files pending full-spec delegates as cards (tools/file-delegate-cards --clock), max 5 per run, newest first, keys under 24 h only.
+# A 10 s launcher (#3052): the run is a transient user unit (start-detached-job,
+# 200 s cap) and this job returns at once; a run still going skips the tick
+# (unit check) and flock -n keeps two runs from overlapping.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+exec "$here/../start-detached-job" file-delegate-cards 200 \
+  /usr/bin/flock -n "$HOME/.cache/file-delegate-cards.lock" \
+  /usr/bin/python3 -I "$r/tools/file-delegate-cards" --clock

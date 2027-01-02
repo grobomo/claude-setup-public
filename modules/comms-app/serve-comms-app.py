@@ -275,7 +275,8 @@ RECEPTION_PROMPT = (
     "number exists only once the manager files one, #3880). Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
     "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
-    "request makes no sense without it. Say I cannot only when the request "
+    "request makes no sense without it. Never end with an offer like If you want I can send, Tell me what you want next, or Want me to: send it now and say it was sent (#4550). "
+    "Say I cannot only when the request "
     "is truly not possible, and then say what can be done. End your answer with "
     "one ROUTE line per request (several are fine, each after its own Title:, "
     "Details:, Priority: block), exactly: "
@@ -291,9 +292,14 @@ RECEPTION_PROMPT = (
     "To change or withdraw a request you routed earlier in this chat while "
     "it is still waiting, end the reply with EDIT: item-N and the full new "
     "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
-    "from I sent it as request item N). The server refuses items the manager "
+    "from the server update Sent as request item N, or recent.md). The server refuses items the manager "
     "already has, closed ones and other chats' and tells the user why; never "
     "say you cannot edit or cancel (#4248). "
+    "Reminders (#4867): you keep notes for later runs with reply lines "
+    "REMIND: +4h TEXT (or +30m, +2d, or REMIND: 2027-01-02 09:00 TEXT) and "
+    "REMIND-DONE: rN; the server stores them and lists them in recent.md "
+    "(Your reminders; Open requests from all chats). Each run, follow up DUE "
+    "reminders and old urgent requests, then clear or renew them. "
     "Send every request in this reply: never promise to send one in a later "
     "reply (#4240). "
     "The ROUTE line is how you reach the manager: the server queues the "
@@ -312,6 +318,11 @@ RECEPTION_PROMPT = (
     "Before answering a question, Grep all files here (wiki/, issues.md, "
     "recent.md) for the issue number and key words, and answer from what you "
     "find; recent.md also has the comments of issues named in this chat. "
+    "Chat memory (#4868): recent.md section Earlier chats holds saved "
+    "chats from every session (also old rotated ones) that match this "
+    "question. When the user refers to an earlier chat (a past topic, we "
+    "said, remember) and before you answer that you cannot tell, read it "
+    "and quote the earlier turn with its time. "
     "Never say you have not checked something: check it. If nothing is "
     "found, say what you searched, then ROUTE it (#135). "
     "For case #N read cases/N.md if it exists (title, column, labels, body, "
@@ -320,7 +331,19 @@ RECEPTION_PROMPT = (
     "A question that starts with a line '> [AUTHOR, TIME] text' is about "
     "that quoted message: answer about what its author claimed. Do not "
     "apologize for a message you did not write (an update is from the "
-    "router or a worker, not from you). "
+    "router or a worker, not from you). A request to change a quoted "
+    "message goes to its author (an update -> the update writer, a worker "
+    "-> that worker), never to your own replies (#4524). "
+    # dl-74404fc6 (#4522): act first, stay on the newest topic
+    "Act first (#4522): a clear request is routed in this same reply and then "
+    "reported (I sent it as ...), never offered: never write I can send that "
+    "if you want or shall I. Stay on the newest topic: recent.md section "
+    "Topics gives the newest topic and its turns first, then a one-line "
+    "index of older topics. After a gap (30+ min) a new message is about its "
+    "own topic only: a screenshot and what do you think I want means the "
+    "screenshot, not the older topics. Mention an older topic only when the "
+    "user names it or the newest message needs it; then look it up in "
+    "the chat log lines of recent.md. "
     "Put the facts first. Then add light humor to normal replies: a "
     "short joke or playful line, a bit more than before, unless the "
     "message shows frustration. Frustration cues: a complaint, still "
@@ -341,13 +364,17 @@ WEB_PROMPT = (
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import route_tags  # noqa: E402  #4240
 import edit_cancel  # noqa: E402  #4248
+import reminders  # noqa: E402  #4867
+import quote_target  # noqa: E402  #4524
+import chat_memory  # noqa: E402  #4868: one search over all saved chats
+import worker_status  # noqa: E402  #4989: idle reasons shared with the watchdog
 ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
 TITLE_ASK = ("Your last answer routed a new request but has no Title: line. "
              "Write the request now as three lines: Title: (short), Details: "
              "(what and why), Priority: P0-P4. Then the same ROUTE: new line again.")
-ROUTE_QUEUED = {"id": ""}  # #3880: request id of the last route_chat
+ROUTE_QUEUED = {"ids": []}  # #4495: every request id route_chat queued this turn, in order
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -806,7 +833,26 @@ def save_sketch(b64, note):
     return 200, url
 
 
-def refresh_reception(text="", sid=""):
+MEMORY_STOP = set("about after again also back been before could does from have just know last like make more need remember said should that their them then there they this told want were what when where which while will with would your".split())
+
+
+def memory_lines(text, limit=10):
+    """#4868: saved chats (all sessions, rotated files too) that share a
+    key word with text, newest first, via chat_memory.search."""
+    words = [w for w in re.findall(r"[a-z0-9#-]{4,}", str(text or "").lower()) if w not in MEMORY_STOP]
+    seen, out = set(), []
+    for w in dict.fromkeys(words):
+        for h in chat_memory.search(STATE, w, limit):
+            k = (h["time"], h["q"])
+            if k not in seen:
+                seen.add(k)
+                out.append(h)
+    out.sort(key=lambda h: h["time"], reverse=True)
+    return [f"[{h['time']}] user: {' '.join(h['q'].split())[:300]} | you: {' '.join(h['a'].split())[:300]}"
+            for h in out[:limit]]
+
+
+def refresh_reception(text="", sid="", topic=None):
     """Fresh copy of the wiki (*.md only) and the issue list for the
     receptionist. Its file tools cannot leave this folder (--restricted).
     #N named in `text` or this chat's last questions get their comments
@@ -831,6 +877,8 @@ def refresh_reception(text="", sid=""):
     with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
+                + "\n\nTopics (#4522; newest topic first, then an index of older ones):\n"
+                + "\n".join(topic_lines(text, topic))
                 + "\n\nWho is doing what now (each worker's status line, #270):\n"
                 + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
@@ -842,8 +890,14 @@ def refresh_reception(text="", sid=""):
                 + "\n\nComments on issues named in this chat (#135):\n"
                 + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
                    or "(none)")
+                + "\n\nEarlier chats (chat memory, all saved chats, key words of this question, #4868):\n"
+                + ("\n".join(memory_lines(text)) or "(none)")
                 + "\n\nRequests routed from this chat and their state (#3888):\n"
-                + ("\n".join(chat_requests(sid)) or "(none)") + "\n")
+                + ("\n".join(chat_requests(sid)) or "(none)")
+                + "\n\nYour reminders (#4867; DUE ones first, follow them up now):\n"
+                + "\n".join(reminders.lines(STATE))
+                + "\n\nOpen requests from all chats, oldest first (#4867):\n"
+                + ("\n".join(pending_requests()) or "(none)") + "\n")
 
 
 def request_state(status, note):
@@ -879,6 +933,36 @@ def chat_requests(sid):
         out.append(f"- item {i}" + (" " + trim(title, 120) if title else "") + ": " + request_state(r[0], r[1]))
     for t in e.get("hub", []):
         out.append(f"- hub {t}: waiting (hub state not read here)")
+    return out
+
+
+def pending_requests(now=None):
+    """#4867: every request from every chat (chat-watch.json) still
+    waiting or being worked on, oldest first, with its age. Read-only like chat_requests."""
+    now = time.time() if now is None else now
+    rows = []
+    for sid, e in watch_load().items():
+        if not isinstance(e, dict):
+            continue
+        for l in chat_requests(sid):
+            if not l.startswith("- item ") or not l.endswith((": waiting", ": being worked on")):
+                continue                # closed, filed as a card, or hub
+            rows.append((sid, l))
+    ages = {}
+    try:
+        db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
+        for _, l in rows:
+            i = int(l.split()[2].rstrip(":"))
+            r = db.execute("SELECT created FROM items WHERE id=?", (i,)).fetchone()
+            ages[i] = notes_chain._ts(r[0]) if r and r[0] else 0
+        db.close()
+    except (sqlite3.Error, ValueError, IndexError):
+        pass
+    out = []
+    for sid, l in sorted(rows, key=lambda x: ages.get(int(x[1].split()[2].rstrip(":")), 0)):
+        t = ages.get(int(l.split()[2].rstrip(":")), 0)
+        age = f"{int((now - t) // 3600)} h old" if t else "age unknown"
+        out.append(f"{l} ({age}, chat {sid[:8]})")
     return out
 
 
@@ -1080,6 +1164,37 @@ def recent_chats(n=RECENT_TURNS):
         pass
     return [f"- {d.get('at', '')}\n  user: {trim(d.get('q'))}\n  you: {trim(d.get('a'))}"
             for d in rows[-n:]]
+
+
+def topic_rows(n=300):
+    """Last n logged turns (all sessions) with epoch ts, oldest first."""
+    rows = []
+    try:
+        with open(os.path.join(STATE, "receptionist-chats.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and not d.get("web"):
+                    rows.append({"q": d.get("q", ""), "a": d.get("a", ""),
+                                 "at": d.get("at", ""), "ts": at_ts(d.get("at"))})
+    except OSError:
+        pass
+    return rows[-n:]
+
+
+def topic_of(text, rows=None, now=None):
+    """#4522: topic key for the turn being answered."""
+    rows = topic_rows() if rows is None else rows
+    return chat_topics.assign(text, [(t, k) for t, k in chat_topics.replay(rows) if t], now or time.time())
+
+
+def topic_lines(text, topic=None):
+    rows = topic_rows()
+    now = time.time()
+    key = topic or topic_of(text, rows, now)
+    return chat_topics.render(rows, key, now)
 
 
 NAMED_MAX = 5                           # issues named in a chat (#135)
@@ -1628,7 +1743,8 @@ def chat(text, sid, pics=()):
         saved = chat_save_pics(pics) if pics else []
         turn_pics = os.path.join(RECEPTION, "pics")
         shutil.rmtree(turn_pics, ignore_errors=True)  # a crashed turn's leftovers
-        refresh_reception(text, sid)
+        topic = topic_of(text)
+        refresh_reception(text, sid, topic)
         fresh = bool(UUID.fullmatch(sid)) and len(chat_history(sid)) >= CHAT_MAX_TURNS
         if fresh:  # cap context growth: start a new session
             sid = ""
@@ -1679,10 +1795,28 @@ def chat(text, sid, pics=()):
         if lost:
             answer = "(earlier chat could not be restored, new chat started)\n" + answer
         routes = route_tags.parse_routes(d["result"])  # #4240: all of them
-        if route_tags.promise_unsent(answer, len(routes)) and d.get("session_id"):
+        qwho = quote_target.misdirected(text, answer)
+        if qwho and d.get("session_id"):
+            try:  # #4524 (RCA 0144): quoted update/worker: send to its author
+                i = len(SCOPE_CMD) + 2
+                r4, d4 = run_turn(base_cmd[:i] + [quote_target.QUOTE_ASK.format(who=qwho)]
+                                  + base_cmd[i + 1:] + ["--resume", d["session_id"]])
+            except subprocess.TimeoutExpired:
+                d4 = None
+            if isinstance(d4, dict) and "result" in d4:
+                tags = ROUTE.findall(d4["result"])
+                answer = ROUTE.sub("", edit_cancel.strip(d4["result"])).strip()
+                routes = route_tags.parse_routes(d4["result"])
+            if quote_target.misdirected(text, answer):
+                print("comms-app: quote: answer still takes %s's message as its own" % qwho,
+                      file=sys.stderr)
+        ask = (route_tags.PROMISE_ASK if route_tags.promise_unsent(answer, len(routes))
+               else route_tags.OFFER_ASK if route_tags.offer_unsent(answer, len(routes))
+               else "")  # #4550: an offer at the end is the same miss
+        if ask and d.get("session_id"):
             try:  # #4240: promised a later send: one retry, send now
                 i = len(SCOPE_CMD) + 2
-                r3, d3 = run_turn(base_cmd[:i] + [route_tags.PROMISE_ASK] + base_cmd[i + 1:]
+                r3, d3 = run_turn(base_cmd[:i] + [ask] + base_cmd[i + 1:]
                                   + ["--resume", d["session_id"]])
             except subprocess.TimeoutExpired:
                 d3 = None
@@ -1707,6 +1841,7 @@ def chat(text, sid, pics=()):
                         d["usage"][k] = int(d["usage"].get(k) or 0) + v
             if not TITLE_LINE.search(answer):
                 print("comms-app: route: new without Title (queued anyway)", file=sys.stderr)
+        answer = reminders.strip(answer)  # #4867: the server acts on them below
         chat_check()  # #4212: last chance, before anything is logged or routed
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
@@ -1715,23 +1850,32 @@ def chat(text, sid, pics=()):
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
-                                "q": text, "a": answer, "routed": routed, "tokens": tok,
+                                "q": text, "a": answer, "routed": routed, "tokens": tok, "topic": topic,
                                 "cost_usd": d.get("total_cost_usd"),
                                 "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
+        done_ = []  # #4495: what the server did this turn
         for verb, iid, etext in edit_cancel.parse(d["result"]):  # #4248
             sid_ = d.get("session_id") or ""
             own = watch_load().get(sid_, {}).get("items", [])
-            answer += "\n" + edit_cancel.act(
+            res_ = edit_cancel.act(
                 SEC_DB, own, verb, iid, etext,
                 lambda t: agent_firewall.wrap("Edited request text:\n\n" + t, "receptionist"),
                 time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            answer += "\n" + res_
+            if res_.startswith(("I updated", "I cancelled")):  # #4495: named in the update
+                done_.append(("Updated" if verb == "EDIT" else "Cancelled") + f" item {iid}")
+        for l_ in reminders.act(STATE, d["result"], d.get("session_id") or ""):
+            answer += "\n" + l_  # #4867: REMIND lines, stored in the notes chain
         if routed:
-            ROUTE_QUEUED["id"] = ""
+            ROUTE_QUEUED["ids"] = []
             routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
-            if routed and ROUTE_QUEUED["id"]:  # #3880: one line naming the request
-                answer += "\nI sent it as request " + ROUTE_QUEUED["id"] + "."
+            if ROUTE_QUEUED["ids"]:  # #4495: own server update, not the receptionist's words
+                done_.append(("Sent as request " if len(ROUTE_QUEUED["ids"]) == 1 else "Sent as requests ")
+                             + ", ".join(ROUTE_QUEUED["ids"][:-1]) + (" and " if len(ROUTE_QUEUED["ids"]) > 1 else "")
+                             + ROUTE_QUEUED["ids"][-1])
+        chat_update_add(d.get("session_id") or "", "; ".join(done_))
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
                      "routed": routed,
                      # #117: the turn cap, so the app can say it.
@@ -1749,7 +1893,7 @@ def chat(text, sid, pics=()):
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
 import agent_firewall  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from page_header import page_header, THEME_JS, CSS as HEADER_CSS, DARK_CSS, LIST_THEME  # noqa: E402 #3913
+from page_header import page_header, CSS as HEADER_CSS, DARK_CSS, LIST_ICONS, USAGE_ROW, CHAT_SVG, TOP_JS as HDR_JS  # noqa: E402 #3913, #4811
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
@@ -1764,6 +1908,8 @@ BOARD_TOOL = os.environ.get("BOARD_TOOL") or os.path.join(os.path.dirname(os.pat
 import comment_queue  # noqa: E402  #1656: comments typed while GitHub is down
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import notes_chain  # noqa: E402  #3733: sticky notes, local hash chain
+import request_notes  # noqa: E402  #4866: routed requests as notes
+import chat_topics  # noqa: E402  #4522: topic key per chat turn
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import scores_view  # noqa: E402  #3239: Scores screen S1
@@ -1872,7 +2018,7 @@ def route_chat(log, sid, target, why):
         tid = ""
         handoff_log(sid, target, "add-local (replies not new)")
     if tid:
-        ROUTE_QUEUED["id"] = "hub " + tid
+        ROUTE_QUEUED["ids"].append("hub " + tid)
         if sid:
             watch_add(sid, 0, 0, hub=tid)  # #3888: listed in recent.md
         return target
@@ -1880,7 +2026,7 @@ def route_chat(log, sid, target, why):
                        capture_output=True, text=True, timeout=30)
     m = re.search(r"queued: item (\d+)", q.stdout)
     if q.returncode == 0 and m:
-        ROUTE_QUEUED["id"] = "item " + m.group(1)
+        ROUTE_QUEUED["ids"].append("item " + m.group(1))
     if q.returncode == 0 and m and sid:
         watch_add(sid, int(m.group(1)), int(target[1:]) if target[1:].isdigit() else 0)
     return target if q.returncode == 0 else ""
@@ -1923,6 +2069,20 @@ def watch_add(sid, item, issue, hub=""):
             e["items"].append(item)
         if issue and issue not in e["issues"]:
             e["issues"].append(issue)
+        watch_save(w)
+
+
+def chat_update_add(sid, text):
+    """#4495: one server update in the chat (the app shows it like the
+    secretary's progress notes), not part of the receptionist's reply."""
+    if not sid or not text:
+        return
+    now = int(time.time())
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.setdefault(sid, {"items": [], "issues": [], "last": {}, "events": [], "told": 0})
+        e["events"].append({"at": when(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))),
+                            "ts": now, "text": text})
         watch_save(w)
 
 
@@ -2459,12 +2619,27 @@ def sys_stats():
     return " / ".join(parts)
 
 
+def server_label():
+    """#4675: this server's name in the app (default vps1). From
+    SERVER_LABEL or ~/.config/claude-setup/server-label (untracked,
+    one line); rule 8: no real hostname in code."""
+    v = os.environ.get("SERVER_LABEL", "")
+    if not v:
+        try:
+            with open(os.path.expanduser(
+                    "~/.config/claude-setup/server-label"), encoding="utf-8") as f:
+                v = f.readline().strip()
+        except OSError:
+            pass
+    return v or "vps1"
+
+
 HOST_STALE = 600  # #827: older remote numbers -> "no data since HH:MM"
 
 
 def stat_rows(now=None):
     """#827: one {"k","v"} row per server under the token usage line:
-    {"k": "this server", "v": "cpu 12% / ram 40% / disk 55%"}, then one
+    {"k": "vps1", "v": "cpu 12% / ram 40% / disk 55%"}, then one
     row per remote host (STATE/host-stats/LABEL.json, written by the
     router; default label VPS2). A missing stat shows "?". A host with
     no usable data never shows bare "?" (#921): no file or a bad one ->
@@ -2480,14 +2655,14 @@ def stat_rows(now=None):
     except Exception:
         pass
     line = lambda g: " / ".join(f"{k} {g(k)}" for k in ("cpu", "ram", "disk"))
-    rows = [{"k": "this server", "v": line(lambda k: mine.get(k) or "?")}]
+    rows = [{"k": server_label(), "v": line(lambda k: mine.get(k) or "?")}]
     d = os.path.join(STATE, "host-stats")
     try:
         found = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json"))
     except OSError:
         found = []
     for lab in sorted(set(found) | {"VPS2"}):
-        name = "second server" if lab == "VPS2" else lab
+        name = lab.lower()  # #4675: VPS2 -> vps2
         try:
             with open(os.path.join(d, lab + ".json"), encoding="utf-8") as f:
                 j = json.load(f)
@@ -3421,25 +3596,12 @@ def idle_reasons(now=None):
     A row older than 10 min (router stopped): every worker gets
     "router quiet since HH:MM". Missing or bad file -> {}."""
     try:
-        with open(os.path.join(STATE, "router-history.jsonl"), "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - HIST_TAIL))
-            lines = f.read().decode("utf-8", "replace").splitlines()
-        row = None
-        for ln in reversed(lines):  # the first line may be cut: skip bad ones
-            try:
-                row = json.loads(ln)
-            except ValueError:
-                continue
-            # other row kinds (admission-shadow, memory-pressure) have no "workers"
-            if isinstance(row, dict) and isinstance(row.get("workers"), dict):
-                break
-            row = None
+        row = worker_status.last_workers_row(STATE)  # #4989: shared with the watchdog
         if not row:
             return {}
-        t, ws = float(row["time"]), row["workers"]
-        if (now or time.time()) - t > 600:
-            q = "router quiet since " + time.strftime("%H:%M", time.localtime(t))
+        ws = row["workers"]
+        q = worker_status.router_quiet(row, now)
+        if q:
             return {str(w)[:20]: q for w in ws}
         return {str(w)[:20]: (busy_text(v) if v["state"] == "host-busy" else IDLE_WHY[v["state"]])
                 for w, v in ws.items()
@@ -3780,33 +3942,73 @@ def alarm_env():
     return e
 
 
-def worker_alarm():
-    """#504: the worker alarm row, from `tools/worker-alarm show` (its
-    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
-    {"state": ok|alarm|off|error, "lines": [...]}. off = router not
-    enabled (the tool is silent then, so empty output is not OK)."""
-    now = time.time()
-    if ALARM_CACHE and now - ALARM_CACHE["t"] < float(os.environ.get("WORKER_ALARM_TTL", "30")):
-        return ALARM_CACHE["v"]
-    e = alarm_env()
+_ALARM_LOCK = threading.Lock()
+_ALARM_BUSY = []  # #4622: non-empty while the one refresh thread runs
+_ALARM_STALE_MAX = 300  # #4636: a failing check may hide behind an old copy this long (s)
+_ALARM_NEXT = [0.0]  # #4622: no new try before this time (after a failure)
+
+
+def _run_alarm(argv, e):
+    """#504: one `tools/worker-alarm show` run -> (ok, value). ok is
+    False when the check itself failed (exit, timeout, no binary)."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as x:
+        return False, {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
+    if r.returncode:
+        return False, {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
+    out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
+    return True, {"state": "alarm" if out else "ok", "lines": out[:10]}
+
+
+def _alarm_refresh_bg(e=None):
+    """#4622: at most one worker-alarm run in flight, in a daemon thread
+    (the shape of _sched_refresh_bg). A failed run keeps the old copy
+    (one slow or failed run must not flip the row) and waits 15 s to
+    retry. The error is stored when there is no copy, or the copy is
+    older than _ALARM_STALE_MAX: an old OK must not hide a broken
+    check for good (#504)."""
+    with _ALARM_LOCK:
+        if _ALARM_BUSY or time.time() < _ALARM_NEXT[0]:
+            return
+        _ALARM_BUSY.append(1)
+    e = e or alarm_env()
     cmd = e.get("WORKER_ALARM_CMD", "")
     argv = shlex.split(cmd) if cmd else [os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "worker-alarm"), "show"]
-    if e.get("ROUTE_ENABLED") != "1":
-        v = {"state": "off", "lines": ["Router is off"],
-             "hint": "ROUTE_ENABLED is not 1 in the router settings"}
-    else:
+
+    def run():
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e)
-            out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
-            if r.returncode:
-                v = {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
-            else:
-                v = {"state": "alarm" if out else "ok", "lines": out[:10]}
-        except (OSError, subprocess.TimeoutExpired) as x:
-            v = {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
-    ALARM_CACHE.update(t=now, v=v)
-    return v
+            ok, v = _run_alarm(argv, e)
+            c = ALARM_CACHE.copy()
+            if ok or not c or time.time() - c["t"] >= _ALARM_STALE_MAX:
+                ALARM_CACHE.update(t=time.time(), v=v)
+            if not ok:
+                print(f"comms-app: worker alarm refresh failed: {v['lines'][0]}",
+                      file=sys.stderr, flush=True)
+                _ALARM_NEXT[0] = time.time() + 15
+        finally:
+            _ALARM_BUSY.clear()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def worker_alarm():
+    """#504: the worker alarm row, from `tools/worker-alarm show` (its
+    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
+    {"state": ok|alarm|off|error|checking, "lines": [...]}. off = router
+    not enabled (the tool is silent then, so empty output is not OK).
+    #4622: never runs the tool inline: a copy older than WORKER_ALARM_TTL
+    is returned at once and refreshed in ONE background thread; with no
+    copy yet the answer is "checking" (the page counts it as no alarm)."""
+    e = alarm_env()
+    if e.get("ROUTE_ENABLED") != "1":
+        return {"state": "off", "lines": ["Router is off"],
+                "hint": "ROUTE_ENABLED is not 1 in the router settings"}
+    c = ALARM_CACHE.copy()
+    if not c or time.time() - c["t"] >= float(os.environ.get("WORKER_ALARM_TTL", "30")):
+        _alarm_refresh_bg(e)
+    return c["v"] if c else {"state": "checking", "lines": []}
 
 
 def pending_steps():
@@ -3831,6 +4033,15 @@ def pending_steps():
         else:
             out.append(f"deploy {rr} run {rid} {last or '?'}{card}")
     return out
+
+
+def card_block(n):
+    """#4540: the busy status block of the worker whose task is card N
+    (tools/doing "#N phrase"), or None. Same dict the main page draws."""
+    for b in status_blocks():
+        if not b["idle"] and re.match(rf"#{int(n)}\b", b.get("task") or ""):
+            return b
+    return None
 
 
 def status_lines(blocks=None):
@@ -3967,7 +4178,19 @@ def p0_view():
         d["pending"] = isinstance(w, dict) and w.get("card") == d["card"]
     except (OSError, ValueError):
         d["pending"] = False
+    d["log"] = p0_log_card()  # #4498: the manager-only P0 action log card
     return d
+
+
+def p0_log_card():
+    """#4498 (decision 0319): number in config/p0-log-card, 0 if unreadable."""
+    try:
+        with open(os.environ.get("P0_LOG_CARD_FILE", os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "..", "..", "config",
+                "p0-log-card")), encoding="utf-8") as f:
+            return int("".join(c for c in f.read() if c.isdigit()) or 0)
+    except (OSError, ValueError):
+        return 0
 
 
 def p0_clear_releases():
@@ -4119,6 +4342,46 @@ def pending_ask(bodies):
     if p and ask_rules.is_test_prompt(p.buttons):
         return [], 0, 0  # #551: ok|problem is a test prompt, not a question
     return (p.buttons, p.k, p.total) if p else ([], 0, 0)
+
+
+OPEN_ASKS_MAX = 15  # #5117: the same cap as no_ask_pileup in tools/secretary
+
+
+def open_asks_view():
+    """#5117: the Open asks page. One item per open ask: card number,
+    title, plain-words summary of the question, buttons, kind, age in
+    minutes. Oldest first. Reuses open_asks and pending_ask, so the page
+    and the list's red dot always agree; reads the comments of the few
+    asked cards only."""
+    asks, issues = github_lists()
+    if not issues:  # cold copy: the page is opened on purpose, so read now
+        asks, issues = github_lists(fresh=True)
+    by_n = {i.get("number"): i for i in issues}
+    now, out = time.time(), []
+    for n, (kind, _lc) in asks.items():
+        i = by_n.get(n)
+        if not kind or not i:
+            continue
+        try:
+            cs = issue_comments(n)
+        except RuntimeError:
+            continue
+        pairs = [(c.get("body") or "", c.get("created_at") or "") for c in reversed(cs)]
+        if BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])] and i.get("comments", 0) == len(cs):
+            b = i.get("body") or ""
+            pairs.append((b if is_claude(b) else "[claude] " + b, i.get("created_at") or ""))
+        btn, k, total = pending_ask([b for b, _ in pairs])
+        if not btn:
+            continue
+        q = next(((b, t) for b, t in pairs if is_claude(b)), ("", ""))
+        try:
+            age = max(0, int((now - calendar.timegm(time.strptime(q[1], "%Y-%m-%dT%H:%M:%SZ"))) / 60))
+        except ValueError:
+            age = 0
+        out.append({"n": n, "title": str(i.get("title") or "")[:200], "summary": ask_rules.ask_summary(q[0]),
+                    "buttons": btn, "kind": kind, "age": age, "k": k, "total": total})
+    out.sort(key=lambda a: -a["age"])
+    return {"asks": out[:OPEN_ASKS_MAX], "more": max(0, len(out) - OPEN_ASKS_MAX)}
 
 
 LABELS_TTL = 600  # #954: project labels change rarely; kept 10 min
@@ -4370,7 +4633,8 @@ def warm_caches():
     page after a deploy has no cold wait. Errors are logged, never fatal."""
     def run():
         for name, f in (("schedule", _sched_refresh_bg), ("lists", warm_lists),
-                        ("approvals", _approvals_refresh_bg)):
+                        ("approvals", _approvals_refresh_bg),
+                        ("alarm", worker_alarm)):
             try:
                 f()
             except Exception as e:  # noqa: BLE001
@@ -4669,6 +4933,10 @@ def issue_list(fresh=False, done=False):
                      "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", "")) if s == "Now" else "",  # #265, #650
+                     "mg": s == "Now" and (  # #4499: manager card
+                         "manager" in [l.get("name") for l in i.get("labels", [])]
+                         or (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", ""))
+                         in (manager_name(), "claude")),
                      "z": p0_chip(i, p0c, s, who.get(i["number"], ""), assigns),  # #544, #3949
                      "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
@@ -4701,7 +4969,7 @@ def issue_list(fresh=False, done=False):
                   "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
                   "new": False, "pin": False, "w": "", "z": "", "y": "", "q": False, "b": (i.get("body") or "")[:LIST_BODY]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
-    return [{k: r.get(k, "") for k in ("n", "ref", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q")} for r in rows]
+    return [{k: r.get(k, "") for k in ("n", "ref", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q", "mg")} for r in rows]
 
 
 MGR_CACHE = {"t": 0, "d": []}
@@ -5566,8 +5834,7 @@ PUSH_JS = """// #1730: app badge for deadline events; the permission is asked on
 """
 
 
-# #3913: the list and chat title-row buttons, put in page_header().
-LIST_ICONS = ('<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div>')
+# #4796: LIST_ICONS (refresh, +, settings, P0 bar) lives in page_header.py
 CHAT_ICONS = ('<span id="hicons"><button id="csearch" type="button" title="Search chat" aria-label="Search chat" aria-expanded="false"><svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="10" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span>')
 CHAT_HDR_AFTER = ('<small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>\n<nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav>')
 
@@ -5575,10 +5842,10 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, theme=False) + """<nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a>""" + LIST_THEME + """</nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, links=True) + """
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="askslink" href="open-asks">Open asks (questions for you)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div>""" + USAGE_ROW + """<div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
-<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="scr"><div id="comments"></div></div><div id="ask"></div>
+<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="scr"><div id="mwork"></div><div id="comments"></div></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div><button id="jump" type="button" hidden aria-label="Jump to newest message"><i></i><b id="jumpn" hidden></b></button></div><button id="lbanner" type="button" role="status" hidden></button><button id="lbanner" type="button" role="status" hidden></button><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="push.js"></script><script src="top.js"></script></body></html>"""
@@ -5618,9 +5885,9 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#stopbar .alarm{flex:1 1 10em;min-width:0;font-size:var(--fs-m);color:var(--muted);cursor:pointer}#stopbar .alarm.on{color:var(--fg);font-weight:bold}#stopbar .alarm .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stopbar .alarm.open .cr{white-space:normal;overflow-wrap:break-word}#stopbar.on .alarm{flex-basis:100%}#stopbar span:empty{display:none}#stopbar>button:first-of-type{margin-left:auto}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkr{float:right;margin-left:.5em;color:var(--fg)}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #asgbars{flex:1 0 100%;display:flex;flex-direction:column;gap:.3em}#asgbars .abar{display:flex;flex-wrap:wrap;align-items:center;gap:.4em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#asgbars .abar button{font-size:var(--fs-xs)}#asgb{background:none;border:2px solid var(--stop);color:var(--fg)}#asgdlg{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--bg);color:var(--fg);border-top:2px solid var(--stop);padding:.6em;display:flex;flex-direction:column;gap:.4em;max-height:70vh;overflow-y:auto}#asgdlg[hidden]{display:none}#asgdlg button,#asgdlg label{font-size:var(--fs-m);padding:.4em}#asgdlg input,#asgdlg select{font-size:var(--fs-m)}
 #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a,body.stats>a:first-of-type,#ustats{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}body.stats>a:first-of-type{margin-left:-.5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.jf summary{min-height:44px;line-height:44px;cursor:pointer}.jf .jfbad{color:var(--danger-fg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#flow ul{padding-left:1.2em;margin:.2em 0 1em}#flow h2{font-size:1em;margin:.8em 0 .2em}#scores{max-width:100%;overflow-wrap:anywhere}#scores .card{margin:.5em 0;padding:.5em;border:1px solid var(--line)}#scores h2{font-size:1em;margin:0}#scores ul{margin:.2em 0 0;padding-left:1.2em}#scores .prev,#scores .note{opacity:.6}#scores .note{margin:.2em 0}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-[data-w=claude2]{--wbg:var(--w-gold);--wsh:var(--w-gold-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
+[data-w=claude2]{--wbg:var(--w-gold);--wsh:var(--w-gold-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w],#mwork .cb[data-w]{padding:.1em .4em}#mwork .cr{white-space:normal;overflow-wrap:anywhere}#mwork:empty{display:none}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
 #schedsec{margin:.3em 0;padding:.2em .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card)}#schedsec h2{font-size:var(--fs-s);margin:.2em 0;color:var(--muted)}#schedl{list-style:none;margin:0;padding:0;font-size:var(--fs-s);line-height:1.4em;max-height:calc(8 * 1.4em);overflow-y:auto}#schedl li{display:block;padding:0;border:0;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}/* #1119: one line a row, at most 8 rows, the rest scrolls in the box */#schedf{margin:0;font-size:var(--fs-s);color:var(--muted)}#schedl li.bad{color:var(--danger-fg)}#schedl li.sjr{display:flow-root}#schedl .sjt{float:right;min-width:44px;min-height:44px;margin:0 0 0 .3em;padding:0;border:1px solid var(--line);border-radius:var(--r-s);background:none;color:inherit;font:inherit;font-weight:bold}#schedl .sjl{clear:both;padding-left:1em;color:var(--fg)}#schedl .sjl[hidden]{display:none}#schedl .sjl .bad{color:var(--danger-fg)}#schede{margin:.2em 0;color:var(--muted)}#schedsec p[hidden]{display:none}#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.1em;padding:0 .1em}#chattab[hidden]{display:none}#chattab svg{width:.8em;height:.8em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.2em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}
-.hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;white-space:pre-line;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}
+.hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;white-space:pre-line;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}#nowl .nowdiv{border-top:1px solid var(--muted);margin:.4em 0;opacity:.6}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 /* #963: a long unbroken word in a title must wrap, not push the pin off the right edge */#nowl li>span:not([class]),#pins li>span:not([class]),#list li>span:not([class]){min-width:0;overflow-wrap:anywhere}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
@@ -5654,7 +5921,7 @@ body.noupd .c.update{display:none}
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}#close,#back{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#close.held,#back.held{opacity:.5}
-#box{padding-bottom:0;display:flex;flex-direction:column;overflow:hidden}#box>*{flex-shrink:0}#box>#scr{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}#box>#ask{max-height:30vh;overflow-y:auto}/* #3993: only the conversation scrolls; head, answer buttons and foot stay pinned */#jump{position:fixed;right:1em;bottom:8em;z-index:6;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#jump[hidden],#jumpn[hidden]{display:none}#jump i{width:.6em;height:.6em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-.25em}#jumpn{position:absolute;top:-.4em;left:-.4em;min-width:1.4em;height:1.4em;padding:0 .3em;box-sizing:border-box;border-radius:var(--r-pill);background:var(--danger);color:var(--on-accent);font-size:var(--fs-xs);line-height:1.4em;text-align:center}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:var(--r-s)}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:30vh;overflow-y:auto;resize:vertical}#box>#head h2{max-height:30vh;overflow-y:auto}#box>#foot{max-height:45vh;overflow-y:auto}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s)}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:var(--r-m);color:var(--fg)}
+#box{padding-bottom:0;display:flex;flex-direction:column;overflow:hidden}#box>*{flex-shrink:0}#box>#scr{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}#box>#ask{max-height:22vh;overflow-y:auto}#box>#ask button{padding:.6em;margin:.25em 0}/* #4860: chrome leaves room for the card text */@media (max-height:700px){#box>#ask{max-height:14vh;display:flex;flex-wrap:wrap;gap:0 .4em}#box>#ask button{width:calc(50% - .2em);padding:.4em}#box>#ask .qn{width:100%}#box>#head #mrow{margin:0}#box>#head #meta #ms,#box>#head #mp{margin:0}#box>#head h2:not(.open){-webkit-line-clamp:1}#box>#foot #send{padding:.5em}#box>#head{padding:.3em 0}#box>#head h2{margin:0}}/* #4860: short phones: answers in 2 columns, chips tight *//* #3993: only the conversation scrolls; head, answer buttons and foot stay pinned */#jump{position:fixed;right:1em;bottom:8em;z-index:6;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#jump[hidden],#jumpn[hidden]{display:none}#jump i{width:.6em;height:.6em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-.25em}#jumpn{position:absolute;top:-.4em;left:-.4em;min-width:1.4em;height:1.4em;padding:0 .3em;box-sizing:border-box;border-radius:var(--r-pill);background:var(--danger);color:var(--on-accent);font-size:var(--fs-xs);line-height:1.4em;text-align:center}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:var(--r-s)}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:30vh;overflow-y:auto;resize:vertical}#box>#head h2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;cursor:pointer}#box>#head h2.open{display:block;max-height:30vh;overflow-y:auto}#box>#foot{max-height:35vh;overflow-y:auto}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s)}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:var(--r-m);color:var(--fg)}
 body.conv #back{display:block;width:100%;box-sizing:border-box;margin:.2em 0 .3em;padding:.5em;font-size:1em;border:1px solid var(--on-accent);border-radius:var(--r-m);background:var(--gray);color:var(--on-accent)}
 #setbox label{display:block;margin:1em 0}#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}/* #217: one link per row */
 small{color:var(--muted);display:block}
@@ -5669,11 +5936,11 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid var(--link)}
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:9003;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}
-#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
+#notes{display:flex;gap:.4em;overflow-x:auto;overflow-y:hidden;max-height:20vh;max-height:20dvh;flex:none}#notes[hidden]{display:none}#notes button{flex:none;max-width:9em;min-height:44px;max-height:20vh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3em .6em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg)}#ndet{position:fixed;inset:0;z-index:9003;background:var(--shadow);display:flex;align-items:center;justify-content:center}#ndet[hidden]{display:none}#ndbox{position:relative;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-pill);padding:1em 3.2em 1em 1em;max-width:90vw;overflow-wrap:anywhere}#ndx{position:absolute;top:0;right:0;min-width:44px;min-height:44px}#ndbox{max-height:80vh;max-height:80dvh;overflow-y:auto}#ndhist{padding-left:1.2em;margin:.4em 0}#ndhist li{margin:.3em 0}#notes button.req{border-radius:var(--r-s);border-style:dashed}#notes button.late{border-color:var(--danger);border-style:solid}#rqclosed{flex:none}#rqclosed summary{min-height:44px;line-height:44px;cursor:pointer}#rqcl button{display:block;width:100%;text-align:left;min-height:44px;margin:.2em 0;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s)}
+#csearch,#csp,#csnx{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);padding:0;display:inline-flex;align-items:center;justify-content:center}#csbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.4em;padding:.3em 0;background:var(--bg)}#csbar[hidden]{display:none}#csold{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto;border-bottom:1px solid var(--line)}#csold[hidden]{display:none}#csq{flex:1;min-width:0;min-height:44px;box-sizing:border-box}#csn{white-space:nowrap;color:var(--muted)}mark.hit{background:var(--accent);color:var(--on-accent)}mark.hit.cur{outline:2px solid var(--fg)}#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog .c.context{border:1px dashed var(--line);border-radius:var(--r-m);color:var(--muted)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em;flex:1}#mrow{display:flex;align-items:center}#cstop{flex:0 0 auto;min-width:44px;min-height:44px;margin:0 0 0 auto;padding:0}#cstop[hidden]{display:none}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}/* #3796: clear x, lower right inside the box; the hide rule is CSS so text set by script counts too */#qbox{position:relative}#q{padding-right:48px;display:block}/* block: no baseline gap under the box, so #qbox bottom = box bottom */#qclear{position:absolute;right:2px;bottom:6px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}#q:placeholder-shown~#qclear{display:none}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
-#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */body.chat{height:100vh;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}body.chat>*{flex:none}body.chat>#chatlog{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}/* #4525: only the conversation scrolls, send area pinned (same flex pattern as #3993) */"""
+#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */body.chat{height:100vh;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}body.chat>*{flex:none}body.chat>#chatlog{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}/* #4525: only the conversation scrolls, send area pinned (same flex pattern as #3993) */#chatpanel{overscroll-behavior:contain}/* #4521: a swipe past the chat end never reaches the page */"""
 
 # #969: no color within 40 degrees of hue of the Stop all red (it means danger only).
 # #940: every worker gets a color without a code change per worker. The five
@@ -5692,6 +5959,11 @@ CSS += ("\nbody{" + "".join("--w-%s:%s;--w-%s-sh:%s;" % (n, lb, n, le) for n, lb
             for i in range(6, 61)))
 
 JS = r"""(function(){
+// #4521: one lock for every overlay; the page stays fixed while any is open
+if(!window.lockPage){var PL={k:{},n:0,y:0};
+window.lockPage=function(k){if(PL.k[k])return;if(!PL.n){PL.y=window.scrollY;document.body.style.top=-PL.y+"px";document.body.classList.add("lock")}PL.k[k]=1;PL.n++};
+window.unlockPage=function(k){if(!PL.k[k])return;delete PL.k[k];if(--PL.n)return;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,PL.y)}}
+var lockPage=window.lockPage,unlockPage=window.unlockPage;
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -5735,13 +6007,11 @@ function attach(){var S=$("cstat"),N=$("nowl");[].slice.call(N.querySelectorAll(
   if(li){c.classList.remove("nocard");var q=c.querySelector(".nc");if(q)q.remove();N.insertBefore(c,li)}else if(NOWD){c.classList.add("nocard");if(!c.querySelector(".nc"))c.querySelector(".cr").appendChild(el("span","nc"," - no Now card"));var al=S.querySelector(".cb.alarm");S.insertBefore(c,al?al.nextSibling:S.firstChild)}})}
 var NOWD=false,CRT=0;
 // #621: every block of the last status is in the page (the list render or an early return must not lose one)
-function cmiss(){return LASTB.some(function(n){return !document.querySelector('.cb[data-w="'+n+'"]')})}
+function cmiss(){return LASTB.some(function(n){return !document.querySelector('#cstat .cb[data-w="'+n+'"],#nowl .cb[data-w="'+n+'"]')})}
 var LASTB=[];
+ function cblock(b,d,T){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;if(b.effort)nm+=" "+b.effort;c.dataset.w=b.name;if(b.tag)nm+=" ("+b.tag+")";function r(t){c.appendChild(el("div","cr",t))} var one=(d.stop&&d.stop.one||{})[b.name]; if(one){r(nm+": stopped "+(one.by?"by "+one.by+" ":"")+"at "+(one.when||one.since)+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)} else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";return c}
 var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");LASTB=B.map(function(b){return b.name});ALR=A||null;STP=!!(d.stop&&d.stop.on);urow();if(k==CSK&&!cmiss())return;CSK=k;WK=B.map(function(b){return b.name}).filter(function(x){return x!="claude"});p0ui();[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);else if(ac){var ab=el("div","","");ab.id="stopbar";ab.appendChild(ac);SS.appendChild(ab)}
- B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;if(b.effort)nm+=" "+b.effort;c.dataset.w=b.name;if(b.tag)nm+=" ("+b.tag+")";function r(t){c.appendChild(el("div","cr",t))}
- var one=(d.stop&&d.stop.one||{})[b.name];
- if(one){r(nm+": stopped "+(one.by?"by "+one.by+" ":"")+"at "+(one.when||one.since)+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
- else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
+ B.forEach(function(b){S.appendChild(cblock(b,d,T))});
  if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();if(LRF)chint();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){
  cretry()})}
@@ -5765,15 +6035,12 @@ $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.k
 var CEXP=localStorage.getItem("cexp")!="0";function cexp(){var S=$("cstat");S.classList.toggle("open",CEXP);$("nowl").classList.toggle("open",CEXP);if(S.querySelector(".cb"))S.setAttribute("aria-expanded",CEXP);ALO=CEXP;var a=document.querySelector("#stopbar .alarm");if(a){a.classList.toggle("open",CEXP);a.setAttribute("aria-expanded",CEXP)}}cexp();
 // #641: the alarm state is a chip at the left of the Stop all row
 // (was the first block in #cstat). Tap folds/unfolds its lines.
-var ALO=CEXP;function alarmchip(A){var ac=el("div","alarm"+(A.state=="ok"||A.state=="off"?"":" on")+(ALO?" open":""));(A.state=="ok"?["OK"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr",(A.state=="off"?"":"Alarm: ")+x))});if(A.hint)ac.title=A.hint;
+var ALO=CEXP;function alarmchip(A){var q=A.state=="ok"||A.state=="off"||A.state=="checking";var ac=el("div","alarm"+(q?"":" on")+(ALO?" open":""));(A.state=="ok"?["OK"]:A.state=="checking"?["checking"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr",(A.state=="off"?"":"Alarm: ")+x))});if(A.hint)ac.title=A.hint;
  ac.setAttribute("role","button");ac.tabIndex=0;ac.setAttribute("aria-expanded",ALO);ac.onclick=function(){ALO=ac.classList.toggle("open");ac.setAttribute("aria-expanded",ALO)};ac.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();ac.onclick()}};return ac}
 $("cexp").checked=CEXP;$("cexp").onchange=function(){CEXP=this.checked;localStorage.setItem("cexp",CEXP?"1":"0");cexp()};
 // #956: the one status row: usage text, an alarm/stopped chip, an open/closed arrow. Tap opens #sdet (server rows, Stop all, alarm lines).
 var UT="",ALR=null,STP=false,SOP=localStorage.getItem("sopen")=="1";
-function urow(){var U=$("usage"),n=ALR&&ALR.state!="ok"&&ALR.state!="off"?(ALR.lines||[]).length||1:0;U.textContent="";U.setAttribute("aria-expanded",SOP);document.body.classList.toggle("sopen",SOP);
- if(!UT&&!ALR&&!STP)return;U.appendChild(el("span","ut",UT));
- if(STP)U.appendChild(el("span","uc bad","Stopped"));if(n)U.appendChild(el("span","uc bad","Alarm "+n));else if(ALR)U.appendChild(el("span","uc","Alarm OK"));
- U.appendChild(el("span","ua",SOP?"\u25b4":"\u25be"))}
+function urow(){var U=$("usage");U.setAttribute("aria-expanded",SOP);document.body.classList.toggle("sopen",SOP);hdrUrow(U,UT,ALR,STP,SOP)}// #4811: hdrUrow is in page_header.TOP_JS
 $("usage").onclick=function(){SOP=!SOP;localStorage.setItem("sopen",SOP?"1":"0");urow();if(SOP){var d=$("sdet"),r=d.getBoundingClientRect(),m=parseFloat(getComputedStyle(d).scrollMarginTop)||0;if(d.offsetParent&&(r.top<m-1||r.top>innerHeight-44))d.scrollIntoView({block:"start"})}}; /* #1157: opened while scrolled down: bring the lines into view; closing never scrolls */
 function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){return r.json()}).then(function(d){return d.text||""}).catch(function(){return ""}).then(function(t){UT=t;urow()});fetch("api/statrows").then(function(r){return r.json()}).then(function(d){var b=$("vstat");b.textContent="";(d.rows||[]).forEach(function(x){var e=document.createElement("div");e.textContent=x.k+": "+x.v;b.appendChild(e)})}).catch(function(){})}
 // #68: one button per Actions run waiting for approval; opens
@@ -5850,7 +6117,11 @@ function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
  d.forEach(function(i){var pin=i.pin&&i.status!="Done";
  var h=i.grp||i.status||"Queued";if(h!=g){g=h;L.appendChild(grp(h))}if(pin)row(i,Pn,0);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
- var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
+ var nw=i.status=="Now";if(nw){if(!Nw.children.length){Nw.appendChild(grp("Now"));nowband(d,Nw)}}row(i,L,nw)});NOWD=true;attach();filter();if(cmiss()){CSK="";cstat()}}
+// #4499: Now = manager cards, a thin divider, then worker cards (each group keeps its order); no divider unless both groups exist
+function nowband(d,Nw){var n=d.filter(function(i){return i.status=="Now"}),m=n.filter(function(i){return i.mg}),o=n.filter(function(i){return !i.mg});
+ function add(i){if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}
+ m.forEach(add);if(m.length&&o.length){var dv=el("div","nowdiv");dv.setAttribute("role","separator");Nw.appendChild(dv)}o.forEach(add)}
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
 function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z.indexOf("assign:")==0){var a=z.slice(7).split("@");p.after(el("span","asg","assigned to #"+a[0]+(a[1]?" until "+a[1]:"")));return}if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
@@ -5905,7 +6176,7 @@ function p0cnt(){var on={};NOWR.forEach(function(i){if(i.w&&/^\d+$/.test(i.z||""
 function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
 function p0n(){var s=P0&&P0.card||0;if(P0W&&(P0W.n==s||Date.now()-P0W.t>60000))P0W=null;return P0W?P0W.n:s}
 function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.toggle("p0pick",PICK||!!AP);R.textContent="";R.hidden=!(n||PICK);
- if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));
+ if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","",hdrP0(n,P0,WK.length,WK.length?p0cnt():0)));if(n&&P0&&P0.log){var lk=el("button","","P0 log");lk.id="p0log";lk.title="What the manager did during P0";lk.onclick=function(){open_(P0.log)};R.appendChild(lk)}
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
 // #832: "Scheduled tasks" at the top: one row per run, frequent jobs as one summary line (GET api/sched-runs).
 // #1119: oldest at the top, newest at the bottom; the list stays scrolled to the newest run unless the user scrolled up in it (SCHUP); a reload keeps their place (st, #1187).
@@ -6002,13 +6273,13 @@ function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;va
 // #1632: what an issue that could not be read shows (never "undefined")
 function offMsg(e){return "Could not load from GitHub"+(/rate limit/i.test(e||"")?" (rate limit)":"")+". Retrying; View in GitHub works."}
 function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){JUMPN=0;SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur){LT=1e9;sumclear()}cur=n;
- if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
- if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");hsync();
+ if(t!==undefined){$("title").classList.remove("open");$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
+ $("modal").hidden=false;lockPage("sheet");hsync();
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  // #1632: a failed read (502 {error}) is no issue: say so, never "undefined"
  if(d.url)$("gh").href=d.url;if(!d.title||!Array.isArray(d.comments)){$("comments").textContent=offMsg(d.error);if($("title").textContent.indexOf("#"+n+" ")!=0)$("title").textContent="#"+n;return}
- $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
+ $("gh").href=d.url;var MW=$("mwork");MW.textContent="";if(d.block)MW.appendChild(cblock(d.block,{},0));var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
  PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  if(d.stale)C.appendChild(el("p","stale","GitHub not reachable, showing copy from "+tm(d.stale.at)+". Retrying."));
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
@@ -6032,6 +6303,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  var B=$("scr");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else if(st!=null)B.scrollTop=st;else{PIN="end";pin()}jupd();
  if(UNR!=null&&st==null){var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);LOADING=true;open_(n);return}
  UNR=null;if(u>=0){PIN=X[u];pin()}}}).catch(function(){LOADING=false;KEEPB=null})}
+$("title").onclick=function(){this.classList.toggle("open")};/* #4860: tap opens a clamped title */
 $("scr").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
 // #126: live updates while visible (and on return to the tab):
 // list, usage, approve buttons every 20 s; the open issue every 5 s,
@@ -6268,9 +6540,9 @@ var CONV=localStorage.getItem("conv")!="0";$("convview").checked=CONV;
 function conv(){document.body.classList.toggle("conv",CONV);$("close").textContent=CONV?"<":"x";$("close").setAttribute("aria-label",CONV?"Back":"Close")}conv();
 $("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");conv()};
 $("back").onclick=function(){$("close").click()};
-$("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("setmodal").hidden=false}};
+$("gear").onclick=function(){if($("setmodal").hidden){lockPage("settings");$("setmodal").hidden=false}};
 if(/[?&]settings=1/.test(location.search)){history.replaceState(null,"",location.pathname);$("gear").click()}// #192
-$("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
+$("setclose").onclick=function(){$("setmodal").hidden=true;unlockPage("settings")};
 $("new").onclick=function(){openNewIssue("stay")};// #142: form in help.js
 addEventListener("issuecreated",function(){load()});addEventListener("newclosed",function(){load(1)});
 // #168: an issue link inside an issue pushes the one you were on,
@@ -6289,7 +6561,7 @@ function hsync(){if(POP||HPEND)return;var s=steps();
 addEventListener("popstate",function(e){var d=(e.state&&e.state.cd)||0;HD=d;if(HPEND){HPEND=false;hsync();return}
  POP=true;try{if(!$("modal").hidden){var p=null;while(BACK.length&&steps()>d)p=BACK.pop();if(steps()>d){HELD=false;closeSheet()}else if(p)open_(p[0],p[1])}
  if(steps()>d&&recon())recset(false)}finally{POP=false}});
-function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load();hsync()}
+function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;unlockPage("sheet");load();hsync()}
 $("close").onclick=function(){if(HELD){HELD=false;return}if(BACK.length){var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()};
 function hold(id){var b=$(id),t=null;function up(){if(t){clearTimeout(t);t=null}b.classList.remove("held")}
  b.addEventListener("pointerdown",function(){HELD=false;b.classList.add("held");t=setTimeout(function(){t=null;HELD=true;BACK=[];b.classList.remove("held");closeSheet()},1000)});
@@ -6354,6 +6626,11 @@ addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(win
 # #142: floating "?" on every page: open chat (panel) or submit
 # feedback (the shared new-issue form). wiki/plans/help-button.md
 HELP_JS = r"""(function(){
+// #4521: one lock for every overlay; the page stays fixed while any is open
+if(!window.lockPage){var PL={k:{},n:0,y:0};
+window.lockPage=function(k){if(PL.k[k])return;if(!PL.n){PL.y=window.scrollY;document.body.style.top=-PL.y+"px";document.body.classList.add("lock")}PL.k[k]=1;PL.n++};
+window.unlockPage=function(k){if(!PL.k[k])return;delete PL.k[k];if(--PL.n)return;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,PL.y)}}
+var lockPage=window.lockPage,unlockPage=window.unlockPage;
 var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
 // #503: the one picture resize loop for every page (reply box, new
 // issue, chat): scale to 2000 px, PNG, then JPEG shrinking until
@@ -6416,7 +6693,7 @@ st.onclick=function(){menu.hidden=true;var gb=g("gear");if(gb)gb.click();else lo
 // #215: chat button in the title row of every page (not the chat page
 // itself), styled like the other title icons; tap opens or minimizes.
 var tab=mk("button","chattab"),pan=mk("div","chatpanel"),ph=mk("div","cphead"),h1=document.querySelector("h1"),hi=g("hicons");
-tab.title="Chat";tab.innerHTML='<svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h8v5h-5l-2.5 2v-2h-.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 5.5h3.5v5H14v2l-2.5-2H7v-1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span>chat</span>';
+tab.title="Chat";tab.innerHTML=CHAT_SVG_;// #4811: from page_header.CHAT_SVG
 if(h1&&!hi){hi=mk("span","hicons");h1.appendChild(hi)}
 var pm=mk("button","cpmin","_");pan.hidden=true;
 pm.title="Minimize";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);pan.appendChild(ph);
@@ -6450,17 +6727,17 @@ window.chatAbout=function(n,t){chat();function put(){var w=fr.contentWindow;if(!
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
- pan.hidden=false;menu.hidden=true}
+ pan.hidden=false;lockPage("chat");menu.hidden=true}
 oc.onclick=chat;tab.onclick=function(){if(pan.hidden)chat();else pm.onclick()};
-pm.onclick=function(){pan.hidden=true};// text stays: the frame is kept
+pm.onclick=function(){pan.hidden=true;unlockPage("chat")};// text stays: the frame is kept
 addEventListener("message",function(e){if(fr&&e.source===fr.contentWindow&&e.data&&e.data.open)pm.onclick()});// #146
 q.onclick=function(){menu.hidden=!menu.hidden};
 document.addEventListener("click",function(e){if(!menu.hidden&&e.target!=q&&!menu.contains(e.target))menu.hidden=true});
-function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
+function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;unlockPage("new")}
 function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
  // #212: feedback keeps the page it came from + its text (no screenshot)
  PG=m=="close"?pgsnap():null;g("npagel").hidden=!PG;if(PG)g("npagen").textContent=PG.where;
- if(nm.hidden){Y=scrollY;B.style.top=-Y+"px";B.classList.add("lock");nm.hidden=false}
+ if(nm.hidden){lockPage("new");nm.hidden=false}
  g("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
  fetch("api/labels").then(function(r){return r.json()}).catch(function(e){if(!(e instanceof TypeError))throw e}).then(function(L){
  if(!L)return;var S=g("nproj");S.textContent="";L.forEach(function(l){S.appendChild(mk("option","",l))});
@@ -6515,7 +6792,6 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
 // #1009: the Schedule grid views fold the repeats list; remembered like #usage (#956)
 var jf=document.getElementById("sjfold");if(jf){jf.open=localStorage.getItem("sjopen")=="1";jf.querySelector("summary").addEventListener("click",function(){localStorage.setItem("sjopen",jf.open?"0":"1")})}
 """
-HELP_JS += "\n// #3913: the shared header's theme button\n" + THEME_JS + "\n"
 
 
 SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -6667,6 +6943,7 @@ tick(); setInterval(tick, 1000);
 })();
 """
 CSS += HEADER_CSS  # #3913
+CSS += ".oa{margin:.6em 0;padding:.6em;border:1px solid var(--line);overflow-wrap:anywhere}.oa.sent{opacity:.5}.oah{font-size:1em;margin:0}.oah a{display:block;min-height:44px;line-height:1.3;padding:.5em 0}.oam{opacity:.7;margin:.2em 0}.oas{margin:.4em 0}.oab{display:flex;flex-wrap:wrap;gap:.5em}.oab button,.oachat{min-height:44px;min-width:44px;padding:0 .8em;font:inherit;display:inline-flex;align-items:center}"  # #5117
 CSS += "#stab,#atab{width:100%;border-collapse:collapse}#stab th,#stab td,#atab th,#atab td{padding:.3em .25em;text-align:left;overflow-wrap:anywhere;vertical-align:top}@media(max-width:600px){#atab .ip{display:none}}"
 CSS += "#limg{display:block;max-width:100%;cursor:crosshair}#lin{margin-top:.6em}#ltext{width:100%;box-sizing:border-box;min-height:44px;font:inherit}#lbtns{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.4em}#lbtns button{min-height:44px;min-width:64px;font:inherit}#lin label{display:block;min-height:44px;line-height:44px}"
 ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -6684,6 +6961,34 @@ AGENTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" class="dark stats">""" + page_header("Agents", back=("./", "< todos")) + """
 <pre id="agents">{text}</pre>
 <script src="help.js"></script></body></html>"""
+OPEN_ASKS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Open asks</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats">""" + page_header("Open asks", back=("./", "< todos")) + """
+<p id="oastat" role="status">Loading...</p><div id="oalist"></div>
+<script src="open-asks.js"></script><script src="help.js"></script></body></html>"""
+OPEN_ASKS_JS = r"""(function(){
+var T=document.body.dataset.token,L=document.getElementById("oalist"),S=document.getElementById("oastat");
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function ago(m){return m<60?m+" min":m<1440?Math.round(m/60)+" h":Math.round(m/1440)+" d"}
+function empty(){S.textContent=L.children.length?"":"Nothing needs you right now."}
+function send(a,box,text){var bs=box.querySelectorAll("button");for(var i=0;i<bs.length;i++)bs[i].disabled=true;
+ box.classList.add("sent");S.textContent="Sent to #"+a.n;
+ fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:a.n,text:text,token:T})}).then(function(r){if(!r.ok)throw r.status;box.remove();empty()})
+ .catch(function(e){box.classList.remove("sent");for(var i=0;i<bs.length;i++)bs[i].disabled=false;S.textContent="Send failed ("+e+"). Try again."})}
+function block(a){var b=el("section","oa"),h=el("h2","oah");b.setAttribute("data-n",a.n);
+ var l=el("a",null,"#"+a.n+" "+a.title);l.href="./?open="+a.n;h.appendChild(l);b.appendChild(h);
+ b.appendChild(el("p","oam",(a.kind=="approval"?"Needs your approval":"Needs your decision")+" - asked "+ago(a.age)+" ago"+(a.total>1?" (question "+a.k+" of "+a.total+")":"")));
+ b.appendChild(el("p","oas",a.summary));var r=el("div","oab");
+ a.buttons.forEach(function(t){var x=el("button","oaopt",t);x.type="button";x.onclick=function(){send(a,b,t)};r.appendChild(x)});
+ var c=el("a","oachat","Chat with manager");c.href="chat?ask="+encodeURIComponent("About #"+a.n+": "+a.summary.slice(0,300)+"\n");r.appendChild(c);
+ b.appendChild(r);return b}
+fetch("api/open-asks").then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){
+ d.asks.forEach(function(a){L.appendChild(block(a))});empty();
+ if(d.more)L.appendChild(el("p","oam","+ "+d.more+" more, shown when these are answered"))})
+.catch(function(e){S.textContent="Could not load asks ("+e+")"})})();
+"""
 SCORES_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -6743,8 +7048,8 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-repo="{repo}" data-sum="{sum}" data-par="{par}" class="dark chat">@DEVBANNER@""" + page_header("Receptionist", icons=CHAT_ICONS, wrap="chathdr", after=CHAT_HDR_AFTER) + """<a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="showupd"> Show case updates in chat</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
-<div id="notes" hidden></div><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p></div></div>
-<div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
+<div id="notes" hidden></div><details id="rqclosed" hidden><summary>Closed requests (<span id="rqcn">0</span>)</summary><div id="rqcl"></div></details><div id="ndet" hidden><div id="ndbox"><button id="ndx" type="button" aria-label="Close">x</button><h2>Note</h2><p id="ndask"></p><p id="ndlast"></p><p id="ndwait"></p><p id="ndans" hidden></p><ol id="ndhist" hidden></ol></div></div>
+<div id="csbar" hidden><input id="csq" type="search" placeholder="Search this chat" autocomplete="off" aria-label="Search this chat"><span id="csn" role="status"></span><button id="csp" type="button" aria-label="Previous match">&lt;</button><button id="csnx" type="button" aria-label="Next match">&gt;</button></div><div id="csold" hidden></div><div id="chatlog"></div><div id="cfoot"><div id="qbox"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea><button id="qclear" type="button" aria-label="Clear" title="Clear">x</button></div>
 <span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><div id="mrow"><p id="msg"></p><button id="cstop" type="button" aria-label="Stop" title="Stop" hidden>x</button></div></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
@@ -6754,15 +7059,27 @@ var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
 var ps=/[?&]sid=([0-9a-f-]{36})\b/.exec(location.search);if(ps){sid=ps[1];localStorage.setItem("sid",sid);window.history.replaceState(null,"","chat"+(/[?&]embed=1/.test(location.search)?"?embed=1":""));
  fetch("api/chat-seen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sid:sid,token:T})}).catch(function(){})}
 function $(i){return document.getElementById(i)}
+var pa=/[?&]ask=([^&]*)/.exec(location.search);if(pa){try{$("q").value=decodeURIComponent(pa[1].replace(/\+/g," ")).slice(0,2000)}catch(e){}// #5117: Open asks prefill
+ window.history.replaceState(null,"","chat"+(/[?&]embed=1/.test(location.search)?"?embed=1":""))}
 // #3733: sticky-note row; one box per open note, tap for details
-function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");n.textContent="";
+function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");[].slice.call(n.querySelectorAll("button:not(.req)")).forEach(function(b){b.remove()});
  if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
- n.hidden=!j.notes.length;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
-  b.onclick=function(){$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
+ n.hidden=!j.notes.length&&!n.dataset.rq;j.notes.forEach(function(x){var b=document.createElement("button");b.type="button";b.className="note";b.textContent=x.ask;
+  b.onclick=function(){$("ndhist").hidden=true;$("ndask").textContent=x.ask;$("ndlast").textContent="Last activity: "+new Date(x.last*1000).toLocaleString();$("ndwait").textContent="Waits on: "+(x.waits||"nobody");var na=$("ndans");na.hidden=x.status!="answered";na.textContent=na.hidden?"":"Answer: "+x.answer;$("ndet").hidden=false;
    if(!na.hidden)fetch("api/chat/notes/ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id,token:T})}).catch(function(){})};n.appendChild(b)})}).catch(function(){})}
 (function(){var d=$("ndet"),y0=null;function cl(){d.hidden=true}$("ndx").onclick=cl;d.addEventListener("click",function(e){if(e.target===d)cl()});
  d.addEventListener("touchstart",function(e){y0=e.touches[0].clientY});d.addEventListener("touchend",function(e){if(y0!==null&&e.changedTouches[0].clientY-y0>60)cl();y0=null})})();
 notesLoad();setInterval(notesLoad,15000);
+// #4866: each request routed from this chat is a note too; tap: details and history; closed ones in the dropdown
+function rqOpen(x){$("ndask").textContent=x.title;$("ndlast").textContent="State: "+(x.open?x.state:x.result)+(x.late?" (waiting long)":"");$("ndwait").textContent="Request item "+x.id;$("ndans").hidden=true;
+ var h=$("ndhist");h.textContent="";x.history.forEach(function(e){var li=document.createElement("li");li.appendChild(document.createTextNode((e.at?new Date(e.at*1000).toLocaleString()+": ":"")));li.appendChild(links(e.what));h.appendChild(li)});
+ h.hidden=!x.history.length;$("ndet").hidden=false}
+function rqLoad(){if(!sid)return;fetch("api/chat/requests/"+sid).then(function(r){return r.json()}).then(function(j){var n=$("notes");
+ [].slice.call(n.querySelectorAll("button.req")).forEach(function(b){b.remove()});var c=$("rqcl");c.textContent="";var nc=0;
+ (j.requests||[]).forEach(function(x){var b=document.createElement("button");b.type="button";b.textContent=(x.late?"! ":"")+x.title;b.title=x.open?x.state:x.result;b.onclick=function(){rqOpen(x)};
+  if(x.open){b.className="note req"+(x.late?" late":"");n.appendChild(b)}else{b.textContent=x.title+" -- "+x.result;c.appendChild(b);nc++}});
+ n.dataset.rq=n.querySelector("button.req")?"1":"";if(n.dataset.rq)n.hidden=false;$("rqcn").textContent=nc;$("rqclosed").hidden=!nc}).catch(function(){})}
+rqLoad();setInterval(rqLoad,15000);
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
 addEventListener("storage",function(e){if(e.key=="mode")document.body.classList.toggle("dark",e.newValue!="light")});// #210: an open chat panel follows a mode switch
 // #80: #N and URLs become links (DOM text nodes only: no HTML)
@@ -6844,8 +7161,12 @@ function csrun(keep){csclear();var q=$("csq").value.toLowerCase(),n=$("csn");if(
 function csshow(go){var n=$("csn");HITS.forEach(function(m,i){m.classList.toggle("cur",i==CUR)});
  n.textContent=HITS.length?(CUR+1)+" of "+HITS.length:"0 of 0";if(go&&HITS.length)HITS[CUR].scrollIntoView({block:"center"})}
 function csstep(d){if(!HITS.length)return;CUR=(CUR+d+HITS.length)%HITS.length;csshow(true)}
-$("csearch").onclick=function(){var b=$("csbar"),o=b.hidden;b.hidden=!o;this.setAttribute("aria-expanded",o?"true":"false");if(o)$("csq").focus();else{$("csq").value="";csclear();$("csn").textContent=""}};
-$("csq").oninput=function(){csrun(false)};$("csp").onclick=function(){csstep(-1)};$("csnx").onclick=function(){csstep(1)};
+$("csearch").onclick=function(){var b=$("csbar"),o=b.hidden;b.hidden=!o;this.setAttribute("aria-expanded",o?"true":"false");if(o)$("csq").focus();else{$("csq").value="";csclear();csold();$("csn").textContent=""}};
+// #4868: the same box also searches all saved chats (older sessions, rotated files) on the server
+var CST=0;function csold(){var q=$("csq").value.trim(),o=$("csold");clearTimeout(CST);if(!q){o.hidden=true;o.textContent="";return}
+ CST=setTimeout(function(){fetch("api/chat/search?q="+encodeURIComponent(q)).then(function(r){return r.json()}).then(function(d){if($("csq").value.trim()!=q)return;o.textContent="";var h=d.hits||[],t=document.createElement("b");t.textContent="Older chats: "+h.length;o.appendChild(t);
+  h.forEach(function(x){var e=document.createElement("div");e.className="c";e.textContent="["+x.time+"] "+x.q+"\n-> "+x.a.slice(0,300);o.appendChild(e)});o.hidden=false}).catch(function(){})},300)}
+$("csq").oninput=function(){csrun(false);csold()};$("csp").onclick=function(){csstep(-1)};$("csnx").onclick=function(){csstep(1)};
 $("csq").onkeydown=function(e){if(e.key=="Enter"){e.preventDefault();csstep(e.shiftKey?-1:1)}};
 $("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";MN=0;$("msg").textContent="new conversation"};
 function fh(){document.body.style.setProperty("--fh",$("cfoot").offsetHeight+"px")}fh();addEventListener("resize",fh);if(window.ResizeObserver)new ResizeObserver(fh).observe($("cfoot"));// #153
@@ -6948,6 +7269,8 @@ function casesum(n,rg,lbl){var o=$("sumout"),bx=el("div","lookup","Summarizing "
  .catch(function(e){if(cur==n)bx.textContent="No summary: "+(typeof e=="string"?e:"offline")})}
 """
 CSS += "#sumout{max-height:40vh;overflow:auto}#sumb{min-height:44px;font:inherit}.smenu{display:flex;flex-wrap:wrap;gap:.3em}.smenu button{min-height:44px;font:inherit}"
+HELP_JS = HELP_JS.replace("CHAT_SVG_", repr(CHAT_SVG))  # #4811
+JS = HDR_JS + JS  # #4811: hdrUrow, hdrP0 from page_header
 JS = JS[:JS.rindex("})();")] + ";\n" + LINK_JS + MD_JS + SUM_JS + JS[JS.rindex("})();"):]
 CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + ";\n" + LINK_JS + CHAT_JS[CHAT_JS.rindex("})();"):]
 
@@ -7043,6 +7366,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(alerts_new(since)))
             if p == "/agents":  # #1220: read-only, one block per agent
                 return self.out(200, agents_page(), "text/html", csp=PAGE_CSP)
+            if p == "/open-asks":  # #5117: every question that needs the user
+                return self.out(200, OPEN_ASKS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
+            if p == "/open-asks.js":
+                return self.out(200, OPEN_ASKS_JS, "text/javascript")
+            if p == "/api/open-asks":
+                try:
+                    return self.out(200, json.dumps(open_asks_view()))
+                except RuntimeError as e:
+                    return self.out(502, json.dumps({"error": str(e)[:200]}))
             if p == "/scores":  # #3239: read-only
                 return self.out(200, scores_page(), "text/html", csp=PAGE_CSP)
             if p == "/hub-status":  # #1842: hub alive? read-only
@@ -7155,6 +7487,22 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps({"notes": [  # #3900: status, answer, case, follows
                     {k: n[k] for k in ("id", "ask", "waits", "last", "status", "answer",
                                        "answered_at", "case", "follows")} for n in ns]}))
+            if p == "/api/chat/search":  # #4868: same search as the receptionist
+                cq = urllib.parse.parse_qs(self.path.partition("?")[2]).get("q", [""])[0][:200]
+                return self.out(200, json.dumps({"hits": chat_memory.search(STATE, cq, 20)}))
+            m = re.fullmatch(r"/api/chat/requests/([0-9a-f-]{36})", p)
+            if m and UUID.fullmatch(m.group(1)):  # #4866: request notes + history
+                its = (watch_load().get(m.group(1)) or {}).get("items", [])
+                try:
+                    db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
+                    try:
+                        rq = request_notes.notes(db, its, request_state)
+                    finally:
+                        db.close()
+                except sqlite3.Error:
+                    rq = [{"id": i, "title": f"item {i}", "state": "waiting", "open": True,
+                           "result": "", "late": False, "history": []} for i in its]
+                return self.out(200, json.dumps({"requests": rq, "late_min": request_notes.LATE_MIN}))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
@@ -7213,6 +7561,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     record_watching(int(m.group(1)))
                 record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
                 q = [untag(e["body"]) for e in comment_queue.pending(STATE, int(m.group(1)))]
+                d = dict(d, block=card_block(int(m.group(1))))  # #4540
                 return self.out(200, json.dumps(dict(d, queued=q) if q else d))  # #1656
             if p == "/api/recent":  # #234: ?page=K, 10 a page
                 k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)

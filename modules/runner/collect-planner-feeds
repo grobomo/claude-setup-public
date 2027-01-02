@@ -165,7 +165,7 @@ DEFAULTS = {
     "ASSIGNMENTS": os.path.join(REPO, "tools/assignment"),
     "CI": "gh run list --branch main --limit 50"
           " --json headSha,conclusion,workflowName,databaseId,createdAt",
-    "SPLITLOG": "journalctl --user --since -48h -o cat --no-pager",
+    "SPLITLOG": "journalctl --user --since -48h -o short-iso --no-pager",
     "PRSTATE": "gh pr view --json state",
     "MAINLOG": "git log origin/main -n 300 --format=%s",
     "TITLES": "gh issue list --state all --limit 200"
@@ -236,27 +236,27 @@ STEP_BODY = 300        # body chars in a manager-step fact (#3391)
 CARD_TITLES = []       # every title src_cards saw, any state (#3581)
 DROPPED_TEXT = {}      # key -> full delegate text of a feed-dropped key (#3947)
 CARD_WHY = []          # keys named on a "Why: planner draft KEY" body line
-# Two forms (#4031): "Why: planner draft KEY" and
-# "Why: planner draft STEP N (KEY)". Groups: STEP form, plain form.
-WHY_RE = re.compile(r"^[ \t]*Why:[ \t]*planner draft[ \t]+"
-                    r"(?:STEP[ \t]+\d+[ \t]*\(([^()\s]+)\)|(\S+))",
-                    re.I | re.M)
+from planner_why import WHY_RE  # noqa: E402,F401  one parser (#4768)
 WHY_S = 15             # all per-card Why reads together (#4031)
 WHY_ONE_S = 5          # one per-card read
 BODYLESS = []          # card numbers whose cards-json row had no body
 
 
-def why_keys(text):
-    # First word after "planner draft", less one trailing . , ; : (#4113)
-    return [a.lower() or re.sub(r"[.,;:]$", "", b.lower())
-            for a, b in WHY_RE.findall(text or "")]
+from planner_why import why_keys  # noqa: E402  (#4113, #4768)
 
 OPEN_CARD_TITLES = []  # titles of the open ones (#3771)
+
+
+P0_CARDS = set()       # numbers of cards with a p0-of-* label (#4835)
 
 
 def src_cards(_):
     out = []
     for c in json.loads(run("CARDS")):
+        if (c.get("number") is not None
+                and any(str(lb).startswith("p0-of-")
+                        for lb in c.get("labels") or [])):
+            P0_CARDS.add(int(c["number"]))
         CARD_TITLES.append(c.get("title") or "")
         CARD_WHY.extend(why_keys(c.get("body")))
         if "body" not in c and c.get("number") is not None:
@@ -580,11 +580,51 @@ def pains_built():
     return out
 
 
+# #4790: a post counts toward the 2x drop only when a split read its Plan
+# and logged an outcome for the key ("split #N: plan item KEY filed #W" or
+# "... KEY not filed: REASON", router split_outcomes). A post no split read
+# (a newer Plan hid it, or the split failed) cannot have become a card.
+OUTCOME_RX = re.compile(
+    r"split #\d+\b.*plan item (\S+) (?:filed #\d+|not filed: )")
+# One-time re-offer: posts before this epoch (2027-01-01 10:23Z) count 0,
+# so every key feed-dropped since 2026-12-30 is offered again.
+COUNT_FROM = 1798799000
+
+
+def outcome_times():
+    """{key: [epoch seconds]} of the outcome lines of the router journal
+    (journalctl -o short-iso lines). No log or a bad line: skipped, so
+    nothing counts and nothing is dropped."""
+    try:
+        text = run("SPLITLOG", cap=UNITLOG_S)
+    except Exception as e:
+        print("splitlog: skipped (%s)" % e, file=sys.stderr)
+        return {}
+    out = {}
+    for line in text.splitlines():
+        m = OUTCOME_RX.search(line)
+        if m:
+            try:
+                t = datetime.datetime.strptime(
+                    line.split()[0], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+            except (ValueError, IndexError):
+                continue
+            out.setdefault(m.group(1), []).append(t)
+    return out
+
+
 def posted_keys():
     """{key: [count, newest t]} of the posted rows of planner-ticks.jsonl,
-    read from PLANNER_STATE_DIR (default ~/.local/state/planner-run)."""
+    read from PLANNER_STATE_DIR (default ~/.local/state/planner-run).
+    A post before COUNT_FROM, or one with no later split outcome line
+    for its key, is not counted (#4790)."""
     out = {}
     now = time.time()
+    try:
+        cut = float(os.environ.get("PLANNER_FEED_COUNT_FROM", COUNT_FROM))
+    except ValueError:
+        cut = COUNT_FROM
+    seen = None
     pdir = planner_dir()
     try:
         with open(os.path.join(pdir, "planner-ticks.jsonl"),
@@ -598,7 +638,13 @@ def posted_keys():
                         and isinstance(r.get("keys"), list):
                     t = r.get("t")
                     t = t if isinstance(t, (int, float)) else now
+                    if t < cut:
+                        continue
+                    if seen is None:
+                        seen = outcome_times()
                     for k in {str(k) for k in r["keys"]}:
+                        if not any(o >= t for o in seen.get(k, ())):
+                            continue
                         c = out.setdefault(k, [0, t])
                         c[0] += 1
                         c[1] = max(c[1], t)
@@ -650,9 +696,23 @@ SUPPLY_WORDS = ("p0-support:", "follow-up of #4434", "start-planner-run",
                 "check-claims", "claim_gate.py", "claim gate")
 
 
+# dl-4a66fb44, decision 0326: a text that names a P0 card by its facts is
+# supply too, with no hand-typed p0-support: tag.
+P0_FACT = re.compile(r"\bp0-of-[0-9]+|\bp0 (?:of|card) #[0-9]+", re.I)
+
+
+# #4835: a number (#N or PR N) whose board card carries a p0-of-* label.
+NUM_REF = re.compile(r"(?:#|\bpr )(\d+)", re.I)
+
+
+def names_p0_card(t):
+    return any(int(n) in P0_CARDS for n in NUM_REF.findall(t))
+
+
 def supply_key(r):
     t = str(r.get("fact", "")).lower()
-    return any(w in t for w in SUPPLY_WORDS)
+    return (any(w in t for w in SUPPLY_WORDS) or bool(P0_FACT.search(t))
+            or names_p0_card(t))
 
 
 def feed_rank(r):
@@ -686,6 +746,8 @@ def src_delegate(state):
         elif d["key"] not in out:
             out[d["key"]] = row(d["key"], "delegate", d["text"],
                                 "delegate.jsonl")
+            if isinstance(d.get("t"), (int, float)):  # #4797: age of the key
+                out[d["key"]]["t"] = d["t"]
             if d.get("priority") == "user":  # #3868: p0_step goes first
                 out[d["key"]]["priority"] = "user"
     built = built_keys()
@@ -857,12 +919,17 @@ def lookup_why(state, wanted):
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
+    # #4768: an empty entry from the old line-start parser may hide a
+    # mid-line Why; read it once more. "_v2" lists empties already
+    # read by the shared parser, so each is re-read at most once.
+    v2 = set(cache.get("_v2", []))
     end = time.monotonic() + WHY_S
     dirty = False
     for n in sorted(set(BODYLESS), reverse=True):
         if all(k in CARD_WHY for k in wanted):
             break
-        if str(n) not in cache:
+        if str(n) not in cache or (not cache[str(n)]
+                                   and str(n) not in v2):
             if time.monotonic() > end:
                 print("cards: why lookup skipped (time budget)",
                       file=sys.stderr)
@@ -871,6 +938,9 @@ def lookup_why(state, wanted):
                 cache[str(n)] = why_keys(run("WHY", cap=WHY_ONE_S,
                                              extra=[str(n)]))
                 dirty = True
+                if not cache[str(n)]:
+                    v2.add(str(n))
+                    cache["_v2"] = sorted(v2)
             except Exception as e:  # noqa: BLE001 -- go on without
                 print("cards: why lookup skipped (%s)" % e, file=sys.stderr)
                 break

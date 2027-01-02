@@ -112,7 +112,9 @@ class Check:
         self.gh = env("GH", "gh")
         self.board = env("BOARD", os.path.join(HERE, "board"))
         self.sec = env("SECRETARY", os.path.join(HERE, "secretary"))
-        self.cards_cmd = env("CARDS_CMD", self.board + " cards-json")
+        # #4746: the shared copy first; a miss runs self.board cards-json
+        os.environ.setdefault("CARDS_CACHED_BOARD", self.board)
+        self.cards_cmd = env("CARDS_CMD", os.path.join(HERE, "cards-json-cached"))
         self.path = os.path.join(state_dir(), "queue-check.json")
         self.hours = float(env("QUEUE_ALERT_HOURS", "2"))
         self.now = int(env("NOW", str(int(time.time()))))

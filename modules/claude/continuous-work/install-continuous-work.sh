@@ -88,7 +88,9 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"'),
                          # auto-recall again after a compaction (#1415)
                          dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="compact")],
         "Stop": [c(f'python3 -I "{rel}/keep-working-on-stop.py"')],
-        "UserPromptSubmit": [c(f'sh "{rel}/mark-board-working.sh"')],
+        "UserPromptSubmit": [c(f'sh "{rel}/mark-board-working.sh"'),
+                             # each direct chat has a manager card (#4589)
+                             dict(c(f'python3 -I "{rel}/open-direct-chat-card.py"'), timeout=90)],
         # blocks `sudo -n true` style window probes (lesson 18)
         "PreToolUse": [c(f'python3 -I "{rel}/block-sudo-probes.py"'),
                        # blocks plain `systemd-analyze --user verify` (lessons 10, 41)
@@ -123,6 +125,9 @@ if judge != "0":
 # secretary items older than 30 min, told mid-turn (#580): every tool
 want.setdefault("PostToolUse", []).append(
     dict(c(f'python3 -I "{rel}/remind-secretary-midturn.py"'), _matcher=""))
+# due manager watch notes, told mid-turn (#4988)
+want["PostToolUse"].append(
+    dict(c(f'python3 -I "{rel}/watch-midturn.py"'), _matcher=""))
 # auto-recall of lessons and decisions (#1415, wiki/plans/auto-recall-notes.md)
 want["PostToolUse"].append(
     dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="Bash|Edit|Write"))

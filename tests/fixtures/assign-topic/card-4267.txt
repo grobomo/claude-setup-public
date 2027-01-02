@@ -1,0 +1,15 @@
+#4267 vps_claude_code: let a dry run pass before the claude-code repo file exists (#3835)
+* #4267 vps_claude_code: let a dry run pass before the claude-code repo file exists
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* #4267 Test: silence shellcheck SC2120
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: claude5 <t@x>
+Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+Files: [tools/board](https://github.com/OWNER/claude-setup-public/blob/main/tools/board), [wiki](https://github.com/OWNER/claude-setup-public/blob/main/wiki/howto/set-up-new-vps.md)

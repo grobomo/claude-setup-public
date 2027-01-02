@@ -2,10 +2,18 @@
 """record-consent-acceptance: log a customer's consent acceptance (#3603).
 
   tools/record-consent-acceptance --profile NAME --issue REF --log FILE --line TEXT
+  tools/record-consent-acceptance --profile NAME --issue OWNER/REPO#N --log FILE --from USER
 
 Runs tools/render-consent NAME, compares TEXT with the acceptance line it
 prints (exact match), and appends one JSON line to FILE: profile, version,
 full 64-hex sha256, issue REF. The same entry is never written twice.
+--from USER (#4740) instead of --line reads the issue comments (gh api, env
+GH_CMD, default gh) and records only a comment by USER whose trimmed body is
+exactly the acceptance line; the entry also keeps that comment's login,
+comment_id and created_at (the earliest matching comment). A comment by USER
+that matches only after folding case, curly quotes or a trailing period exits
+2 and prints the text found and the line expected; no such comment exits 1.
+Comments by anyone else never count. Modeled on tools/record-terms-acceptance.
 FILE is private: created at mode 0600, must not be a symlink and must not
 be inside this repo tree; an existing FILE
 with any group or other permission bit is refused (#3934). Exit: 0 recorded or already recorded, 2 refused.
@@ -13,6 +21,7 @@ with any group or other permission bit is refused (#3934). Exit: 0 recorded or a
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -30,10 +39,58 @@ def refuse(msg):
 
 
 def parse(argv):
-    keys = ("--profile", "--issue", "--log", "--line")
-    if len(argv) != 8 or sorted(argv[0::2]) != sorted(keys):
+    keys = ("--profile", "--issue", "--log")
+    if len(argv) != 8 or len(set(argv[0::2])) != 4:
         return None
-    return dict(zip(argv[0::2], argv[1::2]))
+    a = dict(zip(argv[0::2], argv[1::2]))
+    if set(a) not in (set(keys) | {"--line"}, set(keys) | {"--from"}):
+        return None
+    return a
+
+
+def fold(t):
+    t = t.translate({0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'})
+    return " ".join(t.casefold().split()).rstrip(".")
+
+
+def comments(issue):
+    """All comments of the issue as dicts, through gh api."""
+    m = re.fullmatch(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)", issue)
+    cmd = shlex.split(os.environ.get("GH_CMD") or "gh") + [
+        "api", "--paginate", "repos/%s/issues/%s/comments" % m.groups()]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise ValueError("gh api failed: %s" % r.stderr.strip()[:200])
+    out, i, dec = [], 0, json.JSONDecoder()
+    txt = r.stdout
+    while True:
+        while i < len(txt) and txt[i].isspace():
+            i += 1
+        if i >= len(txt):
+            break
+        page, i = dec.raw_decode(txt, i)  # --paginate prints one array per page
+        out.extend(page)
+    return out
+
+
+def find_comment(issue, user, want):
+    """Return (rc, message, fields): rc 0 found, 1 none, 2 near miss."""
+    try:
+        found = [c for c in comments(issue)
+                 if ((c.get("user") or {}).get("login") or "").lower()
+                 == user.lower()]
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        return 2, str(e), None
+    hits = [c for c in found if (c.get("body") or "").strip() == want]
+    if hits:
+        c = min(hits, key=lambda c: (c.get("created_at") or "", c.get("id") or 0))
+        return 0, "", {"login": c["user"]["login"], "comment_id": c.get("id"),
+                       "created_at": c.get("created_at")}
+    for c in found:
+        b = (c.get("body") or "").strip()
+        if fold(b) == fold(want):
+            return 2, "comment by %s is %r, expected %r" % (user, b, want), None
+    return 1, "no comment by %s is %r" % (user, want), None
 
 
 def inside_repo(path):
@@ -46,7 +103,7 @@ def inside_repo(path):
 def main(argv):
     a = parse(argv)
     if a is None:
-        return refuse("usage: --profile NAME --issue REF --log FILE --line TEXT")
+        return refuse("usage: --profile NAME --issue REF --log FILE (--line TEXT | --from USER)")
     if not re.fullmatch(ISSUE_RE, a["--issue"]):
         return refuse("bad --issue: use the full form OWNER/REPO#N, e.g. acme/setup-acme#1 (#4542)")
     r = subprocess.run([RENDER, a["--profile"]], capture_output=True, text=True)
@@ -58,7 +115,15 @@ def main(argv):
                        lines[-1]) if len(lines) >= 2 else None
     if not m or not acc:
         return refuse("cannot read render-consent output")
-    if a["--line"] != lines[-1]:
+    extra = {}
+    if "--from" in a:
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", a["--from"]):
+            return refuse("bad --from")
+        rc, msg, extra = find_comment(a["--issue"], a["--from"], lines[-1])
+        if rc:
+            print("record-consent-acceptance: %s" % msg, file=sys.stderr)
+            return rc
+    elif a["--line"] != lines[-1]:
         return refuse("the acceptance line does not match the rendered terms")
     log = a["--log"]
     if os.path.islink(log):
@@ -67,6 +132,7 @@ def main(argv):
         return refuse("log is inside the repo tree")
     entry = {"profile": acc.group(1), "version": acc.group(2),
              "sha256": m.group(1), "issue": a["--issue"]}
+    entry.update(extra)
     try:
         fd = os.open(log, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
                      0o600)

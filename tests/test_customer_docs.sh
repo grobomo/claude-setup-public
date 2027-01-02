@@ -96,16 +96,20 @@ echo "$un" | grep '^Stays: ' | grep -qF "root's \`.ssh\` folder" || bad "uninsta
 grep -q '^Undo: not needed: .*Uninstall part' "$Q" || bad "step 6 Undo does not point to Uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
-grep -qx 'Version: v1 (draft)' "$T" || bad "version not v1 (draft)"
+grep -qx 'Version: v2 (draft)' "$T" || bad "version not v2 (draft)"
 # #3596: a "What we keep" part, one line per kind of data
 grep -qx '## What we keep' "$T" || bad "no What we keep part"
 keep=$(awk '/^## /{k=($0=="## What we keep");next} k' "$T")
-for w in 'Setup issue' 'Acceptance record' 'Action log' 'Masked screenshots' 'Server IPs'; do
+for w in 'Setup issue' 'Acceptance record' 'Action log' 'Page-text files' 'Server IPs'; do
   echo "$keep" | grep -q "^- \*\*$w\*\*: .*kept" || bad "What we keep: no line for $w"
 done
-for w in 'Action log' 'Masked screenshots'; do
+for w in 'Action log' 'Page-text files'; do
   echo "$keep" | grep "^- \*\*$w\*\*" | grep -q 'retention_days' || bad "What we keep: $w lacks retention_days"
 done
+# #4652: What we keep says no screenshot (no image is kept); step 10 names the linger task
+echo "$keep" | grep -qi 'screenshot' && bad "What we keep says screenshot"
+root10=$(awk '/^## /{k=($0=="## What step 10 changes as root");next} k' "$T")
+echo "$root10" | grep '\[vps_claude_code\]$' | grep -qi 'linger' || bad "step 10 vps_claude_code line lacks linger"
 # #4404: the terms page names every role of the first play of site.yml (read from it, no hand list), says the run as root is the customer's paste, and has the Risks lines
 SY=${3:-$D/modules/vps-builder/site.yml}
 roles=$(awk '/^- name:/{n++} n==1 && /role: /{sub(/.*role: /,""); sub(/[ ,}].*/,""); print}' "$SY")
@@ -124,5 +128,17 @@ grep -qi 'board' "$T" && bad "terms: the word board"
 grep '^Data flow: ' "$Q" | sed 's/^Data flow: //; s/ (.*//' | while read -r d; do
   grep -qi -- "$d" "$T" || { echo "FAIL flow not in terms: $d"; exit 1; }
 done || f=1
+# #4646: the days the terms page promises equal retention_days in every consent profile
+PD=${PROFILES_DIR:-$D/wiki/legal/consent-profiles}
+promised=$(echo "$keep" | grep -o '(\([0-9][0-9]*\) days in the current profiles)' | sed 's/[^0-9]//g' | sort -u)
+[ "$(echo "$promised" | grep -c .)" = 1 ] || bad "terms: retention days not one number in What we keep (got: $(echo $promised))"
+nprof=0
+for pf in "$PD"/*.json; do
+  [ -e "$pf" ] || break
+  nprof=$((nprof+1))
+  got=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["retention_days"])' "$pf" 2>/dev/null)
+  [ "$got" = "$promised" ] || bad "terms promise $promised days, $(basename "$pf") has ${got:-none}"
+done
+[ "$nprof" -gt 0 ] || bad "no consent profiles in $PD"
 [ $f = 0 ] && echo "ok customer docs"
 exit $f

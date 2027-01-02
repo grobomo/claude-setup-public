@@ -6,9 +6,15 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out"; fail=$((fail+1)); fi; }
 run() { printf '%s' "$1" > "$T/inv.json"; out=$(ANSIBLE_INVENTORY_CMD="cat $T/inv.json" python3 -I "$S" 2>&1); rc=$?; }
-for var in vps_remote_workers vps_worker_ctl_pubkey_file vps_claude_ro_pubkey_file vps_heartbeat_repo; do
+for var in vps_remote_workers vps_worker_ctl_pubkey_file vps_claude_ro_pubkey_file vps_heartbeat_repo vps_deploy_key_any_source; do
   run '{"_meta":{"hostvars":{"web1":{"'$var'":"x","vps_deploy_pubkey":"k"},"web2":{"vps_deploy_pubkey":"k"}}},"all":{"hosts":["web1","web2"]}}'
   check "$var set: exit 2, names host and setting" '[ $rc -eq 2 ] && [ "$out" = "web1: $var is set (fleet-only)" ]'
+done
+run '{"_meta":{"hostvars":{"web1":{"vps_deploy_key_any_source":false,"vps_deploy_pubkey":"k"}}},"all":{"hosts":["web1"]}}'
+check "any_source set to false: exit 2, names host and setting" '[ $rc -eq 2 ] && [ "$out" = "web1: vps_deploy_key_any_source is set (fleet-only)" ]'
+for inv in '{"_meta":{"hostvars":{}}}' '{"_meta":{"hostvars":{}},"all":{"children":["ungrouped"]}}' '{"_meta":{"hostvars":{}},"all":{"hosts":[]}}'; do
+  run "$inv"
+  check "no host: exit 2, one line, no ok line" '[ $rc -eq 2 ] && [ "$out" = "no host in the inventory: nothing checked" ]'
 done
 for g in log_senders log_receivers; do
   run '{"_meta":{"hostvars":{"web1":{"vps_deploy_pubkey":"k"},"web2":{"vps_deploy_pubkey":"k"}}},"all":{"children":["'$g'"],"hosts":["web2"]},"'$g'":{"hosts":["web1"]}}'

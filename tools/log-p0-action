@@ -1,0 +1,90 @@
+#!/bin/bash
+# log-p0-action (#4498, part of #1728, decision 0319): the manager logs
+# each P0 action on its own manager-only card (config/p0-log-card).
+#   log-p0-action SAW DID WHY KEY   append one row: time, saw, did, why, key
+#   log-p0-action --check           daily (job check-p0-log): while a P0 is on
+#                                   (STATE_DIR/P0) and no row is under 24 h
+#                                   old, write one rule:p0-log line to
+#                                   manager-rules.log (read by check-office)
+#   log-p0-action --post            post rows not yet posted as ONE comment
+#                                   (clock job post-p0-action-log, fast lane, every 15 min)
+# State: $STATE_DIR/p0-actions.tsv (rows), p0-actions.posted (rows posted).
+# POST_CMD (default: tools/secretary say) is run as POST_CMD #CARD -F FILE.
+# A failed or unfinished post (refused, killed at the unit time limit, OOM,
+# reboot) leaves the rows unposted, so they go out next time; the count
+# p0-actions.failed is raised BEFORE the call and cleared only after a good post. The body
+# ends with "Evidence:" (the card and each #N a row names, as OWNER/REPO#N,
+# repo from P0_LOG_REPO) so the evidence gate (#1607) lets it through (#4664).
+# After P0_FAIL_LIMIT (default 3) posts in a row without a good post, the next run raises one pain signal
+# through PAIN_CMD (default tools/pain-raise); the count is p0-actions.failed.
+here=$(cd "$(dirname "$0")" && pwd)
+state=${STATE_DIR:-$HOME/.local/state/claude-setup}
+rows=$state/p0-actions.tsv
+posted=$state/p0-actions.posted
+card=$(tr -dc 0-9 < "${P0_LOG_CARD_FILE:-$here/../config/p0-log-card}")
+clean() { printf '%s' "$1" | tr '\t\n\r|' '    ' | cut -c1-300; }
+if [ "${1:-}" = "--check" ]; then
+  [ -s "$state/P0" ] || exit 0     # no P0 on: nothing to log
+  now=$(date -u +%s); last=0
+  if [ -s "$rows" ]; then
+    last=$(date -u -d "$(tail -n 1 "$rows" | cut -f1 | sed 's/ UTC$//')" +%s 2>/dev/null || echo 0)
+  fi
+  [ $((now - last)) -ge 86400 ] || exit 0
+  printf '{"evidence": "P0 on and no row on the log card #%s in 24 h", "rule": "rule:p0-log", "time": %s}\n' \
+    "$card" "$now" >> "$state/manager-rules.log"  # plain-write: append-only log
+  exit 0
+fi
+if [ "${1:-}" = "--post" ]; then
+  [ -f "$rows" ] || exit 0
+  done=$(cat "$posted" 2>/dev/null || echo 0)
+  total=$(wc -l < "$rows")
+  [ "$total" -gt "$done" ] || exit 0
+  pre=$(cat "$state/p0-actions.failed" 2>/dev/null || echo 0)
+  if [ "$pre" -eq "${P0_FAIL_LIMIT:-3}" ]; then
+    # N runs in a row already ended unfinished (#4910): raise at the start of
+    # the next run, before the slow call; a killed run cannot raise later
+    "${PAIN_CMD:-$here/pain-raise}" --kind bad_post --source p0-log \
+      --subject "P0 log post" --severity 2 --retry-s 0 \
+      --evidence "$pre posts in a row ended without a good post; $((total - done)) rows wait" \
+      >/dev/null 2>&1 || true
+  fi
+  mkdir -p "$state"; body=$state/p0-actions.body  # fixed name: a SIGKILLed run leaves no stray temp file
+  {
+    echo "P0 actions logged by the manager (decision 0319):"; echo
+    echo "| time | saw | did | why | key or card |"
+    echo "|---|---|---|---|---|"
+    tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" |
+      awk -F'\t' '{printf "| %s | %s | %s | %s | %s |\n",$1,$2,$3,$4,$5}'
+    echo; echo "Evidence:"
+    # No owner name in code (leak scan): take it from the origin remote.
+    own=$(git -C "$here" remote get-url origin 2>/dev/null |
+      sed -E 's#.*[:/]([^/]+)/[^/]+$#\1#')
+    repo=${P0_LOG_REPO:-${own:-OWNER}/claude-comms}
+    { echo "$card"
+      tail -n +"$((done + 1))" "$rows" | head -n "$((total - done))" | cut -f2-5 |
+        grep -o '#[0-9]\+' | tr -d '#'; } | sort -un | sed "s|^|- $repo#|"
+  } > "$body"
+  # Count first (#4813): a run killed by its unit time limit, an OOM kill or a
+  # reboot never reaches the lines after POST_CMD, so it must count as failed.
+  n=$(( $(cat "$state/p0-actions.failed" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$state/p0-actions.failed"  # plain-write: one number
+  # shellcheck disable=SC2086
+  ${POST_CMD:-$here/secretary say} "#$card" -F "$body" >/dev/null || {
+    echo "log-p0-action: post failed; rows kept for the next run" >&2
+    exit 0; }
+  rm -f "$state/p0-actions.failed"
+  echo "$total" > "$posted"  # plain-write: one number, rewritten whole
+  exit 0
+fi
+if [ $# -ne 4 ]; then
+  echo "usage: log-p0-action SAW DID WHY KEY | --post" >&2; exit 2
+fi
+# Callers (answer-flag, route-act, board) run for the manager and for the
+# router and workers alike: only the manager's own calls are P0 actions.
+# The router exports P0_LOG_OFF=1; workers are claude2..9.
+[ "${P0_LOG_OFF:-}" = 1 ] && exit 0
+me=${CLAUDE_AGENT:-$(id -un)}
+case $me in claude[2-9]) exit 0;; esac
+mkdir -p "$state"
+printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" \
+  "$(clean "$1")" "$(clean "$2")" "$(clean "$3")" "$(clean "$4")" >> "$rows"  # plain-write: append-only log

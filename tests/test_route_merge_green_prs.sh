@@ -12,7 +12,7 @@ reset; go
 t "green: exit 0, merged" '[ $rc = 0 ] && merged'
 t "green: squash, head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
 t "green, no body: still verify, --no-test" 'grep -q "^verify 324 --no-test " "$T/board.log"'
-t "green, no body: secretary alert queued" 'grep -q "^add-local alert #324 merged, needs test steps " "$T/say.log"'
+t "#4549 green, no body: no alert, one log line" '! grep -q add-local "$T/say.log" 2>/dev/null && grep -q "PR 12 (#324, claude3): merged, no How to test" <<<"$out"'
 t "green: plain log line" 'grep -q "merge-sweep: PR 12 (#324, claude3): all gates passed, merged" <<<"$out"'
 t "#765 green: decisions accept step ran for PR 12" 'grep -qx "12 -R o/p" "$T/acc.log" && grep -q "PR 12 (#324, claude3): accept: wiki/decisions/0099-x.md: accepted" <<<"$out"'
 t "green: no review run, no comment" '[ ! -e "$T/review.ran" ] && ! grep -q "^say " "$T/say.log"'
@@ -42,7 +42,7 @@ t "body section: verify --test, no --no-test" 'grep -q "^verify 324 --test " "$T
 t "body section: steps are the section only" 'grep -q "tools/foo" "$T/steps.txt" && grep -q "### Detail" "$T/steps.txt" && ! grep -q "stat" "$T/steps.txt" && ! grep -q "Plan" "$T/steps.txt"'
 t "body section: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
 reset; echo '{"body":"## How to test\n\n"}' >"$T/body.json"; go
-t "empty section counts as missing" 'grep -q "^verify 324 --no-test " "$T/board.log" && grep -q add-local "$T/say.log"'
+t "empty section counts as missing" 'grep -q "^verify 324 --no-test " "$T/board.log" && ! grep -q add-local "$T/say.log" 2>/dev/null'
 
 # #911: a body line "#909 ..." is text, not a heading
 reset
@@ -110,7 +110,7 @@ hb() { echo '{"time":1,"routes":'"$1"'}' >"$T/st/router-heartbeat.json"; }
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":324,"worker":"claude3","state":"running","pr":""}]'; go
 t "conflict, routed: old message, no alert" 'grep -q "its worker rebases it" <<<"$out" && says 0'
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":999,"worker":"claude3","state":"running","pr":""}]'; go
-t "conflict, no route: log line" '! merged && grep -q "conflict, no route: manager must unhold the card or close" <<<"$out" && ! grep -q "its worker rebases" <<<"$out"'
+t "conflict, no route: log line" '! merged && grep -q "conflict, no route: card has no route row: move it to Queued or close the PR" <<<"$out" && ! grep -q "its worker rebases" <<<"$out"'
 t "conflict, no route: one alert" 'says 1 && grep -q "add-local alert PR 12: conflict, no route" "$T/say.log"'
 go
 t "conflict, same head again: no second alert" 'says 1 && grep -q "already alerted" <<<"$out"'

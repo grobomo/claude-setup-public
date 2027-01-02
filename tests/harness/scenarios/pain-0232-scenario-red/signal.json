@@ -1,0 +1,8 @@
+{
+ "source": "rca.0232",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "health:job-results flapping",
+ "text": "the job-results check went FAIL to ok 5 times in 18 h with no new run, because a failed row aged out of the journal window",
+ "evidence": "wiki/rca 0232: the job-results check went FAIL to ok 5 times in 18 h with no new run, because a failed row aged out of the journal window"
+}

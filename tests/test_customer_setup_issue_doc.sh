@@ -85,10 +85,11 @@ acc=$(awk '/^## Accepting the terms/{s=1;next} /^## /{s=0} s' "$PAGE")
 for t in record-terms-acceptance record-consent-acceptance; do
   blk=$(awk -v t="$t" '/^```/{if(b){if(h)printf "%s",buf;h=0;b=0}else{b=1;buf=""};next} b{ if(index($0,"tools/" t)==1)h=1; buf=buf $0 "\n" }' <<<"$acc")
   chk "$t block runs the tool" grep -q "^tools/$t" <<<"$blk"
-  for f in --issue --log --line; do
+  for f in --issue --log --from; do
     chk "$t block has $f, tool knows it" \
       bash -c 'grep -q -- "$1" <<<"$2" && grep -q -- "$1" "$3"' _ "$f" "$blk" "$D/tools/$t"
   done
+  chk "$t block has no --line" bash -c '! grep -q -- --line <<<"$1"' _ "$blk"
   chk "$t block log is outside the repo" grep -q -- '--log /PRIVATE/' <<<"$blk"
 done
 chk "consent block has --profile, tool knows it" \
@@ -105,6 +106,22 @@ chk "private-place part: invite box" grep -q 'collaborators/USER' <<<"$part"
 chk "private-place part: Check lines" bash -c '[ $(grep -c "^Check:" <<<"$1") -ge 2 ]' _ "$part"
 chk "private-place part: Undo removes collaborator" grep -q 'X DELETE' <<<"$part"
 chk "private-place part: before Opening text" bash -c 'a=$(grep -n "^## Give the customer" "$1"|cut -d: -f1); b=$(grep -n "^## Opening text" "$1"|cut -d: -f1); [ "$a" -lt "$b" ]' _ "$PAGE"
+# #4730: each gh api box passes the endpoint as ONE argument
+stub=$(mktemp -d)
+trap 'rm -rf "$stub"' EXIT
+printf '#!/bin/bash\nprintf "%%s\\n" "$@"\n' > "$stub/gh"
+chmod +x "$stub/gh"
+api_args() { # api_args METHOD: run the box with that method, print args
+  awk -v m="$1" '/^```/{if(b){b=0;if(hit)print buf;buf="";hit=0;next}b=1;next}
+    b{buf=buf $0 "\n"; if($0 ~ "^gh api -X " m " ")hit=1}' <<<"$part" |
+    env -i PATH="$stub:/usr/bin:/bin" bash
+}
+for m in PUT DELETE; do
+  want=$(printf 'api\n-X\n%s\nrepos/OWNER/setup-CUSTOMER/collaborators/USER' "$m")
+  chk "private-place part: $m endpoint is one argument" \
+    bash -c '[ "$1" = "$2" ]' _ "$(api_args "$m")" "$want"
+done
+rm -rf "$stub"
 chk "quickstart: accept the GitHub invite first" grep -q 'accept the GitHub invite' "$QS"
 chk "deletion how-to: setup issue not on the board" \
   bash -c '! grep -A2 "Setup issue" "$1" | grep -qi "board"' _ "$DEL"

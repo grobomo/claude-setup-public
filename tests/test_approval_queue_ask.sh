@@ -173,10 +173,10 @@ printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; ROOT_LOG=$T/gl 
 printf '%s\n' '#10 [Pending approval] TOTP install' '#11 [Pending approval] Second' > "$T/list"
 n=$(n_comments); out=$(ROOT_LOG=$T/gl $Q queue-ask 2>&1); rc=$?
 body=$(last); : "$body"
-t "17d queue-ask, plan already ran: exit 1, one withdraw, unstaged" '[ $rc -eq 1 ] && [[ $out == *"already ran"* ]] && [ "$(n_comments)" = $((n+1)) ] && [ ! -e "$PF" ]'
+t "17d queue-ask, plan already ran: exit 0 hold (#4827), one withdraw, unstaged" '[ $rc -eq 0 ] && [[ $out == *"hold:"*"already ran"* ]] && [ "$(n_comments)" = $((n+1)) ] && [ ! -e "$PF" ]'
 t "17e withdraw (#2223): names the window, used mark, no ask marker" '[[ $body == *"already ran (window w1)"* ]] && [[ $body == *"<!-- queue-ask:used-"* ]] && [[ $body != *"Plan sha256"* ]] && [[ $body != *"<!-- ask"* ]]'
 n=$(n_comments); out=$(ROOT_LOG=$T/gl $Q queue-ask 2>&1); rc=$?
-t "17f same used plan again: exit 1, no new comment" '[ $rc -eq 1 ] && [ "$(n_comments)" = "$n" ]'
+t "17f same used plan again: exit 0 hold, no new comment" '[ $rc -eq 0 ] && [ "$(n_comments)" = "$n" ]'
 n=$(n_comments); out=$(ROOT_LOG=$T/gl-none $Q queue-ask 2>&1); rc=$?; body=$(last); : "$body"
 t "17g plan fresh again: normal ask posted" '[ $rc -eq 0 ] && [ "$(n_comments)" = $((n+1)) ] && [[ $body == *"Plan sha256"* ]]'
 # another plan in sudo-plans: post nothing, exit 1
