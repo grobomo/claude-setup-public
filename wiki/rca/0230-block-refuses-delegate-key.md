@@ -12,3 +12,7 @@ Cause chain:
 Fix: `block` accepts `dl-XXXXXXXX` when the key is in delegate.jsonl (open or done; unknown is refused, fail closed). unblock-cards lifts the block when every named key has a done row (and every #N / PR N is done). Tests: B15-B17 (tests/test_board_block_ref.sh), U-dl1..4 (tests/test_unblock_cards.sh).
 
 Not covered: a key whose card is closed but whose ledger row is not marked done. `delegate --done` (which retires the card) is the lift signal.
+
+## System that prevents it
+Enforced by: tests/test_board_block_ref.sh (B15-B17) and tests/test_unblock_cards.sh (U-dl1..4)
+Proof signal: board block refusals naming a ledger key per week: 0
