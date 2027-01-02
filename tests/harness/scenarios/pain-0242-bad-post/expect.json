@@ -1,0 +1,5 @@
+{
+ "kind": "bad_post",
+ "owner": "ingest",
+ "runbook": "diagnose-only"
+}

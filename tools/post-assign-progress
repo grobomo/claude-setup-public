@@ -155,6 +155,14 @@ def main(argv):
     ref = "%s#%d" % (board_repo(), n)
     text = post_text(lines, keep_rows(lines, rows), ref)
     claim_gate.require(text, POSTER)
+    # an open ask on the card: repeat its marker so the post does not hide
+    # its buttons (secretary refuses otherwise; RCA 0242, #5007)
+    try:
+        marker = run(cmd_of("PROGRESS_SECRETARY", "secretary") + ["open-ask", ref]).strip()
+    except RuntimeError:
+        marker = ""
+    if marker.startswith("<!-- ask:"):
+        text += marker + "\n"
     run(cmd_of("PROGRESS_SECRETARY", "secretary") + ["say", "--no-ask", "--as", "L4 service", ref, text])
     os.makedirs(sd, exist_ok=True)
     write_atomic(last, day + "\n")
