@@ -31,6 +31,9 @@ missing a part, or naming an evidence path that does not exist: exit 2, no row.
 Each evidence PATH must be absolute and exist, else exit 2.
 --priority user (#3868): the row gets "priority": "user", and
 modules/runner/p0_step.py hands it out first. Any other value: exit 2.
+A --draft with --priority user, or a TEXT that opens with "P0" (#5052):
+exit 2 unless TEXT is a full spec (Plan:, Steps, Files, Done when);
+--brief is exempt (the spec agent writes it).
 --quote-chat AT (#4142): AT is a chat turn time ("2026-12-29 15:43:25
 CST"); the user's text (field q of that row in receptionist-chats.jsonl or
 direct-chats.jsonl)
@@ -120,6 +123,9 @@ def chat_rows():
         except OSError:
             pass
     return rows
+
+
+P0_TEXT = re.compile(r"\s*\(?P0\b")  # #5052: text that opens with P0
 
 
 def quote_problem(text, priority, has_quote):
@@ -430,6 +436,16 @@ def main(argv=None):
         if dup:
             print("delegate: PR %s already has an open takeover: %s; use"
                   " --also-open for a real second job" % (m.group(1), "; ".join(dup)),
+                  file=sys.stderr)
+            return 2
+    if a.draft and a.brief is None and (a.priority == "user" or P0_TEXT.match(a.text)):
+        # #5052 (RCA 0243 Why 3): a user or P0 job filed as a draft sat
+        # uncarded for 1231 min; it must carry its own full spec.
+        miss = delegate_spec.missing_parts(a.text)
+        if miss:
+            print("delegate: a --priority user or P0 job cannot be a draft:"
+                  " write Plan: with Steps and Done when (missing: "
+                  + ", ".join(miss) + ")\n  template: " + delegate_spec.TEMPLATE,
                   file=sys.stderr)
             return 2
     if not a.draft:

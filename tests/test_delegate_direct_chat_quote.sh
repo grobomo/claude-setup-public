@@ -19,7 +19,7 @@ f=$STATE_DIR/direct-chats.jsonl
 t "row written" test -s "$f"
 at=$(python3 -I -c 'import json,sys;print(json.loads(open(sys.argv[1]).readline())["at"])' "$f")
 t "at has seconds and zone" grep -qE '^[0-9-]{10} [0-9:]{8} ' <<<"$at"
-out=$(tools/delegate --draft --priority user --quote-chat "$at" "build the quote feature" 2>"$D/err")
+out=$(tools/delegate --draft --priority user --quote-chat "$at" "Plan: do it. Step 1: write it. Files: a.py. Done when: the test passes. build the quote feature" 2>"$D/err")
 t "delegate finds the direct chat" [ $? = 0 ] && t "key printed" grep -qE '^dl-' <<<"$out"
 t "quote in row" grep -qF "Please build the direct chat quote feature now" "$STATE_DIR/delegate.jsonl"
 tools/delegate --draft --quote-chat "2000-01-01 00:00:00 CST" "x y z" 2>"$D/err"

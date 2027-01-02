@@ -38,7 +38,7 @@ for bad in dl-0123abc dl-0123abcg x dl-0123abcdef; do
 done
 t "bad done writes no row" [ "$(wc -l <"$STATE_DIR/delegate.jsonl")" = "$n" ]
 echo '{"at":"T1","q":"please do the user job today"}' >"$STATE_DIR/receptionist-chats.jsonl"
-tools/delegate --draft 'do "please do the user job today"' --priority user >"$D/o"; rc=$?
+tools/delegate --draft 'Plan: do it. Step 1: write it. Files: a.py. Done when: the test passes. do "please do the user job today"' --priority user >"$D/o"; rc=$?
 t "priority user rc 0 ($rc)" [ "$rc" = 0 ]
 t "priority user row" grep -qF '"priority": "user"' "$STATE_DIR/delegate.jsonl"
 n=$(wc -l <"$STATE_DIR/delegate.jsonl")
