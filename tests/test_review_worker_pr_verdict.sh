@@ -44,7 +44,8 @@ export PATH=$T/bin:$PATH
 echo '{"is_error":false,"structured_output":{"verdict":"no-blocking-findings","fixes":[]}}' >"$T/claude.out"
 run() {
   printf '{"number":12,"title":"#133 x","body":"design","headRefName":"claude2/133-x","headRefOid":"%s","state":"OPEN","files":[{"path":"wiki/queue/9.steps"},{"path":"modules/a.sh"}],"comments":[]}\n' "$1" >"$T/pr.json"
-  printf '{"headRefOid":"%s","statusCheckRollup":[{"name":"ci","conclusion":"%s"}]}\n' "$1" "${CI_RES:-SUCCESS}" >"$T/ci.json"
+  roll=${CI_ROLL:-}; [ -n "$roll" ] || roll='[{"name":"ci","conclusion":"'${CI_RES:-SUCCESS}'"}]'
+  printf '{"headRefOid":"%s","statusCheckRollup":%s}\n' "$1" "$roll" >"$T/ci.json"
   rm -rf "$T/approve.args" "$T/claude.calls"
   (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); rc=$?
 }
@@ -78,6 +79,24 @@ rm "$T/g/modules/a.sh"; echo 'echo hi' >"$T/g/modules/a.sh"
 steps "$SHA"; H=$(head_of redci)
 CI_RES=FAILURE run "$H"
 t "failing CI at head: changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "CI fails at the PR head"'
+
+# #3942/#4754: CI reads the newest run of each check name (ci_state.runs)
+OLDF='{"name":"ci","conclusion":"FAILURE","startedAt":"2026-01-01T00:00:01Z"}'
+NEWS='{"name":"ci","conclusion":"SUCCESS","startedAt":"2026-01-01T00:00:09Z"}'
+NEWF='{"name":"ci","conclusion":"FAILURE","startedAt":"2026-01-01T00:00:09Z"}'
+OLDS='{"name":"ci","conclusion":"SUCCESS","startedAt":"2026-01-01T00:00:01Z"}'
+CTX='{"context":"ci/x","state":"FAILURE"}'
+QUE='{"name":"slow","status":"QUEUED","conclusion":"","startedAt":""}'
+rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[$OLDF,$NEWS]" run "$H"
+t "CI: older failed run of a name that later passed is not red" '! fx | grep -q "CI fails at the PR head" && grep -qx "verdict: no-blocking-findings" "$T/o"'
+rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[$OLDS,$NEWF]" run "$H"
+t "CI: newest run failed (older passed) is still red" 'fx | grep -q "CI fails at the PR head: ci"'
+rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[$NEWS,$CTX]" run "$H"
+t "CI: a failed status context still counts" 'fx | grep -q "CI fails at the PR head: ci/x"'
+rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[$NEWS,$QUE]" run "$H"
+t "CI: a queued check still waits" 'fx | grep -q "CI not finished at the PR head: slow"'
+rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[]" run "$H"
+t "CI: empty rollup is no result" 'fx | grep -q "no GitHub CI result"'
 
 # PR code must never run in the reviewer's account (pwn request):
 # a PR whose tools/run-local-tests writes a marker leaves none.
