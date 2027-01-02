@@ -1392,6 +1392,27 @@ class Board:
             text = done.strip() + "\n\n" + text
         secretary_say(number, text, "the test steps (nothing moved)", relay=True)
 
+    def refuse_self_wait(self, number, why):
+        """#4705: a card cannot wait on itself or on its own open PR
+        (the sweep skips a blocked card's PR: nothing would merge it).
+        Exit 2, nothing posted. A failed PR lookup allows the block."""
+        iss, prs = block_refs.refs(block_refs.split_evidence(why)[0])
+        titles = {}
+        if prs:
+            repo = os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO") \
+                or self.c.get("PUBLIC_REPO") or self.c["REPO"]
+            try:
+                titles = {int(x["number"]): x.get("title", "") for x in gh(
+                    "pr", "list", "-R", repo, "--state", "open", "--limit", "200",
+                    "--json", "number,title", parse=True)}
+            except (SystemExit, ValueError, KeyError, TypeError):
+                titles = {}
+        si, sp = block_refs.self_refs(number, iss, prs, titles)
+        if si or sp:
+            what = " ".join(["#%d" % i for i in si] + ["PR %d" % p for p in sp])
+            die(f"#{number}: cannot wait on its own {what}: the sweep "
+                "already waits on its review and merges it. Not blocked.", 2)
+
     def block(self, number, why, manual=False):
         """#410: card truly waits (PR, other card): post why, add the
         blocked label, tag the snapshot line {blocked} at once. Without
@@ -1404,6 +1425,7 @@ class Board:
             die(f'#{number}: say what it waits on: board block {number} '
                 f'"waits on #M" or "waits on PR M" (--manual: a user wait '
                 f'with no ref)', 2)
+        self.refuse_self_wait(number, why)
         secretary_say(number, f"Blocked: {why}", "the reason (not blocked)")
         gh("issue", "edit", str(number), "-R", card_repo(number, self.c["REPO"]), "--add-label", BLOCKED_LABEL)
         snapshot_tag(number, BLOCKED_TAG)
