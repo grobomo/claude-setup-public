@@ -25,3 +25,7 @@ Reddit: not asked (internal state). A: edit the previous daily comment (needs a 
 - tools/grade-worker-pr --preflight refuses a How to test step that names a tools/ wiki/ modules/ tests/ path, a check-* command, grep, cat, ssh, systemctl, journalctl, sudo, or a .sh/.py/.log file.
 - Mutants: no marker, no reset, check off: each fails a test.
 - Not done here (needs the live board, not a worker clone): steps 4 and 5 of the card, closing the 22:30Z ask with worker output. Proof signal: #1199 shows a daily post dated the fix day with the ask still last.
+
+## System that prevents it
+Enforced by: tests/clock/test_jobs.py, tests/test_post_assign_progress.sh, tests/test_grade_worker_pr_howto_server.sh
+Proof signal: clock jobs failed 2 runs in a row with no pain: 0
