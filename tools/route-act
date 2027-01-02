@@ -19,6 +19,7 @@
 #   verify N [OUT]    [router, #2017] board verify N: a worker's DONE
 #                     ALREADY passed the claim gate; Verify, QA closes later
 #   adopt N P         [router, #3349] add label p0-of-P to card N
+#   label N P1        [#5107] add label P1 to a user key card
 #   unlabel N         remove worker-ok, add manager (#830):
 #                     the card goes back to the manager
 #   verify-merged N PR_URL [router, #2019] the PR of card N is
@@ -41,7 +42,7 @@ BOARD=${BOARD:-$H/board}
 SEC=${SECRETARY:-$H/secretary}
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 S=${STATE_DIR:-$HOME/.local/state/claude-setup}/status
-usage() { sed -n 2,22p "$0" >&2; exit 2; }
+usage() { sed -n 2,23p "$0" >&2; exit 2; }
 [ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 act=$1 n=$2
 # #1134: manager duty ledger (counts only a hand run by the manager);
@@ -306,6 +307,10 @@ sys.stdout.write(mod.test_section(sys.stdin.read()) or "")' "$H" >"$SF" || exit 
       >/dev/null 2>&1 || true
     ${GH:-gh} issue edit "$n" -R "$R" --add-label "p0-of-$3" >/dev/null || exit $?
     "$H/log-p0-action" "card #$n" "route-act adopt into #$3" "joins the P0 card" "#$n" 2>/dev/null || true ;;  # #4498: log only after the edit worked
+  label)  # #5107: add the user label P1 to card N
+    [ $# -eq 2 ] && [ "$2" = P1 ] || usage; repo
+    ${GH:-gh} issue edit "$n" -R "$R" --add-label "$2" >/dev/null || exit $?
+    "$H/log-p0-action" "card #$n" "route-act label $2" "user key card ranks first" "#$n" 2>/dev/null || true ;;
   relabel)
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} issue edit "$n" -R "$R" --remove-label manager \

@@ -55,19 +55,49 @@ def user_labels(state_dir=None):
     return ["P1"] + (["p0-of-%d" % p0] if p0 is not None else [])
 
 
-def sweep(rows, adopt, user_keys=(), cap=10, budget=30, state_dir=None):
+def user_key_of(title, user_keys):
+    """The dl- key when TITLE starts "KEY:" and KEY is a priority user key."""
+    m = re.match(r"(dl-[0-9a-f]{8}):", str(title or ""))
+    return m.group(1) if m and m.group(1) in user_keys else None
+
+
+def user_label_gaps(rows, user_keys, state_dir=None):
+    """#5107: {card: [missing labels]} for open, not Done priority user key
+    cards lacking any user_labels() entry (P1, p0-of-N while a P0 is open)."""
+    want = user_labels(state_dir)
+    out = {}
+    for r in rows:
+        try:
+            n = int(r["number"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if (r.get("state") not in (None, "OPEN") or r.get("status") == "Done"
+                or not user_key_of(r.get("title"), user_keys)):
+            continue
+        miss = [x for x in want if x not in (r.get("labels") or [])]
+        if miss:
+            out[n] = miss
+    return out
+
+
+def sweep(rows, adopt, user_keys=(), cap=10, budget=30, state_dir=None,
+          add=None):
     """#5002: re-check open cards the filers missed (lesson 699: drive
     from the object). ROWS: cards-json rows. ADOPT(n, p0): add p0-of-p0
     to card n (raises on failure). A card is swept when open, not Done,
     not manager, with no worker-ok and no p0-of-* label, and its title
     (plus body, if the row has one) is "(part of #P0)" / part of a p0 card,
     or it is a priority user key (title "KEY: ..." with KEY in USER_KEYS,
-    the #4960 rule). Returns (done, failed, left): card numbers labelled,
+    the #4960 rule). #5107: a user key card gets every user_labels() entry
+    it lacks (P1 through ADD(n, label), p0-of-N through ADOPT), also with no
+    P0 open (P1 only) and also when it already has a p0-of-* label or
+    worker-ok. Returns (done, failed, left): card numbers labelled,
     failed, and not tried (CAP or BUDGET s used up). Idempotent: a labelled
     card is skipped next time."""
     import time
     p0 = p0_card(state_dir)
-    if p0 is None:
+    gaps = user_label_gaps(rows, user_keys, state_dir) if add else {}
+    if p0 is None and not gaps:
         return [], [], []
     labs = {}
     for r in rows:
@@ -83,13 +113,16 @@ def sweep(rows, adopt, user_keys=(), cap=10, budget=30, state_dir=None):
         except (KeyError, TypeError, ValueError):
             continue
         ls = r.get("labels") or []
-        if (n == p0 or r.get("state") not in (None, "OPEN")
+        if n in gaps:
+            if n != p0 and "manager" not in ls:
+                todo.append(n)
+            continue
+        if (p0 is None or n == p0 or r.get("state") not in (None, "OPEN")
                 or r.get("status") == "Done"
                 or any(x in skip or x.startswith("p0-of-") for x in ls)):
             continue
         title = str(r.get("title") or "")
-        m = re.match(r"(dl-[0-9a-f]{8}):", title)
-        if (m and m.group(1) in user_keys) or route_label(
+        if user_key_of(title, user_keys) or route_label(
                 title + "\n" + str(r.get("body") or ""), labs.get, state_dir):
             todo.append(n)
     done, failed, t0 = [], [], time.monotonic()
@@ -97,9 +130,13 @@ def sweep(rows, adopt, user_keys=(), cap=10, budget=30, state_dir=None):
         if len(done) + len(failed) >= cap or time.monotonic() - t0 > budget:
             return done, failed, todo[i:]
         try:
-            adopt(n, p0)
+            for lab in gaps.get(n, ["p0-of-%s" % p0]):
+                if lab.startswith("p0-of-"):
+                    adopt(n, p0)
+                else:
+                    add(n, lab)
             done.append(n)
-            labs[n] = labs.get(n, []) + ["p0-of-%d" % p0]
+            labs[n] = labs.get(n, []) + gaps.get(n, ["p0-of-%d" % p0])
         except Exception:
             failed.append(n)
     return done, failed, []
