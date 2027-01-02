@@ -1,0 +1,8 @@
+{
+ "source": "rca.0233",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "card:part-of label hold",
+ "text": "13 Queued cards titled (part of #N; text) had no p0-of label for hours, because three regex copies needed a closing paren right after N",
+ "evidence": "wiki/rca 0233: 13 Queued cards titled (part of #N; text) had no p0-of label for hours, because three regex copies needed a closing paren right after N"
+}

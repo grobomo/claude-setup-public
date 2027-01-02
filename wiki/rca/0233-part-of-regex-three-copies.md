@@ -21,3 +21,7 @@ Found: 2027-01-01 14:42 CST, delegate dl-62a3315c (#4834).
 
 ## Prevention
 One parser means a new form is fixed once. The heal turns a silent hold into a fix within one tick.
+
+## System that prevents it
+Enforced by: tests/test_part_of_parser_4962.sh
+Proof signal: open cards with a part-of parent that has p0-of-M but lack it after one router tick per week: 0
