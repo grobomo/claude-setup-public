@@ -1,0 +1,8 @@
+{
+ "source": "rca.0191",
+ "kind": "verdict_stale",
+ "severity": 2,
+ "subject": "review misjudges ci",
+ "text": "The auto reviewer sent back green PRs: pending CI became a final verdict, an old CI fail was carried to a head where it passes, and a pasted local test run was asked for although CI ran it",
+ "evidence": "wiki/rca 0191: The auto reviewer sent back green PRs: pending CI became a final verdict, an old CI fail was carried to a head where it passes, and a pasted local test run was asked for although CI ran it"
+}
