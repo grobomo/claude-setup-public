@@ -13,3 +13,7 @@ Found: 2027-01-01, planner draft dl-d8499165. Card #4789 (auto-review pending-CI
 
 ## Fix
 tools/blocker_prio.py plus Router.boost_blockers: when a Queued card's text names (as "PR N" or "PRs N, M and K") an open PR of a P0 card (prio 0 or label p0-of-N) that is older than 4 h, the router ranks that card as prio 1 for the tick. The board keeps its prio. No open-PR list, or no stuck PR: no card text is read and nothing changes. The log line is "#N boosted to P1: names P0 PR ...". Tests: tests/test_blocker_prio.sh, and the BP cases in tests/lib/route-parts/part-blocker-prio.sh (fail on main: no boost).
+
+## System that prevents it
+Enforced by: tests/test_blocker_prio.sh and tests/lib/route-parts/part-blocker-prio.sh (BP1 to BP3)
+Proof signal: Queued cards naming a P0 PR older than 4 h that the router did not log as "boosted to P1", 24 h after merge: 0
