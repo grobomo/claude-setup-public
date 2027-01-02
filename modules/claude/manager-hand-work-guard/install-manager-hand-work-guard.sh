@@ -26,6 +26,9 @@ if cmd != "remove":
          "command": f'python3 -I "{here}/deny-manager-hand-work.py"'}]})
     groups.append({"matcher": "Bash", "hooks": [
         {"type": "command",
+         "command": f'python3 -I "{here}/deny-chore-hand-work.py"'}]})
+    groups.append({"matcher": "Bash", "hooks": [
+        {"type": "command",
          "command": f'python3 -I "{here}/nudge-manager-hand-work.py"'}]})
 with open(path, "w", encoding="utf-8") as f:
     json.dump(s, f, indent=2)
