@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "past_due",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0225",
+  "kind": "past_due",
+  "severity": 2,
+  "subject": "done manager-step cards stay open with no close path",
+  "text": "done manager-step cards have no close path that skips the user, so 116 cards stayed open",
+  "evidence": "wiki/rca 0225: done manager-step cards have no close path that skips the user, so 116 cards stayed open"
+ },
+ "expect": {
+  "kind": "past_due",
+  "owner": "merger",
+  "runbook": "diagnose-only"
+ },
+ "owner": "merger"
+}
