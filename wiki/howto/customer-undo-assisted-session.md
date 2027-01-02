@@ -76,21 +76,40 @@ The helper may also have used the root account: paste `sudo -i`, type your passw
 Check: run the block of step 2 again; KEYHASH12 is not in the output.
 Undo: the removed line is in `authorized_keys.bak`: paste it back into the file.
 
-### 5. Change your provider password
+### 5. Remove the deploy account
+
+The session also made a login named `deploy` on your server, with full `sudo` and no password. Removing the key in step 4 does not remove it. If your inventory sets another `vps_deploy_user` name, type that name instead of `deploy` on the first line. First log in with another sudo login (or open your provider's web console), so you keep a way in. Then paste this block. It stops with a message when you are logged in as that account:
+
+```
+U=deploy
+if [ "$(whoami)" = "$U" ]; then
+  echo "log in as another user first"
+else
+  sudo userdel -r "$U"
+  sudo rm -f "/etc/sudoers.d/90-$U"
+fi
+```
+
+If `userdel` says the account is in use, wait until its login has ended, then paste the block again.
+
+Check: `id deploy` and `ls /etc/sudoers.d/90-deploy` both fail (no such user, no such file).
+Undo: the helper reruns the `deploy_user` tag of vps-builder (only if you want the helper back).
+
+### 6. Change your provider password
 
 In your provider's console, open the account settings and set a new password. Use one you have never used elsewhere.
 
 Check: log out and in again with the new password; the old one is refused.
 Undo: set the old password again (not advised: the session may have seen it).
 
-### 6. Remove the sub-user or token
+### 7. Remove the sub-user or token
 
 If you made a sub-user or an API token for the session, delete it in the provider's console (users or tokens list).
 
 Check: the user or token is gone from its list after you reload the page.
 Undo: make a new sub-user or token; it gets new secrets, never the old ones.
 
-### 7. Check the key is listed nowhere
+### 8. Check the key is listed nowhere
 
 Look at both places once more: the provider's key list (step 3) and the server (step 4).
 
