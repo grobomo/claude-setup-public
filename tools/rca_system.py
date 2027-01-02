@@ -39,7 +39,7 @@ def problem(text):
     return check_problem(text)
 
 
-ALLOWED = re.compile(r"^(bash tests/[\w.-]+\.sh|python3 -I tests/[\w.-]+\.py"
+ALLOWED = re.compile(r"^(bash tests/[\w./-]+\.sh|python3 -I tests/[\w./-]+\.py"
                      r"|tools/[\w.-]+( [\w./=:-]+)*|grep -q [\w.:/-]+ [\w./-]+|test -f [\w./-]+)$")
 
 
