@@ -94,9 +94,9 @@ t "CI: newest run failed (older passed) is still red" 'fx | grep -q "CI fails at
 rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[$NEWS,$CTX]" run "$H"
 t "CI: a failed status context still counts" 'fx | grep -q "CI fails at the PR head: ci/x"'
 rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[$NEWS,$QUE]" run "$H"
-t "CI: a queued check still waits" 'fx | grep -q "CI not finished at the PR head: slow"'
+t "CI: a queued check still waits" '[ "$rc" = 2 ] && grep -q "not finished at the PR head: slow" "$T/e"'
 rm -f "$REVIEW_DIR"/pr-12-*.md; CI_ROLL="[]" run "$H"
-t "CI: empty rollup is no result" 'fx | grep -q "no GitHub CI result"'
+t "CI: empty rollup is no result" '[ "$rc" = 2 ] && grep -q "no GitHub CI result" "$T/e"'
 
 # PR code must never run in the reviewer's account (pwn request):
 # a PR whose tools/run-local-tests writes a marker leaves none.
