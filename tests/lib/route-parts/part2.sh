@@ -408,8 +408,8 @@ chk "P25o two tags or text before marker -> no changes (#746)" '[ "$OUT" = False
 CM="[$(cm 2026-12-14T06:00:00Z "$MK" stranger)]" gv 2026-12-14T05:40:00Z
 chk "P25c marker from another login -> no changes" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK
-old ask"),$(cm 2026-12-14T07:00:00Z "[claude] Review: changes - new ask"),$(cm 2026-12-14T08:00:00Z "Fixed: done")]" gv 2026-12-14T05:40:00Z OPEN ask
-chk "P25d ask = newest request, not the Fixed reply" '[ "$OUT" = "[claude] Review: changes - new ask" ]'
+old ask"),$(cm 2026-12-14T06:30:00Z "Fixed: done"),$(cm 2026-12-14T07:00:00Z "[claude] Review: changes - new ask")]" gv 2026-12-14T05:40:00Z OPEN ask
+chk "P25d ask = newest request, a Fixed before it answers only the old one (#4754)" '[ "$OUT" = "[claude] Review: changes - new ask" ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK")]" gv 2026-12-14T05:40:00Z OPEN ask
 chk "P25e marker-only request -> ask is the body" '[ "$OUT" = "$MK" ]'
 CM="[$(cm 2026-12-14T06:00:00Z "Fixed: x")]" gv 2026-12-14T05:40:00Z OPEN ask

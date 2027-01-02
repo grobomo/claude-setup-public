@@ -66,6 +66,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import ci_state  # noqa: E402  #3942: shared CI-state reader
 RUBRIC = os.path.join(ROOT, "wiki", "howto", "review-worker-prs.md")
 VERDICTS = ("changes", "no-blocking-findings")
 MAX_FIXES, MAX_FIX, MAX_BODY, MAX_DIFF = 5, 400, 4000, 80000
@@ -292,7 +294,7 @@ def ci_results(n, head, out_dir, repo):
     if d.get("headRefOid") != head:
         die("CI wait: the PR head moved while reviewing; review again")
     bad, wait = [], []
-    for c in d.get("statusCheckRollup") or []:
+    for c in ci_state.runs(d):
         name = c.get("name") or c.get("context") or "check"
         res = (c.get("conclusion") or c.get("state") or "").upper()
         if res in ("SUCCESS", "NEUTRAL", "SKIPPED"):

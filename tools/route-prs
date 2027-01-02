@@ -458,6 +458,7 @@ def ask_reads(x):
         noch = [when(m.get("at")) for m in ms
                 if reddit_hold.is_no_change(m.get("body"))
                 and m.get("login") == owner()]
+        allms = ms
         ms = [m for m in ms if asks(m.get("body")) or (
               reddit_hold.is_summary(m.get("body"))
               and not any(t > when(m.get("at")) for t in noch))]
@@ -466,6 +467,13 @@ def ask_reads(x):
                     any(me and m.get("login") == me for m in oks)}
         hits = [(when(m.get("at")), m.get("body")) for m in ms
                 if me and m.get("login") == me]
+        # #4754: a "Fixed" reply by the owner answers a send-back posted
+        # before it, even with no new commit (the worker edited the PR
+        # body or CI went green by a main merge). The router then
+        # reviews the head again, so a false Fixed is still caught.
+        fixed = [when(m.get("at")) for m in allms if me
+                 and m.get("login") == me
+                 and (m.get("body") or "").strip().lower().startswith("fixed")]
         # #3862: a merge-sweep send-back names the commit it judged;
         # an older commit than the head is stale (a push since), so
         # it asks nothing. No commit named: the date rules below.
@@ -501,6 +509,8 @@ def ask_reads(x):
         # #3062: any start after the send-back with a commit after it
         starts = fix_run_starts(x.get("url"))
         def answered(t):
+            if any(f > t for f in fixed):
+                return True
             if ref <= t:
                 return False
             return not starts or any(

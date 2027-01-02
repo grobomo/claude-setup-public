@@ -56,8 +56,14 @@ t "R5 other login -> no changes" '[ "$(fld changes)" = False ]'
 cm me 2026-12-15T02:00:00Z "[claude] Review: changes x" >"$T/r.jsonl"; run
 t "R6 review body counts too" '[ "$(fld changes)" = True ]'
 cm me 2026-12-15T03:00:00Z "Fixed: done $ASK" >"$T/c.jsonl"; run
-t "R7 newest Fixed reply ignored, review still asks" \
-  '[ "$(fld ask)" = "[claude] Review: changes x" ]'
+t "R7 newest Fixed reply answers the review (#4754)" \
+  '[ "$(fld changes)" = False ] && [ -z "$(fld ask)" ]'
+cm me 2026-12-15T01:30:00Z "Fixed: old" >"$T/c.jsonl"; run
+t "R7b a Fixed older than the review does not answer it" \
+  '[ "$(fld changes)" = True ] && [ "$(fld ask)" = "[claude] Review: changes x" ]'
+cm other 2026-12-15T03:00:00Z "Fixed: done" >"$T/c.jsonl"; run
+t "R7c a Fixed from another login does not answer it" \
+  '[ "$(fld changes)" = True ]'
 : >"$T/r.jsonl"
 cm me 2026-12-15T02:00:00Z "$ASK" >"$T/c.jsonl"
 co 2026-12-15T03:00:00Z true >>"$T/k.jsonl"; run
