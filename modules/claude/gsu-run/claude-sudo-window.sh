@@ -305,6 +305,22 @@ run_one() {
   [ -z "$why" ] || { [ "$rc" -ne 0 ] || rc=1; }
 }
 
+# ask_wanted DIR I KIND CMD (#4658): before an ask step, one line
+# says Enter skips it. Any typed text starts the step (read with echo
+# off, never saved). Enter alone: the step does not run, run.log gets
+# "== step I exit skipped (no input)", and this returns 1.
+ask_wanted() {
+  say "" "STEP $2 needs your input." "Type y + Enter: answer it." "Enter alone: skip it."
+  stty -echo <&4 2>/dev/null; go=""; IFS= read -r go <&4 || go=""
+  stty echo <&4 2>/dev/null; echo
+  [ -n "$go" ] && return 0
+  { echo "== step $2 ($3): $4"
+    echo "| no input: step skipped (Enter alone)"
+    echo "== step $2 exit skipped (no input)"; } >> "$1/run.log"
+  say "STEP $2 SKIPPED (no input)."
+  return 1
+}
+
 # run_steps DIR: the plan's gsu-* lines in order, as root. Saved
 # output: DIR/run.log (private steps: only their command line).
 # Gates (v6): "$ gsu-check CMD" runs CMD; its result picks which of the
@@ -332,6 +348,11 @@ run_steps() {
           # says FAILED read as a failure); run.log above keeps it.
           [ "$want" = fail ] && want=fails
           say "" "step $i not needed (it runs only if the check $want)"; lim=600; own=""; continue
+        fi ;;
+      gsu-ask|gsu-ask-check) if ! ask_wanted "$1" "$i" "$kind" "$cmd"; then
+          # #4658: Enter alone = skipped on purpose, not a failure
+          [ "$kind" = gsu-ask-check ] && ck=skip
+          lim=600; own=""; continue
         fi ;;
     esac
     case "$kind" in
@@ -507,7 +528,7 @@ audit() {
     # else stays CHANGED and raises the alert.
     step_words "$D" > "$D/cmdwords.txt"
     for f in /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers \
-             /root/.ssh/authorized_keys \
+             "$(getent passwd root | cut -d: -f6)/.ssh/authorized_keys" \
              "$(getent passwd "$U" | cut -d: -f6)/.ssh/authorized_keys"; do
       [ -n "$(find "$f" -newer "$D/start.stamp" 2>/dev/null)" ] || continue
       if by=$(explained_by "$f" "$D/cmdwords.txt"); then

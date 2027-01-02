@@ -63,6 +63,13 @@ How a window works:
    uses it as the gate of a "# needs-input" card, and holds that card
    ("held until the gsu window script update") while the installed
    window script lacks this kind.
+   Enter skips an ask (#4658): before every gsu-ask and gsu-ask-check
+   step one line says "Type y + Enter: answer it. Enter alone: skip
+   it." Enter alone does not run the step and writes nothing; run.log
+   says "exit skipped (no input)". A skipped gate runs neither its
+   if-ok nor its if-fail step, and approval-queue after prints
+   "QUEUE-RESULT N SKIPPED (no input)": the card stays in Pending
+   approval with no note. A typed but wrong answer still FAILS.
    Approval queue (#2216): a steps file may hold "# needs switch
    NAME=VALUE" (a-z, 0-9, -). Until `cutover get NAME` prints VALUE the
    card is held: left out of plan, count and the queue ask, one stderr
