@@ -146,10 +146,34 @@ def open_prs(public):
     """#4582: {PR number: (title, set of files, list may be cut)} of the
     open PRs, read once per pass."""
     out = json.loads(sh(GH + ["pr", "list", "-R", public, "--state", "open",
-                              "--json", "number,title,files", "-L", "200"]))
+                              "--json", "number,title,files,body", "-L", "200"]))
     return {int(x["number"]): (x.get("title") or "",
                                {f["path"] for f in x.get("files") or []},
-                               len(x.get("files") or []) >= FILE_CAP) for x in out}
+                               len(x.get("files") or []) >= FILE_CAP,
+                               x.get("body") or "") for x in out}
+
+
+TAKEOVER = re.compile(r"\btake\s*over\s+PR\s*#?(\d+)", re.I)
+
+
+def cycle_prs(n, title, prs, public, cache):
+    """#4900 (RCA 0227): PRs in `prs` that can never clear before card N
+    runs, so they must not hold it: (a) the PR a takeover card takes over
+    (title "Take over PR N"); (b) an open PR whose body says it waits on
+    this card ("After: #N", "waits on #N", "blocked on #N"). A PR list
+    that cannot be read ignores nothing (fail closed)."""
+    want = {int(m.group(1)) for m in TAKEOVER.finditer(title or "")}
+    out = {p for p in prs if p in want}
+    rest = [p for p in prs if p not in out]
+    if rest:
+        try:
+            if "prs" not in cache:
+                cache["prs"] = open_prs(public)
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+            return out
+        pat = re.compile(r"(?:after:|waits?\s+on|blocked\s+(?:on|by))[^\n]*#%d\b" % n, re.I)
+        out |= {p for p in rest if p in cache["prs"] and pat.search(cache["prs"][p][3])}
+    return out
 
 
 def lift_after(n, iss, prs, status, repo, public, cache):
@@ -217,7 +241,7 @@ def after_pass(cards, status, repo, public, dry):
     """#1336: block Queued cards whose "After:" refs are not done."""
     todo = [x for x in cards if x.get("state") == "OPEN"
             and x.get("status") == "Queued" and LABEL not in x.get("labels", [])]
-    old, new = load_cache(), {}
+    old, new, pc = load_cache(), {}, {}
     for x in todo:
         n = x["number"]
         try:
@@ -225,6 +249,7 @@ def after_pass(cards, status, repo, public, dry):
             if not iss and not prs:
                 continue
             names = ", ".join(["#%d" % i for i in iss] + ["PR %d" % p for p in prs])
+            prs = [p for p in prs if p not in cycle_prs(n, x.get("title") or "", prs, public, pc)]
             if all_done(iss, prs, status, repo, public):
                 continue
             if dry:
@@ -317,6 +342,7 @@ def unblock(todo, status, repo, public, dry):
         print(f"unblock-cards: blocked list unreadable: {e}", file=sys.stderr)
         return 1
     pcache = {}
+    titles = {x["number"]: x.get("title") or "" for x in todo}
     for x in todo:
         n = x["number"]
         try:
@@ -325,6 +351,9 @@ def unblock(todo, status, repo, public, dry):
             iss, prs = blockers(comments[n])
             if not iss and not prs:
                 continue
+            ign = cycle_prs(n, titles.get(n, ""), prs, public, pcache) \
+                if is_after_reason(comments[n]) else set()
+            prs = [p for p in prs if p not in ign]
             # #915: a card in Verify/Done is done without a gh lookup
             board = [i for i in iss if status.get(i) in DONE_STATUS]
             lifted = False
@@ -339,6 +368,10 @@ def unblock(todo, status, repo, public, dry):
             if board:
                 note = (f"Unblocked: {', '.join(names)} done; blockers in"
                         f" Verify/Done: {' '.join('#%d' % i for i in board)}.")
+            if ign and not lifted:  # #4900: a cycle ref was dropped
+                names = names + ["PR %d" % p for p in sorted(ign)]
+                note = (f"Unblocked: {', '.join(names)}; PR {', '.join(map(str, sorted(ign)))}"
+                        " can only clear after this card, so it no longer holds it (#4900).")
             if lifted:
                 note = (f"Unblocked: {', '.join(names)} still open, but this"
                         " card's own PR shares no file with them.")
