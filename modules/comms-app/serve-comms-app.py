@@ -291,9 +291,9 @@ RECEPTION_PROMPT = (
     "Example: the summarize button on #3568 is hidden -> ROUTE: #3568. "
     "To change or withdraw a request you routed earlier in this chat while "
     "it is still waiting, end the reply with EDIT: item-N and the full new "
-    "text (Title:, Details:, Priority:) or CANCEL: item-N (N = the number "
+    "text (Title:, Details:, Priority:) on the lines after it or CANCEL: item-N (N = the number "
     "from the server update Sent as request item N, or recent.md). The server refuses items the manager "
-    "already has, closed ones and other chats' and tells the user why; never "
+    "already has, closed ones and other chats' and tells you why in a server note, so you can fix and resend; never "
     "say you cannot edit or cancel (#4248). "
     "Reminders (#4867): you keep notes for later runs with reply lines "
     "REMIND: +4h TEXT (or +30m, +2d, or REMIND: 2027-01-02 09:00 TEXT) and "
@@ -1846,28 +1846,50 @@ def chat(text, sid, pics=()):
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
                   "cache_read_input_tokens", "cache_creation_input_tokens"))
+        # #234: every #N in the turn (question, answer, ROUTE tag)
+        record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
+        done_ = []  # #4495: what the server did this turn
+
+        def act_(res):  # #4248, #4867: EDIT/CANCEL and REMIND lines
+            out_ = []
+            sid_ = d.get("session_id") or ""
+            for verb, iid, etext in edit_cancel.parse(res):
+                own = watch_load().get(sid_, {}).get("items", [])
+                res_ = edit_cancel.act(
+                    SEC_DB, own, verb, iid, etext,
+                    lambda t: agent_firewall.wrap("Edited request text:\n\n" + t, "receptionist"),
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                out_.append(res_)
+                if res_.startswith(("I updated", "I cancelled")):  # #4495: named in the update
+                    done_.append(("Updated" if verb == "EDIT" else "Cancelled") + f" item {iid}")
+            return out_ + reminders.act(STATE, res, sid_)
+
+        def retry_(note):  # #5121: one rerun, same session
+            if not d.get("session_id"):
+                return None
+            try:
+                i = len(SCOPE_CMD) + 2
+                r5, d5 = run_turn(base_cmd[:i] + [note] + base_cmd[i + 1:]
+                                  + ["--resume", d["session_id"]])
+            except subprocess.TimeoutExpired:
+                return None
+            return d5["result"] if isinstance(d5, dict) and "result" in d5 else None
+
+        ok_, extra_, refused_ = refusal_retry.settle(
+            d["result"], act_, retry_,
+            lambda t: reminders.strip(ROUTE.sub("", edit_cancel.strip(t))).strip())
+        for l_ in ok_ + ([extra_] if extra_ else []):
+            answer += "\n" + l_
+        if refused_:
+            print("comms-app: refused: " + " | ".join(refused_), file=sys.stderr)
         log = os.path.join(STATE, "receptionist-chats.jsonl")
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
                                 "q": text, "a": answer, "routed": routed, "tokens": tok, "topic": topic,
                                 "cost_usd": d.get("total_cost_usd"),
-                                "pics": [os.path.basename(x) for x in saved]}) + "\n")
-        # #234: every #N in the turn (question, answer, ROUTE tag)
-        record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
-        done_ = []  # #4495: what the server did this turn
-        for verb, iid, etext in edit_cancel.parse(d["result"]):  # #4248
-            sid_ = d.get("session_id") or ""
-            own = watch_load().get(sid_, {}).get("items", [])
-            res_ = edit_cancel.act(
-                SEC_DB, own, verb, iid, etext,
-                lambda t: agent_firewall.wrap("Edited request text:\n\n" + t, "receptionist"),
-                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-            answer += "\n" + res_
-            if res_.startswith(("I updated", "I cancelled")):  # #4495: named in the update
-                done_.append(("Updated" if verb == "EDIT" else "Cancelled") + f" item {iid}")
-        for l_ in reminders.act(STATE, d["result"], d.get("session_id") or ""):
-            answer += "\n" + l_  # #4867: REMIND lines, stored in the notes chain
+                                "pics": [os.path.basename(x) for x in saved],
+                                "refused": refused_}) + "\n")
         if routed:
             ROUTE_QUEUED["ids"] = []
             routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
@@ -1898,6 +1920,7 @@ import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
 import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
+import refusal_retry  # noqa: E402  #5121: refusals go back to the receptionist
 import wiki_comments  # noqa: E402  #1616: comment on selected wiki text
 import relay_line  # noqa: E402  #4287: plain-word relay notes
 import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case

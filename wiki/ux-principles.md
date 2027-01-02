@@ -348,3 +348,9 @@ Screenshots at 390 px: [with an ask](shots/5117-open-asks.png), [after the answe
 
 Test: [test_open_asks_route.py](../modules/comms-app/tests/test_open_asks_route.py) (3 asks listed, a test prompt and a status note not, one comment on the right card, 0 asks empty) and the 390 px browser walk in take-screenshots.py (no sideways scroll, 44 px targets, block gone after a tap, empty state).
 
+## An agent's own errors go back to that agent, not the user (#5121)
+<!-- Index: UX principle: a server refusal of an agent's action goes back to the agent, never shown raw -->
+
+The user saw "I did not change item 11443: the EDIT had no new text." and said "We should change that system so you see that note not me". Rule: when the server refuses an action an agent wrote (the receptionist's EDIT, CANCEL, REMIND), it tells the agent, which gets one retry in the same turn. The user sees only the final result, or one plain sentence if the retry is refused too; the raw server line goes only to the chat log (`refused` field). Same-turn, at most 1 retry (manager decision): a next-turn note would leave the request undone until the user writes again. RCA: [0254](rca/0254-receptionist-refusal-shown-to-user.md).
+
+Test: [test_refusal_retry.py](../modules/comms-app/tests/test_refusal_retry.py) (empty EDIT retried and fixed; refused twice -> one sentence; success unchanged, no retry; REMIND refusal). Mutation: treating no line as refused FAILS it (CAUGHT).
