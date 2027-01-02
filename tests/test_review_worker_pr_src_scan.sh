@@ -63,5 +63,23 @@ t "source with a token shape: changes" '[ $rc = 0 ] && grep -qx "verdict: change
 printf 'password = "hunter2hunter2"\n' >"$T/g/modules/a.sh"; sp; H=$(head_of lit)
 run "$H"
 t "source with a literal password: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
+printf '%s\n' 'password = 'short7'' >"$T/g/modules/a.sh"; sp; H=$(head_of b0)
+run "$H"
+t "source with short quoted literal: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+printf '%s\n' 'password=hunter2' >"$T/g/modules/a.sh"; sp; H=$(head_of b1)
+run "$H"
+t "source with unquoted literal with digit: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+printf '%s\n' 'secret = "a b"' >"$T/g/modules/a.sh"; sp; H=$(head_of b2)
+run "$H"
+t "source with literal with space: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+printf '%s\n' 'token = $x1' >"$T/g/modules/a.sh"; sp; H=$(head_of b3)
+run "$H"
+t "source with value with dollar digit: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+printf '%s\n' 'WORKDIR /home/alice' >"$T/g/modules/a.sh"; sp; H=$(head_of b4)
+run "$H"
+t "source with other WORKDIR home: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+printf '%s\n' 'cd /home/runner' >"$T/g/modules/a.sh"; sp; H=$(head_of b5)
+run "$H"
+t "source with runner home outside WORKDIR: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
 echo "passed $pass failed $fail"
 [ "$fail" = 0 ]
