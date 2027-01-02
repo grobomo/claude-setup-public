@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "state_mismatch",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0229",
+  "kind": "state_mismatch",
+  "severity": 2,
+  "subject": "retire PR red on live count",
+  "text": "a retire-steps PR failed two lints that counted live queue files, opened with no test run, and then waited for a hand OK, so PR 4172 stayed red for 4 h",
+  "evidence": "wiki/rca 0229: a retire-steps PR failed two lints that counted live queue files, opened with no test run, and then waited for a hand OK, so PR 4172 stayed red for 4 h"
+ },
+ "expect": {
+  "kind": "state_mismatch",
+  "owner": "sync",
+  "runbook": "resync-from-hub"
+ },
+ "owner": "sync"
+}
