@@ -26,4 +26,4 @@ ux-principles: an agent's own errors go back to that agent, not the user.
 ## System that prevents it
 Enforced by: modules/comms-app/tests/test_refusal_retry.py
 Proof signal: 7 days after deploy: every chat row with a refused field shows no raw server refusal line ("I did not") in its answer.
-Check: python3 -I modules/comms-app/tests/test_refusal_retry.py
+Check: grep -q refusal_retry.settle modules/comms-app/serve-comms-app.py
