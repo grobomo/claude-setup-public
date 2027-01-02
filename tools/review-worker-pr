@@ -56,6 +56,7 @@ import importlib.util
 import glob
 import json
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -82,9 +83,16 @@ MERGE_PATH = re.compile(r"^tools/(review-worker-pr|approve-pr|self-merge-pr|hand
 CHECKER = os.path.join(HERE, "check-protected-paths")
 SELF_GUARD = re.compile(r"^(tools/(review-worker-pr|approve-pr)$|wiki/howto/review-worker-prs\.md$"
                         r"|\.github/|(.*/)?CODEOWNERS$)")
-SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
-                    r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
-                    r"|/home/|/root/|/Users/", re.I)
+# #4895: one source for both regexes, so they cannot drift. The value
+# shapes are literal secrets; the words and paths are code-normal text.
+_SECRET_SHAPES = (r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
+                  r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN")
+_SECRET_WORDS = r"(token|password|secret)\s*[=:]|/home/|/root/|/Users/"
+SECRET = re.compile(_SECRET_SHAPES + "|" + _SECRET_WORDS, re.I)
+# A pinned gsu-file source the PR provably does not touch is already on
+# main: it gets the shapes only (see untouched()).
+SECRET_VALUE = re.compile(_SECRET_SHAPES, re.I)
+FILES_CAP = 100  # gh pr view lists at most 100 files: a full list may be cut
 SCHEMA = {"type": "object", "additionalProperties": False,
           "required": ["verdict", "fixes"],
           "properties": {"verdict": {"type": "string", "enum": list(VERDICTS)},
@@ -236,6 +244,16 @@ def blob_at(head, path):
     return (mode, data) if rc == 0 else None
 
 
+def untouched(src, files):
+    """True only when FILES is a complete list and SRC is not in it.
+    Fails closed (False = full scan): a list at the gh cap may be cut,
+    and paths are compared normalised (./, //, ..)."""
+    if len(files) >= FILES_CAP:
+        return False
+    norm = lambda p: posixpath.normpath(p.strip()).lstrip("/")
+    return norm(src) not in {norm(f) for f in files if f}
+
+
 def root_findings(n, head, files):
     """#4369: deterministic checks on root-installed files. A
     wiki/queue/*.steps file at head: each gsu-file SRC must be a plain
@@ -249,11 +267,11 @@ def root_findings(n, head, files):
         git("fetch", "-q", "origin", f"pull/{n}/head")
     out = []
 
-    def scan(path, data):
+    def scan(path, data, rx=SECRET):
         t = data.decode("utf-8", "replace")
         if any(not DOC_IP.match(i) for i in IPV4.findall(t)):
             out.append(f"{path}: contains an IP address; use a documentation IP")
-        if SECRET.search(t):
+        if rx.search(t):
             out.append(f"{path}: has a secret or home-path shape")
 
     for sp in steps:
@@ -276,7 +294,8 @@ def root_findings(n, head, files):
             elif hashlib.sha256(s[1]).hexdigest() != want:
                 out.append(f"{sp}: sha256 of {src} at head is not the pinned hash; re-pin")
             else:
-                scan(src, s[1])
+                # #4895: full scan for a source this PR adds or changes
+                scan(src, s[1], SECRET_VALUE if untouched(src, files) else SECRET)
     return out[:MAX_FIXES]
 
 
