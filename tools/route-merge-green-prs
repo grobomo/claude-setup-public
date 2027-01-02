@@ -1715,6 +1715,23 @@ class Sweep:
         rc, _ = call(f"env REPO={self.repo} {self.grade}", n)
         return rc == 0
 
+    def ci_red_cleared(self, ask, head, pr):
+        """#5208: our own "Merge sweep: CI red at commit SHA7: a=fail,
+        b=fail." send-back is answered when the head is still SHA7 and
+        the newest run of every check it named is now success. A
+        body-only fix (lint-live-check reads the body) turns the check
+        green with no push. Any doubt: False."""
+        m = re.search(r"Merge sweep: CI red at commit (\w{7}): ([^\n]*?)\. Sent back",
+                      str(ask or ""))
+        if not m or m.group(1) != head[:7]:
+            return False
+        names = [x.split("=")[0].strip() for x in m.group(2).split(",")]
+        if not all(names):
+            return False
+        now = {c.get("name"): (c.get("conclusion") or "").upper()
+               for c in newest_runs(pr.get("statusCheckRollup")) if "name" in c}
+        return all(now.get(x) == "SUCCESS" for x in names)
+
     def carry_ok(self, n, head):
         """#1317: no .ok for this head but an older one of this PR:
         tools/carry-pr-ok writes pr-N-HEAD12.ok if only clean
@@ -1870,6 +1887,8 @@ class Sweep:
             return
         if back and self.body_fixed(n, back.get("ask")):
             log(f"{who}: send-back was body checks only, grade now passes: cleared (#840)")
+        elif back and self.ci_red_cleared(back.get("ask"), head, pr):
+            log(f"{who}: CI-red send-back answered, same head, named checks now green: cleared (#5208)")
         elif (back and "[auto-review] changes (PR " in str(back.get("ask") or "")
               and os.environ.get("REVIEW_GATE", "advisory") != "block"):
             log(f"{who}: auto-review asked for changes; advisory (#948), merging on green")
