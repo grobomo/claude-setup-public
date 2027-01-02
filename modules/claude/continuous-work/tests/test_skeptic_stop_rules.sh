@@ -56,6 +56,7 @@ chk "both lines: pass" '! stop "$R
 Checked: docs confirm it.
 Dissent: r/x says B is faster; not taken, slower here.
 WAITING: x" | grep -q "RESEARCH WITHOUT"'
+# shellcheck disable=SC2034
 RF=$D/../research/tests/fixtures
 chk "#5051 passing research file: pass" '! stop "$R
 Research file: $RF/good.md
