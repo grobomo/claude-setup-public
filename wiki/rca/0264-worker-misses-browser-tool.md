@@ -21,3 +21,8 @@ Reddit could not be checked (no access). Options by effort: (A) prompt pointer o
 - tools/route-start: the pointer is in the worker and the fix prompt.
 - tools/route-cards-to-workers: such a flag is answered once by machine (note plus worker-ok) when `podman image exists localhost/claude-browser` passes; else (or a second time) it goes to the manager with the podman output.
 - tests/test_worker_browser_pointer.sh: one check per hop.
+
+## System that prevents it
+Enforced by: tests/test_worker_browser_pointer.sh
+Proof signal: "no browser" flags reaching the manager while the image exists: 0
+Check: bash tests/test_worker_browser_pointer.sh
