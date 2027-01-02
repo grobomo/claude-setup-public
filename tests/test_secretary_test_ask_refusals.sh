@@ -1,7 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034,SC1091  # eval strings
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #5099: an ok|problem ask refuses server commands/paths and open sub-cards.
-# shellcheck disable=SC2016,SC2034  # eval strings
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
@@ -12,7 +12,7 @@ cat > "$T/gh" <<'G'
 if [ "$1 $2" = "issue list" ] && [ -f "$T_SUBS" ]; then cat "$T_SUBS"; else echo "[]"; fi
 G
 chmod +x "$T/gh"
-export CLAUDE_AGENT=claude GH=$T/gh REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD= T_SUBS=$T/subs
+export CLAUDE_AGENT=claude GH=$T/gh REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD='' T_SUBS="$T/subs"
 S=$ROOT/tools/secretary
 ask() { $S say "o/r#$1" "How to test: $2 <!-- ask: ok|problem -->" 2>&1; }
 out=$(ask 1 'open the app, tap Board'); rc=$?
