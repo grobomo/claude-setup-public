@@ -52,7 +52,8 @@ run_noci() { rm -f "$T/ci.json"; (cd "$T/nogit" && "$RV" 12 >"$T/o" 2>"$T/e"); r
 fx() { grep -h "" "$REVIEW_DIR"/pr-12-*.md 2>/dev/null; }
 sha() { sha256sum "$T/g/modules/a.sh" | cut -d' ' -f1; }
 pin() { printf 'gsu-file modules/a.sh /opt/x/a.sh %s\n' "$(sha)" >"$T/g/wiki/queue/9.steps"; }
-printf 'WORKDIR /home/runner\npassword = x\n' >"$T/g/modules/a.sh"; pin; head_of base >/dev/null
+printf 'WORKDIR /home/runner\npassword = x\n' >"$T/g/modules/a.sh"; pin; B=$(head_of base)
+G update-ref refs/remotes/origin/main "$B"
 G checkout -q -b pr
 printf 'WORKDIR /home/runner\npassword = x\necho new\n' >"$T/g/modules/a.sh"; pin; H=$(head_of repin)
 run "$H"
@@ -63,5 +64,27 @@ t "new home path at head: still changes" '[ $rc = 0 ] && grep -qx "verdict: chan
 printf 'WORKDIR /home/runner\npassword = x\nip 10.1.2.3\n' >"$T/g/modules/a.sh"; pin; H=$(head_of newip)
 run "$H"
 t "new IP at head: still changes" '[ $rc = 0 ] && fx | grep -q "IP address"'
+# changed old line: counts as new
+printf 'WORKDIR /home/runner2\npassword = x\n' >"$T/g/modules/a.sh"; pin; H=$(head_of changed)
+run "$H"
+t "re-worded old hit: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+# SRC new at head (not on base): every hit is new
+G checkout -q -b pr2 "$B"
+printf 'x\n' >"$T/g/modules/b.sh"
+printf 'gsu-file modules/b.sh /opt/x/b.sh %s\n' "$(sha256sum "$T/g/modules/b.sh" | cut -d' ' -f1)" >"$T/g/wiki/queue/9.steps"
+printf 'WORKDIR /home/runner\n' >>"$T/g/modules/b.sh"
+printf 'gsu-file modules/b.sh /opt/x/b.sh %s\n' "$(sha256sum "$T/g/modules/b.sh" | cut -d' ' -f1)" >"$T/g/wiki/queue/9.steps"
+H=$(head_of newfile)
+run "$H"
+t "new SRC file with a hit: changes" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o"'
+# malformed gsu-file line (#4620)
+printf 'gsu-file modules/a.sh\n' >"$T/g/wiki/queue/9.steps"; H=$(head_of malformed)
+run "$H"
+t "malformed gsu-file line: changes" '[ $rc = 0 ] && fx | grep -q "unparsed gsu-file"'
+# no origin/main: fail closed, old hits flagged
+G checkout -q pr; G update-ref -d refs/remotes/origin/main
+printf 'WORKDIR /home/runner\npassword = x\necho new2\n' >"$T/g/modules/a.sh"; pin; H=$(head_of nobase)
+run "$H"
+t "no base ref: old hits flagged (strict)" '[ $rc = 0 ] && grep -qx "verdict: changes" "$T/o" && ! grep -q "^info: old hits" "$T/e"'
 echo "passed $pass failed $fail"
 [ "$fail" = 0 ]

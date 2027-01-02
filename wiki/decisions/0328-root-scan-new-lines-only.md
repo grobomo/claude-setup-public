@@ -2,7 +2,7 @@
 <!-- Index: 0328 root scan new lines only || #4693, RCA 0169 -->
 Topics: workers testing
 
-Status: accepted. Extends #4369.
+Status: proposed; a human decides (it relaxes a security scan). Extends #4369.
 
 ## Context
 RCA 0169: old lines on main blocked a PR that did not touch them.
@@ -13,4 +13,4 @@ RCA 0169: old lines on main blocked a PR that did not touch them.
 - C: both. Same weakness as B.
 
 ## Why
-A keeps the pattern strict and removes only what the worker cannot change. With no merge base found, every hit counts (fail closed). A changed line counts as new, so a re-worded old hit is flagged.
+A keeps the pattern strict and removes only what the worker cannot change. The base is origin/main only. With no merge base, every hit counts (fail closed; tested). A changed line counts as new, so a re-worded old hit is flagged.

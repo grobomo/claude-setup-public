@@ -219,11 +219,8 @@ def blob_at(head, path):
 def merge_base(head):
     """#4693: merge base of HEAD and the main branch, or None (then every
     hit counts as new: strict)."""
-    for ref in ("origin/main", "main", "master"):
-        rc, out = git("merge-base", head, ref)
-        if rc == 0 and out.strip():
-            return out.decode().strip()
-    return None
+    rc, out = git("merge-base", head, "origin/main")  # only the remote ref
+    return out.decode().strip() if rc == 0 and out.strip() else None
 
 
 def root_findings(n, head, files):
