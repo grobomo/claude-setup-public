@@ -23,5 +23,6 @@ tools/route-cards-to-workers: (a) while the gh-limit file blocked-graphql is in 
 The test has 3 mutations (cap, re-check call, closed check) that it catches. Follow-up: the all-idle alarm, and a live check at the next limit: router-history rows with starts during the block.
 
 ## System that prevents it
-Enforced by: tests/test_router_stale_cards_limit.sh (alarm part: follow-up card)
+Enforced by: tests/test_router_stale_cards_limit.sh; the all-idle alarm naming the skip reason: tests/test_worker_alarm_router_skip.sh (#5309)
 Proof signal: router starts per GraphQL block window: more than 0 while worker-ok cards wait
+Check: bash tests/test_worker_alarm_router_skip.sh
