@@ -1084,6 +1084,30 @@ def urgent_tier(now, on, problems, streaks, caps, today):
     return urg
 
 
+def router_checks(now):
+    """#4989: ROUTER QUIET, the symptom the app shows ("router quiet
+    since HH:MM", idle_reasons) from the same reader and threshold
+    (modules/comms-app/worker_status.py). The key has no time or
+    count, so one gap is one alarm (lesson 1179); the message quotes
+    the router's last line as the likely cause."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "comms-app"))
+    import worker_status
+    sd = state_dir()
+    row = worker_status.last_workers_row(sd)
+    q = worker_status.router_quiet(row, now) if row else ""
+    if not q:
+        return {}
+    msg = "ROUTER QUIET: app says " + q
+    try:
+        with open(os.path.join(sd, "router-last.txt"), encoding="utf-8", errors="replace") as f:
+            last = f.read().strip().splitlines()
+        if last:
+            msg += "; router-last.txt: " + last[-1][:160]
+    except OSError:
+        pass
+    return {"router:ROUTER QUIET": msg}
+
+
 def run(now):
     sd = state_dir()
     if os.path.exists(os.path.join(sd, "STOP-ALL")):
@@ -1091,7 +1115,7 @@ def run(now):
     else:
         rp, down = remote_checks(now)
         problems = {**manager_checks(now), **worker_checks(), **rp, **relay_checks(now),
-                    **deploy_checks(now)}
+                    **deploy_checks(now), **router_checks(now)}
     sp = os.path.join(sd, "watchdog-state.json")
     st0 = load(sp)
     old = st0.get("streaks", {})
