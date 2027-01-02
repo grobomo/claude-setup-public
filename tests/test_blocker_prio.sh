@@ -39,6 +39,24 @@ chk("an updated card is read again, only it", (r3, calls) == (1, [5]))
 chk("boost on cached texts", 3 in b.boosted(big, tx, {3}))
 open(cp, "w").write("junk")
 chk("bad cache file: read again, no crash", b.cached_texts(big[:2], rd, cp)[1] == 2)
+# #5253: the real pool shape is tools/board card_row (cards-json): an
+# issue edit moves "iu" even when the project item "updated" stays.
+from importlib.machinery import SourceFileLoader
+import importlib.util as iu_
+ld = SourceFileLoader("board_mod", os.path.join(sys.argv[1], "board"))
+bm = iu_.module_from_spec(iu_.spec_from_loader("board_mod", ld)); ld.exec_module(bm)
+item = {"content": {"number": 9}, "status": "Queued", "state": "OPEN", "labels": ["worker-ok"],
+        "updated": "2027-01-01T00:00:00Z", "iu": "2027-01-01T01:00:00Z", "title": "t"}
+row = bm.card_row(item)
+chk("card_row has updated and iu", row["updated"] and row["iu"] == item["iu"])
+calls.clear(); os.remove(cp)
+b.cached_texts([row], rd, cp); b.cached_texts([row], rd, cp)
+chk("real shape: read once, then cached", calls == [9])
+row["iu"] = "2027-01-02T00:00:00Z"; b.cached_texts([row], rd, cp)
+chk("issue edit (iu) reads again", calls == [9, 9])
+calls.clear(); nk = [{"number": 9, "prio": 3}]
+b.cached_texts(nk, rd, cp); b.cached_texts(nk, rd, cp)
+chk("no updated/iu: never cached (read each tick)", calls == [9, 9])
 import shutil; shutil.rmtree(td)
 sys.exit(1 if bad else 0)
 PY

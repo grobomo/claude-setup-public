@@ -253,7 +253,12 @@ fi
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  step router router_capture timeout -k 10 960 "$R" || log "router failed (rc $?)"
+  step router router_capture timeout -k 10 960 "$R"; _rrc=$?
+  [ "$_rrc" = 0 ] || log "router failed (rc $_rrc)"
+  # #5253: a killed tick (timeout rc 124, -k rc 137) still leaves a
+  # fresh heartbeat with a "tick: killed" error and one pain signal.
+  case $_rrc in 124|137) timeout -k 5 60 "$R" --tick-killed "$_rrc" 960 >> "$LOG" 2>&1 \
+    || log "tick-killed mark failed (rc $?)";; esac
   # #810: stop worker processes orphaned by timed-out Bash calls.
   # Off unless REAP_ORPHANS_ENABLED=1; never fails the tick.
   if [ "${REAP_ORPHANS_ENABLED:-}" = 1 ]; then

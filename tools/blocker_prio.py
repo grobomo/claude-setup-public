@@ -59,7 +59,7 @@ READ_BUDGET = 20  # #5253: new card-text reads per tick, the rest next tick
 
 def cached_texts(pool, read, path, budget=READ_BUDGET):
     """#5253: a texts function for boosted() that reads each card at most
-    once per board update. Cache file path: {"N": [updated, [PR numbers]]}.
+    once per board update (item "updated" + issue "iu"). Cache file path: {"N": [updated, [PR numbers]]}.
     A card whose "updated" matches its entry is not read; at most budget
     new reads per call (a card past it answers None and is read on a later
     tick). Returns (texts, number of reads, number skipped by budget)."""
@@ -74,7 +74,11 @@ def cached_texts(pool, read, path, budget=READ_BUDGET):
         old = {}
     new, reads, skipped = {}, 0, 0
     for x in pool:
-        k, upd = str(x["number"]), x.get("updated")
+        # "updated" (project item) and "iu" (issue: body, comments) from
+        # board cards-json card_row, like board's own cache (#813).
+        k = str(x["number"])
+        upd = None if x.get("updated") is None and x.get("iu") is None \
+            else "%s|%s" % (x.get("updated"), x.get("iu"))
         e = old.get(k)
         if isinstance(e, list) and len(e) == 2 and upd is not None and e[0] == upd:
             new[k] = e
