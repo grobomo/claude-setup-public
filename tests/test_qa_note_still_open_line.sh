@@ -1,5 +1,5 @@
+#!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# shellcheck shell=bash
 # shellcheck disable=SC2016,SC2034,SC2154
 # #5098: a status note (board qa-note) that carries an older open
 # ask's marker forward names that question in a "Still open:" line
