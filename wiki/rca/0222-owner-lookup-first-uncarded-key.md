@@ -21,7 +21,10 @@ Check every matching key: any "owns" returns ("owner", key); only when none owns
 Rule: a bare number ("earlier cases: 4073", as in dl-0c98f15f) is not ownership. Only "PR N" or the card's "#M" count (#4877). Why: a bare number also matches unrelated counts, sizes and card numbers; a delegate that works on the PR names it. Test: "bare number mention: not owner".
 
 ## Replay
-Not replayed here: the 15 live alert items are in the secretary database, which a worker clone does not read. Expected by the card's count: 6 owner, 9 nocard.
+A worker clone cannot read the live secretary database, so the 15 alert items are rebuilt as a fixture: modules/claude/office-watchdog/tests/replay-4888.json (the 6 named PRs each with an older uncarded key sorting first and a later carded key; 9 PRs with only uncarded keys). tests/test_pr_owner.sh feeds all 15 through cover().
+- Fixed code: owner=6 nocard=9 none=0.
+- Old code (early return restored): owner=0 nocard=15; the 6 owned PRs are the wrong ones.
+The 9 nocard PR numbers are placeholders; the card gave only the count.
 
 ## System that prevents it
 Enforced by: modules/claude/office-watchdog/tests/test_pr_owner.sh
