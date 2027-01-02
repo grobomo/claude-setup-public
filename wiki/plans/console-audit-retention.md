@@ -31,7 +31,7 @@ Scored on three points: log host copy arrives (A), rest of host journal keeps it
 | 3. journald namespace for the box with its own MaxRetentionSec | yes if rsyslog reads the namespace | yes | journal yes; imjournal reads only the default journal, and a copy in /var/log/messages would need more rules |
 
 ## Research
-Community: no Reddit access for the worker; see the PR body for the Reddit-query lines. Docs: RHEL 10 remote logging guide (as in log-forwarding.md); systemd-journald.conf(5) MaxRetentionSec; systemd-journald@.service(8) namespaces.
+Reddit (r/sysadmin, query: keep one service's syslog lines out of the host journal and /var/log/messages): three threads came back, all on other topics (a ticketing-vendor outage, a kernel mitigation, Windows RDS sign-in), none on syslog sockets or journald namespaces, so the tally is 0 for, 0 against and no option changes. Docs: RHEL 10 remote logging guide (as in log-forwarding.md); systemd-journald.conf(5) MaxRetentionSec; systemd-journald@.service(8) namespaces.
 
 ## Pick
 Option 2, plus an age rule on the log host. Reasons: nothing local to expire, so no copy can outlive retention_days by mistake; the host journal is untouched.
@@ -41,3 +41,9 @@ Option 2, plus an age rule on the log host. Reasons: nothing local to expire, so
 2. Log host: an age rule for the console-runner files (`maxage` = smallest retention_days) in the receiver role. Test: a file older than the age is removed.
 3. Remove the old console-runner lines: after card 1 the journal and messages copies age out (messages in 35 days, journal by size); if the customer terms need them gone sooner, a manual vacuum is a manager step with sudo.
 4. Live check: the unknowns above, recorded on the card.
+
+## Phases
+1. A box-only rsyslog socket mounted as /dev/log (build card 1 above).
+2. Log host age rule for the console-runner files (build card 2).
+3. Remove the old console-runner lines (build card 3).
+4. Live check of the three host unknowns, recorded on the card (build card 4).
