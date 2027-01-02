@@ -3272,9 +3272,12 @@ def main(a):
     elif cmd == "heal-p0-labels" and len(a) == 1:  # #4962
         st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
         every = [i for i in b.cached_items() if i.get("content", {}).get("number")]
-        p0_label_heal(every, b.c["REPO"], lambda n, l: gh(
-            "issue", "edit", str(n), "-R", b.c["REPO"], "--add-label", l),
-            os.path.join(st, "p0-heal-done"))
+        def heal_add(n, l):
+            gh("issue", "edit", str(n), "-R", b.c["REPO"], "--add-label", l)
+            subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                            "log-card-label-change"), str(n), "added", l,
+                            "board heal-p0-labels"], check=False)  # #4668
+        p0_label_heal(every, b.c["REPO"], heal_add, os.path.join(st, "p0-heal-done"))
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:

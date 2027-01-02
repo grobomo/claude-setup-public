@@ -117,6 +117,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
 - `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834); --clock: one board read, 5 adds, 60 s, keys under 24 h, run every 5 min by the fast clock lane (#4864)
 - `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880, decision 0345)
+- `part_of.py`: the one "(part of #N)" parser; accepts ; and , after N (#4962)
 - `filer_route_label.py`: the one route label both card filers use (#4892)
 - `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
 - `delegate_ledger.py`: ledger logic behind `delegate-ledger` (states per key, SESSION FACTS line) (#4834)
