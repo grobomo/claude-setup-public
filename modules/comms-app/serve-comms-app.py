@@ -374,6 +374,7 @@ TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 TITLE_ASK = ("Your last answer routed a new request but has no Title: line. "
              "Write the request now as three lines: Title: (short), Details: "
              "(what and why), Priority: P0-P4. Then the same ROUTE: new line again.")
+P0_LINE = re.compile(r"^\s*Priority:\s*P0\b", re.M | re.I)  # #4993: receptionist says P0
 ROUTE_QUEUED = {"ids": []}  # #4495: every request id route_chat queued this turn, in order
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
@@ -1870,6 +1871,7 @@ def chat(text, sid, pics=()):
             answer += "\n" + l_  # #4867: REMIND lines, stored in the notes chain
         if routed:
             ROUTE_QUEUED["ids"] = []
+            ROUTE_QUEUED["p0"] = bool(P0_LINE.search(answer))  # #4993
             routed = route_tags.queue_routes(route_chat, log, d.get("session_id") or "", routes)
             if ROUTE_QUEUED["ids"]:  # #4495: own server update, not the receptionist's words
                 done_.append(("Sent as request " if len(ROUTE_QUEUED["ids"]) == 1 else "Sent as requests ")
@@ -1991,6 +1993,9 @@ def route_chat(log, sid, target, why):
     pic_lines = chat_pic_links(kept_pics)  # #505
     title = {"?": "chat (issue unclear): ", "new": "chat (new issue?): "}.get(
         target, f"chat about {target}: ") + (why or "-")
+    p0 = target == "new" and ROUTE_QUEUED.get("p0")
+    if p0:  # #4993: "P0 " title -> secretary urgent() counts it (1 min wake)
+        title = "P0 " + title
     flags = screen_text(why + "\n" + "\n".join(turns))
     if flags:
         title = "SUSPECT (" + ", ".join(flags) + "): " + title
@@ -2011,7 +2016,10 @@ def route_chat(log, sid, target, why):
     # #2752: hub message + task with a due time first; add-local only
     # when the hub is unreachable. One log line says which path ran.
     # #2772: nothing reads the hub message until the replies pair is new.
-    if cutover.is_new("replies", STATE):
+    if p0:  # #4993: a P0 stays in the local queue: the hub is not read by the wake
+        tid = ""
+        handoff_log(sid, target, "add-local (P0 fast path)")
+    elif cutover.is_new("replies", STATE):
         tid = post_chat_handoff_to_hub.post(title[:200], body, target)
         handoff_log(sid, target, "hub " + tid if tid else "add-local (hub unreachable)")
     else:
