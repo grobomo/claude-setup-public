@@ -1874,6 +1874,7 @@ def card_row(i):
             "prio": i.get("prio", 3), "pin": i.get("pin", False), "state": i.get("state"),
             "labels": i.get("labels", []), "agent": i.get("agent"),
             "updated": i.get("updated"),  # #382: P0 stale check
+            "iu": i.get("iu"),  # #5253: issue updatedAt (router text cache)
             "title": i.get("title")}  # #556: split dedupe
 
 
