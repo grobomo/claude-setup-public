@@ -24,4 +24,4 @@ The ask limit now defaults to 60% of CLAUDE_CODE_AUTO_COMPACT_WINDOW (72k at 120
 ## System that prevents it
 Enforced by: modules/claude/continuous-work/tests/test_firm_restart_limit.sh
 Proof signal: compactions per session-hour in session facts: 0
-Check: bash modules/claude/continuous-work/tests/test_firm_restart_limit.sh
+Check: manual the test file runs in run-local-tests
