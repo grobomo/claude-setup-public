@@ -407,14 +407,45 @@ def session_compactions(st, sid):
     return 0
 
 
+def compact_window():
+    """CLAUDE_CODE_AUTO_COMPACT_WINDOW from the env, else from
+    settings.json env (0 = unknown)."""
+    v = os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "")
+    if not v:
+        try:
+            sp = os.environ.get("CLAUDE_SETTINGS", os.path.expanduser("~/.claude/settings.json"))
+            v = str(json.load(open(sp, encoding="utf-8")).get("env", {}).get(
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW", ""))
+        except (OSError, ValueError, AttributeError):
+            v = ""
+    try:
+        return int(v)
+    except ValueError:
+        return 0
+
+
+def firm_restart_limit():
+    """FIRM_RESTART_TOKENS if set; else 60% of the compact window (#5383:
+    a session compacted at ~84k with a 120k window, so the old fixed
+    150000 never fired); else 150000 when the window is unknown."""
+    v = os.environ.get("FIRM_RESTART_TOKENS")
+    if v is not None and v != "":
+        try:
+            return int(v)
+        except ValueError:
+            pass
+    w = compact_window()
+    return w * 60 // 100 if w > 0 else 150000
+
+
 def firm_restart_reason(data, sid):
     """#334: firm restart ask at any stop when the context is big
-    (context_tokens > FIRM_RESTART_TOKENS, default 150000; 0 = off) or
+    (context_tokens > firm_restart_limit(); 0 = off) or
     the session compacted >= 2 times. Two asks per session at most:
     the first at once, the second FIRM_RESTART_REPEAT_MIN (30) minutes
     later if the session still runs. A restart is a new session id, so
     it starts with no mark. Mark file: sid, ask count, epoch of last."""
-    limit = int(os.environ.get("FIRM_RESTART_TOKENS", "150000") or 0)
+    limit = firm_restart_limit()
     if limit <= 0:
         return ""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))

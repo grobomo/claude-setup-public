@@ -6,6 +6,7 @@
 # FORCE=1. Safe to re-run.
 #   CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000: compact at 120k tokens
 #   (default ~200k). Trial 12-08..12-10: 158-196k -> 59-65k per reply.
+# The Stop hook firm restart ask follows this window (60%, decision 0362).
 # Env: CLAUDE_SETTINGS (path), FORCE, COMPACT_WINDOW (default 120000).
 set -eu
 SET=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
