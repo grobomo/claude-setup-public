@@ -3606,7 +3606,7 @@ class Router:
                     # same budget as red checks, never a review
                     self.fix(card, worker, mine, now, x)
                 elif open_prs:
-                    say(card, worker, f"waiting for the auto reviewer ({pr})")
+                    say(card, worker, self.wait_text(by.get(card), pr, mine))
                     if mine:
                         self.clear_noted(mine)
                         self.wait(card, worker, mine, x, now)
@@ -3742,6 +3742,23 @@ class Router:
         self.waiting.append({"card": card, "worker": worker, "pr": url,
                              "head": p.get("head") or "",
                              "since": row[0] if row else now})
+
+    def wait_text(self, x, pr, mine):
+        """#4887: name the real wait of a review row (wording only):
+        a blocked card waits on its After: refs (unblock-cards cache),
+        a PR with an auto review .ok at head waits for the merge."""
+        if x and BLOCKED in x.get("labels", []):
+            refs = ""
+            try:
+                with open(env("UNBLOCK_AFTER_CACHE") or os.path.join(STATE, "unblock-after.json")) as f:
+                    hit = json.load(f).get(str(x["number"]))
+                refs = ", ".join(re.findall(r"(?:PR |#)\d+", (hit or {}).get("after") or ""))
+            except (OSError, ValueError, AttributeError):
+                pass
+            return f"card blocked after {refs} ({pr})" if refs else f"card blocked, waiting for unblock ({pr})"
+        if mine and self.has_ok(pr, mine.get("head") or ""):
+            return f"reviewed, waiting for merge ({pr})"
+        return f"waiting for the auto reviewer ({pr})"
 
     def has_ok(self, url, head):
         """#1559: REVIEW_DIR/pr-N-HEAD12.ok (tools/approve-pr, carry-pr-ok)."""
