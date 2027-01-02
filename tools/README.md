@@ -225,6 +225,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `network-flake-patterns.txt`: regexes for errors that mean the network was down, not a real failure
 - `new-rca-page`: make a wiki/rca page with its catalog, signal, OWNERS, uncovered.d and scenario rows; `--check` runs the pain checks (#4484)
 - `next-wiki-number`: the next free number for a numbered wiki folder, checking main and open PRs
+- `number-console-steps`: give the live-run steps files 2 to 6 their card numbers (#1296)
 - `no-user-test-path.allow`: code files check-no-user-test-path lets through today, each to be removed
 - `pain-raise`: send one pain signal to the hub
 - `phase5-export-events`: write the hub events file that phase5-measure reads
