@@ -18,16 +18,16 @@ Undo: `gh repo delete OWNER/setup-CUSTOMER` (asks to confirm).
 
 2. Invite the customer:
 ```
-gh api -X PUT \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X PUT "$C"
 ```
 Check: the repo's Collaborators list shows USER as pending; the customer taps Accept on the e-mail or invite page.
 Undo: remove the invite or the collaborator:
 ```
-gh api -X DELETE \
- repos/OWNER/setup-CUSTOMER/\
- collaborators/USER
+R=repos/OWNER/setup-CUSTOMER
+C=$R/collaborators/USER
+gh api -X DELETE "$C"
 ```
 
 3. Open the setup issue in that repo with the text below, then send the customer its link. Check: the link opens for USER only (a signed-out browser shows 404). Undo: close the issue.
@@ -56,22 +56,22 @@ Replace QUICKSTART_LINK and TERMS_LINK, as with OWNER, by links to `wiki/howto/c
 The customer copies the line under `To accept, write one comment:` and posts it unchanged as one comment, `I accept terms vN` (N is the number after "Version:"). The quickstart tells them to copy it, never to build it (#4201); `tests/test_customer_terms_line.sh` feeds that line to the recorder. For an assisted run with a consent profile, the acceptance line is `I accept terms PROFILE vVERSION sha256:FIRST12` (inline, because it is longer than a phone box). PROFILE is the profile name, VERSION the version number and FIRST12 the first 12 characters of the file hash, all as the consent page shows them. The private log keeps the profile, the version and the full hash.
 
 ### Record the acceptance
-After the customer writes the line, you record it in the private log. LOG is a file outside the repo (never inside it, never a symlink); it is made with mode 0600, and an existing LOG that group or others can access is refused (fix it with `chmod 600`; #3934, #3948). ISSUE is the setup issue in the full form OWNER/setup-CUSTOMER#N (#4542): a bare #N is refused (exit 2), because two customers can both have an issue number 1 and their records must stay apart. A repeat adds nothing; a wrong line or a bad LOG exits 2.
+USER is the customer's GitHub login. The tool reads the acceptance from the customer's own comment on their setup issue; you never type or paste the line. Run a box only after the customer has commented, and run it again later when no matching comment is found. You record it in the private log. LOG is a file outside the repo (never inside it, never a symlink); it is made with mode 0600, and an existing LOG that group or others can access is refused (fix it with `chmod 600`; #3934, #3948). ISSUE is the setup issue in the full form OWNER/setup-CUSTOMER#N (#4542): a bare #N is refused (exit 2), because two customers can both have an issue number 1 and their records must stay apart. A repeat adds nothing; a wrong line or a bad LOG exits 2.
 
 For the terms line `I accept terms vN`:
 ```
 tools/record-terms-acceptance \
   --issue ISSUE \
   --log /PRIVATE/LOG \
-  --line "I accept terms vN"
+  --from USER
 ```
-For the consent line, add the profile. LINE is the customer's acceptance line, copied unchanged (it is longer than a phone box, so it is not written in the block):
+For the consent line, add the profile:
 ```
 tools/record-consent-acceptance \
   --profile PROFILE \
   --issue ISSUE \
   --log /PRIVATE/LOG \
-  --line "$LINE"
+  --from USER
 ```
 
 ## When the customer is stuck

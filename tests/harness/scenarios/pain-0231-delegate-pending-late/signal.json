@@ -1,0 +1,8 @@
+{
+ "source": "rca.0231",
+ "kind": "delegate_pending_late",
+ "severity": 2,
+ "subject": "delegate:user key pending",
+ "text": "the delegate filer capped a user-priority key behind 5 newer normal keys, so 2 of 2 user keys waited over 10 min",
+ "evidence": "wiki/rca 0231: the delegate filer capped a user-priority key behind 5 newer normal keys, so 2 of 2 user keys waited over 10 min"
+}

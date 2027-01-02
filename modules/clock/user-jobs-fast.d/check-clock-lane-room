@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+# Clock user job (#4966, part of #1728): once a day, check the room in
+# both clock lanes (slow user-jobs.d, fast user-jobs-fast.d). A lane
+# over 90% of its budget raises one pain signal (kind clock_lane_full),
+# so it is fixed before a PR that adds a job fails the budget test.
+# Env (tests): JOBS_D, FAST_D, CLEANUPS, PAIN_RAISE_CMD. Exit 0 always.
+import os, subprocess, sys
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+sys.path.insert(0, os.path.join(ROOT, "modules", "clock"))
+import lane_budget as lb  # noqa: E402
+
+raise_cmd = os.environ.get("PAIN_RAISE_CMD") or os.path.join(ROOT, "tools", "pain-raise")
+cleanups = os.environ.get("CLEANUPS") or lb.CLEANUPS
+lanes = (("clock-user-jobs", os.environ.get("JOBS_D") or lb.JOBS_D),
+         ("clock-user-fast", os.environ.get("FAST_D") or lb.FAST_D))
+for name, d in lanes:
+    try:
+        lvl, line = lb.lane_level(d, lb.runner_timeout(cleanups, name))
+    except Exception as e:  # a broken lane is reported, not fatal
+        lvl, line = "full", "cannot measure: %s" % e
+    print("%s %s %s" % (name, lvl, line))
+    if lvl != "ok":
+        subprocess.run([raise_cmd, "--kind", "clock_lane_full",
+                        "--source", "check-clock-lane-room", "--subject", name,
+                        "--severity", "2", "--key", "clock-lane-full-" + name,
+                        "--evidence", "%s over %g%%: %s" % (name, lb.WARN_PCT, line)],
+                       check=False)

@@ -597,8 +597,13 @@ def main(argv, runner=run):
         retro = read(d, "retro.md")
     except OSError:
         retro = ""
+    try:  # #4994: the user-themes table (optional file)
+        themes = read(d, "themes.md")
+    except OSError:
+        themes = ""
     sections = [facts + (f"\n\n{score}" if score else ""), pat]
     sections += [retro] if retro.strip() else []
+    sections += [themes] if themes.strip() else []
     sections += [
                 "## Cards (for the manager)\n\n"
                 + ("\n".join(cards) or "None today.")

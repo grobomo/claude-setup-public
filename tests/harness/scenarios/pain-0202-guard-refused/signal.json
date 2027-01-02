@@ -1,0 +1,8 @@
+{
+ "source": "rca.0202",
+ "kind": "guard_refused",
+ "severity": 2,
+ "subject": "claim gate refused bare status quote",
+ "text": "claim gate refused a bare quote of a whole kept line MERGED: short whole-line copies went to the judge (card 4828)",
+ "evidence": "wiki/rca 0202: claim gate refused a bare quote of a whole kept line MERGED: short whole-line copies went to the judge (card 4828)"
+}

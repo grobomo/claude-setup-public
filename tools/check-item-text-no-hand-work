@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""check-item-text-no-hand-work (#4683, part of #1728): fail when a tool
+queues a secretary item whose text asks the manager to review, fix or
+take over by hand.
+
+usage: check-item-text-no-hand-work [--allow FILE] [DIR]
+
+Scans python files in DIR (default: tools/ next to this file). In each
+function that calls the secretary (a string constant "add-local" or
+"secretary"), every string constant is checked against ASK. A hit is a
+finding "file:line: text". Lines of the allow file (default
+DIR/hand-work-item-text.allow, '#' comments) are 'file<TAB>reason' and
+skip all findings of that file; a stale entry (no finding) is an error,
+so the list cannot rot. Exit 0 clean, 1 findings or stale entries.
+"""
+import ast, os, re, sys
+
+ASK = re.compile(
+    r"take it over|needs a hand|review it, fix it|do the change by hand"
+    r"|(?:fix|run|open|retarget|re-?queue|merge|review)\b[^.]{0,30}\bby hand",
+    re.I)
+
+
+def strings(node):
+    """String constants of node, not those inside print() (a message to
+    whoever runs the tool, not an item)."""
+    skip = set()
+    for n in ast.walk(node):
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id == "print"):
+            skip.update(id(c) for c in ast.walk(n))
+    for n in ast.walk(node):
+        if (isinstance(n, ast.Constant) and isinstance(n.value, str)
+                and id(n) not in skip):
+            yield n.lineno, n.value
+
+
+def findings(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            tree = ast.parse(f.read())
+    except (SyntaxError, ValueError, OSError):
+        return []
+    out = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        s = list(strings(fn))
+        if not any(v in ("add-local", "secretary") for _, v in s):
+            continue
+        for ln, v in s:
+            if ASK.search(v):
+                out.append((ln, v.strip()))
+    return sorted(set(out))
+
+
+def main(argv):
+    allow = None
+    args = list(argv)
+    if "--allow" in args:
+        i = args.index("--allow")
+        allow = args[i + 1]
+        del args[i:i + 2]
+    root = args[0] if args else os.path.dirname(os.path.realpath(__file__))
+    allow = allow or os.path.join(root, "hand-work-item-text.allow")
+    allowed = {}
+    if os.path.exists(allow):
+        for ln in open(allow, encoding="utf-8"):
+            if ln.strip() and not ln.startswith("#"):
+                allowed[ln.split("\t")[0].strip()] = True
+    bad, used = 0, set()
+    for name in sorted(os.listdir(root)):
+        p = os.path.join(root, name)
+        if not os.path.isfile(p) or name.endswith((".allow", ".md")):
+            continue
+        with open(p, "rb") as f:
+            head = f.read(64)
+        if not (name.endswith(".py") or b"python" in head.split(b"\n")[0]):
+            continue
+        for ln, v in findings(p):
+            if name in allowed:
+                used.add(name)
+                continue
+            print(f"{name}:{ln}: item text asks for hand work: {v[:80]}")
+            bad = 1
+    for name in allowed:
+        if name not in used:
+            print(f"{allow}: stale entry {name} (no finding left: remove it)")
+            bad = 1
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -250,8 +250,10 @@ def parse_claims(d, text):
 
 
 # #2468: a quote that is only part of a line needs MIN_PART chars; one
-# equal to a whole evidence line needs only MIN_WHOLE.
-MIN_PART, MIN_WHOLE = 20, 10
+# equal to a whole evidence line needs only MIN_WHOLE. #4828: a reply
+# line that is only a "..." quote of one whole evidence line needs only
+# MIN_QUOTED (a bare status line such as "MERGED"; RCA 0202).
+MIN_PART, MIN_WHOLE, MIN_QUOTED = 20, 10, 2
 
 # #1847: a line that is only "..." (10+ chars) plus an optional
 # "(evidence N)" tag, after an optional bullet. Smart quotes count too.
@@ -291,9 +293,11 @@ def whole_line_copy(quote, evidence, text):
     for l in lines:
         l = LINE_TAG.sub("", LINE_BULLET.sub("", l, count=1))
         l = norm(l)
+        least = MIN_WHOLE
         if l[:1] in "\"\u201c" and l[-1:] in "\"\u201d" and len(l) > 1:
             l = l[1:-1].strip()  # one pair of quote marks
-        if len(l) < MIN_WHOLE or l not in ev:
+            least = MIN_QUOTED  # #4828: a quoted whole line
+        if len(l) < least or l not in ev:
             return False
     return True
 
@@ -332,6 +336,24 @@ def says_ok(quote, entry, evidence):
 
 
 PRE_TAG = re.compile(r'\(evidence\s*(\d+)\)')
+
+# #4828: a line that is only "PR N is merged", checked in code against
+# a kept output whose "$ CMD" line names N, with a whole line MERGED
+# and "exit: 0" (what keep-output writes for gh pr view N ... .state).
+STATUS_LINE = re.compile(
+    r'\s*(?:[-*+]\s*)?PR\s+#?(\d+)\s+is\s+merged\s*\.?'
+    r'\s*(?:\(evidence\s*\d+\))?\s*\.?\s*', re.I)
+
+
+def status_ok(line, evidence):
+    """True if LINE is only "PR N is merged" and EVIDENCE is a kept
+    output for PR N saying MERGED with exit 0 (#4828)."""
+    m = STATUS_LINE.fullmatch(line)
+    rows = [l.strip() for l in evidence.splitlines()]
+    if not m or not rows or not rows[0].startswith("$ "):
+        return False
+    return (re.search(r"(?<![\w#/-])#?%s(?![\w/-])" % m.group(1), rows[0])
+            is not None and "MERGED" in rows and "exit: 0" in rows)
 
 # #4197: a planner line made only of tagged says spans (RCA 0055).
 SAYS_SPAN = (r'`?[^\s`]+:\d+`?\s+says:\s*["\u201c][^"\u201c\u201d]+["\u201d]'
@@ -401,6 +423,13 @@ def prepass(text):
             continue
         m, t = PURE_QUOTE.fullmatch(line), PRE_TAG.search(line)
         i = int(t.group(1)) if t else 0
+        if STATUS_LINE.fullmatch(line):  # #4828: tag names it, or any entry
+            ids = [i] if t else range(1, len(entries) + 1)
+            if any(1 <= j <= len(entries) and status_ok(
+                    line, cached_evidence(j, entries, cache) or "")
+                   for j in ids):
+                n += 1
+                continue
         if m and t and 1 <= i <= len(entries):
             ev = cached_evidence(i, entries, cache)
             if ev is not None:

@@ -463,6 +463,13 @@ mk; echo 'echo hi' >"$W/dev/a.sh"; prev=$(G rev-parse HEAD); push ad; run
 chk "7e: after-deploy gets old, new commit and state dir" 'grep -q "^ADP $prev $(G rev-parse HEAD) $W/state" $W/log'
 chk "7e: failed after-deploy warns, deploy stays" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN after-deploy failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 unset AFTER_DEPLOY_CMD
+# #4682 step 7i: the guard check runs after a deploy; a failure only warns
+printf '#!/bin/bash\necho "EMG ran" >>"$W/log"; exit 1\n' >"$T/emg"; chmod +x "$T/emg"
+export ENSURE_GUARD_CMD=$T/emg
+mk; echo 'echo hi' >"$W/dev/a.sh"; push eg; run
+chk "7i: guard check runs after deploy" 'grep -q "^EMG ran" $W/log'
+chk "7i: failed guard check warns, deploy stays" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN manager hand-work guard missing" $W/state/deploy-main.log'
+unset ENSURE_GUARD_CMD
 # #2574 step 7g: a unit listed in retired-units.d is retired at deploy
 mk; RD=modules/claude/continuous-work; mkdir -p "$W/dev/$RD/retired-units.d"
 cp "$D/$RD/retire-units.sh" "$W/dev/$RD/"

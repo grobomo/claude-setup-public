@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""cards-json-cached: thin alias for `board cards-json` (#4746, #4913).
+
+  tools/cards-json-cached            print the cards list (same JSON as board cards-json)
+
+#4913 moved the copy-age rule into tools/board: `board cards-json` itself
+reuses the shared copy up to BOARD_CARDS_JSON_TTL (300 s) when no board write
+came after it. Kept so old callers keep working.
+Env: CARDS_CACHED_BOARD (the board command, default tools/board)."""
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+if __name__ == "__main__":
+    board = os.environ.get("CARDS_CACHED_BOARD") or os.path.join(HERE, "board")
+    os.execv(board, [board, "cards-json"])

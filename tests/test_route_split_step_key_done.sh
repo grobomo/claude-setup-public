@@ -10,6 +10,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 sed -n '/^P=0/,/^export ROUTE_CARDBODY_CMD/p' "$D/tests/test_route_split_backoff.sh" >"$T/setup.sh"
 . "$T/setup.sh"
 echo "[]" >"$T/prfiles.json"; mkdir -p "$T/xdg/claude-setup" "$T/planner"
+export PAIN_CMD=true  # #4681: its empty splits now raise pain (not tested here)
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
 for w in claude2 claude3; do
   printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
@@ -43,6 +44,11 @@ chk "D5 other key: nothing called" '[ -z "$CALLS" ]'
 chk "D6 other key: empty split stored" '[ "$(cat "$STATE_DIR/split-empty.json")" != "{\"x\":1}" ]'
 CW=claude3 split_with "Step key done: dl-0123abcd (272a4a211)\n$EMPTY"
 chk "D8 key claimed by another worker: nothing called" '[ -z "$CALLS" ]'
+ONE='```json\n{\"cards\": [{\"title\": \"fold it\", \"body\": \"Plan: a\"}]}\n```'
+split_with "Filed one.\n$ONE\nStep key done: dl-0123abcd (272a4a211)"
+chk "D9 1 card + done line: key closed once" '[ "$CALLS" = "--done dl-0123abcd" ]'
+split_with "Step key done: dl-99999999 (#12)\n$ONE"
+chk "D10 1 card + other key: nothing closed" '[ -z "$CALLS" ]'
 grep -q "Step key done: {key} (SHA or #N)" "$D/tools/route-start"; R=$?
 chk "D7 both route-start lines ask for it" '[ $R = 0 ] && [ "$(grep -c "Step key done: {key}" "$D/tools/route-start")" = 2 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

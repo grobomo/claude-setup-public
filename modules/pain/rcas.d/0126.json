@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "bad_post",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0126",
+  "kind": "bad_post",
+  "severity": 2,
+  "subject": "drop comment untagged",
+  "text": "board drop closing comment starts with bare [L4], so each drop returns as a secretary item",
+  "evidence": "wiki/rca 0126: board drop closing comment starts with bare [L4], so each drop returns as a secretary item"
+ },
+ "expect": {
+  "kind": "bad_post",
+  "owner": "ingest",
+  "runbook": "diagnose-only"
+ },
+ "owner": "ingest"
+}

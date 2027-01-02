@@ -17,7 +17,8 @@ python3 -c 'import json,sys;print(json.dumps({"body":open(sys.argv[1]).read()}))
 G
 cat > "$T/delegate" <<'D'
 #!/bin/bash
-printf '%s\n' "$1" >> "$ROWS"
+[ "${2:-}" = --draft ] || exit 9
+printf "%s\n" "$1" >> "$ROWS"
 D
 chmod +x "$T/gh" "$T/delegate"
 export GH="$T/gh" SPLIT_DELEGATE="$T/delegate" REPO=OWNER/REPO

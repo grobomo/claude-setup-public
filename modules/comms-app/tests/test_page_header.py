@@ -3,7 +3,7 @@
 
 1. Starts serve-comms-app.py on a free port (fake gh, temp STATE_DIR),
    fetches each converted page and checks its header is exactly
-   page_header(NAME, back) output, and help.js wires the theme button.
+   page_header(NAME, back) output, and no page has a theme button (#4776).
 2. Renders a tiny wiki and checks the top bar holds page_header output.
 3. Guard: no '<h1' or '<header' in serve-comms-app.py or
    render-wiki-as-html.py, except the wiki's article title
@@ -21,6 +21,7 @@ APP = os.path.join(H, "..")
 SRC = os.path.join(APP, "serve-comms-app.py")
 WIKI = os.path.join(APP, "..", "wiki-viewer", "render-wiki-as-html.py")
 sys.path.insert(0, APP)
+import page_header as _ph  # noqa: E402
 from page_header import page_header  # noqa: E402
 import importlib.util  # noqa: E402
 _sp = importlib.util.spec_from_file_location("srv", SRC)
@@ -102,19 +103,13 @@ try:
         hdr = page_header(name, back=BACK)
         check(f"{path}: header equals page_header({name!r})",
               hdr in body and body.count("<h1") == 1)
-    body = get("/")
-    hdr = page_header(icons=_srv.LIST_ICONS, theme=False)
+    body = body_list = get("/")
+    hdr = page_header(icons=_ph.LIST_ICONS, links=True)
     check("/ (list): header equals page_header(icons=LIST_ICONS, "
-          "theme=False)", hdr in body and body.count("<h1") == 1)
-    # #3913: the list row is home, icons, "?" as before; a theme button
-    # there wrapped the row on a 390 px phone (#217, #956 in CI).
-    # #4227: so it sits once, in the #links row under the title.
-    check("/ (list): no theme button in the title row",
-          'id="theme"' not in hdr)
-    nav = body[body.find('<nav id="links">'):]
-    nav = nav[:nav.find("</nav>")]
-    check("/ (list): one theme button, in #links (#4227)",
-          body.count('id="theme"') == 1 and _srv.LIST_THEME in nav)
+          "links=True)", hdr in body and body.count("<h1") == 1)
+    # #4776: no page has a theme button; the list's Settings switch is
+    # the one theme control.
+    check("/ (list): no theme button", 'id="theme"' not in body)
     i = body.find('id="modal"')
     check("case: #modal on / sits after the shared header",
           i > body.find(hdr) >= 0 and 'id="p0bar"' in hdr)
@@ -125,11 +120,18 @@ try:
           hdr in body and body.count("<h1") == 1
           and body.count("<header") == 1)
     js = get("/help.js")
-    check("help.js wires the theme button", 'getElementById("theme")' in js
-          and 'localStorage.setItem("mode"' in js)
-    check("help.js keeps the theme button and Settings switch in step"
-          " (#4227)", 'dm.checked=d' in js
-          and 'e.target.id=="darkmode"' in js)
+    check("help.js has no theme button code (#4776)",
+          'getElementById("theme")' not in js)
+    for path in list(PAGES) + ["/chat"]:
+        check(f"{path}: no theme button (#4776)",
+              'id="theme"' not in get(path))
+    # #4811: the list's status row and chat icon come from page_header
+    check("/ (list): USAGE_ROW from page_header (#4811)",
+          body_list.count(_ph.USAGE_ROW) == 1)
+    check("app.js starts with page_header.TOP_JS (#4811)",
+          get("/app.js").startswith(_ph.TOP_JS))
+    check("help.js chat icon is page_header.CHAT_SVG (#4811)",
+          _ph.CHAT_SVG in js)
     css = get("/app.css")
     check("app.css has the header CSS", "#apphdr" in css)
     # #384: the list row is nowrap, but a shown P0 bar must wrap to its
@@ -170,7 +172,40 @@ for f, home in WIKI_FILES:
     except OSError:
         t = r.stderr
     check(f"wiki {f}: top bar holds page_header('Wiki', home={home!r})",
-          '<div id="topbar">' + page_header("Wiki", home=home) in t)
+          '<div id="topbar">' + page_header("Wiki", home=home, icons=_ph.LIST_ICONS, links=True) in t)
+    check(f"wiki {f}: same top block as the list (refresh, +, P0 bar) (#4796)",
+          all(x in t for x in ('id="refresh"', 'id="new"', 'id="p0bar"')))
+    # #4811: the wiki top block is the list's: same header, same row
+    check(f"wiki {f}: header + status row match the list (#4811)",
+          (page_header("Wiki", home=home, icons=_ph.LIST_ICONS, links=True)
+           + _ph.USAGE_ROW) in t)
+    check(f"wiki {f}: no theme button (#4776)", 'id="theme"' not in t)
+    check(f"wiki {f}: loads header.js (#4805)",
+          '<script src="' + home[3:] + 'header.js"></script></body>' in t)
+
+if WIKI_FILES:
+    # #4805: the refresh and + wiring. No JS engine runs here, so read
+    # the shipped header.js: every id it uses must exist in the header,
+    # and each click must do the one thing the user expects.
+    hj = open(os.path.join(o, "header.js"), encoding="utf-8").read()
+    check("header.js is page_header.HEADER_JS, not a copy (#4805)",
+          hj == _ph.HEADER_JS)
+    check("wiki.js has no refresh/+ wiring left (one home, #4805)",
+          "refresh" not in open(os.path.join(o, "wiki.js")).read())
+    # #4811: the wiring runs in a browser in
+    # test_wiki_header_behavior.py; here only the shared parts.
+    check("header.js carries page_header.TOP_JS (#4811)",
+          _ph.TOP_JS in hj and _ph.CHAT_SVG in hj)
+    # theme.js sets what wiki.css reads (was only grepped, #4805)
+    tj = open(os.path.join(o, "theme.js")).read()
+    css = open(os.path.join(o, "wiki.css")).read()
+    vals = set(re.findall(r'if \(m === "(\w+)"', tj) + re.findall(r'\|\| m === "(\w+)"', tj))
+    sets = re.findall(r'setAttribute\("data-theme", m\)', tj)
+    check("theme.js sets data-theme to dark or light " + repr(vals),
+          vals == {"dark", "light"} and len(sets) == 1
+          and 'getItem("mode")' in tj)
+    check("wiki.css styles both values theme.js can set",
+          ":root[data-theme=dark]" in css and ":root:not([data-theme=light])" in css)
 
 print(f"failed {fails}")
 sys.exit(1 if fails else 0)

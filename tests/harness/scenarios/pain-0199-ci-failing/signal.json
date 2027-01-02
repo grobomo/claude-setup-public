@@ -1,0 +1,8 @@
+{
+ "source": "rca.0199",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "sm producer test red on merged tree",
+ "text": "sm producer default changed but the test fake tree did not, rc 3 in CI",
+ "evidence": "wiki/rca 0199: sm producer default changed but the test fake tree did not, rc 3 in CI"
+}

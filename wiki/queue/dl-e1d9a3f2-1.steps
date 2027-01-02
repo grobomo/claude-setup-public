@@ -2,7 +2,7 @@
 # limit 30
 # needs-input: type the provider name and the absolute path of the checked private profile file, then the credential (hidden), then the target values and the customer consent line when asked
 # Part of the VPS B live run (#4315, how-to wiki/howto/assisted-console-run.md). The target address, hostname, customer lines and login are typed at the root terminal, never in this file. The credential is typed hidden by credential_intake.py. Prints pass/fail lines only. Undo: see the Undo line of each step in the how-to.
-gsu-file modules/console-runner/gsu-console-step.sh /opt/claude-setup/modules/console-runner/gsu-console-step.sh f80e2b5abd443e1a88251e1b938f4828b082ec4371905b0a9db0dafdda421f59
+gsu-file modules/console-runner/gsu-console-step.sh /opt/claude-setup/modules/console-runner/gsu-console-step.sh 847e63d6f5104e862b86a34a585c77e3fe49c5271cbb36f64a392a17426c18f9
 /opt/claude-setup/modules/console-runner/gsu-console-step.sh provider
 /opt/claude-setup/modules/console-runner/gsu-console-step.sh intake
 /opt/claude-setup/modules/console-runner/gsu-console-step.sh survey

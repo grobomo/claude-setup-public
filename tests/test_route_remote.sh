@@ -171,7 +171,7 @@ reset; unset ROUTE_REMOTE; cards "$(card 5 Queued)"; r
 chk "A2 ROUTE_REMOTE off: roster ignored, ROUTE_WORKERS used" '[[ $OUT == *"claude2: gets #5"* ]] && [ ! -s "$T/ssh.log" ]'
 export ROUTE_REMOTE=1
 reset; printf '# c\nvps2 claude5 1\nbad line\nvps2 claude6 x\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 Queued)"; r
-chk "A3 bad and duplicate roster lines skipped" '[[ $OUT == *"roster: line skipped"* ]] && [ "$(grep -c skipped <<<"$OUT")" = 3 ]'
+chk "A3 bad and duplicate roster lines skipped" '[[ $OUT == *"roster: line skipped"* ]] && [ "$(grep -c "roster: line skipped" <<<"$OUT")" = 3 ]'
 
 # B: remote start
 reset; cards "$(card 5 Queued)"; r
@@ -230,10 +230,10 @@ chk "E4 run ended while down: found on return, review" '[[ "$(rows)" == "5:claud
 # card closed while the host is down: no stop possible, row kept
 reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-down"; r
 chk "E5 card closed while host down: row kept, nothing freed" '[ "$(rows)" = "5:claude5:running:5005:111" ] && [[ $LOG != *"act release"* ]]'
-rm -f "$T/ssh-down"; r
+rm -f "$T/ssh-down"; r; r  # #4770: absent once is kept, absent twice stops
 chk "E6 host back: stop sent, then freed" '[[ $SSH == *"vps2 stop claude5 5"* ]] && [ -z "$(rows)" ]'
 
-reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-stop-down"; r
+reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-stop-down"; r; r  # #4770: second absent tick stops
 chk "E7 host drops during stop: run may live, row kept, not freed" '[[ $OUT == *"not stopped"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ] && [[ $LOG != *"act release"* ]]'
 
 # F: start whose answer is lost (timeout): maybe started

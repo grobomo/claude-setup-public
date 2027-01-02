@@ -54,4 +54,13 @@ go 5 $'the user\nSources:\n- o/r#99'
 t "B13 ref only in Sources -> rc 2, nothing posted" '[ $RC = 2 ] && [ ! -e "$T/say.log" ]'
 go 5 $'1666\nEvidence: x'
 t "B14 bare digits before Evidence still rewritten" '[ "$(posted)" = $'"'"'Blocked: waits on #1666\n\nEvidence: x'"'"' ]'
+# #4948: a wait on a delegate key open in delegate.jsonl
+mkdir -p "$T/st"; export STATE_DIR=$T/st
+printf '{"key":"dl-aaaaaaaa","t":1,"text":"x"}\n{"key":"dl-bbbbbbbb","t":1,"text":"y"}\n{"key":"dl-bbbbbbbb","t":2,"done":true}\n' >"$T/st/delegate.jsonl"
+go 5 "waits on dl-aaaaaaaa"
+t "B15 open key accepted, label added" '[ $RC = 0 ] && [ "$(posted)" = "Blocked: waits on dl-aaaaaaaa" ] && [ "$(labels)" = 1 ]'
+go 5 "waits on dl-cccccccc"
+t "B16 unknown key refused, nothing posted" '[ $RC = 2 ] && [ ! -e "$T/say.log" ] && [ "$(labels)" = 0 ]'
+go 5 "waits on dl-aaaaaaaa and dl-cccccccc"
+t "B17 one unknown key among two refused" '[ $RC = 2 ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

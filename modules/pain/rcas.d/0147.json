@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "detached_job_stale",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0147",
+  "kind": "detached_job_stale",
+  "severity": 2,
+  "subject": "file cards killed with unit",
+  "text": "The user-key card filer was killed with the router pass unit, so 6 user keys never got a card",
+  "evidence": "wiki/rca 0147: The user-key card filer was killed with the router pass unit, so 6 user keys never got a card"
+ },
+ "expect": {
+  "kind": "detached_job_stale",
+  "owner": "runner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "runner"
+}

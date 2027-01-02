@@ -68,10 +68,11 @@ tools/record-consent-acceptance \
   --profile no-billing \
   --issue <setup-issue-ref> \
   --log <private-dir>/consent.log \
-  --line '<consent line>'
+  --from <customer-login>
 ```
 
-Check: exit 0 and one new JSON line in the log (profile, version, full sha256, issue); run again with the same line and it adds nothing. Exit 2 means the line differs from the rendered one or the log path is refused (a symlink, or inside the repo): nothing was written.
+The tool reads the setup issue's comments (gh api) and records only a comment by the customer's login whose trimmed text is exactly the consent line (#4740); a line you type yourself is not used.
+Check: exit 0 and one new JSON line in the log (profile, version, full sha256, issue, plus the login, comment_id and created_at of the customer's comment); run again and it adds nothing. Exit 1 means no comment by that login is the line (wait, or check the login): nothing was written. Exit 2 means a near miss (the text found and expected are printed), an unreadable issue, or a refused log path (a symlink, or inside the repo): nothing was written.
 Undo: take that customer's lines out of the private log (#3746): the dry run counts them, the second command deletes them, other issues' lines stay byte for byte. If the customer does not accept, stop here.
 
 ```
@@ -94,7 +95,6 @@ start-console-session.sh survey \
   --accepted '<consent line>' \
   --server-id <ID> --ip <IP> \
   --hostname <HOST> --base <URL> \
-  --render-consent <path> \
   --credential <tmpfs-dir>/cred \
   --sign-in-user <login>
 ```

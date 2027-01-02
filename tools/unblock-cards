@@ -18,6 +18,9 @@ than that Blocked: comment, the reason was already used: the label
 is a fresh `board block` whose reason is still in the secretary
 outbox (about 90 s). Leave it blocked until the new reason posts,
 else the old reason lifts the new block.
+#4705: a ref to the card itself or to its own open PR (title starts
+#N) is no blocker: all refs self -> lifted with "Unblocked: self-wait
+(...)" and the line "self-wait: #N PR M"; mixed -> the self ref is ignored.
 #1336: then each OPEN Queued card WITHOUT the label whose body has a
 line starting "After:" (any case) naming #N / PR N: if any is not
 done (same rule), run `board block N "After: REFS"` once; unblock
@@ -48,7 +51,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import board_repo  # noqa: E402  (B9b, #1691)
 from tail_error import error_tail  # noqa: E402  (#2068)
-from block_refs import REF, refs, split_evidence  # noqa: E402,F401  (#1675: shared with board block)
+import block_refs  # noqa: E402  (#4705)
+from block_refs import REF, refs, split_evidence, dl_keys, dl_state  # noqa: E402,F401  (#1675: shared with board block)
 GH = shlex.split(os.environ.get("GH") or "gh")
 SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
 CARDS = shlex.split(os.environ.get("CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
@@ -104,6 +108,18 @@ def blockers(comments):
     return [], []
 
 
+def blocker_keys(comments):
+    """#4948: delegate keys named by the newest Blocked: comment (same
+    rule as blockers())."""
+    for c in reversed(comments):
+        if USED.search(c.get("body") or ""):
+            return []
+        m = HEAD.search(c.get("body") or "")
+        if m:
+            return dl_keys(split_evidence(c["body"][m.end():])[0])
+    return []
+
+
 SEEN = {}  # (kind, n) -> bool: one lookup per blocker per run (#837)
 DONE_STATUS = ("Verify", "Done")  # #915: board columns that count as done
 
@@ -146,10 +162,73 @@ def open_prs(public):
     """#4582: {PR number: (title, set of files, list may be cut)} of the
     open PRs, read once per pass."""
     out = json.loads(sh(GH + ["pr", "list", "-R", public, "--state", "open",
-                              "--json", "number,title,files", "-L", "200"]))
+                              "--json", "number,title,files,body,updatedAt", "-L", "200"]))
     return {int(x["number"]): (x.get("title") or "",
                                {f["path"] for f in x.get("files") or []},
-                               len(x.get("files") or []) >= FILE_CAP) for x in out}
+                               len(x.get("files") or []) >= FILE_CAP,
+                               x.get("body") or "", x.get("updatedAt") or "")
+            for x in out}
+
+
+TAKEOVER = re.compile(r"\btake\s*over\s+PR\s*#?(\d+)", re.I)
+
+
+def cycle_prs(n, title, prs, public, cache):
+    """#4900 (RCA 0227): PRs in `prs` that can never clear before card N
+    runs, so they must not hold it: (a) the PR a takeover card takes over
+    (title "Take over PR N"); (b) an open PR whose body says it waits on
+    this card ("After: #N", "waits on #N", "blocked on #N"). A PR list
+    that cannot be read ignores nothing (fail closed)."""
+    want = {int(m.group(1)) for m in TAKEOVER.finditer(title or "")}
+    out = {p for p in prs if p in want}
+    rest = [p for p in prs if p not in out]
+    if rest:
+        try:
+            if "prs" not in cache:
+                cache["prs"] = open_prs(public)
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+            return out
+        pat = re.compile(r"(?:after:|waits?\s+on|blocked\s+(?:on|by))[^\n]*#%d\b" % n, re.I)
+        out |= {p for p in rest if p in cache["prs"] and pat.search(cache["prs"][p][3])}
+    return out
+
+
+STALL_MARK = "After: stalled"
+STALL_SECS = 2 * 3600  # #5040: an After: PR idle this long is a stall
+
+
+def idle_secs(stamp):
+    """Seconds since an ISO UTC stamp; None if unreadable."""
+    import calendar
+    try:
+        return time.time() - calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, TypeError):
+        return None
+
+
+def stall_note(n, comments, prs, cache, public):
+    """#5040 (decision 0346 option C): the note for card N held by After:
+    PRs that are all open and idle 2 h or more, else "". Posted once per
+    Blocked: comment. Any doubt -> ""."""
+    for c in reversed(comments):
+        b = c.get("body") or ""
+        if STALL_MARK in b:
+            return ""
+        if HEAD.search(b):
+            break
+    try:
+        if "prs" not in cache:
+            cache["prs"] = open_prs(public)
+    except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+        return ""
+    if not prs or any(p not in cache["prs"] for p in prs):
+        return ""
+    ages = [idle_secs(cache["prs"][p][4]) for p in prs]
+    if any(a is None or a < STALL_SECS for a in ages):
+        return ""
+    return (f"{STALL_MARK}: {', '.join('PR %d' % p for p in prs)} open and idle"
+            f" over 2 h, and its body does not name #{n}. Not lifted; the manager"
+            " decides (decision 0346, #5040).")
 
 
 def lift_after(n, iss, prs, status, repo, public, cache):
@@ -217,7 +296,7 @@ def after_pass(cards, status, repo, public, dry):
     """#1336: block Queued cards whose "After:" refs are not done."""
     todo = [x for x in cards if x.get("state") == "OPEN"
             and x.get("status") == "Queued" and LABEL not in x.get("labels", [])]
-    old, new = load_cache(), {}
+    old, new, pc = load_cache(), {}, {}
     for x in todo:
         n = x["number"]
         try:
@@ -225,6 +304,7 @@ def after_pass(cards, status, repo, public, dry):
             if not iss and not prs:
                 continue
             names = ", ".join(["#%d" % i for i in iss] + ["PR %d" % p for p in prs])
+            prs = [p for p in prs if p not in cycle_prs(n, x.get("title") or "", prs, public, pc)]
             if all_done(iss, prs, status, repo, public):
                 continue
             if dry:
@@ -310,6 +390,19 @@ def main(argv):
     return rc
 
 
+def self_of(n, iss, prs, public, pcache):
+    """#4705: (self issues, self PRs) of card N among its refs. The open
+    PR list is read once per pass, and only if a PR ref exists."""
+    if prs and "prs" not in pcache:
+        try:
+            pcache["prs"] = open_prs(public)
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError,
+                subprocess.SubprocessError):
+            pcache["prs"] = {}  # unreadable: no self refs; the normal checks decide
+    titles = {p: v[0] for p, v in pcache.get("prs", {}).items()}
+    return block_refs.self_refs(n, iss, prs, titles)
+
+
 def unblock(todo, status, repo, public, dry):
     try:
         comments = blocked_comments(repo)
@@ -317,38 +410,70 @@ def unblock(todo, status, repo, public, dry):
         print(f"unblock-cards: blocked list unreadable: {e}", file=sys.stderr)
         return 1
     pcache = {}
+    titles = {x["number"]: x.get("title") or "" for x in todo}
     for x in todo:
         n = x["number"]
         try:
             if n not in comments:  # not in the list: fail closed
                 raise KeyError("not in the blocked list")
             iss, prs = blockers(comments[n])
-            if not iss and not prs:
+            keys = blocker_keys(comments[n])
+            if not iss and not prs and not keys:
                 continue
+            ign = cycle_prs(n, titles.get(n, ""), prs, public, pcache) \
+                if is_after_reason(comments[n]) else set()
+            prs = [p for p in prs if p not in ign]
+            # #4705: a ref to the card itself or its own open PR is no blocker
+            selfi, selfp = self_of(n, iss, prs, public, pcache)
+            iss = [i for i in iss if i not in selfi]
+            prs = [p for p in prs if p not in selfp]
+            selfwait = False
+            if selfi or selfp:
+                sname = ", ".join(["#%d" % i for i in selfi] + ["PR %d" % p for p in selfp])
+                selfwait = not iss and not prs
+            if any(dl_state(k) != "done" for k in keys):
+                continue  # #4948: an open or unknown key keeps it
             # #915: a card in Verify/Done is done without a gh lookup
             board = [i for i in iss if status.get(i) in DONE_STATUS]
             lifted = False
-            if not all_done(iss, prs, status, repo, public):
+            if selfwait:
+                pass
+            elif not all_done(iss, prs, status, repo, public):
                 # #4582: an After: hold ends once our own PR shares no file
                 if not (is_after_reason(comments[n])
                         and lift_after(n, iss, prs, status, repo, public, pcache)):
+                    if is_after_reason(comments[n]) and not iss and not dry:
+                        msg = stall_note(n, comments[n], prs, pcache, public)
+                        if msg:
+                            sh(SEC + ["say", "--as", "L4 router",
+                                      board_repo.full_ref(n) or f"{repo}#{n}", msg])
+                            print(f"#{n}: stall note ({', '.join(map(str, prs))})")
                     continue
                 lifted = True
-            names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs]
+            names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs] + keys
             note = f"Unblocked: {', '.join(names)} closed or merged."
             if board:
                 note = (f"Unblocked: {', '.join(names)} done; blockers in"
                         f" Verify/Done: {' '.join('#%d' % i for i in board)}.")
+            if ign and not lifted:  # #4900: a cycle ref was dropped
+                names = names + ["PR %d" % p for p in sorted(ign)]
+                note = (f"Unblocked: {', '.join(names)}; PR {', '.join(map(str, sorted(ign)))}"
+                        " can only clear after this card, so it no longer holds it (#4900).")
             if lifted:
                 note = (f"Unblocked: {', '.join(names)} still open, but this"
                         " card's own PR shares no file with them.")
+            if selfwait:
+                note = f"Unblocked: self-wait ({sname} is this card's own)"
             if dry:
-                print(f"#{n}: would unblock ({', '.join(names)} done)")
+                print(f"#{n}: would unblock ({'self-wait ' + sname if selfwait else ', '.join(names) + ' done'})")
                 continue
             sh(GH + ["issue", "edit", str(n), "-R", repo, "--remove-label", LABEL])
             sh(SEC + ["say", "--as", "L4 router", board_repo.full_ref(n) or f"{repo}#{n}",
                       note])
-            print(f"#{n}: unblocked ({', '.join(names)} done)")
+            if selfwait:
+                print(f"self-wait: #{n} {sname}")
+            else:
+                print(f"#{n}: unblocked ({', '.join(names)} done)")
         except subprocess.TimeoutExpired:  # #3523: hold this card, go on
             print(f"#{n}: held (blocker lookup timed out)")
         except (RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as e:

@@ -1,0 +1,8 @@
+{
+ "source": "rca.0162",
+ "kind": "stuck_pr",
+ "severity": 2,
+ "subject": "conflicting PR with its fix cap used up",
+ "text": "PR 3603 logged the fix-cap conflict line 314 times in 27 h until it merged",
+ "evidence": "wiki/rca 0162: PR 3603 logged the fix-cap conflict line 314 times in 27 h until it merged"
+}

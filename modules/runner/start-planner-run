@@ -31,6 +31,13 @@ One tick:
    an item as is (spec_items); a starved tick with such rows posts up
    to NEED of them, oldest first, with no draft (no draft_s, so the
    _fit_cap ask cap does not apply); else the draft runs as before;
+   #4797, user lane: an open user-priority delegate row with no card
+   and no standby worker to take it (the first STANDBY user rows, oldest
+   first, are p0_step's) is filed even when not starved: at most
+   LANE_MAX (3) per tick, apart from NEED, first in the post; a full
+   spec as is, other rows via a small draft (planner-lane-feed.md: only
+   those rows and the open card titles). spec_items lists user rows
+   first, oldest first;
  5 a pain item goes to planner-pains.jsonl, never posted. "adopt": N
    is kept only if N is a card row of the feed, else dropped and
    logged. An item needs files and an acceptance line (or a kept
@@ -67,6 +74,9 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools"))
+sys.path.insert(0, HERE)
+import delegate_spec  # noqa: E402  #4759: the full-spec rule
+import delegate_ledger  # noqa: E402  #4865: dead-letter a lane key
 from atomic_write import write_atomic  # noqa: E402
 import worker_card  # noqa: E402  #2709: the router's parent rule
 import claim_gate  # noqa: E402  #2758: kept-output dir
@@ -679,7 +689,8 @@ def need_items(standby, supply, workers=0):
     return max(1, min(MAX_ITEMS, floor(standby, workers) - supply))
 
 
-def default_draft(p0, feed_path="", need=MAX_ITEMS, assigns=()):
+def default_draft(p0, feed_path="", need=MAX_ITEMS, assigns=(),
+                  effort="max"):
     """claude -p on Opus at max effort, read-only tools: board text in
     the prompt can steer the draft but cannot run a command or change a
     file; the output is only parsed as JSON, filtered by pick() and
@@ -699,7 +710,7 @@ def default_draft(p0, feed_path="", need=MAX_ITEMS, assigns=()):
                    + ', each with "assign_of": N (a step of that card).')
     feed_dir = os.path.dirname(feed_path) or "."
     return ("claude -p " + shlex.quote(prompt)
-            + " --model opus --effort max --strict-mcp-config"
+            + f" --model opus --effort {effort} --strict-mcp-config"
             + " --setting-sources ''"
             + " --add-dir " + shlex.quote(feed_dir)
             + " --add-dir " + shlex.quote(memory_dir())
@@ -754,7 +765,7 @@ def is_plan_block(b):
     return b.partition("\n")[2].lstrip().startswith("[L4 planner] Plan:")
 
 
-def write_feed(path, cards, p0, now):
+def write_feed(path, cards, p0, now, comments=True):
     """#3348: card rows, feeds, newest comments and user items in one
     file the planner reads. Returns the set of card numbers listed."""
     parts = ["# Cards of this tick (card rows)"]
@@ -795,7 +806,8 @@ def write_feed(path, cards, p0, now):
         parts += ["", "# Feeds", feeds.strip()]
     try:
         blocks = comment_blocks(run(env(
-            "PLANNER_COMMENTS_CMD", f"{REPO}/tools/read-card {p0}")))
+            "PLANNER_COMMENTS_CMD", f"{REPO}/tools/read-card {p0}"))) \
+            if comments else []  # #4797: a lane-only tick skips them
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         blocks = []
     blocks = [cut_block(b) for b in blocks]
@@ -875,9 +887,6 @@ def cut_delegate_rows(body, feeds, path):
     head = body.split("\n# Feeds\n", 1)[0]
     rest = body.split("\n# Feeds\n", 1)[1][len(feeds.strip()):]
     return head + "\n# Feeds\n" + "\n".join(lines) + rest, n
-SPEC_LABELS = re.compile(r"(?:^|\s)(Facts|Step \d+|Files|Done when|Why|Undo"
-                         r"|Proof signal named on the card):\s")
-MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 SPEC_HOLD_S = 3600  # like PLANNER_POSTED_HOLD_S of p0_step (#3751)
 
 
@@ -894,35 +903,7 @@ def feed_rows(text):
     return out
 
 
-def spec_item(key, fact):
-    """dl-aa70087f: a delegate text that is a full spec ('Plan:'
-    title, Step N, Files and Done when parts) as an item, else None."""
-    body = MD_LINK.sub(r"\1", " ".join(str(fact or "").split()))
-    m = re.match(r"(?:\[L\d\] )?Plan: ", body)
-    if not m:
-        return None
-    marks = list(SPEC_LABELS.finditer(body))
-    if not marks:
-        return None
-    parts, steps = {}, []
-    for i, mk in enumerate(marks):
-        end = marks[i + 1].start() if i + 1 < len(marks) else len(body)
-        txt = body[mk.end():end].strip()
-        if mk.group(1).startswith("Step "):
-            steps.append(f"{mk.group(1)}: {txt}")
-        else:
-            parts.setdefault(mk.group(1), txt)
-    files = [f.replace("(new)", "").strip()
-             for f in parts.get("Files", "").rstrip(".").split(",")]
-    files = [f for f in files if f]
-    head = body[m.end():marks[0].start()].strip()
-    title = re.split(r"(?<=[.?!])\s", head)[0][:160].rstrip(".")
-    if not (title and steps and files and parts.get("Done when")):
-        return None
-    return {"step": key, "title": title, "problem": head,
-            "found": parts.get("Facts") or head,
-            "approach": " ".join(steps), "files": files,
-            "accept": parts["Done when"]}
+spec_item = delegate_spec.spec_item  # #4759: shared with tools/delegate
 
 
 def recent_posted(state_dir, now):
@@ -933,11 +914,192 @@ def recent_posted(state_dir, now):
             for k in r.get("keys") or []}
 
 
+def user_first(rows):
+    """#4797: user-priority delegate rows first, the oldest (smallest t)
+    first, a row with no t last among them; then the other rows in
+    their order."""
+    def rank(r):
+        if r.get("kind") == "delegate" and r.get("priority") == "user":
+            t = r.get("t")
+            return (0, t if isinstance(t, (int, float)) else float("inf"))
+        return (1, 0)
+    return sorted(rows, key=rank)  # stable
+
+
+LANE_MAX = 3  # #4797: lane items per tick, counted apart from NEED
+LANE_DRAFT_S = 900  # #4797, #4921: cap of the lane drafts (3 x 300 s)
+LANE_EFFORT = "medium"  # #4921: a one-key draft needs no max effort
+
+
+def lane_rows(rows, standby, held=()):
+    """#4797: the user-priority delegate rows a tick files on its own:
+    open (the collector drops a key a card or main names), not held,
+    oldest first, minus the first STANDBY ones (p0_step hands those to
+    the standby workers), at most LANE_MAX."""
+    users = [r for r in user_first(rows)
+             if r.get("kind") == "delegate" and r.get("priority") == "user"
+             and r.get("key") and r["key"] not in held]
+    return users[standby or 0:][:LANE_MAX]
+
+
+def lane_draft(p0, state_dir, cards, rows, cap):
+    """#4797: a small draft for lane rows that are not full specs: its
+    feed holds only those rows and the open card titles (twin check)."""
+    path = os.path.join(state_dir, "planner-lane-feed.md")
+    lines = ["# Cards of this tick (card rows)"]
+    lines += [f"card #{c['number']} [{c.get('state')}/{c.get('status')}]: "
+              f"{c.get('title', '')}" for c in cards
+              if c.get("state") == "OPEN"]
+    lines += ["", "# Feeds"] + [json.dumps(r) for r in rows]
+    write_atomic(path, "\n".join(lines) + "\n")
+    out = run(env("PLANNER_DRAFT_CMD",
+                  default_draft(p0, path, len(rows),
+                                effort=LANE_EFFORT)), timeout=cap)
+    items, _ = parse_items(out)
+    return items
+
+
+LANE_MAX_FAILS = 2  # #4865: failed drafts of one key, then dead letter
+LANE_KEY_MIN_S = 60  # #4865: least time budget of one key's draft
+LANE_AUTO_DELAY_S = 1800  # #4921: wait before a timed-out key retries
+LANE_ZERO_RUNS = 3  # #4865: runs with 0 lane cards before a pain signal
+
+
+def _jload(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def load_fails(state_dir):
+    """#4921: {key: {n, t, auto, hold}} of the lane's failed drafts. An
+    old int entry is read as n. A ledger requeue row newer than the last
+    failure clears the entry (a hand requeue starts from 0)."""
+    raw = _jload(os.path.join(state_dir, "planner-lane-fails.json"))
+    fails = {k: (v if isinstance(v, dict) else {"n": int(v)})
+             for k, v in raw.items()}
+    requeued = {}
+    for r in delegate_ledger.rows("delegate-cards.jsonl"):
+        if r.get("state") == "requeue":
+            requeued[r.get("key")] = r.get("t") or 0
+    return {k: v for k, v in fails.items()
+            if requeued.get(k, -1) <= v.get("t", 0)}
+
+
+def recent_requeued(now, within_s=3600):
+    """#4921: keys requeued in the last hour: new input for the lane (the
+    same-input block must not hide a hand requeue)."""
+    return {r.get("key") for r in delegate_ledger.rows("delegate-cards.jsonl")
+            if r.get("state") == "requeue"
+            and now - (r.get("t") or 0) < within_s}
+
+
+def held_fails(fails, now):
+    """#4921: keys waiting out the auto-requeue delay."""
+    return {k for k, v in fails.items() if v.get("hold", 0) > now}
+
+
+def dead_keys(state_dir=None):
+    """#4865: keys whose last ledger row is dead (not requeued): the lane
+    leaves them alone."""
+    dead = set()
+    for r in delegate_ledger.rows("delegate-cards.jsonl"):
+        if r.get("state") == "dead":
+            dead.add(r.get("key"))
+        elif r.get("state") in ("requeue", "carded"):
+            dead.discard(r.get("key"))
+    return dead
+
+
+def error_detail(e, cap):
+    """#4865: the whole failure: exception type, time budget, stderr
+    tail (the old log cut it at 120 chars and lost the cause)."""
+    msg = str(e)
+    if isinstance(e, subprocess.TimeoutExpired):
+        err = e.stderr.decode("utf-8", "replace") \
+            if isinstance(e.stderr, bytes) else (e.stderr or "")
+        msg = f"timeout after {cap}s; " + "\n".join(
+            err.strip().splitlines()[-15:])
+    return f"{type(e).__name__} (budget {cap}s): {msg}"[:1500]
+
+
+def draft_lane_keys(p0, state_dir, cards, rest, cap, now, dry=False):
+    """#4865: one small draft per key, each with its own time budget, so
+    one slow key cannot sink the others. A key whose draft fails
+    LANE_MAX_FAILS times in a row is dead-lettered in the ledger
+    (decision 0340) and the lane takes the next key."""
+    items = []
+    per = max(int(env("PLANNER_LANE_KEY_MIN_S", LANE_KEY_MIN_S)),
+              cap // max(1, len(rest)))
+    fpath = os.path.join(state_dir, "planner-lane-fails.json")
+    fails = load_fails(state_dir)
+    for r in rest:
+        k = r["key"]
+        try:
+            for it in lane_draft(p0, state_dir, cards, [r], per):
+                if str(it.get("step")) == k:
+                    it["bleed"] = True
+                    items.append(it)
+            fails.pop(k, None)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as ex:
+            detail = error_detail(ex, per)
+            e = fails.setdefault(k, {"n": 0})
+            e["n"], e["t"] = e.get("n", 0) + 1, int(now)
+            print(f"lane draft failed: {k} (fail {e['n']}): {detail}")
+            with open(os.path.join(state_dir, "planner-lane-errors.jsonl"),
+                      "a", encoding="utf-8") as f:  # plain-write: append-only
+                f.write(json.dumps({"t": int(now), "key": k,
+                                    "fails": e["n"], "error": detail})
+                        + "\n")
+            if e["n"] >= LANE_MAX_FAILS and not dry:
+                if (isinstance(ex, subprocess.TimeoutExpired)
+                        and not e.get("auto")):
+                    # #4921: a timeout may be load: one automatic retry
+                    # later; only the second dead letter reaches the
+                    # manager
+                    e.update(n=0, auto=1, hold=int(now) + LANE_AUTO_DELAY_S)
+                    print(f"lane: {k} timed out {LANE_MAX_FAILS}x; "
+                          f"retry in {LANE_AUTO_DELAY_S}s (once)")
+                    continue
+                delegate_ledger.log(
+                    k, "dead", now,
+                    reason=f"lane draft failed {e['n']}x: {detail}"[:300])
+                fails.pop(k)
+                print(f"lane: {k} dead-lettered after "
+                      f"{LANE_MAX_FAILS} failed drafts")
+    os.makedirs(state_dir, exist_ok=True)
+    if not dry:
+        write_atomic(fpath, json.dumps(fails))
+    return items
+
+
+def lane_zero_check(state_dir, has_lane, has_items, now, dry=False):
+    """#4865: a pain signal when the lane had keys but posted no card in
+    LANE_ZERO_RUNS runs in a row (every 3rd run after, not every run)."""
+    path = os.path.join(state_dir, "planner-lane-zero.json")
+    n = int(_jload(path).get("n", 0))
+    n = n + 1 if has_lane and not has_items else 0
+    if not dry:
+        os.makedirs(state_dir, exist_ok=True)
+        write_atomic(path, json.dumps({"n": n}))
+    if n and n % LANE_ZERO_RUNS == 0 and not dry:
+        with open(os.path.join(state_dir, "planner-pains.jsonl"), "a",
+                  encoding="utf-8") as f:  # plain-write: append-only log
+            f.write(json.dumps({
+                "t": int(now), "key": "user-lane-zero",
+                "pain": f"user lane posted 0 cards in {n} runs in a row"})
+                + "\n")
+
+
 def spec_items(rows, n, held=()):
-    """dl-aa70087f: up to n spec items from delegate rows, feed order
-    (oldest first), not a held key."""
+    """dl-aa70087f: up to n spec items from delegate rows, not a held
+    key. #4797: user-priority rows first (oldest first), then the rest
+    in feed order (oldest first)."""
     out = []
-    for r in rows:
+    for r in user_first(rows):
         k = r.get("key")
         if r.get("kind") != "delegate" or not k or k in held:
             continue
@@ -984,7 +1146,7 @@ def note_refused(res, dropped, reasons):
 
 
 def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
-            now=None, draft_s=None, input_key="", ask=None, refused=None):
+            now=None, draft_s=None, input_key="", ask=None, refused=None, spec=None):
     """#3348: one planner-ticks.jsonl row per tick; draft_s (#3546) on
     every row that ran a draft."""
     os.makedirs(state_dir, exist_ok=True)
@@ -999,6 +1161,8 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
         row["item_s"] = int(draft_s / len(keys))  # #4039: s per posted item
     if input_key:
         row["input"] = input_key
+    if spec is not None:
+        row["spec"] = int(spec)  # #4759: items posted by the fast path
     if refused:
         row["refused"] = refused  # #4588: dropped key -> gate reasons
     with open(os.path.join(state_dir, "planner-ticks.jsonl"), "a",
@@ -1257,7 +1421,8 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
               out=None):
     """Runs one tick and writes its one tick row (not on --dry-run)."""
     res = {"result": "error", "why": "", "keys": [], "adopted": [],
-           "tokens": None, "draft_s": None, "input": "", "ask": None}
+           "tokens": None, "draft_s": None, "input": "", "ask": None,
+           "spec": 0}
     try:
         return _tick(p0, state_dir, dry, now, res, chain, draft_s)
     except StepTimeout as e:
@@ -1277,7 +1442,9 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
                     res["adopted"], res["tokens"], now, res["draft_s"], res["input"],
-                    res["ask"], refused=res.get("refused"))
+                    res["ask"], refused=res.get("refused"),
+                    spec=min(res["spec"], len(res["keys"]))
+                    if res["result"] == "posted" else 0)
 
 
 KEPT_MARK = "planner-kept-post"
@@ -1323,6 +1490,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     routed, counts, why = router_state()
     standby, workers = counts or (None, None)
     starved_line = "starved"
+    lane_only = None  # #4797: the not-starved text, kept while the lane looks
     ok = startable(cards, p0, routed or ())
     assigns = missing_assigns(cards, routed)  # #3439
     if routed is None:
@@ -1334,33 +1502,71 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     else:
         need = floor(standby, workers)
         if len(ok) >= need and not assigns:
-            res.update(result="not-starved", why=f"{len(ok)} startable >= {need}")
-            print(f"not starved: {len(ok)} startable, {standby} standby"
-                  f" + {worker_card.SPLIT_SPARE} spare, {workers}"
-                  f" workers + {FLOOR_EXTRA} = {need} needed"
-                  f" (first #{ok[0]})")
-            return 0
+            # #4797: not starved, but the user-priority lane may still
+            # have a key with no card: look before returning
+            lane_only = (f"{len(ok)} startable >= {need}",
+                         f"not starved: {len(ok)} startable, {standby}"
+                         f" standby + {worker_card.SPLIT_SPARE} spare,"
+                         f" {workers} workers + {FLOOR_EXTRA} = {need}"
+                         f" needed (first #{ok[0]})")
         starved_line = (f"starved: {len(ok)} startable, {standby} standby"
                         f" + {worker_card.SPLIT_SPARE} spare, {workers}"
                   f" workers + {FLOOR_EXTRA} = {need} needed")
         if assigns:
             starved_line += f"; assigned, items short per card: {assigns}"
-        print(starved_line)
+        if not lane_only:
+            print(starved_line)
     stamp = os.path.join(state_dir, "planner-last-post")
     os.makedirs(state_dir, exist_ok=True)
     feed = os.path.join(state_dir, "planner-feed.md")
-    feed_cards = write_feed(feed, cards, p0, now)
-    # #3555: no new input since the last empty draft: no new draft
+    feed_cards = write_feed(feed, cards, p0, now,
+                            **({"comments": False} if lane_only else {}))
+    lane_fails = load_fails(state_dir)
+    held = (recent_posted(state_dir, now) | set(last_posted_keys(state_dir))
+            | dead_keys() | held_fails(lane_fails, now))  # #4865: dead-lettered keys stay out
+    # #4797: the user-priority lane: open user keys with no card, and no
+    # standby worker to take them, are filed even at or above the floor
+    lane = lane_rows(FEED_ROWS, standby, held)
+    lane_keys = {r["key"] for r in lane}
+    lane_spec = [spec_item(r["key"], r.get("fact")) for r in lane]
+    lane_spec = [it for it in lane_spec if it]
+    # #3555: no new input since the last empty draft: no new draft (a
+    # lane full spec is posted as is: it costs no draft, so it is new)
     res["input"] = input_key(feed)
-    if not chain and last_empty_input(state_dir) == res["input"]:
+    retry = bool(lane_keys & (set(lane_fails) | recent_requeued(now)))  # #4865: 2nd try due
+    blocked = (not chain and not lane_spec and not retry
+               and last_empty_input(state_dir) == res["input"])
+    if lane_only and (not lane or blocked):
+        res.update(result="not-starved", why=lane_only[0])
+        print(lane_only[1])
+        return 0
+    if blocked:
         res.update(result="no-input", why="no new input", input="")
         print("no new input since the last empty draft")
         return 0
+    lane_items, lane_s = [], 0
+    if lane:
+        print("user lane: " + ", ".join(sorted(lane_keys)))
+        starved_line = ("user-priority lane: "
+                        f"{len(lane)} key(s) with no card; "
+                        + (lane_only[1] if lane_only else starved_line))
+        for it in lane_spec:
+            it["bleed"] = True  # order only: lane items stay first
+        lane_items = lane_spec
+        rest = [r for r in lane if not spec_item(r["key"], r.get("fact"))]
+        if rest:
+            d0 = time.monotonic()
+            lane_items += draft_lane_keys(p0, state_dir, cards, rest,
+                                          min(draft_s or DRAFT_TIMEOUT_S,
+                                              int(env("PLANNER_LANE_DRAFT_S",
+                                                      LANE_DRAFT_S))),
+                                          now, dry)
+            lane_s = time.monotonic() - d0
+    lane_zero_check(state_dir, bool(lane), bool(lane_items), now, dry)
     starving = routed is None or len(ok) < floor(standby, workers)
     n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + sum(assigns.values()))
-    spec = spec_items(FEED_ROWS, n_ask, recent_posted(state_dir, now)
-                      | set(last_posted_keys(state_dir))) \
+    spec = spec_items(FEED_ROWS, n_ask, held | lane_keys) \
         if n_ask and not assigns else []  # assigns need assign_of items
     if n_ask and not spec:
         capped = cap_ask(n_ask, state_dir)  # #4039
@@ -1372,9 +1578,10 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
         print(f"{len(spec)} full-spec delegate(s), no draft: "
               + ", ".join(it["step"] for it in spec))
         items = spec
-    else:
+        res["spec"] = len(spec)
+    elif n_ask:
         print(f"asking for at most {n_ask} item(s)")
-        cap = draft_s or DRAFT_TIMEOUT_S
+        cap = max(1, (draft_s or DRAFT_TIMEOUT_S) - int(lane_s))
         d0 = time.monotonic()
         try:
             out = run(env("PLANNER_DRAFT_CMD", default_draft(p0, feed, n_ask, assigns)),
@@ -1387,6 +1594,11 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             raise
         res["draft_s"] = time.monotonic() - d0  # #3546
         items, res["tokens"] = parse_items(out)
+        items = [it for it in items if str(it.get("step")) not in lane_keys
+                 or it.get("adopt") or it.get("pain")]
+    else:
+        items = []  # #4797: lane only, no NEED
+    items = lane_items + items
     if res["tokens"]:
         print(f"tokens: in {res['tokens']['in']} out {res['tokens']['out']}")
     for bad in clean_adopt(items, feed_cards):
@@ -1637,10 +1849,26 @@ def post_parts(p0, items, starved_line, feed, state_dir, res, n=1):
             if not (code == 2 and m):
                 break
         res["why"] += (f"item {title_of(items[0])[:40]!r}: "
-                       f"cannot fit the claim limit; ")
+                       f"cannot fit the claim limit: {last_reason(err)}; ")
         return 0
-    res["why"] += f"part of {len(items)} not posted; "
+    # #4758: name each part and its own refusal; the tick row kept
+    # only the last part's stderr before
+    res["why"] += (f"part {part_keys(items)} not posted: "
+                   f"{last_reason(err)}; ")
     return 0
+
+
+def part_keys(items):
+    """#4758: the step keys of a part, for the tick row."""
+    return ",".join(str(it.get("step") or it.get("title"))[:20]
+                    for it in items)
+
+
+def last_reason(err):
+    """#4758: the last gate line of a refusal, short."""
+    lines = [ln.strip(" -") for ln in err.strip().splitlines()
+             if ln.strip(" -")]
+    return (lines[-1] if lines else "no reason")[:100]
 
 
 def post_file(p0, path, reserve=0):

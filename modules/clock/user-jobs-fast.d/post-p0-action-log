@@ -1,6 +1,6 @@
 #!/bin/bash
 # Clock user job (#4498): post new P0 action rows on the P0 log card (one comment per run).
-# A 10 s launcher (#3052): the post runs as a transient user unit (60 s cap) and this job
+# A 10 s launcher (#3052): the post runs as a transient user unit (120 s cap) and this job
 # returns at once. Unit still running or stopping: skip the tick. SYSTEMD_RUN and SYSTEMCTL
 # override the binaries (tests). It sits in the fast lane because the 15-min lane budget is full.
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,4 +12,4 @@ case $st in active|activating|deactivating|reloading)
   exit 0
   ;;
 esac
-exec "${SYSTEMD_RUN:-systemd-run}" --user -q --no-block --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result post-p0-action-log" --property=RuntimeMaxSec=60 "$here/../../../tools/log-p0-action" --post
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --no-block --collect --unit="$unit" --setenv=PATH --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" -p "ExecStopPost=$here/../log-detached-result post-p0-action-log" --property=RuntimeMaxSec=120 "$here/../../../tools/log-p0-action" --post

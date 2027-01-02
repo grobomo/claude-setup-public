@@ -47,8 +47,8 @@ what already exists and prints one actionable line per problem:
                sub-cards, gsu queue, Verify, planner split).
                The router no longer borrows (#4453, 0314)
   RETIRED-KEY  a delegate key was retired (or a user key was claimed
-               past the limit) with no card, last ALARM_RETIRED_H (48)
-               h; from p0-step-claims.jsonl.retired in
+               past the limit) with no card, until a card or commit
+               names it (#4741, no age limit); from p0-step-claims.jsonl.retired in
                PLANNER_STATE_DIR (dl-f956ce9d, part of #1728)
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
@@ -77,6 +77,8 @@ what already exists and prints one actionable line per problem:
                "manager PR", #2027) created over OLDPR_HOURS ago (4 h,
                as the scorecard's SCORE_PR_HOURS in
                score-manager.py; age from createdAt, #1067)
+               under a P0 a plain non-P0 PR is skipped (#1838), not one that
+               touches a protected path or that a P0 After: line names (#4717)
   MERGE STALLED  the merge-queue head (oldest approved PR, CI green)
                waits with no PR merged for ALARM_QUEUE_STALL_MIN (90)
                min (#1425). Approved PRs waiting their turn are a
@@ -175,9 +177,18 @@ def env(k, d):
 # failed call) and named in one line at the end of the run.
 DEADLINE = [None]
 SKIPPED = []
+TIMES = []  # #4836: (name, seconds) of each call, shown in the budget alarm
 
 
 def trun(cmd, timeout, **kw):
+    t0 = time.monotonic()
+    try:
+        return trun_1(cmd, timeout, **kw)
+    finally:
+        TIMES.append((os.path.basename(str(cmd[0])), time.monotonic() - t0))
+
+
+def trun_1(cmd, timeout, **kw):
     left = None if DEADLINE[0] is None else DEADLINE[0] - time.monotonic()
     if left is not None and left <= 0.2:
         name = os.path.basename(str(cmd[0]))
@@ -518,10 +529,18 @@ def read_p0_card():
         return None
 
 
+def budget_spent():
+    """#4870: the run deadline (#4537) has passed, so a TimeoutExpired came
+    from our own budget, not from a failing gh."""
+    return DEADLINE[0] is not None and DEADLINE[0] - time.monotonic() <= 0.2
+
+
 def card_in_p0(n, p0):
     """#1838: card n is the P0 card or has label p0-of-P0.
     ALARM_CARD_LABELS_CMD (CMD N prints labels) or gh. Unknown (lookup
-    fails): True, so a failure never hides an alert."""
+    fails): True, so a failure never hides an alert. Our own run budget
+    spent (#4870): None = unknown, check next run; callers raise no alert,
+    since the skipped call says nothing about the card."""
     if n == p0:
         return True
     cmd = shlex.split(env("ALARM_CARD_LABELS_CMD", "gh issue view")) + [str(n)]
@@ -533,9 +552,69 @@ def card_in_p0(n, p0):
     try:
         r = trun(cmd, capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return None if budget_spent() else True
+    except OSError:
         return True
     return r.returncode != 0 or f"p0-of-{p0}" in r.stdout.split()
+
+
+def pr_needs_manager(n):
+    """#4717: the PR touches a protected path (tools/check-protected-paths
+    exit 1 tier S or 4 tier P), so its next step is the manager's OK, which
+    a P0 does not hold. ALARM_PR_FILES_CMD (CMD N prints the paths) or gh.
+    Unknown (lookup fails, checker error): True, so a failure never hides
+    an alert."""
+    cmd = shlex.split(env("ALARM_PR_FILES_CMD", "gh pr view")) + [str(n)]
+    if not os.environ.get("ALARM_PR_FILES_CMD"):
+        cmd += ["--json", "files", "-q", ".files[].path"]
+        if os.environ.get("PUBLIC_REPO"):
+            cmd += ["-R", os.environ["PUBLIC_REPO"]]
+    try:
+        r = trun(cmd, capture_output=True, text=True, timeout=20,
+                 stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+        if r.returncode != 0:
+            return True
+        c = trun([os.path.join(REPO_ROOT, "tools", "check-protected-paths")],
+                 capture_output=True, text=True, timeout=20, input=r.stdout,
+                 cwd=REPO_ROOT)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return c.returncode != 0
+
+
+def p0_after_prs(p0):
+    """#4717: PR numbers named in an "After:" line of the P0 card or an
+    open p0-of-P0 card. ALARM_P0_AFTER_CMD (CMD P0 prints the card bodies)
+    or gh. None when unknown (lookup fails): the caller alerts."""
+    try:
+        if os.environ.get("ALARM_P0_AFTER_CMD"):
+            r = trun(shlex.split(os.environ["ALARM_P0_AFTER_CMD"]) + [str(p0)],
+                     capture_output=True, text=True, timeout=20,
+                     stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+            rs = [r]
+        else:
+            repo = _board_repo()
+            if not repo:
+                return None
+            rs = [trun(c, capture_output=True, text=True, timeout=20,
+                       stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+                  for c in (
+                      ["gh", "issue", "list", "-R", repo, "--state", "open",
+                       "--limit", "200", "--label", f"p0-of-{p0}",
+                       "--json", "body", "-q", ".[].body"],
+                      ["gh", "issue", "view", str(p0), "-R", repo,
+                       "--json", "body", "-q", ".body"])]
+        if any(r.returncode != 0 for r in rs):
+            return None
+        text = "\n".join(r.stdout for r in rs)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = set()
+    for line in text.splitlines():
+        if re.search(r"\bAfter:", line):
+            out.update(int(x) for x in re.findall(r"\bPR #?(\d+)", line))
+    return out
 
 
 def old_prs(now):
@@ -553,6 +632,7 @@ def old_prs(now):
     lim = int(env("ALARM_OLDPR_HOURS", "4") or 4) * 3600
     prs, stale = open_prs(now)
     p0 = read_p0_card()
+    after = None  # #4717: P0 After: PRs, read once when first needed
     if stale is not None:
         out["oldpr:check"] = (0, "OLD PR check failing: gh error "
                                  f"(cache {stale // 60} min old)")
@@ -580,10 +660,20 @@ def old_prs(now):
                     continue
             if age > lim:
                 # #1838: the router holds this card's fix until the P0
-                # ends (#555): not the worker's fault, no alert
-                if (p0 is not None and m and not ok
-                        and not card_in_p0(int(m.group(2)), p0)):
-                    continue
+                # ends (#555): not the worker's fault, no alert. Except
+                # (#4717) a PR that waits on the manager's OK (protected
+                # path) or that a P0 card's After: line names: the P0
+                # does not hold those steps.
+                inp0 = (card_in_p0(int(m.group(2)), p0)
+                        if p0 is not None and m and not ok else True)
+                if inp0 is None:
+                    continue  # #4870: budget spent, unknown: next run
+                if p0 is not None and m and not ok and not inp0:
+                    if after is None:
+                        after = p0_after_prs(p0)
+                    if (after is not None and p["number"] not in after
+                            and not pr_needs_manager(p["number"])):
+                        continue
                 why = oldpr_reason(p, ok)
                 esc = " ESCALATE (over 3x limit)" if age > 3 * lim else ""
                 who = f"#{m.group(2)} PR" if m else "manager PR"  # #2027
@@ -987,12 +1077,24 @@ def still_out(keys, d):
             isinstance(counts.get(k), int) and counts[k] >= mx}
     if not keys:
         return keys
-    tcmd = ("gh issue list --state all --limit 1000 --json title "
-            "--jq .[].title")
-    if not os.environ.get("ALARM_RETIRED_TITLES_CMD") and \
-            os.environ.get("PUBLIC_REPO"):
-        tcmd += " -R " + shlex.quote(os.environ["PUBLIC_REPO"])
-    named = cmd_text("ALARM_RETIRED_TITLES_CMD", tcmd)
+    if not os.environ.get("ALARM_RETIRED_TITLES_CMD"):
+        # #4624: one definition of "has a card" with the filer: titles and
+        # bodies of both board repos, and CLAIMS.carded (p0_step.py named)
+        try:
+            r = subprocess.run(
+                [sys.executable, "-I", os.path.join(os.path.dirname(
+                    os.path.dirname(os.path.realpath(__file__))), "modules",
+                    "runner", "p0_step.py"), "named", "--claims",
+                 rp[:-len(".retired")] if rp.endswith(".retired") else rp,
+                 "--keys", ",".join(sorted(keys))],
+                capture_output=True, text=True, timeout=120,
+                stdin=subprocess.DEVNULL)
+            nm = set(r.stdout.split()) if r.returncode == 0 else set()
+        except (OSError, subprocess.SubprocessError):
+            nm = set()
+        keys = {k: u for k, u in keys.items() if k not in nm}
+    named = cmd_text("ALARM_RETIRED_TITLES_CMD", "true") \
+        if os.environ.get("ALARM_RETIRED_TITLES_CMD") else ""
     named += cmd_text("ALARM_RETIRED_MAINLOG_CMD",
                       "git -C %s log origin/main -n 300 --format=%%s"
                       % shlex.quote(os.path.dirname(os.path.dirname(
@@ -1002,21 +1104,18 @@ def still_out(keys, d):
 
 def retired_keys(now):
     """dl-f956ce9d: RETIRED-KEY from modules/runner/p0_step.py's
-    CLAIMS.retired rows younger than ALARM_RETIRED_H (48) h. {} when
-    the file is missing or has no young row."""
+    CLAIMS.retired rows until a card or commit names the key (#4741: no
+    age window; still_out drops the named). {} when the file is missing
+    or has no row."""
     d = env("PLANNER_STATE_DIR", os.path.expanduser("~/.local/state/planner-run"))
     p = env("P0_STEP_RETIRED", os.path.join(d, "p0-step-claims.jsonl.retired"))
-    try:
-        win = float(env("ALARM_RETIRED_H", "48")) * 3600
-    except ValueError:
-        win = 48 * 3600
     keys = {}
     try:
         with open(p, encoding="utf-8", errors="replace") as f:
             for ln in f:
                 try:
                     r = json.loads(ln)
-                    if isinstance(r, dict) and now - float(r["t"]) <= win:
+                    if isinstance(r, dict) and "t" in r:
                         keys[str(r["key"])] = r.get("priority") == "user"
                 except (ValueError, KeyError, TypeError):
                     continue
@@ -1081,10 +1180,20 @@ def drift_alarm(workers):
     """#4454 (decision 0315): DRIFT when a worker runs a card that is neither
     its assignment nor, under P0, a P0 card (tools/assignments-board)."""
     try:
-        r = trun([os.path.join(os.path.dirname(os.path.abspath(__file__)), "assignments-board"), "--json"],
-                           capture_output=True, text=True, timeout=60,
+        # #4836: the board pull may be cold (dl-0150d4e7): cap it so it
+        # cannot eat the run's total time (ALARM_DRIFT_S) and starve gh
+        cmd = shlex.split(env("ALARM_BOARD_CMD", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "assignments-board") + " --json"))
+        r = trun(cmd, capture_output=True, text=True,
+                           timeout=float(env("ALARM_DRIFT_S", "12")),
                            env=dict(os.environ, ROUTE_WORKERS=" ".join(workers)))
         rows = json.loads(r.stdout)
+    except subprocess.TimeoutExpired:
+        # #4836: a capped board pull must not drop DRIFT silently
+        name = os.path.basename(cmd[0])
+        if name not in SKIPPED:
+            SKIPPED.append(name)
+        return {}
     except (OSError, ValueError, subprocess.SubprocessError):
         return {}
     return {f"flow:drift:{x['worker']}": (0, f"DRIFT: {x['worker']} runs #{x['card']}, "
@@ -1435,7 +1544,10 @@ def active(now, seen=None, mode="check"):
         if state == "review" and pr and n_fix >= MAX_FIXES and noted:
             # dl-f45b72ce: under a P0 the router holds a non-P0 card's fix
             # (#555): one held line, no alert; STUCK PR returns after the P0
-            if p0 is not None and not card_in_p0(int(card), p0):
+            inp0 = card_in_p0(int(card), p0) if p0 is not None else True
+            if inp0 is None:
+                continue  # #4870: budget spent, unknown: next run
+            if p0 is not None and not inp0:
                 held.append(f"#{card} PR {pr}")
                 continue
             a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still needs a fix "
@@ -1565,6 +1677,14 @@ def run(a, sp):
         print(next(p for p in __doc__.split("\n\n") if p.startswith("Usage")), file=sys.stderr)
         return 2
     cur = active(now, st["seen"], "show" if a == ["show"] else "check")
+    if SKIPPED:
+        # #4836: a skipped check is an alarm (exit 1 on check), not a
+        # quiet trailing line: missing STUCK/OLD PR alarms must show
+        cur["alarm:budget"] = (0, "ALARM-BUDGET: out of time (ALARM_TOTAL_S), "
+                                  "checks skipped: " + " ".join(SKIPPED)
+                                  + "; calls (s): " + " ".join(
+                                      f"{n}={t:.1f}" for n, t in
+                                      sorted(TIMES, key=lambda x: -x[1])[:4]))
     # an alarm that cleared ends its episode; old acks expire
     for k, v in st["seen"].items():
         if k not in cur and v.get("shown"):  # printed before: log the clear
@@ -1607,8 +1727,6 @@ def run(a, sp):
     # #707: `show` saves too (it is the only caller now); else every
     # call is first sight and no alarm with a threshold ever shows.
     # It never sets `shown` or logs, so it cannot eat a `check` repeat.
-    if SKIPPED:
-        print("worker-alarm: out of time (ALARM_TOTAL_S), skipped: " + " ".join(SKIPPED))
     try:
         save(sp, st)
     except OSError as e:

@@ -1,0 +1,26 @@
+# Pending approval batch (card #4648, dl-8e40343f, part of #1728): the sudo plan for the true user needs. COMMENTS ONLY, so the queue never runs it: each card keeps its own pinned wiki/queue/N.steps, and the pins live only there (copies would drift, #2119). Below, every step names the exact command and its line in N.steps (L = line number). Cap is 5 cards per gsu run, so three batches. Why per card: wiki/howto/pending-approval-sort.md.
+#
+# BATCH A (no typing, 4 cards). One go on #559.
+# A1 #4137 L2: gsu-file claude-sudo-window.sh -> /usr/local/sbin/claude-sudo-window. Why: gsu returns at once, audit runs detached. Check: sha256sum of the installed file equals the pin on L2. Undo: reinstall the old script from git.
+# A2 #4149 L2: gsu-file setup-disk-root-caps.sh -> /usr/local/sbin/claude-setup-disk-root-caps. Why: root disk at 93 percent.
+# A3 #4149 L3: /usr/local/sbin/claude-setup-disk-root-caps apply. Check: output says journal under 300M, check ok. Undo: remove the 50-size.conf drop-in in journald.conf.d.
+# A4 #4083 L2: gsu-file summarize-sudo-log.sh -> /usr/local/sbin/claude-summarize-sudo-log. Why: refresh the sudo log summary.
+# A5 #4083 L3: /usr/local/sbin/claude-summarize-sudo-log claude. Read-only. Check: summary has the parent x argv section.
+# A6 #4144 L3-L6: four gsu-file pins into /usr/local/lib/claude-maint/ (check-root-free.sh, run-maintenance-while-claude-stopped.sh, start-maintenance-detached.sh, apply-system-updates.sh). Why: the 21 pending security updates never ran (RCA 0063); also covers #3998.
+# A7 #4144 L7: /usr/local/lib/claude-maint/check-root-free.sh 1024. Check: exits 0 (1024 MB free on root).
+# A8 #4144 L8: /usr/local/lib/claude-maint/start-maintenance-detached.sh updates. Starts a detached job; Claude stops for about 15 minutes. Check: the maintenance result says ok. Undo: dnf history undo (the old kernel stays installed).
+#
+# BATCH B (one card, run alone: it retires the old system).
+# B1 #2148 L4-L11: eight gsu-file pins into /opt/claude-setup (retire-old-system.sh, retire-timers.txt, cutover.py, client_env.py, tools/cutover, tools/phase5-measure, metrics.py, events_export.py). Why: Phase 6, stop the old manager session, timers and router.
+# B2 #2148 L12: /opt/claude-setup/modules/cutover/retire-old-system.sh --dry-run claude. Check: lists the units it would stop, changes nothing.
+# B3 #2148 L13: /opt/claude-setup/modules/cutover/retire-old-system.sh claude. The script refuses unless the board switch reads new. Check: one line per unit, all stopped. Undo: wiki/howto/retire-old-system.md.
+#
+# BATCH C (needs the user to paste or log in, 4 cards, in this order).
+# C1 #3703 L3: gsu-file install-scorer-token.sh -> /opt/claude-setup/modules/pain/scorer/. Why: the pain scorer needs a read-only GitHub token.
+# C2 #3703 L4: /opt/claude-setup/modules/pain/scorer/install-scorer-token.sh. The user pastes a fine-grained read-only GitHub token (hidden); the last run failed on a wrong token kind. Check: the scorer credential file exists, mode 0600.
+# C3 #3646 L3: gsu-file enable-pain-scorer.sh -> /opt/claude-setup/modules/pain/. Needs #3703 done first.
+# C4 #3646 L4: /opt/claude-setup/modules/pain/enable-pain-scorer.sh. Check: systemctl is-enabled pain-scorer.timer says enabled. Undo: systemctl disable --now pain-scorer.timer.
+# C5 #3382 L5-L6: two gsu-file pins into /opt/claude-setup/modules/claude/second-claude-user/ (login-claude-with-setup-token.sh, renew-claude-logins-root.sh). Why: renew the manager and claude2 logins.
+# C6 #3382 L7: /opt/claude-setup/modules/claude/second-claude-user/renew-claude-logins-root.sh. The user pastes a Claude login code. Check: claude auth status says logged in for both accounts.
+# C7 #1970 L3-L6: four gsu-file pins into /opt/claude-setup/modules/deadman/ (write-deadman-config, install-deadman-ping-key, write-deadman-github-token, copy-push-signing-key). Why: deadman setup, Phase 2.
+# C8 #1970 L7-L10: run those four scripts in that order. The user gives the VPS target, the repo path and the deadman token (fine-grained, issues write only); never in chat. Check: a worker runs E9 and the live alert test and posts the result on #1728.

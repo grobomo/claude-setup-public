@@ -10,6 +10,7 @@ Watchers that run on the server by timer: disk, health checks, logins, leaks, to
 - `disk-monitor/`: disk-fill cards at 70/80/90% and daily cleanup of Claude scratch dirs (#720); its jobs are called by `cleanups/`.
 - `health-checks/`: one manifest (`checks.conf`), one timer; `run-health-checks.py` runs each due check and opens a card on failure (#224).
 - `heartbeat/`: the server sends a heartbeat; a check on GitHub notices when it stops (server down).
+- `host-resources/`: `sample-host-resources.py` logs one CPU, RAM, disk and PSI sample a minute, with the top 5 cgroups by CPU, to `~/.local/state/claude-setup/host-resources/` (`latest.json`, `samples.jsonl`, last 24 h); `--show` prints the phone view. Run by the fast-lane clock job `sample-host-resources` (#5006, part of #1728; decision 0352). Test: `bash tests/test_sample_host_resources.sh`.
 - `janitor/`: daily job (run by `cleanups/`) that moves old files to a purgatory after 30 days and deletes them after 60 days only if git or restic has them (#3975, decision 0270).
 - `leak-scan/`: daily leak scan of every repo Claude owns, all branches.
 - `master-log-part-silent/`: daily check that every part with a rules file or a writer call wrote a master-log line in the last 7 days; else one level 2 `guard.part-silent` line (#2967).

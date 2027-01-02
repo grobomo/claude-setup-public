@@ -1,0 +1,8 @@
+{
+ "source": "rca.0166",
+ "kind": "planner_raised",
+ "severity": 2,
+ "subject": "manager skipped the Reddit check",
+ "text": "manager answered a design question from 1 web search with Reddit pushed to a later plan step; no hook checks research before a recommendation",
+ "evidence": "wiki/rca 0166: manager answered a design question from 1 web search with Reddit pushed to a later plan step; no hook checks research before a recommendation"
+}

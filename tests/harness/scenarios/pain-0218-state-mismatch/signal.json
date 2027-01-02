@@ -1,0 +1,8 @@
+{
+ "source": "rca.0218",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "delegate backlog has no owner",
+ "text": "145 delegate drafts and 148 old keys had no card and no actor; the filer skips them by design and the facts hint named a role, not a job",
+ "evidence": "wiki/rca 0218: 145 delegate drafts and 148 old keys had no card and no actor; the filer skips them by design and the facts hint named a role, not a job"
+}

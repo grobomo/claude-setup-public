@@ -181,5 +181,16 @@ touch -d '-700 seconds' "$CP"
 CARDS_CMD=$T/bin/slowcards UNBLOCK_GH_TIMEOUT=1 go
 t "C3 no usable copy + slow board -> board unreadable, timed out, exit 1" '[ $RC = 1 ] && [[ $OUT == *"board unreadable"* ]] && [[ $OUT == *"timed out"* ]] && [[ $OUT != *Traceback* ]]'
 unset STATE_DIR; CARDS_CMD=$SAVE
+# #4948: a wait on a delegate key lifts when its ledger row is done
+SD=$T/dlst; mkdir -p "$SD"
+printf '{"key":"dl-aaaaaaaa","t":1,"text":"x"}\n{"key":"dl-bbbbbbbb","t":1,"text":"y"}\n{"key":"dl-bbbbbbbb","t":2,"done":true}\n' >"$SD/delegate.jsonl"
+reset; cm 9 "$(c 'Blocked: waits on dl-aaaaaaaa')"; STATE_DIR=$SD go
+t "U-dl1 open key -> stays blocked" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: waits on dl-bbbbbbbb')"; STATE_DIR=$SD go
+t "U-dl2 done key -> label removed, note names key" '[ "$(edits)" = 1 ] && grep -q "Unblocked: dl-bbbbbbbb" "$T/say.log"'
+reset; cm 9 "$(c 'Blocked: waits on dl-cccccccc')"; STATE_DIR=$SD go
+t "U-dl3 unknown key -> stays blocked" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: waits on dl-bbbbbbbb and #3')"; st issue 3 OPEN; STATE_DIR=$SD go
+t "U-dl4 done key plus open card -> stays" '[ "$(edits)" = 0 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

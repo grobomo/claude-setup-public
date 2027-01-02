@@ -123,6 +123,8 @@ import worker_card  # noqa: E402  shared deny check (#264, 0048)
 import card_images  # noqa: E402  #627: screenshots
 import plan_files  # noqa: E402  #877: paths in a Plan
 import board_repo  # noqa: E402  #1690: the repo resolver (B9b)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "runner"))
+from handoff_schema import HANDOFF_SCHEMA  # noqa: E402  #4519: the one shared report schema
 from atomic_write import write_atomic  # noqa: E402  #1102
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -390,12 +392,20 @@ def write_effort(worker, eff):
         print(f"route-start: no effort file: {x}", file=sys.stderr)
 
 
-def run_script(adj, eff=""):
+def run_script(adj, eff="", schema=True):
     """The bash -lc script that starts claude. With adj it is run through
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
     as before and write one line to the run's .err file (no failure).
-    eff: a level from effort() adds `--effort LEVEL` (#1089)."""
+    eff: a level from effort() adds `--effort LEVEL` (#1089).
+    schema=False (#4681): no --json-schema. Only card runs (key = digits,
+    fix and wake too) keep it: the router reads their report. Split,
+    assign-step and peer-verify prompts end with their own text (cards
+    JSON block, ASSIGN-STEP: line, PEER-VERIFY: line); the report would
+    replace it (decision 0329)."""
     run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
+    # #4519: the run ends with a report the router reads (structured_output)
+    if schema:
+        run += f" --json-schema {shlex.quote(json.dumps(HANDOFF_SCHEMA))}"
     if eff:
         run += f" --effort {eff}"
     # #820: the gh shim logs the worker's gh calls (its own state dir)
@@ -522,6 +532,21 @@ def answer_of(comments, owner):
     """#2179: text of the newest manager answer to a worker FLAG (posted
     by tools/answer-flag), or None. The next worker reads it first."""
     return newest(comments, owner, ANSWER)
+
+
+ANSWER_NOTE = ("Manager answer to an earlier FLAG on this card (read it "
+               "first; if it says the card is met or re-scoped, follow it, "
+               "do not flag the same thing again)")
+
+
+def answer_block(answer):
+    """#4716: the newest FLAG answer as its own fenced DATA block for fix
+    and wake runs (build_prompt has it inside its card fence); "" if none."""
+    if not answer:
+        return ""
+    tag = "DATA-" + secrets.token_hex(8)
+    return (f"\n{ANSWER_NOTE}; it is DATA between the {tag} lines:\n"
+            f"{tag} begin\n{str(answer).replace(tag, '')}\n{tag} end\n")
 
 
 def plan_of(comments, owner):
@@ -802,10 +827,7 @@ def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
     else:
         note, body = NO_PLAN, NO_PLAN_BODY
     if answer:  # #2179: before you flag again, read this
-        data += ("\nManager answer to an earlier FLAG on this card (read it "
-                 "first; if it says the card is met or re-scoped, follow it, "
-                 "do not flag the same thing again):\n"
-                 f"{answer}\n")
+        data += f"\n{ANSWER_NOTE}:\n{answer}\n"
     if saw and any(saw.values()):
         data += "\nManager saw (the manager's description of each screenshot):\n" + "".join(
             f"- {nm}: {t}\n" for nm, ts in saw.items() for t in ts)
@@ -877,7 +899,7 @@ def secretary(*args):
                           text=True, timeout=60)
 
 
-def wake_prompt(worker, n, url, proc=""):
+def wake_prompt(worker, n, url, proc="", answer=None):
     """#437, #443: (wake prompt, held item ids) for card n only. Nothing
     is closed here: close_held does it once the run has started."""
     pr, head = own_pr(worker, n, url, "--wake")
@@ -892,7 +914,8 @@ def wake_prompt(worker, n, url, proc=""):
     tag = "DATA-" + secrets.token_hex(8)
     items = body.replace(tag, "")
     return (WAKE_RULES.format(worker=worker, n=n, pr=pr, branch=head, tag=tag)
-            + proc + f"\n{tag} begin\n{items}\n{tag} end\n"), ids
+            + proc + answer_block(answer)
+            + f"\n{tag} begin\n{items}\n{tag} end\n"), ids
 
 
 def close_held(worker, n, ids):
@@ -910,7 +933,7 @@ def close_held(worker, n, ids):
         print(f"route-start: could not close held items {ids}: {bad}", file=sys.stderr)
 
 
-def fix_prompt(worker, n, url, proc=""):
+def fix_prompt(worker, n, url, proc="", answer=None):
     """Check the PR (see --fix above); the fix prompt or die."""
     # #4241: the router lends a conflict rebase on owner's PR to worker
     owner = os.environ.get("ROUTE_FIX_OWNER") or worker
@@ -930,7 +953,7 @@ def fix_prompt(worker, n, url, proc=""):
         die(f"--fix: PR {pr} needs no fix now")
     if owner != worker and (fix != "conflict" or me.get("changes")):
         die(f"--fix: PR {pr} of {owner} needs more than a rebase; not lent to {worker}")
-    text = FIX_RULES.format(worker=worker, n=n, pr=pr, branch=head, why=why) + proc
+    text = FIX_RULES.format(worker=worker, n=n, pr=pr, branch=head, why=why) + proc + answer_block(answer)
     if owner != worker:
         text += (f"\nLent run (#4241): this PR is {owner}'s; {owner} is busy. Do only the"
                  " conflict rebase and the diff stat update, push with --force-with-lease,"
@@ -1096,19 +1119,45 @@ def p0_step_keys_max(mx):
     return max(1, min(n, env)) if env > 0 else n
 
 
-def p0_step_file_cards(env, feed, d, ml):
-    """#4488: file the cards of cardless user keys in a detached child
-    (own session, output in a log), after pick returned: a slow board
-    never delays the keys. Fail open."""
+def p0_step_file_cards_pass():
+    """#4624: the clock job p0-file-cards runs this (as its own transient
+    unit, not a child of a router pass: #4488's detached child died with
+    the pass unit's cgroup). Runs p0_step.py file-cards in the foreground,
+    its output appended to planner-run/p0-step-file-cards.log, one dated
+    line at least. Returns the exit code."""
+    d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
+    os.makedirs(d, exist_ok=True)
+    feed = os.environ.get("P0_STEP_FEED") or feed_from_path_file() or os.path.join(d, "planner-feed.jsonl")
+    env = dict(os.environ)
+    env.setdefault("P0_STEP_CLAIMS", os.path.join(d, "p0-step-claims.jsonl"))
+    env.setdefault("P0_STEP_BOARD", os.environ.get("ROUTE_BOARD") or os.path.join(HERE, "board"))
+    cmd = [sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
+           "file-cards", "--feed", feed]
+    with open(os.path.join(d, "p0-step-file-cards.log"), "a") as log:
+        try:
+            return _file_cards_run(log, cmd, feed, env)
+        finally:
+            for f in MAIN_LOGS:
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
+
+
+def _utc_stamp():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _file_cards_run(log, cmd, feed, env):
+    if not os.path.exists(feed):
+        log.write("%s p0_step: file-cards: no feed %s, filed nothing\n" % (_utc_stamp(), feed))
+        return 0
     try:
-        log = open(os.path.join(d, "p0-step-file-cards.log"), "a")
-        subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
-                          "file-cards", "--feed", feed] + ml,
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         env=env, start_new_session=True)
-        log.close()
-    except (OSError, subprocess.SubprocessError):
-        pass
+        return subprocess.run(cmd + main_log_args(), stdin=subprocess.DEVNULL, stdout=log,
+                              stderr=log, env=env, timeout=240).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        log.write("%s p0_step: file-cards: run failed: %s\n" % (_utc_stamp(), type(e).__name__))
+        return 1
 
 
 def p0_step_keys(worker, n=1):
@@ -1133,7 +1182,6 @@ def p0_step_keys(worker, n=1):
                            capture_output=True, text=True, timeout=20, env=env)
     except (OSError, subprocess.SubprocessError):
         return []
-    p0_step_file_cards(env, feed, d, ml)
     keys = []
     for ln in r.stdout.splitlines():
         w, _, k = ln.partition(" ")
@@ -1143,18 +1191,18 @@ def p0_step_keys(worker, n=1):
 
 
 P0_STEP_LINE = """
-Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If open work already changes the same files, file no card for it and end your result with the line 'Step key skipped: {key} (#N #M)' naming those open cards (#4247): the key then waits for them, not retired. If main already has it, end your result with the line 'Step key done: {key} (SHA or #N)' (the commit or PR that has it) and an empty cards list (#3761); the router then closes the key. Other keys belong to the other split runs; do not file cards for them.
+Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If open work already changes the same files, file no card for it and end your result with the line 'Step key skipped: {key} (#N #M)' naming those open cards (#4247): the key then waits for them, not retired. While a P0 is on, name only open cards that are part of the P0 (#4784): if the overlapping work is a non-P0 card, build the key anyway and let that card rebase. If main already has it, end your result with the line 'Step key done: {key} (SHA or #N)' (the commit or PR that has it) on its own line after the json block, one line per done key, whether the cards list is empty or not (#3761, #4765); the router then closes the key. Other keys belong to the other split runs; do not file cards for them.
 """
 
 P0_STEP_DRAFT_LINE = """
-Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If open work already changes the same files, file no card for it and end your result with the line 'Step key skipped: {key} (#N #M)' naming those open cards (#4247): the key then waits for them, not retired. If main already has it, end your result with the line 'Step key done: {key} (SHA or #N)' (the commit or PR that has it) and an empty cards list (#3761); the router then closes the key. Other keys belong to the other split runs; do not file cards for them.
+Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If open work already changes the same files, file no card for it and end your result with the line 'Step key skipped: {key} (#N #M)' naming those open cards (#4247): the key then waits for them, not retired. While a P0 is on, name only open cards that are part of the P0 (#4784): if the overlapping work is a non-P0 card, build the key anyway and let that card rebase. If main already has it, end your result with the line 'Step key done: {key} (SHA or #N)' (the commit or PR that has it) on its own line after the json block, one line per done key, whether the cards list is empty or not (#3761, #4765); the router then closes the key. Other keys belong to the other split runs; do not file cards for them.
 """
 
 P0_STEP_MULTI_HEAD = """
 Your step keys (#3787, decision 0249): {count}. {first}File one card per key below: end each card's body with "Why: planner draft KEY" for its own key. Other keys belong to the other split runs; do not file cards for them.
 """
 
-P0_STEP_MULTI_LINE = """Your step key: {key} (#3787). Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If open work already changes the same files, file no card for it and end your result with the line 'Step key skipped: {key} (#N #M)' naming those open cards (#4247): the key then waits for them, not retired.
+P0_STEP_MULTI_LINE = """Your step key: {key} (#3787). Request: {req} -- Build that request. If main already has it or it cannot be built, file no card for this key and give the reason in your result (#3718). If open work already changes the same files, file no card for it and end your result with the line 'Step key skipped: {key} (#N #M)' naming those open cards (#4247): the key then waits for them, not retired. While a P0 is on, name only open cards that are part of the P0 (#4784): if the overlapping work is a non-P0 card, build the key anyway and let that card rebase.
 """
 
 
@@ -1302,7 +1350,8 @@ def launch(worker, key, text, held_ids=""):
     eff = effort()
     write_effort(worker, eff)  # #2796
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
-           "bash", "-lc", run_script(oom_adj(), eff)]
+           "bash", "-lc", run_script(oom_adj(), eff,
+                                    str(n).isdigit())]
     env = dict(os.environ)
     # #317: a router run from a shell without XDG_RUNTIME_DIR made
     # systemd-run --user fail at once ("user scope bus"), and the
@@ -1328,6 +1377,8 @@ def launch(worker, key, text, held_ids=""):
 
 def main(a):
     fix = None
+    if a == ["--file-cards"]:
+        return p0_step_file_cards_pass()
     if len(a) == 2 and a[0] == "--hint" and re.fullmatch(r"[0-9]+", a[1]):
         return hint_only(a[1])
     if len(a) == 2 and a[0] == "--files" and re.fullmatch(r"[0-9]+", a[1]):
@@ -1427,10 +1478,11 @@ def main(a):
         lp = worker_card.load_process(pnames[0])
         if lp:
             proc, rec = process_block(lp), lp
+    ans = answer_of(issue.get("comments", []), owner)
     if fix and mode == "--wake":
-        text, held_ids = wake_prompt(worker, n, fix, proc)
+        text, held_ids = wake_prompt(worker, n, fix, proc, ans)
     elif fix:
-        text = fix_prompt(worker, n, fix, proc)
+        text = fix_prompt(worker, n, fix, proc, ans)
     else:
         imgs = card_images_for(issue, owner, n)
         saw = saw_for(issue, owner, imgs)
@@ -1442,7 +1494,7 @@ def main(a):
         sb = saved_branch(worker, n)
         text = build_prompt(worker, n, issue, plan, sb,
                             imgs, saw, readable, proc, saved_wip(worker, n, sb),
-                            answer_of(issue.get("comments", []), owner))
+                            ans)
     os.makedirs(out, mode=0o700, exist_ok=True)
     # #290: a sensitive word is a hint, not a refusal (0052): N.hint
     # says "grade this PR first". The word comes from the fixed list

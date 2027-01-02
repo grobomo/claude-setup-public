@@ -64,6 +64,25 @@ PROMPT = "Enter. Your typing is not shown here (on purpose)."  # login prompt (#
 COVERS = re.compile(r"^Covers:[ \t]*(.*)$", re.M)
 
 
+PLANS_DIR = os.environ.get("GSU_PLANS_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup/sudo-plans")
+QUEUE_PLAN = "450-approval-queue.md"  # the plan approval-queue restages
+
+
+def restaged(issues):
+    """#4781: True when every failed card (ISSUES, "#1 #2") is a "## #N"
+    section of the restaged queue plan: the next round already exists,
+    the manager has nothing to add. No cards or no plan: False."""
+    want = set(issues.split())
+    try:
+        text = open(os.path.join(PLANS_DIR, QUEUE_PLAN),
+                    encoding="ascii", errors="replace").read()
+    except OSError:
+        return False
+    have = {"#" + n for n in re.findall(r"^## #(\d+) ", text, re.M)}
+    return bool(want) and want <= have
+
+
 def failure(lines):
     """-> text naming the failed step, or None."""
     kind, step, aborted, last = {}, None, None, ""
@@ -424,6 +443,10 @@ def main():
                 "Write the next round's sudo plan (fix + check), post it on the issue "
                 "and ask for a new yes. Never run it yourself.\n\nLast log lines:\n"
                 + "\n".join(lines[-TAIL:]))
+        if restaged(issues):  # #4781: no manager item, the queue has it
+            print(f"watch-gsu-runs: {run} failed ({bad}); cards {issues} "
+                  "are in the restaged plan: no gsu-fail item")
+            seen.add(run + "queued")
         if run + "queued" not in seen:  # #2226: a gsu-done retry never re-queues
             r = run_sec("add-local", "gsu-fail", f"gsu run {run} failed: {bad}", body)
             if r.returncode != 0:

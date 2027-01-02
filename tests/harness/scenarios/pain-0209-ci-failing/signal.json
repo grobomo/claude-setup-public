@@ -1,0 +1,8 @@
+{
+ "source": "rca.0209",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "chain test reuses deleted credential",
+ "text": "The signed change in the console chain test reused the survey's credential file, which the runner deletes at stop, so the test went red at the PR 4285 head.",
+ "evidence": "wiki/rca 0209: The signed change in the console chain test reused the survey's credential file, which the runner deletes at stop, so the test went red at the PR 4285 head."
+}

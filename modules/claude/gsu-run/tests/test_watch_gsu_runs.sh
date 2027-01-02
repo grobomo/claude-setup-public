@@ -304,19 +304,30 @@ mk 20261230-110000 '== step 1 (gsu-ask): login\nEnter. Your typing is not shown 
 run; check "P2 killed after other output: old aborted? text" 'grep -q "failed: run ended during step 1 (exit 1, no step result: aborted?)" "$Q.c" || grep -q "20261230-110000 failed: run ended during step 1 (exit 1, no step result: aborted?)" "$T/q"'
 
 # #3858: real format: "| " lines, no Script done, no audit.md, old log, no gsu process.
-mk 20261231-100000 '== step 1 (gsu-ask): login\n| Open the link\n| Enter. Your typing is not shown here (on purpose).\n'
-mk 20261231-110000 '== step 1 (gsu-ask): login\n| Open the link\n| some output\n'
-mk 20261231-120000 '== step 1 (gsu-ask): login\n| Enter. Your typing is not shown here (on purpose).\n== step 1 exit 0\n== step 2 (gsu-run): true\n| ok\n'
-for r in 20261231-100000 20261231-110000 20261231-120000; do
+mk 39991231-100000 '== step 1 (gsu-ask): login\n| Open the link\n| Enter. Your typing is not shown here (on purpose).\n'
+mk 39991231-110000 '== step 1 (gsu-ask): login\n| Open the link\n| some output\n'
+mk 29991231-120000 '== step 1 (gsu-ask): login\n| Enter. Your typing is not shown here (on purpose).\n== step 1 exit 0\n== step 2 (gsu-run): true\n| ok\n'
+for r in 39991231-100000 39991231-110000 29991231-120000; do
   printf '# Sudo plan: login\nCovers: #42\n' > "$T/log/$r/plan.md"; touch -d '2 hours ago' "$T/log/$r/run.log"; done
 : > "$Q.c"; : > "$T/q"
 run
 check "S1 real log, prompt in last step: new text on the Covers note" 'grep -q "^--no-ask|o/board#42|.*FAILED: run stopped after the typed-input prompt in step 1 (no step result)" "$Q.c"'
 check "S2 no prompt: stale text" 'grep -q "FAILED: no result: no audit" "$Q.c" && [ "$(grep -c "FAILED: no result: no audit" "$Q.c")" = 2 ]'
 check "S3 prompt in an earlier, finished step: stale text" '! grep -q "step 2 (no step result)" "$Q.c"'
-mk 20261231-130000 '== step 1 (gsu-ask): login\n| Enter. Your typing is not shown here (on purpose).\nScript done on x [COMMAND_EXIT_CODE="1"]\n' done-marker
-printf '# Sudo plan: login\nCovers: #43\n' > "$T/log/20261231-130000/plan.md"
+mk 29991231-130000 '== step 1 (gsu-ask): login\n| Enter. Your typing is not shown here (on purpose).\nScript done on x [COMMAND_EXIT_CODE="1"]\n' done-marker
+printf '# Sudo plan: login\nCovers: #43\n' > "$T/log/29991231-130000/plan.md"
 run; check "S4 old log, prefixed prompt then Script done: typed-input text" 'grep -q "o/board#43|.*stopped while waiting for typed input in step 1" "$Q.c"'
+
+# --- #4781: failed cards already in the restaged plan: no item ---
+export GSU_PLANS_DIR=$T/plans; mkdir -p "$T/plans"
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "$*" >> "$Q.a"\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+printf '# Approval queue: 1 card(s)\n## #8 x\n' > "$T/plans/450-approval-queue.md"
+: > "$T/q"
+mk 49991231-100000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
+run; check "W40 failed card in restaged plan: no gsu-fail item" '! grep -q gsu-fail "$T/q" && grep -q 49991231-100000 "$T/st/gsu-watch-seen"'
+printf '# Approval queue: 1 card(s)\n## #9 x\n' > "$T/plans/450-approval-queue.md"
+mk 49991231-110000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
+run; check "W41 failed card not in next plan: one item" 'grep -q "gsu-fail|gsu run 49991231-110000 failed" "$T/q"'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

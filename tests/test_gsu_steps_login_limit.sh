@@ -10,6 +10,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -gt 0 ] || set -- "$D"/wiki/queue/*.steps
 fails=0; n=0
 for f in "$@"; do
+  [ -f "$f" ] || continue
   # first run step of a login script (a gsu-file line only pins it)
   first=$(awk '!/^#/ && !/^gsu-file / && $1 ~ /\/(login-claude-with-setup-token|renew-claude-logins-root)\.sh$/ { print NR; exit }' "$f")
   [ -n "$first" ] || continue
@@ -18,6 +19,9 @@ for f in "$@"; do
   if [ -n "$lim" ] && [ "$lim" -lt "$first" ]; then echo "ok: $f"
   else echo "FAIL: $f: no '# limit N' above line $first"; fails=$((fails+1)); fi
 done
-[ "$n" -ge 1 ] || { echo "FAIL: no login step found"; fails=$((fails+1)); }
+# #4928: the live queue may hold no login step (all retired): no count
+# assert on live data. The fixture proves the match itself works.
+fx="$D/tests/fixtures/login-step.steps"
+[ "$(awk '!/^#/ && !/^gsu-file / && $1 ~ /\/(login-claude-with-setup-token|renew-claude-logins-root)\.sh$/ { print NR; exit }' "$fx")" = 4 ] || { echo "FAIL: fixture login step not matched"; fails=$((fails+1)); }
 [ "$fails" = 0 ] && echo PASS
 exit $((fails > 0))

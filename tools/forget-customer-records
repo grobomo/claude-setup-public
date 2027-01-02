@@ -2,6 +2,7 @@
 """forget-customer-records: delete one issue's lines from acceptance logs (#3746).
 
   tools/forget-customer-records --issue REF --log FILE [--log FILE ...] [--dry-run]
+  tools/forget-customer-records --issue REF --issue-list FILE [--log FILE ...] [--dry-run]
   tools/forget-customer-records --sessions DIR --server-id ID [--dry-run]
   tools/forget-customer-records --find TEXT --in DIR
 
@@ -12,6 +13,12 @@ exactly REF; other lines are kept byte for byte. Prints one line per log:
 Same FILE rules as the record tools: no symlink, not inside this repo tree.
 All logs are checked first: one bad log means exit 2 with nothing changed.
 The rewrite is a temp file in the same directory (0600) renamed over FILE.
+With --issue-list FILE (needs --issue REF; may join --log and --sessions) it
+drops each line of the planner's setup issue list whose first field is exactly
+REF (so #7 never takes #77); comments and other lines stay byte for byte.
+Prints "removed N lines from FILE". FILE must exist, not be a symlink, not be
+inside this repo, and not be group- or world-writable (else exit 2, nothing
+changed). The rewrite is a 0600 temp file renamed over FILE (#4677).
 With --sessions DIR --server-id ID (alone or with the log form) it also removes
 the console session dirs under DIR: each DIR/session.* whose actions.jsonl has
 an action starting "target ID " (the line run_survey/run_change write first).
@@ -22,14 +29,22 @@ With --find TEXT --in DIR (alone) it only lists: every file under DIR (walked
 without following symlinks; symlinked files are skipped) whose bytes hold TEXT
 is printed, then "found N files". Nothing is changed. DIR must not be a symlink
 or inside this repo; TEXT must not be empty.
+A file that starts with the gzip bytes 1f 8b (checked by content, so .gz and
+.tar.gz alike) is searched in its decompressed stream, in 1 MiB chunks, up to
+FIND_GZIP_MAX bytes (default 268435456); a hit lists the archive path. A file
+that cannot be read in full (unreadable, bad or truncated gzip, over the cap)
+is printed as "PATH (cannot check: WHY)" and counted in "found N files", so
+exit 0 means every file was read in full and none holds TEXT.
 Exit: 0 done (--find: 0 = nothing found), 1 (--find only) files still hold
 TEXT, 2 refused. See wiki/howto/customer-deletion-request.md.
 """
+import gzip
 import json
 import os
 import re
 import shutil
 import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -52,8 +67,8 @@ def inside_repo(path):
 
 def parse(argv):
     o = {"issue": None, "logs": [], "dry": False, "sessions": None, "sid": None,
-         "find": None, "in": None}
-    keys = {"--find": "find", "--in": "in", "--issue": "issue", "--sessions": "sessions", "--server-id": "sid"}
+         "find": None, "in": None, "ilist": None}
+    keys = {"--find": "find", "--in": "in", "--issue": "issue", "--sessions": "sessions", "--issue-list": "ilist", "--server-id": "sid"}
     i = 0
     while i < len(argv):
         k = argv[i]
@@ -72,10 +87,10 @@ def parse(argv):
             return None
     if o["find"] is not None or o["in"] is not None:
         alone = not (o["issue"] or o["logs"] or o["sessions"] or o["sid"]
-                     or o["dry"])
+                     or o["dry"] or o["ilist"])
         return o if alone and o["find"] is not None and o["in"] else None
-    logs_ok = bool(o["issue"] and o["logs"])
-    if (o["issue"] or o["logs"]) and not logs_ok:
+    logs_ok = bool(o["issue"] and (o["logs"] or o["ilist"]))
+    if (o["issue"] or o["logs"] or o["ilist"]) and not logs_ok:
         return None
     if bool(o["sessions"]) != bool(o["sid"]):
         return None
@@ -107,6 +122,44 @@ def matches(line, issue):
     return isinstance(e, dict) and e.get("issue") == issue
 
 
+def first_field_is(line, issue):
+    parts = line.split(None, 1)
+    return bool(parts) and parts[0] == issue
+
+
+def rewrite(path, keep):
+    """Write keep (bytes lines) to a 0600 temp file, rename it over path."""
+    tmp = "%s.forget.%d" % (path, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(b"".join(keep))
+    os.replace(tmp, path)
+
+
+class OverCap(Exception):
+    pass
+
+
+def stream_has(f, needle, cap):
+    """True if needle is in the stream f, read in 1 MiB chunks that overlap
+    by len(needle)-1. cap (bytes, or None) limits the bytes read: past it
+    with no hit raises OverCap."""
+    tail = b""
+    total = 0
+    keep = len(needle) - 1
+    while True:
+        chunk = f.read(1 << 20)
+        if not chunk:
+            return False
+        total += len(chunk)
+        buf = tail + chunk
+        if needle in buf:
+            return True
+        if cap is not None and total > cap:
+            raise OverCap()
+        tail = buf[len(buf) - keep:] if keep else b""
+
+
 def find(text, root):
     """Print the files under root that hold text; return the exit code."""
     if not text:
@@ -118,6 +171,10 @@ def find(text, root):
     if not os.path.isdir(root):
         return refuse("no such dir: %s" % root)
     needle = text.encode("utf-8", "surrogateescape")
+    try:
+        cap = int(os.environ.get("FIND_GZIP_MAX", 256 * 1024 * 1024))
+    except ValueError:
+        return refuse("FIND_GZIP_MAX is not a whole number")
     found = []
     for base, dirs, files in os.walk(root):
         dirs.sort()
@@ -127,11 +184,19 @@ def find(text, root):
                 continue
             try:
                 with open(path, "rb") as f:
-                    if needle in f.read():
-                        found.append(path)
-            except OSError:
-                print("forget-customer-records: cannot read %s" % path,
-                      file=sys.stderr)
+                    gz = f.read(2) == b"\x1f\x8b"
+                    f.seek(0)
+                    if gz:
+                        with gzip.GzipFile(fileobj=f) as g:
+                            hit = stream_has(g, needle, cap)
+                    else:
+                        hit = stream_has(f, needle, None)
+                if hit:
+                    found.append(path)
+            except (OSError, EOFError, zlib.error, OverCap) as e:
+                why = "over the FIND_GZIP_MAX cap" if isinstance(e, OverCap) \
+                    else "%s" % (e or type(e).__name__)
+                found.append("%s (cannot check: %s)" % (path, why))
     for path in found:
         print(path)
     print("found %d files" % len(found))
@@ -158,6 +223,16 @@ def main(argv):
             return refuse("log is inside the repo tree: %s" % log)
         if not os.path.isfile(log):
             return refuse("no such log: %s" % log)
+    ilist = p["ilist"]
+    if ilist:
+        if os.path.islink(ilist):
+            return refuse("issue list is a symlink: %s" % ilist)
+        if inside_repo(ilist):
+            return refuse("issue list is inside the repo tree: %s" % ilist)
+        if not os.path.isfile(ilist):
+            return refuse("no such issue list: %s" % ilist)
+        if os.stat(ilist).st_mode & 0o022:
+            return refuse("issue list is group- or world-writable: %s" % ilist)
     hits = []
     sdir = p["sessions"]
     if sdir:
@@ -181,12 +256,17 @@ def main(argv):
         keep = [x for x in lines if not matches(x.decode("utf-8", "replace"), issue)]
         n = len(lines) - len(keep)
         if n and not dry:
-            tmp = "%s.forget.%d" % (log, os.getpid())
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(b"".join(keep))
-            os.replace(tmp, log)
+            rewrite(log, keep)
         print("removed %d lines from %s" % (n, log))
+    if ilist:
+        with open(ilist, "rb") as f:
+            lines = f.read().splitlines(keepends=True)
+        keep = [x for x in lines
+                if not first_field_is(x.decode("utf-8", "replace"), issue)]
+        n = len(lines) - len(keep)
+        if n and not dry:
+            rewrite(ilist, keep)
+        print("removed %d lines from %s" % (n, ilist))
     if sdir:
         if not dry:
             for d in hits:

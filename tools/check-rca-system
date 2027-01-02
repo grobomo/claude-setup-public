@@ -1,0 +1,3 @@
+#!/bin/sh
+# #4782: lint that every new wiki/rca page has the "System that prevents it" part
+exec python3 -I "$(dirname "$0")/rca_system.py" "$@"

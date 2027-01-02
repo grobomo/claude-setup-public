@@ -1,0 +1,5 @@
+{
+ "kind": "detached_job_stale",
+ "owner": "runner",
+ "runbook": "diagnose-only"
+}

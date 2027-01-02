@@ -2,9 +2,16 @@
 """count-hand-chores (#4580, part of #1728): the manager's tool calls by
 chore, from the Claude Code transcripts.
 
-usage: count-hand-chores [--dir D] [--hours N] [--now ISO] [--by-day]
+usage: count-hand-chores [--dir D] [--project P | --all-projects]
+                         [--hours N] [--now ISO] [--by-day]
+                         [--nudge-log FILE] [--fact]
 
-Reads D/*/*.jsonl (default ~/.claude/projects), read-only. Method (see
+Reads D/P/*.jsonl (D default ~/.claude/projects), read-only. P defaults
+to the project dir of the current directory (Claude Code names it after
+the path, every non-alphanumeric char as '-'), so only the manager's own
+calls count when run from its clone (#4684: the old default D/*/ also
+counted the receptionist and auditor, 7182 vs 6449 calls). --all-projects
+reads D/*/*.jsonl as before. Method (see
 wiki/howto/count-manager-hand-chores.md): each assistant tool_use is one
 call; a line with no timestamp is skipped; a Bash command is matched
 against one regex per chore in CHORES order (first hit wins), Read/Grep/
@@ -13,6 +20,13 @@ next call (all files merged by time), capped at 10; the last call gets 0.
 Only calls in the last N hours (default 24, counted back from --now, default
 the current time). Prints a plain text table: chore, calls, percent, minutes.
 Never prints transcript text, only chore names and numbers.
+After the table, one line per day and kind of the hand-work nudges (#4683,
+modules/claude/manager-hand-work-guard/nudge-manager-hand-work.py) in
+FILE (default ~/.local/state/manager-nudge/nudges.log), same window.
+--fact prints only one line for the session facts (#4688, part of #4684):
+"Hand work 24h: N calls, M min; top CHORE P%; other-bash Q%" (nothing
+else, no nudge lines). tools/clock user job write-hand-chores-fact saves it
+daily; show-session-facts.sh shows it.
 Exit: 0 ok, 2 bad args.
 """
 import argparse, collections, datetime, glob, json, os, re, sys
@@ -92,12 +106,23 @@ def calls(path):
                         yield ts, chore
 
 
+def project_name(path):
+    """Claude Code's project dir name for a working directory."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="count-hand-chores")
     ap.add_argument("--dir", default=os.path.expanduser("~/.claude/projects"))
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--project", default=None)
+    g.add_argument("--all-projects", action="store_true")
     ap.add_argument("--hours", type=float, default=24)
     ap.add_argument("--now", default=None)
     ap.add_argument("--by-day", action="store_true")
+    ap.add_argument("--fact", action="store_true")
+    ap.add_argument("--nudge-log", default=os.path.expanduser(
+        "~/.local/state/manager-nudge/nudges.log"))
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -108,7 +133,11 @@ def main(argv):
         return 2
     start = now - datetime.timedelta(hours=a.hours)
     allc = []
-    for p in sorted(glob.glob(os.path.join(a.dir, "*", "*.jsonl"))):
+    if a.all_projects:
+        sub = "*"
+    else:
+        sub = glob.escape(a.project or project_name(os.getcwd()))
+    for p in sorted(glob.glob(os.path.join(a.dir, sub, "*.jsonl"))):
         allc.extend(calls(p))
     allc.sort(key=lambda c: c[0])
     calls_n = collections.Counter()
@@ -122,12 +151,33 @@ def main(argv):
             gap = (allc[i + 1][0] - ts).total_seconds() / 60
             mins[key] += min(max(gap, 0), CAP_MIN)
     total = sum(calls_n.values())
+    if a.fact:
+        per = collections.Counter()
+        for (_, chore), n in calls_n.items():
+            per[chore] += n
+        top = max(sorted(per), key=per.get) if per else "none"
+        pct = lambda c: 100.0 * per[c] / total if total else 0.0
+        print("Hand work %gh: %d calls, %.0f min; top %s %.0f%%; other-bash %.0f%%"
+              % (a.hours, total, sum(mins.values()), top, pct(top) if per else 0, pct(OTHER)))
+        return 0
     print("%-10s %-14s %6s %6s %8s" % ("day", "chore", "calls", "pct", "minutes"))
     for key in sorted(calls_n, key=lambda k: (k[0], -calls_n[k], k[1])):
         print("%-10s %-14s %6d %5.1f%% %8.1f"
               % (key[0] or "all", key[1], calls_n[key], 100.0 * calls_n[key] / total,
                  mins[key]))
     print("%-10s %-14s %6d %6s %8.1f" % ("all", "TOTAL", total, "", sum(mins.values())))
+    nud = collections.Counter()
+    try:
+        with open(a.nudge_log, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                ts, _, kind = line.strip().partition(" ")
+                d = parse_ts(ts)
+                if d and kind and start <= d <= now:
+                    nud[(d.strftime("%Y-%m-%d"), kind)] += 1
+    except OSError:
+        pass
+    for (day, kind), n in sorted(nud.items()):
+        print("%-10s nudge:%-14s %6d" % (day, kind, n))
     return 0
 
 

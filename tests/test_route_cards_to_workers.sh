@@ -395,6 +395,9 @@ cards "$(card 5 Now 3 "$W")"; r; cards "$(card 5 Queued 3 "$W")"; r
 chk "D4 back in Now resets the count" '[[ $LOG != *stop* ]]'
 r
 chk "D5 2nd run in a row not in Now -> stopped" '[[ $LOG == *"stop claude2 5 45 777"* ]] && [ -z "$(rows)" ]'
+# #4762: a fix run (open PR) moved out of Now by the one-Now rule
+reset; cards "$(card 5 Queued 3 "$W")"; r; age; sql "update routes set pr='u/9'"; r; : >"$T/log"; r
+chk "D6 fix run not in Now -> kept, put back in Now (#4762)" '[[ $LOG != *stop* && $LOG == *"act now 5 claude2"* ]] && [ "$(rows)" = "5:claude2:running" ]'
 
 # E: pid reuse, DECISION (review findings 3, 7)
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
@@ -539,6 +542,7 @@ if want part6; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part6.sh"; f
 if want timeout; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-timeout.sh"; fi; stamp timeout
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 if want endrace; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-ended-pr-race.sh"; fi; stamp endrace
+if want blocker; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-blocker-prio.sh"; fi; stamp blocker
 case " $RAN " in *" ${ROUTE_TEST_ONLY:-$RAN} "*) ;; *) echo "FAIL  unknown ROUTE_TEST_ONLY=$ROUTE_TEST_ONLY"; F=$((F+1));; esac
 echo "parts run: ${RAN# }"
 echo "---"; echo "passed $P, failed $F"

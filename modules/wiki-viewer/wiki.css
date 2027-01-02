@@ -109,4 +109,14 @@ mark.cm { background: #fef6d0; border-bottom: 2px solid #e0b000; color: inherit;
 #hits small.priv { color: #c2410c; font-weight: bold; }
 #topbar h1.hdr { font-size: 1em; margin: 0; display: flex; align-items: center; }
 #topbar .hdr .pname { margin-left: .5em; }
-#topbar .hdr #theme { margin-left: auto; }
+#topbar #hicons { flex: 1; display: flex; justify-content: center; gap: .9em; }
+#topbar #hicons button { min-width: 44px; min-height: 44px; background: none; border: 0; color: var(--fg); font-size: 1em; }
+#topbar #p0bar[hidden] { display: none; }
+/* #4811: the list's status row and chat icon, same markup and JS */
+#topbar #usage { display: flex; align-items: center; gap: .6em; width: 100%; min-height: 44px; background: none; border: 0; padding: 0; color: var(--muted, inherit); font: inherit; font-size: .85em; text-align: left; }
+#topbar #usage:empty { display: none; }
+#topbar #usage .ut { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#topbar #usage .uc.bad { background: #b3261e; color: #fff; padding: 0 .4em; border-radius: 4px; font-weight: bold; }
+#topbar #chattab svg { width: .8em; height: .8em; }
+#topbar #chattab span { font-size: .6em; }
+#topbar #links a { display: inline-block; min-height: 44px; line-height: 44px; font-size: .9em; margin: 0 .6em 0 0; padding: 0 .6em; }

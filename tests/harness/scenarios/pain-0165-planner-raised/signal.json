@@ -1,0 +1,8 @@
+{
+ "source": "rca.0165",
+ "kind": "planner_raised",
+ "severity": 2,
+ "subject": "manager self-review never scheduled",
+ "text": "6449 manager tool calls in 24 h, 623 pr-review, and no timer or session-facts line reported it",
+ "evidence": "wiki/rca 0165: 6449 manager tool calls in 24 h, 623 pr-review, and no timer or session-facts line reported it"
+}
