@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "producer_stale",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0244",
+  "kind": "producer_stale",
+  "severity": 2,
+  "subject": "router assign read every card",
+  "text": "router assign step 30 s -> 613 s, ticks killed",
+  "evidence": "wiki/rca 0244: router assign step 30 s -> 613 s, ticks killed"
+ },
+ "expect": {
+  "kind": "producer_stale",
+  "owner": "runner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "runner"
+}
