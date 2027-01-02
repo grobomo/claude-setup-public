@@ -689,7 +689,8 @@ def need_items(standby, supply, workers=0):
     return max(1, min(MAX_ITEMS, floor(standby, workers) - supply))
 
 
-def default_draft(p0, feed_path="", need=MAX_ITEMS, assigns=()):
+def default_draft(p0, feed_path="", need=MAX_ITEMS, assigns=(),
+                  effort="max"):
     """claude -p on Opus at max effort, read-only tools: board text in
     the prompt can steer the draft but cannot run a command or change a
     file; the output is only parsed as JSON, filtered by pick() and
@@ -709,7 +710,7 @@ def default_draft(p0, feed_path="", need=MAX_ITEMS, assigns=()):
                    + ', each with "assign_of": N (a step of that card).')
     feed_dir = os.path.dirname(feed_path) or "."
     return ("claude -p " + shlex.quote(prompt)
-            + " --model opus --effort max --strict-mcp-config"
+            + f" --model opus --effort {effort} --strict-mcp-config"
             + " --setting-sources ''"
             + " --add-dir " + shlex.quote(feed_dir)
             + " --add-dir " + shlex.quote(memory_dir())
@@ -926,7 +927,8 @@ def user_first(rows):
 
 
 LANE_MAX = 3  # #4797: lane items per tick, counted apart from NEED
-LANE_DRAFT_S = 600  # #4797: cap of the small lane draft
+LANE_DRAFT_S = 900  # #4797, #4921: cap of the lane drafts (3 x 300 s)
+LANE_EFFORT = "medium"  # #4921: a one-key draft needs no max effort
 
 
 def lane_rows(rows, standby, held=()):
@@ -951,13 +953,15 @@ def lane_draft(p0, state_dir, cards, rows, cap):
     lines += ["", "# Feeds"] + [json.dumps(r) for r in rows]
     write_atomic(path, "\n".join(lines) + "\n")
     out = run(env("PLANNER_DRAFT_CMD",
-                  default_draft(p0, path, len(rows))), timeout=cap)
+                  default_draft(p0, path, len(rows),
+                                effort=LANE_EFFORT)), timeout=cap)
     items, _ = parse_items(out)
     return items
 
 
 LANE_MAX_FAILS = 2  # #4865: failed drafts of one key, then dead letter
 LANE_KEY_MIN_S = 60  # #4865: least time budget of one key's draft
+LANE_AUTO_DELAY_S = 1800  # #4921: wait before a timed-out key retries
 LANE_ZERO_RUNS = 3  # #4865: runs with 0 lane cards before a pain signal
 
 
@@ -968,6 +972,34 @@ def _jload(path):
         return v if isinstance(v, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def load_fails(state_dir):
+    """#4921: {key: {n, t, auto, hold}} of the lane's failed drafts. An
+    old int entry is read as n. A ledger requeue row newer than the last
+    failure clears the entry (a hand requeue starts from 0)."""
+    raw = _jload(os.path.join(state_dir, "planner-lane-fails.json"))
+    fails = {k: (v if isinstance(v, dict) else {"n": int(v)})
+             for k, v in raw.items()}
+    requeued = {}
+    for r in delegate_ledger.rows("delegate-cards.jsonl"):
+        if r.get("state") == "requeue":
+            requeued[r.get("key")] = r.get("t") or 0
+    return {k: v for k, v in fails.items()
+            if requeued.get(k, -1) <= v.get("t", 0)}
+
+
+def recent_requeued(now, within_s=3600):
+    """#4921: keys requeued in the last hour: new input for the lane (the
+    same-input block must not hide a hand requeue)."""
+    return {r.get("key") for r in delegate_ledger.rows("delegate-cards.jsonl")
+            if r.get("state") == "requeue"
+            and now - (r.get("t") or 0) < within_s}
+
+
+def held_fails(fails, now):
+    """#4921: keys waiting out the auto-requeue delay."""
+    return {k for k, v in fails.items() if v.get("hold", 0) > now}
 
 
 def dead_keys(state_dir=None):
@@ -1000,9 +1032,10 @@ def draft_lane_keys(p0, state_dir, cards, rest, cap, now, dry=False):
     LANE_MAX_FAILS times in a row is dead-lettered in the ledger
     (decision 0340) and the lane takes the next key."""
     items = []
-    per = max(LANE_KEY_MIN_S, cap // max(1, len(rest)))
+    per = max(int(env("PLANNER_LANE_KEY_MIN_S", LANE_KEY_MIN_S)),
+              cap // max(1, len(rest)))
     fpath = os.path.join(state_dir, "planner-lane-fails.json")
-    fails = _jload(fpath)
+    fails = load_fails(state_dir)
     for r in rest:
         k = r["key"]
         try:
@@ -1011,19 +1044,29 @@ def draft_lane_keys(p0, state_dir, cards, rest, cap, now, dry=False):
                     it["bleed"] = True
                     items.append(it)
             fails.pop(k, None)
-        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-            detail = error_detail(e, per)
-            fails[k] = int(fails.get(k, 0)) + 1
-            print(f"lane draft failed: {k} (fail {fails[k]}): {detail}")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as ex:
+            detail = error_detail(ex, per)
+            e = fails.setdefault(k, {"n": 0})
+            e["n"], e["t"] = e.get("n", 0) + 1, int(now)
+            print(f"lane draft failed: {k} (fail {e['n']}): {detail}")
             with open(os.path.join(state_dir, "planner-lane-errors.jsonl"),
                       "a", encoding="utf-8") as f:  # plain-write: append-only
                 f.write(json.dumps({"t": int(now), "key": k,
-                                    "fails": fails[k], "error": detail})
+                                    "fails": e["n"], "error": detail})
                         + "\n")
-            if fails[k] >= LANE_MAX_FAILS and not dry:
+            if e["n"] >= LANE_MAX_FAILS and not dry:
+                if (isinstance(ex, subprocess.TimeoutExpired)
+                        and not e.get("auto")):
+                    # #4921: a timeout may be load: one automatic retry
+                    # later; only the second dead letter reaches the
+                    # manager
+                    e.update(n=0, auto=1, hold=int(now) + LANE_AUTO_DELAY_S)
+                    print(f"lane: {k} timed out {LANE_MAX_FAILS}x; "
+                          f"retry in {LANE_AUTO_DELAY_S}s (once)")
+                    continue
                 delegate_ledger.log(
                     k, "dead", now,
-                    reason=f"lane draft failed {fails[k]}x: {detail}"[:300])
+                    reason=f"lane draft failed {e['n']}x: {detail}"[:300])
                 fails.pop(k)
                 print(f"lane: {k} dead-lettered after "
                       f"{LANE_MAX_FAILS} failed drafts")
@@ -1478,8 +1521,9 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     feed = os.path.join(state_dir, "planner-feed.md")
     feed_cards = write_feed(feed, cards, p0, now,
                             **({"comments": False} if lane_only else {}))
+    lane_fails = load_fails(state_dir)
     held = (recent_posted(state_dir, now) | set(last_posted_keys(state_dir))
-            | dead_keys())  # #4865: dead-lettered keys stay out
+            | dead_keys() | held_fails(lane_fails, now))  # #4865: dead-lettered keys stay out
     # #4797: the user-priority lane: open user keys with no card, and no
     # standby worker to take them, are filed even at or above the floor
     lane = lane_rows(FEED_ROWS, standby, held)
@@ -1489,8 +1533,7 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     # #3555: no new input since the last empty draft: no new draft (a
     # lane full spec is posted as is: it costs no draft, so it is new)
     res["input"] = input_key(feed)
-    retry = bool(lane_keys & set(_jload(os.path.join(
-        state_dir, "planner-lane-fails.json"))))  # #4865: 2nd try due
+    retry = bool(lane_keys & (set(lane_fails) | recent_requeued(now)))  # #4865: 2nd try due
     blocked = (not chain and not lane_spec and not retry
                and last_empty_input(state_dir) == res["input"])
     if lane_only and (not lane or blocked):
@@ -1515,7 +1558,9 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             d0 = time.monotonic()
             lane_items += draft_lane_keys(p0, state_dir, cards, rest,
                                           min(draft_s or DRAFT_TIMEOUT_S,
-                                              LANE_DRAFT_S), now, dry)
+                                              int(env("PLANNER_LANE_DRAFT_S",
+                                                      LANE_DRAFT_S))),
+                                          now, dry)
             lane_s = time.monotonic() - d0
     lane_zero_check(state_dir, bool(lane), bool(lane_items), now, dry)
     starving = routed is None or len(ok) < floor(standby, workers)
