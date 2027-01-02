@@ -72,11 +72,14 @@ def _live_drop(session):
 def launch_options(env=None):
     """kwargs for chromium.launch(). CONSOLE_RUNNER_CHANNEL (e.g. chrome)
     uses an installed browser instead of a Playwright download (CI, #1501).
-    Unset: unchanged default."""
+    CONSOLE_RUNNER_BROWSER_PATH is the path of a system chromium (the box
+    image, #4663); it becomes executable_path. Unset: unchanged default."""
     env = os.environ if env is None else env
     opts = {"headless": True}
     if env.get("CONSOLE_RUNNER_CHANNEL"):
         opts["channel"] = env["CONSOLE_RUNNER_CHANNEL"]
+    if env.get("CONSOLE_RUNNER_BROWSER_PATH"):
+        opts["executable_path"] = env["CONSOLE_RUNNER_BROWSER_PATH"]
     return opts
 
 
