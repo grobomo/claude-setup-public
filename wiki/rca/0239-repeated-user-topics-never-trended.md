@@ -24,3 +24,7 @@ Found: 2027-01-01, planner delegate dl-e5a8c0dc (card #4994). Follows decision 0
 modules/claude/daily-reflection/: collect-user-words.py, user_themes.py, the themes stage in run-daily-reflection.py, a theme table and a weekly rule-file hygiene check in the post. Proof signal: a falling count in the theme table after an enforcer lands. Test: tests/test_user_themes.py.
 
 Not done in this PR: the live-data run named in the card's "Done when" (a worker cannot read the manager's state folder).
+
+## System that prevents it
+Enforced by: modules/claude/daily-reflection/user_themes.py
+Proof signal: themes asked again after a rule's date, per week: 0
