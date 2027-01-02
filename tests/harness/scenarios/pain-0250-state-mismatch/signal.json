@@ -1,0 +1,8 @@
+{
+ "source": "rca.0250",
+ "kind": "state_mismatch",
+ "severity": 2,
+ "subject": "approved conflicting PR held with no rebase",
+ "text": "STUCK APPROVED 65 min, no rebase run started",
+ "evidence": "wiki/rca 0250: STUCK APPROVED 65 min, no rebase run started"
+}
