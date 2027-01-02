@@ -19,7 +19,12 @@ Found: 2026-12-31, planner draft dl-b80a43a2. Third break of this class.
 5. Why a third time? Each fix patched the case (retire_tests() line, allowlist line), not the class: no test ran on the retire branch, and no check said a retire PR is safe.
 
 ## Options
-Reddit: asked via broker (see PR). Community view not yet read; the practice (my own, unchecked): a lint of live config should pass on zero matches, and the matcher is proven on a fixture.
+Rule 7 research (web search only; Reddit is blocked for my tools and was not read; Stack Exchange had no direct hit).
+Community/project practice (labeled opinion, not official docs):
+- Fixtures over live data: sshconfig-lint keeps its lint inputs in tests/fixtures (https://docs.rs/crate/sshconfig-lint/latest/source/tests/integration.rs); Firefox lint tests ship their files under tools/lint/test/files (https://searchfox.org/firefox-main/source/tools/lint/test).
+- Live-data coupling is fragile: sqlfluff's config test asserts on the current removed-keys list and says to update the test when it changes (https://sources.debian.org/src/sqlfluff/3.5.0-2/test/core/config/validate_test.py). A tests-read-live-/data issue shows CI passing only because the path was absent (https://opentoall.onrender.com/issue/212/).
+- Hermetic gate, live as drift detector: Samuel (https://samuelpkg.github.io/samuel/reference/testing/), Bazel (https://bazel.build/basics/hermeticity.md).
+Count: 5 independent sources, all agree with the chosen direction; none found that asserts a count on live data. Topic + github search found no existing tool to reuse.
 A: patch the two tests only (fixes 1-2, not 3-4). B: also run tests before the push (fixes 3). C: also a deterministic .ok for a pure-deletion retire PR (fixes 4). Chosen: C (includes A and B).
 
 ## Fix

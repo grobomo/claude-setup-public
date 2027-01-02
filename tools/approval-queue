@@ -1248,7 +1248,7 @@ def queue_readers(wt):
 
 
 def retire_tests_fail(wt, cards):
-    """#4928 (RCA 0044): run every test that reads wiki/queue inside the
+    """#4928 (RCA 0229): run every test that reads wiki/queue inside the
     retire worktree BEFORE the push. Returns "" when all pass, else the
     failing test and the tail of its log. PR 4172 went red because two
     lints counted live queue files; nothing ran them first."""
