@@ -73,5 +73,20 @@ t "private key in an untouched source: changes" 'grep -qx "verdict: changes" "$T
 echo 'echo hi' >"$T/g/modules/a.sh"; printf 'password = x\n# gsu-file modules/a.sh /opt/x/a.sh\n' >"$T/g/wiki/queue/9.steps"; H=$(head_of steps)
 run "$H"
 t "code word in the steps file itself: still changes" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "9.steps: has a secret"'
+# reviewer points: path shapes, a full file list, and the two regexes
+printf 'R=/root/x\nU=/Users/y\n' >"$T/g/modules/a.sh"; pin; H=$(head_of paths)
+run "$H"
+t "/root/ and /Users/ in an untouched pinned source: approved" '[ $rc = 0 ] && grep -qx "verdict: no-blocking-findings" "$T/o"'
+TOUCH=',{"path":"./modules//a.sh"}'
+run "$H"
+t "changed source named ./modules//a.sh (path format): full scan" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
+TOUCH=$(for i in $(seq 1 100); do printf ',{"path":"other/f%s"}' "$i"; done)
+run "$H"
+t "file list at the 100 cap may be cut: full scan" 'grep -qx "verdict: changes" "$T/o" && fx | grep -q "a.sh: has a secret"'
+TOUCH=''
+t "SECRET_VALUE is SECRET minus the words (no drift)" 'python3 -I -c "
+import importlib.machinery as m, importlib.util as u, sys
+l=m.SourceFileLoader(\"rv\", sys.argv[1]); sp=u.spec_from_loader(\"rv\", l); r=u.module_from_spec(sp); l.exec_module(r)
+sys.exit(0 if r.SECRET.pattern.startswith(r.SECRET_VALUE.pattern + \"|\") and r.SECRET.flags == r.SECRET_VALUE.flags else 1)" "$RV"'
 echo "passed $pass failed $fail"
 [ "$fail" = 0 ]
