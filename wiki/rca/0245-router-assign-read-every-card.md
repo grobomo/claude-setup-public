@@ -16,12 +16,10 @@ Found: 2027-01-02 01:11 CST, delegate dl-22a34b71 (card #5253, part of #1728). F
 5. Why did nothing catch it? The #4927 tests use 3 cards and a fake read-card that answers at once, so no test counts the reads or the time per card, and no alarm watches the assign step time (only the 960 s kill, which also kills the heartbeat write).
 
 ## Fix
-`blocker_prio.cached_texts`: a disk cache STATE_DIR/blocker-texts.json of the PR numbers each card names, keyed by the card's board "updated" time, so a card is read again only after it changes; at most 20 new reads per tick (the rest on later ticks). Live cost: about 20 reads on the first tick, then only changed cards.
+`blocker_prio.cached_texts`: a disk cache STATE_DIR/blocker-texts.json of the PR numbers each card names, keyed by the card's board "updated" (project item) and "iu" (issue updatedAt, moves on a body or comment edit) from tools/board cards-json card_row, so a card is read again only after it changes; at most 20 new reads per tick (the rest on later ticks). Live cost: about 20 reads on the first tick, then only changed cards.
 
 ## System that prevents it
-Enforced by: tests/test_blocker_prio.sh (400-card fake board: first tick at most 20 reads, a cached tick 0 reads in under 1 s)
-Proof signal: router log "timing: step assign": under 60 s on 5 ticks in a row
+Also: a router tick over 600 s (ROUTE_SLOW_TICK_S) raises one idle_with_work pain (source rca.0245, one per hour); a tick killed by the 960 s timeout makes wake-idle-claude.sh run `route-cards-to-workers --tick-killed RC 960`, which gives the heartbeat a fresh time and a "tick: killed" error, logs a tick-killed row and raises the same pain.
 
-## Still open (follow-up)
-- A router timing alarm (tick over 600 s -> one pain signal).
-- A killed tick (rc 124) writes no heartbeat or "tick killed" mark; the watchdog only sees an old heartbeat.
+Enforced by: tests/test_blocker_prio.sh (cache, real card_row shape) and tests/lib/route-parts/part-blocker-prio.sh BP4-BP13 (400-card board through Router.boost_blockers: cold at most 20 reads, warm 0, tick under 10x baseline; slow-tick pain; killed-tick heartbeat)
+Proof signal: router log "timing: step assign": under 60 s on 5 ticks in a row

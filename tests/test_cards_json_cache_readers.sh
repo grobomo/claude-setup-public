@@ -28,7 +28,7 @@ printf '#!/bin/sh\necho gh >> %s/gh-calls; exit 1\n' "$T" > "$T/gh"; chmod +x "$
 printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
 bj() { GH=$T/gh GH_LIMIT_DIR=$T/gl BOARD_CONFIG=$T/board.env BOARD_SNAPSHOT=$T/snap BOARD_LOCK_WAIT=1 python3 -I "$R/tools/board" cards-json 2>/dev/null; }
 touch -d "200 seconds ago" "$BOARD_CARDS_CACHE"; out=$(bj); export out
-ck "2 board cards-json, copy 200 s old: rows from copy, zero gh calls" '[ ! -e "$T/gh-calls" ] && case $out in *'"'"'"number": 5'"'"'*) true;; *) false;; esac && case $out in *draft*|*iu*) false;; *) true;; esac'
+ck "2 board cards-json, copy 200 s old: rows from copy, zero gh calls" '[ ! -e "$T/gh-calls" ] && case $out in *'"'"'"number": 5'"'"'*) true;; *) false;; esac && case $out in *draft*) false;; *) true;; esac && case $out in *'"'"'"iu": "z"'"'"'*) true;; *) false;; esac'  # #5253: iu is a card_row key now
 touch -d "10 minutes ago" "$BOARD_CARDS_CACHE"; bj >/dev/null
 ck "3 copy older than 300 s: gh read" '[ -e "$T/gh-calls" ]'
 rm -f "$T/gh-calls"; touch -d "100 seconds ago" "$BOARD_CARDS_CACHE"; touch "$BOARD_CARDS_CACHE.wrote"; bj >/dev/null

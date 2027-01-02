@@ -29,6 +29,7 @@ XEOF
 big() { local n a=("$(card 20 Now 0 "$W")"); for n in $(seq 101 500); do
   a+=("{\"number\":$n,\"status\":\"Queued\",\"prio\":3,\"pin\":false,\"state\":\"OPEN\",\"labels\":[$W],\"updated\":\"u$n\",\"iu\":\"i$n\"}")
   done; cards "${a[@]}"; }
+# shellcheck disable=SC2034 # NR, TMS read in chk eval strings
 tick() { rm -f "$T/reads" "$T/routes.db"; : >"$T/reads"; local t0; t0=$(date +%s%N); r
   TMS=$(( ($(date +%s%N) - t0) / 1000000 )); NR=$(wc -l <"$T/reads"); }
 reset; rm -f "$STATE_DIR/blocker-texts.json"; big; mkpr "$newpr" >"$T/prfiles.json"; tick; BASE=$TMS
