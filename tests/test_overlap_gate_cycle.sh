@@ -61,4 +61,14 @@ rm -f "$T"/s/* "$T"/*.log "$T/after.json"
 printf '[{"number":9,"state":"OPEN","status":"Queued","title":"Take over PR 7","updated":"u1","labels":[]}]' >"$T/cards.json"
 echo "After: PR 7" >"$T/s/body-9"; st pr 7 OPEN; printf '[%s]' "$(pr 7 '#5 x' 'plain')" >"$T/s/prlist"; go
 t "F After: pass does not block a takeover on its own PR" '[ ! -s "$T/board.log" ]'
+# #5040 real case A: After: PR open, idle, body does not name the card
+old=2020-01-01T00:00:00Z; new=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+stallpr() { printf '{"number":7,"title":"#5 x","files":[{"path":"tools/x"}],"body":"plain","updatedAt":"%s"}' "$1"; }
+setup "dl: self review" "PR 7" "$(stallpr $old)"; st pr 7 OPEN; go
+t "G idle After: PR, body silent -> held, one stall note" '[ "$(edits)" = 0 ] && [ "$(grep -c "After: stalled" "$T/say.log")" = 1 ]'
+setup "dl: self review" "PR 7" "$(stallpr $old)"; st pr 7 OPEN
+printf '[{"number":9,"comments":[{"body":"Blocked: After: PR 7"},{"body":"After: stalled: PR 7"}]}]' >"$T/s/list"; go
+t "G2 note already posted -> none again" '[ ! -s "$T/say.log" ]'
+setup "dl: self review" "PR 7" "$(stallpr $new)"; st pr 7 OPEN; go
+t "G3 recently active After: PR -> no note" '[ ! -s "$T/say.log" ] && [ "$(edits)" = 0 ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

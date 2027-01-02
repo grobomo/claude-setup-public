@@ -162,11 +162,12 @@ def open_prs(public):
     """#4582: {PR number: (title, set of files, list may be cut)} of the
     open PRs, read once per pass."""
     out = json.loads(sh(GH + ["pr", "list", "-R", public, "--state", "open",
-                              "--json", "number,title,files,body", "-L", "200"]))
+                              "--json", "number,title,files,body,updatedAt", "-L", "200"]))
     return {int(x["number"]): (x.get("title") or "",
                                {f["path"] for f in x.get("files") or []},
                                len(x.get("files") or []) >= FILE_CAP,
-                               x.get("body") or "") for x in out}
+                               x.get("body") or "", x.get("updatedAt") or "")
+            for x in out}
 
 
 TAKEOVER = re.compile(r"\btake\s*over\s+PR\s*#?(\d+)", re.I)
@@ -190,6 +191,44 @@ def cycle_prs(n, title, prs, public, cache):
         pat = re.compile(r"(?:after:|waits?\s+on|blocked\s+(?:on|by))[^\n]*#%d\b" % n, re.I)
         out |= {p for p in rest if p in cache["prs"] and pat.search(cache["prs"][p][3])}
     return out
+
+
+STALL_MARK = "After: stalled"
+STALL_SECS = 2 * 3600  # #5040: an After: PR idle this long is a stall
+
+
+def idle_secs(stamp):
+    """Seconds since an ISO UTC stamp; None if unreadable."""
+    import calendar
+    try:
+        return time.time() - calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, TypeError):
+        return None
+
+
+def stall_note(n, comments, prs, cache, public):
+    """#5040 (decision 0346 option C): the note for card N held by After:
+    PRs that are all open and idle 2 h or more, else "". Posted once per
+    Blocked: comment. Any doubt -> ""."""
+    for c in reversed(comments):
+        b = c.get("body") or ""
+        if STALL_MARK in b:
+            return ""
+        if HEAD.search(b):
+            break
+    try:
+        if "prs" not in cache:
+            cache["prs"] = open_prs(public)
+    except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+        return ""
+    if not prs or any(p not in cache["prs"] for p in prs):
+        return ""
+    ages = [idle_secs(cache["prs"][p][4]) for p in prs]
+    if any(a is None or a < STALL_SECS for a in ages):
+        return ""
+    return (f"{STALL_MARK}: {', '.join('PR %d' % p for p in prs)} open and idle"
+            f" over 2 h, and its body does not name #{n}. Not lifted; the manager"
+            " decides (decision 0346, #5040).")
 
 
 def lift_after(n, iss, prs, status, repo, public, cache):
@@ -403,6 +442,12 @@ def unblock(todo, status, repo, public, dry):
                 # #4582: an After: hold ends once our own PR shares no file
                 if not (is_after_reason(comments[n])
                         and lift_after(n, iss, prs, status, repo, public, pcache)):
+                    if is_after_reason(comments[n]) and not iss and not dry:
+                        msg = stall_note(n, comments[n], prs, pcache, public)
+                        if msg:
+                            sh(SEC + ["say", "--as", "L4 router",
+                                      board_repo.full_ref(n) or f"{repo}#{n}", msg])
+                            print(f"#{n}: stall note ({', '.join(map(str, prs))})")
                     continue
                 lifted = True
             names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs] + keys
