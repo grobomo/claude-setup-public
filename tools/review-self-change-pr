@@ -162,7 +162,7 @@ def refuse(n, rp, head, text, dry):
     c = json.loads(gh("pr", "view", n, "-R", rp, "--json", "comments"))
     if any(tag in (x.get("body") or "") for x in c.get("comments") or []):
         return 1
-    body = (f"Self-change review: changes at {head[:12]}\n{text}\n"
+    body = (f"[L4 self-change-review] Self-change review: changes at {head[:12]}\n{text}\n"
             "Fix it and push; the reviewer runs again at the new head.\n"
             f"{tag}\n{SEND_BACK}\n")
     gh("pr", "comment", n, "-R", rp, "--body", body)

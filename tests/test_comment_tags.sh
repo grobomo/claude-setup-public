@@ -26,6 +26,15 @@ while IFS= read -r f; do
     echo "FAIL  $f:$ln comment without a valid speaker tag (bare [L4]? use \"[L4 name]\")"; F=$((F+1))
   done < <(grep -nE '(^|[ ({;|])(\$\{GH:-gh\}|gh) (issue|pr) comment +["$A-Za-z0-9-]' "$f" | grep -vE '^[0-9]+: *#')
 done < <(find "$S/tools" "$S/modules" -type f ! -path '*/tests/*' ! -name '*.md' ! -name 'deny-raw-gh-comment.py' ! -name '*.txt' -print0 2>/dev/null | xargs -0 grep -lE '(issue|pr) comment' 2>/dev/null)
+# #5102: Python list-arg calls (gh("pr", "comment", ...) and
+# subprocess [gh, "issue", "comment", ...]) need a tag within 25 lines
+# before or 4 after (the body is often built on the next lines).
+while IFS=: read -r f ln _; do
+  N=$((N+1))
+  lo=$((ln > 25 ? ln - 25 : 1))
+  grep -Eq "$RX" < <(sed -n "${lo},$((ln+4))p" "$f") && continue
+  echo "FAIL  $f:$ln python comment call without a valid speaker tag"; F=$((F+1))
+done < <(find "$S/tools" "$S/modules" -type f ! -path '*/tests/*' ! -name '*.md' -print0 2>/dev/null | xargs -0 grep -nE '(gh\(|\[gh,) *"(issue|pr)", *"comment"' 2>/dev/null | grep -vE ':[0-9]+: *#')
 # #4567: `gh issue close --comment` posts a comment too. Its text must not
 # come from issue_tag() (bare "[L4]"), and comment_tag() must match TAG_RX.
 while IFS= read -r hit; do

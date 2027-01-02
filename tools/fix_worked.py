@@ -96,7 +96,7 @@ def main(argv):
             verdict = "pass" if rc == 0 else "miss"
         else:
             verdict, out = "unchecked", ""
-        body = "%s\nFix-worked check: %s.\nProof signal: %s\n" % (MARK, verdict, m.group(1).strip())
+        body = "[L4 fix-worked] %s\nFix-worked check: %s.\nProof signal: %s\n" % (MARK, verdict, m.group(1).strip())
         if cmd:
             body += "Ran: %s (exit %d)\n%s\n" % (cmd, rc, out)
         if verdict == "unchecked":
