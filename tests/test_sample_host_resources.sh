@@ -40,7 +40,7 @@ assert len(r) == 2 and "usage" not in r[-1], r
 assert r[-1]["ram_avail_mb"] == 500 and r[-1]["psi_io"] == 42.5
 PY
 # Cap: 1500 old rows are cut to 1440 with the new one last.
-for i in $(seq 1500); do echo '{"t": 1}'; done > "$T/st/samples.jsonl"
+for _ in $(seq 1500); do echo '{"t": 1}'; done > "$T/st/samples.jsonl"
 RES_NOW=1060 python3 -I "$S" >/dev/null
 n=$(wc -l < "$T/st/samples.jsonl")
 [ "$n" = 1440 ] && ok "cap 1440" || bad "cap: $n rows"
