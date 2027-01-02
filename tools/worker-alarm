@@ -349,6 +349,18 @@ def rows():
         return [("db", str(e))], {}
 
 
+def rebase_started(num, now, within):
+    """#4990: did the router start a fix/rebase run on PR num in the
+    last `within` s? (fix_starts rows, ending /pull/NUM)"""
+    p = env("ROUTE_DB", os.path.join(STATE, "routes.db"))
+    try:
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        return bool(c.execute("SELECT 1 FROM fix_starts WHERE pr LIKE ? AND at>?",
+                              (f"%/pull/{int(num)}", now - within)).fetchone())
+    except (sqlite3.Error, ValueError):
+        return False
+
+
 WORKER_BRANCH = re.compile(r"(claude[2-9])/(\d+)")
 
 
@@ -648,10 +660,16 @@ def old_prs(now):
                 # #4117 (RCA 0043): approved but cannot merge; the threshold
                 # counts from first sight; key per PR + head (one alert each)
                 h12 = str(p.get("headRefOid") or "")[:12]
+                # #4990: the router starts a rebase run at once; alarm the
+                # manager after 15 min only if none started (else 60 min)
+                started = rebase_started(p["number"], now, 3600)
                 out[f"oldpr:stuckapproved:{p['number']}:{h12}"] = (
-                    mins("ALARM_STUCK_APPROVED_MIN", 60),
+                    mins("ALARM_STUCK_APPROVED_MIN", 60) if started
+                    else mins("ALARM_STUCK_NOREBASE_MIN", 15),
                     f"STUCK APPROVED: PR {p['number']} approved at {h12[:7]} "
-                    "but has a conflict; it cannot merge (rebase it or close it)")
+                    "but has a conflict; it cannot merge (expected: a router "
+                    + ("rebase run started, still conflicting)" if started else
+                       "rebase run; none started)"))
             if ok:
                 t = ok_since(p["number"])
                 if t is not None and ci_green(p):
