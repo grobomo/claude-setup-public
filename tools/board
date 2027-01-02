@@ -115,6 +115,8 @@ Cards are issues in REPO; the column is the Project's Status field.
   board cards-json                  #669: shared copy, reused CARDS_TTL (30 s,
                                     env BOARD_CARDS_TTL, 0 = off); board
                                     commands that change cards drop it
+                                    #4913: cards-json reuses it up to
+                                    BOARD_CARDS_JSON_TTL (300 s)
                                     #239: every issue card as JSON, for
                                     tools/route-cards-to-workers:
                                     [{number,status,prio,pin,state,labels,agent,updated}]
@@ -196,6 +198,11 @@ CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "ca
 WROTE_STAMP = CARDS_CACHE + ".wrote"  # #1510: time of the last board write
 OLD_CARDS_CACHE = os.path.join(gh_limit.DIR, "cards.json")  # #669 shape, dropped too
 CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
+# #4913: `cards-json` (polled every minute by the router, dispatch, pain
+# producers) reuses the copy up to this age (s) when no board write came
+# after it (RCA 0147: cold reads used up the GraphQL budget). Was
+# tools/cards-json-cached (#4746). Never below CARDS_TTL; 0 TTL = off.
+CARDS_JSON_TTL = max(CARDS_TTL, float(os.environ.get("BOARD_CARDS_JSON_TTL", "300"))) if CARDS_TTL > 0 else 0.0
 # #792: a reader with a timeout (start hook, status-now) sets BOARD_STALE_OK=1:
 # `list` then waits at most BOARD_STALE_WAIT s for a refresh and else shows
 # the last copy of any age, labelled "(copy N min old)".
@@ -1574,6 +1581,9 @@ class Board:
             mt = os.path.getmtime(CARDS_CACHE)
             if ttl is not None and time.time() - mt >= ttl:
                 return None
+            # #4913: a board write after the copy makes it stale (any ttl)
+            if ttl is not None and os.path.exists(WROTE_STAMP) and os.path.getmtime(WROTE_STAMP) > mt:
+                return None
             with open(CARDS_CACHE) as f:
                 d = json.load(f)
             if isinstance(d, dict) and d.get("v") == CACHE_V:  # older shape: refetch
@@ -1607,7 +1617,7 @@ class Board:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def cached_items(self, stale_ok=False):
+    def cached_items(self, stale_ok=False, ttl=None):
         """#751: all cards (drafts too) as items(rank=True) gives them,
         from the shared copy (#669) while it is younger than CARDS_TTL,
         else fetched and saved. The copy also keeps status_field (1 more
@@ -1615,8 +1625,9 @@ class Board:
         A board command that changes a card makes the copy stale (main).
         #792 stale_ok: a refresh slower than STALE_WAIT s goes on in the
         background and the last copy of any age is shown; self.copy_age
-        then says how old it is."""
-        got = self.read_copy(CARDS_TTL)
+        then says how old it is. #4913 ttl: max copy age (default CARDS_TTL)."""
+        ttl = CARDS_TTL if ttl is None else ttl
+        got = self.read_copy(ttl)
         if got is None and stale_ok and CARDS_TTL > 0 and os.path.exists(CARDS_CACHE):
             self.refresh_in_background()
             got = self.read_copy(None)
@@ -1626,7 +1637,7 @@ class Board:
             return self.fetch_items()
         lk = self.take_refresh_lock()  # #1603: one fetch, the rest read its copy
         try:
-            got = self.read_copy(CARDS_TTL) if lk else None
+            got = self.read_copy(ttl) if lk else None
             if got is None and not lk and os.path.exists(CARDS_CACHE):
                 got = self.read_copy(None)  # lock wait timed out: stale copy
             if got is not None:
@@ -1776,7 +1787,7 @@ class Board:
         #669: one shared copy for the router, check-queued-cards, unblock-
         cards and dispatch-queued-cards (each used to fetch the whole
         project); #751 `list` shares it too (cached_items)."""
-        print(json.dumps([card_row(i) for i in self.cached_items() if i["content"]]))
+        print(json.dumps([card_row(i) for i in self.cached_items(ttl=CARDS_JSON_TTL) if i["content"]]))
 
 
 class ShortRead(Exception):
