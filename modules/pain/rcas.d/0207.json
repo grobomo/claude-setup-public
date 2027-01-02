@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "stuck_pr",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0207",
+  "kind": "stuck_pr",
+  "severity": 2,
+  "subject": "reddit summary cleared by ok race",
+  "text": "PR 4064 held 6 h: an auto-review OK 4 s after a Reddit summary cleared the ask, so no fix run started while the merge sweep held it",
+  "evidence": "wiki/rca 0207: PR 4064 held 6 h: an auto-review OK 4 s after a Reddit summary cleared the ask, so no fix run started while the merge sweep held it"
+ },
+ "expect": {
+  "kind": "stuck_pr",
+  "owner": "merger",
+  "runbook": "requeue-review"
+ },
+ "owner": "merger"
+}

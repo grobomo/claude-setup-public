@@ -408,7 +408,9 @@ def ask(x):
             c[n] = {"up": up, "head": head, "at": time.time(),
                     "flags": fl, "result": r}
             ASK_DIRTY.append(n)
-    if r and approved(x, r[1]):
+    # #4850: an OK judges code; it never answers a Reddit summary
+    # (only a push or "Reddit: no change" does, as reddit_hold.wait).
+    if r and approved(x, r[1]) and not r[0].startswith(REDDIT_BRIEF):
         return None
     return tuple(r) if r else None
 def fix_run_starts(url):
