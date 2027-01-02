@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
 # #5263: the filer never starves a key: 30 keys arrive 5 per run,
-# each is carded within 3 runs of its arrival (RCA 0258).
+# each is carded within 3 runs of its arrival (RCA 0259).
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

@@ -20,7 +20,7 @@ No test ran several runs with arrivals equal to the cap and asked whether an ear
 The Delegate ledger line showed the age, but read as "busy", not "starving".
 
 ## Fix
-#5263: oldest first within a band (decision 0359). User keys still first; cap and 24 h limit unchanged.
+#5263: oldest first within a band (decision 0360). User keys still first; cap and 24 h limit unchanged.
 
 ## Prevention
 A FIFO order bounds a key's wait by backlog size over the cap.
