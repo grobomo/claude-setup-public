@@ -278,6 +278,8 @@ A write that times out (90 s, `tfetch`) says "could not reach the server (check 
 
 ## Agents page (#1220)
 
+`/open-asks` (and `/api/open-asks`, #5117) list every open ask as a block: summary, option buttons (a tap posts `api/reply`), "Chat with manager" (chat with `?ask=` prefilled). Code: `open_asks_view`, `ask_rules.ask_summary`. Test: `tests/test_open_asks_route.py`.
+
 `/agents` (and `/api/agents`) show one 38-column block per role agent:
 state (ok / working / stuck / off / no data), last and next run (Chicago time, with the real
 CST or CDT label), inbox, cards filed today, last

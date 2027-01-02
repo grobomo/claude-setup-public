@@ -79,7 +79,8 @@ def links_row(home="./"):
     h = html.escape("" if home == "./" else home)
     return (f'<nav id="links"><a id="wikilink" href="{h}wiki/">wiki</a> '
             f'<a id="sketchlink" href="{h}sketch">sketch</a> '
-            f'<a id="chatlink" href="{h}chat">chat</a></nav>')
+            f'<a id="chatlink" href="{h}chat">chat</a> '
+            f'<a id="askslink" href="{h}open-asks">asks</a></nav>')  # #5117
 
 
 def page_header(name="", home="./", back=None, icons="", wrap=None,

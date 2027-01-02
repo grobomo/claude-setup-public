@@ -185,3 +185,17 @@ def bad_commands(text):
         if w and w not in USER_COMMANDS:
             out.append(" ".join(line.split()))
     return out
+
+
+def ask_summary(body, limit=240):
+    """#5117: the question of a Claude comment in plain words for the
+    Open asks page: no markers, no [tag], the first sentence or two,
+    cut at `limit` characters. Pure; never calls a model."""
+    t = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
+    t = re.sub(r"^\s*\[[^\]]{1,40}\]\s*", "", t)
+    t = " ".join(t.split())
+    if len(t) <= limit:
+        return t
+    cut = t[:limit]
+    i = max(cut.rfind(". "), cut.rfind("? "))
+    return cut[:i + 1] if i > 60 else cut.rstrip() + "..."

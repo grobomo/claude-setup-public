@@ -4344,6 +4344,46 @@ def pending_ask(bodies):
     return (p.buttons, p.k, p.total) if p else ([], 0, 0)
 
 
+OPEN_ASKS_MAX = 15  # #5117: the same cap as no_ask_pileup in tools/secretary
+
+
+def open_asks_view():
+    """#5117: the Open asks page. One item per open ask: card number,
+    title, plain-words summary of the question, buttons, kind, age in
+    minutes. Oldest first. Reuses open_asks and pending_ask, so the page
+    and the list's red dot always agree; reads the comments of the few
+    asked cards only."""
+    asks, issues = github_lists()
+    if not issues:  # cold copy: the page is opened on purpose, so read now
+        asks, issues = github_lists(fresh=True)
+    by_n = {i.get("number"): i for i in issues}
+    now, out = time.time(), []
+    for n, (kind, _lc) in asks.items():
+        i = by_n.get(n)
+        if not kind or not i:
+            continue
+        try:
+            cs = issue_comments(n)
+        except RuntimeError:
+            continue
+        pairs = [(c.get("body") or "", c.get("created_at") or "") for c in reversed(cs)]
+        if BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])] and i.get("comments", 0) == len(cs):
+            b = i.get("body") or ""
+            pairs.append((b if is_claude(b) else "[claude] " + b, i.get("created_at") or ""))
+        btn, k, total = pending_ask([b for b, _ in pairs])
+        if not btn:
+            continue
+        q = next(((b, t) for b, t in pairs if is_claude(b)), ("", ""))
+        try:
+            age = max(0, int((now - calendar.timegm(time.strptime(q[1], "%Y-%m-%dT%H:%M:%SZ"))) / 60))
+        except ValueError:
+            age = 0
+        out.append({"n": n, "title": str(i.get("title") or "")[:200], "summary": ask_rules.ask_summary(q[0]),
+                    "buttons": btn, "kind": kind, "age": age, "k": k, "total": total})
+    out.sort(key=lambda a: -a["age"])
+    return {"asks": out[:OPEN_ASKS_MAX], "more": max(0, len(out) - OPEN_ASKS_MAX)}
+
+
 LABELS_TTL = 600  # #954: project labels change rarely; kept 10 min
 LABELS_CACHE = {}  # {"t": time, "v": [names]}
 
@@ -5803,7 +5843,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@""" + page_header(icons=LIST_ICONS, links=True) + """
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div>""" + USAGE_ROW + """<div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="askslink" href="open-asks">Open asks (questions for you)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div>""" + USAGE_ROW + """<div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="scr"><div id="mwork"></div><div id="comments"></div></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -6903,6 +6943,7 @@ tick(); setInterval(tick, 1000);
 })();
 """
 CSS += HEADER_CSS  # #3913
+CSS += ".oa{margin:.6em 0;padding:.6em;border:1px solid var(--line);overflow-wrap:anywhere}.oa.sent{opacity:.5}.oah{font-size:1em;margin:0}.oah a{display:block;min-height:44px;line-height:1.3;padding:.5em 0}.oam{opacity:.7;margin:.2em 0}.oas{margin:.4em 0}.oab{display:flex;flex-wrap:wrap;gap:.5em}.oab button,.oachat{min-height:44px;min-width:44px;padding:0 .8em;font:inherit;display:inline-flex;align-items:center}"  # #5117
 CSS += "#stab,#atab{width:100%;border-collapse:collapse}#stab th,#stab td,#atab th,#atab td{padding:.3em .25em;text-align:left;overflow-wrap:anywhere;vertical-align:top}@media(max-width:600px){#atab .ip{display:none}}"
 CSS += "#limg{display:block;max-width:100%;cursor:crosshair}#lin{margin-top:.6em}#ltext{width:100%;box-sizing:border-box;min-height:44px;font:inherit}#lbtns{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.4em}#lbtns button{min-height:44px;min-width:64px;font:inherit}#lin label{display:block;min-height:44px;line-height:44px}"
 ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -6920,6 +6961,34 @@ AGENTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" class="dark stats">""" + page_header("Agents", back=("./", "< todos")) + """
 <pre id="agents">{text}</pre>
 <script src="help.js"></script></body></html>"""
+OPEN_ASKS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Open asks</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats">""" + page_header("Open asks", back=("./", "< todos")) + """
+<p id="oastat" role="status">Loading...</p><div id="oalist"></div>
+<script src="open-asks.js"></script><script src="help.js"></script></body></html>"""
+OPEN_ASKS_JS = r"""(function(){
+var T=document.body.dataset.token,L=document.getElementById("oalist"),S=document.getElementById("oastat");
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function ago(m){return m<60?m+" min":m<1440?Math.round(m/60)+" h":Math.round(m/1440)+" d"}
+function empty(){S.textContent=L.children.length?"":"Nothing needs you right now."}
+function send(a,box,text){var bs=box.querySelectorAll("button");for(var i=0;i<bs.length;i++)bs[i].disabled=true;
+ box.classList.add("sent");S.textContent="Sent to #"+a.n;
+ fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:a.n,text:text,token:T})}).then(function(r){if(!r.ok)throw r.status;box.remove();empty()})
+ .catch(function(e){box.classList.remove("sent");for(var i=0;i<bs.length;i++)bs[i].disabled=false;S.textContent="Send failed ("+e+"). Try again."})}
+function block(a){var b=el("section","oa"),h=el("h2","oah");b.setAttribute("data-n",a.n);
+ var l=el("a",null,"#"+a.n+" "+a.title);l.href="./?open="+a.n;h.appendChild(l);b.appendChild(h);
+ b.appendChild(el("p","oam",(a.kind=="approval"?"Needs your approval":"Needs your decision")+" - asked "+ago(a.age)+" ago"+(a.total>1?" (question "+a.k+" of "+a.total+")":"")));
+ b.appendChild(el("p","oas",a.summary));var r=el("div","oab");
+ a.buttons.forEach(function(t){var x=el("button","oaopt",t);x.type="button";x.onclick=function(){send(a,b,t)};r.appendChild(x)});
+ var c=el("a","oachat","Chat with manager");c.href="chat?ask="+encodeURIComponent("About #"+a.n+": "+a.summary.slice(0,300)+"\n");r.appendChild(c);
+ b.appendChild(r);return b}
+fetch("api/open-asks").then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){
+ d.asks.forEach(function(a){L.appendChild(block(a))});empty();
+ if(d.more)L.appendChild(el("p","oam","+ "+d.more+" more, shown when these are answered"))})
+.catch(function(e){S.textContent="Could not load asks ("+e+")"})})();
+"""
 SCORES_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -6990,6 +7059,8 @@ var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
 var ps=/[?&]sid=([0-9a-f-]{36})\b/.exec(location.search);if(ps){sid=ps[1];localStorage.setItem("sid",sid);window.history.replaceState(null,"","chat"+(/[?&]embed=1/.test(location.search)?"?embed=1":""));
  fetch("api/chat-seen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sid:sid,token:T})}).catch(function(){})}
 function $(i){return document.getElementById(i)}
+var pa=/[?&]ask=([^&]*)/.exec(location.search);if(pa){try{$("q").value=decodeURIComponent(pa[1].replace(/\+/g," ")).slice(0,2000)}catch(e){}// #5117: Open asks prefill
+ window.history.replaceState(null,"","chat"+(/[?&]embed=1/.test(location.search)?"?embed=1":""))}
 // #3733: sticky-note row; one box per open note, tap for details
 function notesLoad(){fetch("api/chat/notes").then(function(r){return r.json()}).then(function(j){var n=$("notes");[].slice.call(n.querySelectorAll("button:not(.req)")).forEach(function(b){b.remove()});
  if(j.error){n.hidden=false;var e=document.createElement("button");e.textContent="Notes unavailable: "+j.error;n.appendChild(e);return}
@@ -7295,6 +7366,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(alerts_new(since)))
             if p == "/agents":  # #1220: read-only, one block per agent
                 return self.out(200, agents_page(), "text/html", csp=PAGE_CSP)
+            if p == "/open-asks":  # #5117: every question that needs the user
+                return self.out(200, OPEN_ASKS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
+            if p == "/open-asks.js":
+                return self.out(200, OPEN_ASKS_JS, "text/javascript")
+            if p == "/api/open-asks":
+                try:
+                    return self.out(200, json.dumps(open_asks_view()))
+                except RuntimeError as e:
+                    return self.out(502, json.dumps({"error": str(e)[:200]}))
             if p == "/scores":  # #3239: read-only
                 return self.out(200, scores_page(), "text/html", csp=PAGE_CSP)
             if p == "/hub-status":  # #1842: hub alive? read-only
