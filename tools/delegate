@@ -136,7 +136,7 @@ def chat_rows():
 P0_TEXT = re.compile(r"\s*\(?P0\b")  # #5052: text that opens with P0
 
 
-ITEM_KINDS = ("issue", "comment", "edit")
+ITEM_KINDS = ("comment", "edit", "issue")  # kinds of GitHub user text
 # same tags as tools/secretary SPEAKER_RX: a post by us is never the user's
 TAGGED = re.compile(r"\[(?:claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]")
 
