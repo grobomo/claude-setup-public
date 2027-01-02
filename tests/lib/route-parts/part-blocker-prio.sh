@@ -59,5 +59,34 @@ h=json.load(open(sys.argv[1])); sys.exit(not (time.time()-h[\"time\"]<60 and h[\
 chk "BP12 killed tick: one pain, rc 0" '[ "$RC" = 0 ] && grep -q "killed (rc 124)" "$T/pain.log"'
 rm -f "$HB"; r --tick-killed 124 960
 chk "BP13 killed tick, no heartbeat yet: one is written" '[ -s "$HB" ] && [ "$RC" = 0 ]'
+# #5379: a wake tick waits for a lock holder (ROUTE_TICK_LOCK_WAIT); lock exits
+# and kills in a row (3) give one manager item that names the holder; a finished
+# tick resets the count.
+holdlock() { python3 -I -c 'import fcntl,sys,time
+f=open(sys.argv[1],"a+"); fcntl.flock(f,fcntl.LOCK_EX); f.seek(0); f.truncate(); f.write("route-now pid 1 since 00:00:00 UTC\n"); f.flush(); time.sleep(float(sys.argv[2]))' "$T/routes.db.lock" "$1" & HP=$!; sleep 0.5; }
+reset; cards "$(card 5 Queued 2 "$W")"; holdlock 3
+ROUTE_TICK_LOCK_WAIT=20 r; wait "$HP"
+chk "BP14 wake tick waits for the holder, then routes" '[[ $OUT != *"another route run"* && $OUT == *"claude2: gets #5"* ]]'
+reset; cards "$(card 5 Queued 2 "$W")"; holdlock 3; r; wait "$HP"
+chk "BP15 no wait set: exits on a held lock (old behaviour)" '[[ $OUT == *"another route run is active"* ]]'
+OLDSEC=$ROUTE_SECRETARY_CMD; export ROUTE_SECRETARY_CMD=$T/bin/secretary5
+cat >"$T/bin/secretary5" <<XEOF
+#!/bin/bash
+echo "\$*" >>"$T/sec.log"
+XEOF
+chmod +x "$T/bin/secretary5"; rm -f "$T/sec.log" "$STATE_DIR/router-streak.json" "$T/routes.db.lock"
+holdlock 12
+r; r; chk "BP16 2 lock exits: no manager item yet" '[ ! -s "$T/sec.log" ]'
+r
+chk "BP17 3rd lock exit in a row: one manager item naming the holder" '[ "$(grep -c "add-local alert" "$T/sec.log")" = 1 ] && grep -q "holder: route-now pid 1" "$T/sec.log"'
+r; wait "$HP"
+chk "BP18 4th exit in the same streak: still one item" '[ "$(grep -c "add-local alert" "$T/sec.log")" = 1 ]'
+reset; cards "$(card 5 Queued 2 "$W")"; r
+chk "BP19 a finished tick resets the streak" '[ ! -e "$STATE_DIR/router-streak.json" ]'
+rm -f "$T/sec.log"; r --tick-killed 124 960; r --tick-killed 124 960
+chk "BP20 2 kills: no manager item" '[ ! -s "$T/sec.log" ]'
+r --tick-killed 124 960
+chk "BP21 3 kills in a row: one manager item" '[ "$(grep -c "killed by the timeout" "$T/sec.log")" = 1 ]'
+rm -f "$STATE_DIR/router-streak.json" "$T/sec.log" "$T/routes.db.lock"; export ROUTE_SECRETARY_CMD=$OLDSEC
 unset PAIN_CMD; rm -f "$HB" "$T/pain.log"
 export ROUTE_PR_FILES_CMD="echo []"

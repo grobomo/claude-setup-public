@@ -20,6 +20,7 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 cat > "$T/router" <<'R'
 #!/bin/sh
 echo "args:$*" >> "$T/calls"
+[ -z "$1" ] && echo "env:$ROUTE_HOLDER:$ROUTE_TICK_LOCK_WAIT" >> "$T/calls"
 [ -n "$1" ] && exit 0
 exit "$RRC"
 R
@@ -35,5 +36,8 @@ for k in 0 1; do
   check "router rc $k: no --tick-killed" '! grep -q tick-killed "$T/c"'
   check "router rc $k: router ran once" '[ "$(grep -c "^args:" "$T/c")" = 1 ]'
 done
+# #5379: the wake tick names itself and waits out a route-now pass (170 s)
+run 0
+check "plain tick: ROUTE_HOLDER=wake, lock wait 170" 'grep -q "^env:wake:170$" "$T/c"'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

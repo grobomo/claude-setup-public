@@ -21,7 +21,7 @@ if [ -r "$envf" ]; then
 fi
 if [ "${1:-}" = --pass ]; then
   cap=${ROUTE_NOW_CAP:-145}
-  timeout -k 10 "$cap" /usr/bin/python3 -I "${ROUTE_NOW_ROUTER:-$here/../../../tools/route-if-run-ended}"
+  ROUTE_HOLDER=route-now timeout -k 10 "$cap" /usr/bin/python3 -I "${ROUTE_NOW_ROUTER:-$here/../../../tools/route-if-run-ended}"
   rc=$?
   # #3584: timeout's 124 is a cut pass, not a failure; the next wake run redoes it. One level 1 line, exit 0.
   if [ "$rc" = 124 ]; then
