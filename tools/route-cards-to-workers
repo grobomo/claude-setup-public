@@ -7095,6 +7095,80 @@ def slow_tick_pain(total, how):
     return True
 
 
+STREAK_N = 3  # #5379: this many kills or lock exits in a row -> one manager item
+
+
+def lock_note(lock):
+    """#5379: the holder writes who it is into the lock file (ROUTE_HOLDER:
+    wake, route-now; default router), so a loser names it in its alarm."""
+    try:
+        lock.seek(0)
+        lock.truncate()
+        lock.write("%s pid %d since %s UTC\n" % (env("ROUTE_HOLDER", "router"), os.getpid(),
+                                                time.strftime("%H:%M:%S", time.gmtime())))
+        lock.flush()
+    except OSError:
+        pass
+
+
+def lock_holder():
+    """The holder note of the router lock, or "unknown"."""
+    try:
+        with open(db_path() + ".lock") as f:
+            return f.read(200).strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+
+def streak_path():
+    return os.path.join(env("STATE_DIR", STATE), "router-streak.json")
+
+
+def streak_reset():
+    """#5379: a tick that finished ends every streak."""
+    try:
+        os.unlink(streak_path())
+    except OSError:
+        pass
+
+
+def streak_note(kind, holder):
+    """#5379 (card step 3): count router ticks lost in a row, kind "lock"
+    (another run held the lock) or "kill" (timeout rc 124/137); a tick that
+    finishes resets it (streak_reset). The STREAK_N-th (ROUTE_STREAK_N) gives
+    ONE manager item naming the holder; later ones in the same streak stay
+    quiet. Never raises."""
+    p = streak_path()
+    try:
+        with open(p) as f:
+            st = json.load(f)
+        if not isinstance(st, dict):
+            st = {}
+    except (OSError, ValueError):
+        st = {}
+    if st.get("kind") == kind:
+        st = {"kind": kind, "n": int(st.get("n", 0)) + 1, "alarmed": bool(st.get("alarmed"))}
+    else:
+        st = {"kind": kind, "n": 1, "alarmed": False}
+    if st["n"] >= int(env("ROUTE_STREAK_N", str(STREAK_N))) and not st["alarmed"]:
+        st["alarmed"] = True
+        what = ("%d router ticks in a row were killed by the timeout" if kind == "kill"
+                else "%d router runs in a row found another route run holding the lock") % st["n"]
+        try:
+            run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "alert",
+                ("Router ticks %s in a row" % ("killed" if kind == "kill" else "blocked by the lock"))[:120],
+                "%s (#5379). Lock holder: %s. Read the timing lines of the router log "
+                "(timing: step ...) for the slow step." % (what, holder))
+        except Exception as e:  # noqa: BLE001 - an alarm never breaks the tick
+            print(f"streak alarm not raised: {e}")
+    try:
+        with open(p + ".tmp", "w") as f:
+            json.dump(st, f)
+        os.replace(p + ".tmp", p)
+    except OSError as e:
+        print(f"streak not written: {e}")
+
+
 def tick_killed(rc, secs):
     """#5253: wake-idle-claude.sh calls this when the router tick was
     killed by timeout (rc 124/137). The heartbeat keeps the last full
@@ -7122,6 +7196,7 @@ def tick_killed(rc, secs):
     workers = (roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0]
     log_skip(workers, "tick-killed")
     slow_tick_pain(float(secs), f"killed (rc {rc})")
+    streak_note("kill", lock_holder())
     print(why)
     return 0
 
@@ -7174,9 +7249,13 @@ def main(a):
     if not stop_all and builds_is_new():
         print("cut-over: builds is new, route-cards-to-workers does nothing")
         return 0
-    lock = open(db_path() + ".lock", "w")
+    # #5379: "a+" not "w": a loser must not wipe the holder's note (lock_note).
+    lock = open(db_path() + ".lock", "a+")
     # --stop-all must not be skipped: wait for a running route (#250).
-    wait = int(env("ROUTE_LOCK_WAIT", "150")) if stop_all else 0
+    # #5379: a wake tick (ROUTE_TICK_LOCK_WAIT, set by wake-idle-claude.sh)
+    # waits for a route-now pass (capped at 145 s) instead of losing its pass.
+    wait = int(env("ROUTE_LOCK_WAIT", "150")) if stop_all else (
+        0 if dry else int(env("ROUTE_TICK_LOCK_WAIT", "0")))
     end = time.time() + wait
     while True:
         try:
@@ -7188,8 +7267,11 @@ def main(a):
                 if not (dry or stop_all):
                     log_skip((roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0],
                              "lock-held")
+                    streak_note("lock", lock_holder())
                 return 1 if stop_all else 0
             time.sleep(1)
+    if not (dry or stop_all):
+        lock_note(lock)
     workers = (roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0]
     if not stop_all and os.path.exists(stop_file()):
         print("STOP-ALL set; not routing")
@@ -7330,6 +7412,8 @@ def main(a):
     rc = 1 if errors else 0
     print(f"worker reports missing: {getattr(r, 'report_missing', 0)}")  # #4519
     print_timing(timings, time.monotonic() - t_start)
+    if not dry:
+        streak_reset()  # #5379: a finished tick ends a kill / lock streak
     if not dry:
         slow_tick_pain(time.monotonic() - t_start, "done")  # #5253
     qok = queued_ok_cards(cards) if ok else []

@@ -143,6 +143,11 @@ o=$(ROUTE_WORKER_TICKS=$T/ticks4 python3 -I "$M" --hours 10 --causes)
 echo "$o"
 echo "$o" | grep -q 'lock-held' && no "only lock-held: row kept" || ok "only lock-held: not a cause"
 echo "$o" | grep -q '^  no-data ' && ok "only lock-held: no-data" || no "no-data"
+# #5379: the waker's tick-killed row shows as "router killed", not no-data
+printf '{"t":%s,"w":"lc","state":"error","why":"tick-killed"}\n' $((B+7200)) >"$T/ticks5"
+o=$(ROUTE_WORKER_TICKS=$T/ticks5 python3 -I "$M" --hours 10 --causes)
+echo "$o"
+echo "$o" | grep -q 'router killed' && ok "tick-killed row: router killed" || no "router killed"
 # #4536: 5000 events over 300 cards, gh sleeps 1 s per call: the meter
 # makes one batched call, so it ends well inside 20 s
 P=$T/perf; mkdir -p "$P"

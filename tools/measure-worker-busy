@@ -276,6 +276,8 @@ def tick_label(state, why, sub=None):
     -> "merge-backlog/STATE". Else "STATE/LETTERS" as before."""
     if state == "p0-standby" and sub in ("in-review", "none-startable"):
         return state + "/" + sub  # #1572: the router's own split of the cause
+    if state == "error" and why == "tick-killed":
+        return "router killed"  # #5379: the waker's --tick-killed row
     n = why_counts(why)
     if state in ("p0-standby", "no-cards") and n and n.get("H", 0) > 0:
         if n["H"] >= sum(v for k, v in n.items() if k not in ("H", "B")):

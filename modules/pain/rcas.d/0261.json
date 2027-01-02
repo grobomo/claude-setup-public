@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "producer_stale",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0261",
+  "kind": "producer_stale",
+  "severity": 2,
+  "subject": "router ticks killed or blocked unseen",
+  "text": "router ticks killed or blocked for hours, no alarm",
+  "evidence": "wiki/rca 0261: router ticks killed or blocked for hours, no alarm"
+ },
+ "expect": {
+  "kind": "producer_stale",
+  "owner": "runner",
+  "runbook": "diagnose-only"
+ },
+ "owner": "runner"
+}

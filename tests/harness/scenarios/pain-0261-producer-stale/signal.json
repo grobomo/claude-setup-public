@@ -1,0 +1,8 @@
+{
+ "source": "rca.0261",
+ "kind": "producer_stale",
+ "severity": 2,
+ "subject": "router ticks killed or blocked unseen",
+ "text": "router ticks killed or blocked for hours, no alarm",
+ "evidence": "wiki/rca 0261: router ticks killed or blocked for hours, no alarm"
+}

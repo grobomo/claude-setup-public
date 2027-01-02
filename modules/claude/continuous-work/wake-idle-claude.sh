@@ -253,7 +253,10 @@ fi
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  step router router_capture timeout -k 10 960 "$R"; _rrc=$?
+  # #5379: ROUTE_HOLDER names this run in the lock note; ROUTE_TICK_LOCK_WAIT 170 = wait out
+  # a route-now pass (cap 145 s + 10 s kill) instead of losing the tick to "another route run".
+  ROUTE_HOLDER=wake ROUTE_TICK_LOCK_WAIT=${ROUTE_TICK_LOCK_WAIT:-170} \
+    step router router_capture timeout -k 10 960 "$R"; _rrc=$?
   [ "$_rrc" = 0 ] || log "router failed (rc $_rrc)"
   # #5253: a killed tick (timeout rc 124, -k rc 137) still leaves a
   # fresh heartbeat with a "tick: killed" error and one pain signal.
