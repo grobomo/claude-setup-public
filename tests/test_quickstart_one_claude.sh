@@ -20,7 +20,6 @@ c=$(printf '%s\n' "$b" | grep -nx 'command -v claude' | head -1 | cut -d: -f1)
 [ -n "$h" ] && [ -n "$c" ] && [ "$h" -lt "$c" ] || bad "no hash -r box before command -v claude (the shell keeps the removed path)"
 printf '%s\n' "$b" | grep -q '^You should see:.*/usr/bin/claude' || bad "You should see does not name /usr/bin/claude"
 printf '%s\n' "$b" | grep -q '^Undo:.*step 8' || bad "no Undo naming step 8"
-printf '%s\n' "$b" | grep -q '/exit' || bad "no /exit"
-grep -q 'the `/exit` in step 11' "$Q" || bad "typed list lacks the step 11 /exit"
+grep -q 'the `/exit` then `exit` that end step 10' "$Q" || bad "typed list lacks the step 10 end words"
 [ $f = 0 ] && echo "ok quickstart step 11 keeps one Claude Code"
 exit $f
