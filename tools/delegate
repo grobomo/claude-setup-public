@@ -480,6 +480,15 @@ def main(argv=None):
               " #5212): file one delegate per card, or --several-cards",
               file=sys.stderr)
         return 2
+    if a.priority is None:
+        # #5247: a refile of a user key keeps "priority": "user"
+        import delegate_ledger as dlg
+        led = dlg.ledger()
+        x = dlg.inherited_user(a.text, {k for k, e in led.items() if e["user"]})
+        if x:
+            a.priority = "user"
+            print("delegate: refiles user key %s: priority user kept" % x,
+                  file=sys.stderr)
     bad = takeover_problem(a.text)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
