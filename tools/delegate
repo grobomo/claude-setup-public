@@ -277,14 +277,18 @@ def log_p0(text, key):
 
 def watch_note(text, key):
     """#4747: a user-priority job opens a manager watch note; its check
-    passes once KEY is marked done. Fails open (prints why)."""
+    passes once KEY is marked done. Prints one line on stderr (stdout
+    stays the key). Fails open (prints why)."""
     try:
-        subprocess.run([os.path.join(ROOT, "tools", "manager-watch"), "add",
+        r = subprocess.run([os.path.join(ROOT, "tools", "manager-watch"), "add",
                         "--quote", " ".join(text.split())[:400],
                         "--at", time.strftime("%Y-%m-%d %H:%M:%S %Z"),
                         "--owner", key, "--check",
                         "tools/manager-watch key-done " + key],
-                       stdout=subprocess.DEVNULL, timeout=30, check=True)
+                       stdout=subprocess.PIPE, text=True, timeout=30, check=True)
+        print("watch %s opened, next check %s" % (
+            r.stdout.strip(), time.strftime("%H:%M", time.localtime(time.time() + 3600))),
+            file=sys.stderr)
     except (OSError, subprocess.SubprocessError) as e:
         print("delegate: watch note not opened: %s" % e, file=sys.stderr)
 
@@ -433,7 +437,7 @@ def main(argv=None):
         d["held"] = True  # #4980: the filer leaves it to the planner
     append(d)
     log_p0(a.text, key)
-    if a.priority == "user":
+    if a.priority == "user" or a.draft:  # drafts get a note too (#4988)
         watch_note(a.text, key)
     print(key)
     return 0
