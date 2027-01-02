@@ -39,6 +39,7 @@ One `gh issue list` reads the comments of all blocked cards (#837).
 Env: GH (gh), SECRETARY, CARDS_CMD (prints board cards-json),
 BOARD_BIN (board), BOARD_CONFIG (board.env with REPO= and PUBLIC_REPO=), REPO, PUBLIC_REPO.
 """
+import glob
 import json
 import os
 import re
@@ -162,12 +163,35 @@ def open_prs(public):
     """#4582: {PR number: (title, set of files, list may be cut)} of the
     open PRs, read once per pass."""
     out = json.loads(sh(GH + ["pr", "list", "-R", public, "--state", "open",
-                              "--json", "number,title,files,body,updatedAt", "-L", "200"]))
+                              "--json", "number,title,files,body,updatedAt,headRefOid", "-L", "200"]))
     return {int(x["number"]): (x.get("title") or "",
                                {f["path"] for f in x.get("files") or []},
                                len(x.get("files") or []) >= FILE_CAP,
-                               x.get("body") or "", x.get("updatedAt") or "")
+                               x.get("body") or "", x.get("updatedAt") or "",
+                               x.get("headRefOid") or "")
             for x in out}
+
+
+def review_verdict(n, head):
+    """#5063: verdict word of the newest saved auto-review of PR N at
+    `head` (tools/route-cards-to-workers review_refuses_ok reads the
+    same files), or "" if there is none or it cannot be read."""
+    if len(head) < 12:
+        return ""
+    d = os.environ.get("REVIEW_DIR") or os.path.join(
+        os.environ.get("STATE_DIR") or os.path.join(
+            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+            "claude-setup"), "auto-reviews")
+    fs = glob.glob(os.path.join(glob.escape(d), f"pr-{n}-{head[:12]}-*.md"))
+    if not fs:
+        return ""
+    try:
+        with open(max(fs, key=os.path.getmtime), encoding="utf-8") as f:
+            m = re.fullmatch(r"\[auto-review\] ([a-z-]+) \(PR \d+, head [0-9a-f]{7}\)",
+                             f.readline().strip())
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
 
 
 TAKEOVER = re.compile(r"\btake\s*over\s+PR\s*#?(\d+)", re.I)
@@ -190,6 +214,11 @@ def cycle_prs(n, title, prs, public, cache):
             return out
         pat = re.compile(r"(?:after:|waits?\s+on|blocked\s+(?:on|by))[^\n]*#%d\b" % n, re.I)
         out |= {p for p in rest if p in cache["prs"] and pat.search(cache["prs"][p][3])}
+        # #5063 (decision 0356): a PR whose auto-review at its current
+        # head says needs-main-review moves only by hand: it cannot hold
+        # a card. No review file or an unreadable one ignores nothing.
+        out |= {p for p in rest if p in cache["prs"]
+                and review_verdict(p, cache["prs"][p][5]) == "needs-main-review"}
     return out
 
 
@@ -458,7 +487,7 @@ def unblock(todo, status, repo, public, dry):
             if ign and not lifted:  # #4900: a cycle ref was dropped
                 names = names + ["PR %d" % p for p in sorted(ign)]
                 note = (f"Unblocked: {', '.join(names)}; PR {', '.join(map(str, sorted(ign)))}"
-                        " can only clear after this card, so it no longer holds it (#4900).")
+                        " can only clear after this card or a hand review, so it no longer holds it (#4900, #5063).")
             if lifted:
                 note = (f"Unblocked: {', '.join(names)} still open, but this"
                         " card's own PR shares no file with them.")
