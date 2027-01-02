@@ -20,3 +20,4 @@ The same cover is not applied to the comment and ALERT-file tiers (they are capp
 ## System that prevents it
 Enforced by: modules/claude/office-watchdog/tests/test_pr_owner.sh (pre-push and CI) and cover() in modules/claude/office-watchdog/check-office.py
 Proof signal: watchdog PR alert items per PR per 24 h: at most 1 (was 28-30)
+Check: manual no command measures this signal yet, a person reads it

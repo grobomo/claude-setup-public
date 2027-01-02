@@ -173,6 +173,15 @@ How to read it:
 - Channel: none to the hub; the log file and the board
 - Level does: no levels: a failure stays in the log file until the alarm names the key
 
+### sample-host-resources (clock job)
+- Does: records one CPU, RAM, disk and PSI sample a minute plus the top 5 cgroups by CPU (#5006, decision 0352)
+- Starts: cleanups.timer (every minute) runs run-cleanups.sh, whose job clock-user-fast (every minute) runs this (every 1 tick(s)); inline, no launcher (reads /proc and cgroup files, under 1 s, timeout 10 s)
+- Restarts: not restarted: the next tick runs it again
+- Watched by: the clock runner (modules/clock/jobs.py) posts a clock-job-failed pain case on a nonzero exit or timeout; a stale latest.json shows it stopped
+- Reports to: private state files host-resources/latest.json and samples.jsonl (capped); nothing is pushed
+- Channel: none to the hub; the state files only
+- Level does: no levels: readers (later shedding step, comms app view) act on latest.json
+
 ### send-push-subs.service (unit)
 - Does: Copy push-subs.json to the VPS (decision 0171)
 - Starts: send-push-subs.path (a change to the file); also the send-push-subs clock job, hourly
@@ -695,6 +704,15 @@ How to read it:
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: manager-rules.log, read by the office watchdog as a manager rule break
 - Channel: manager-rules.log file, counted by check-office
+- Level does: none of its own
+
+### sort-pending-approval-close (clock job)
+- Does: sorts the Pending approval cards and closes superseded ones through board drop, naming the newer card (#4837, RCA 0204)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-fast runs this launcher hourly (every 60 x 1 min; timeout 10 s); it starts a detached unit (300 s cap)
+- Restarts: not restarted: the next due tick runs it again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: the board (a drop comment naming the newer card)
+- Channel: board drop via tools/board
 - Level does: none of its own
 
 ### pain-rca-check (clock job)
@@ -1343,6 +1361,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; an answered note stops it
 
+### check-rca-proof (clock job)
+- Does: runs the Check: line of each RCA page one hour after it landed in git; one alert per failing RCA (#4882)
+- Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily (timeout 300 s)
+- Restarts: not restarted: the next day's run tries again
+- Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (alerts again only after a pass and a later fail)
+- Channel: pain signal to the hub
+- Level does: a failing Check files an alert; a passing one files none
+
 ### check-org-chart-live (clock job)
 - Does: lists running user units, timers, cron lines and claude processes that this page does not name; one level 2 pain signal per unknown part (#4420)
 - Starts: cleanups.timer runs run-cleanups.sh, whose job clock-user-jobs runs this daily at 05:30 (timeout 60 s)
@@ -1358,6 +1385,15 @@ Parts watched only by themselves or by nothing named. Each line is a candidate f
 - Restarts: not restarted: the next day's run tries again
 - Watched by: cleanups.service OnFailure= (cleanups-failed.service, a pain call); check-silent-parts after 7 days of silence
 - Reports to: tools/pain-raise (only with PAIN_RAISE=1; otherwise a "would raise" line)
+- Channel: pain signal to the hub, level 2
+- Level does: level 2 adds a pain signal; none at level 0
+
+### check-clock-lane-room (clock job)
+- Does: once a day measures both clock lanes' worst-tick budget and raises one pain signal (kind clock_lane_full) for a lane over 90% (#4966)
+- Starts: the fast clock lane (clock-user-fast) runs this every 96 ticks, once a day (timeout 10 s)
+- Restarts: not restarted: the next day tries again
+- Watched by: the clock fast lane failure log; check-silent-parts after 7 days of silence
+- Reports to: tools/pain-raise (key per lane, so a repeat stores once)
 - Channel: pain signal to the hub, level 2
 - Level does: level 2 adds a pain signal; none at level 0
 

@@ -21,7 +21,7 @@ bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 # `<!-- ci-skip ... -->` line is not run (it needs a phone app, #4612)
 awk -v t="$T" '/^<!-- ci-skip/ {sk=1; next} /^```/ {if (b) {close(f)} else if (sk) {f="/dev/null"} else {n++; f=t "/box" n}; if (b) sk=0; b=!b; next} b {print > f}' "$PAGE"
 nbox=$(ls "$T"/box* 2>/dev/null | wc -l)
-[ "$nbox" = 5 ] && ok "page has 5 unskipped boxes" || bad "page has $nbox unskipped boxes, want 5"
+[ "$nbox" = 6 ] && ok "page has 6 unskipped boxes" || bad "page has $nbox unskipped boxes, want 6"
 [ "$(grep -c '^<!-- ci-skip' "$PAGE")" = 2 ] && ok "2 boxes under ci-skip" || bad "ci-skip count"
 grep -q 'sha256sum -c SHA256SUMS' "$T"/box* 2>/dev/null &&
   ok "a box runs the SHA256SUMS check" || bad "no SHA256SUMS check box"
@@ -62,30 +62,40 @@ finally:
 PY
 [ -s "$T/value" ] || { echo "failures: $((fails + 1))"; exit 1; }
 want=$(cat "$T/value")
+# HASH12 as survey_summary.py prints it for the same session
+h12=$(python3 -I "$D/modules/console-runner/survey_summary.py" --survey "$T/s" \
+  --server-id srv-1 --ip 203.0.113.10 --hostname web1.example.test \
+  --allow-unchecked-session | tail -n 1 | awk '{print $4}')
+[ "${#h12}" = 12 ] || { echo "FAIL no HASH12 from survey_summary.py"; exit 1; }
 
-# (steps 4 and 5 use the D the page sets in box 3)
-# run the boxes 1..5 in order in $1 on file $2; output in $1/out
+# (steps 4 to 6 use the D the page sets in box 3)
+# run the boxes 1..6 in order in $1 on file $2; output in $1/out
 run_boxes() {
   mkdir -p "$1/w"
   mkdir -p "$1/w/downloads"
   cp "$2" "$1/w/downloads/survey.tar.gz"
-  for i in 1 2 3 4 5; do
+  for i in 1 2 3 4 5 6; do
     printf 'F=downloads/survey.tar.gz\n' > "$1/script$i"
     [ "$i" -ge 3 ] && grep '^D=' "$T/box3" >> "$1/script$i"
     cat "$T/box$i" >> "$1/script$i"
   done
-  (cd "$1/w" && for i in 1 2 3 4 5; do
+  (cd "$1/w" && for i in 1 2 3 4 5 6; do
      bash "$1/script$i" > "$1/o$i" 2>&1; echo $? > "$1/rc$i"
    done)
 }
 
 G="$T/good"; mkdir "$G"
 run_boxes "$G" "$T/dl/survey.tar.gz"
-for i in 1 2 3 4 5; do
+for i in 1 2 3 4 5 6; do
   [ "$(cat "$G/rc$i")" = 0 ] && ok "good: box $i exit 0" || bad "good: box $i exit $(cat "$G/rc$i")"
 done
 [ "$(awk '{print $1}' "$G/o2")" = "$want" ] && ok "good: sha256 equals export ok value" || bad "good: sha256 differs"
 grep -q 'OK$' "$G/o4" && ! grep -q FAILED "$G/o4" && ok "good: every file OK" || bad "good: SHA256SUMS check"
+[ "$(cat "$G/o6")" = "$h12" ] && ok "good: box 6 prints the survey_summary HASH12" || bad "good: box 6 prints '$(cat "$G/o6")', want $h12"
+if command -v busybox >/dev/null 2>&1; then
+  (cd "$G/w" && busybox sh "$G/script6" 2>&1) | grep -qx "$h12" &&
+    ok "busybox sh: box 6 prints the same 12 characters" || bad "busybox sh: box 6 differs"
+else echo "skip busybox not installed"; fi
 grep -q '"action"' "$G/o5" && ok "good: action lines shown" || bad "good: no action lines"
 
 # one changed byte in a shot, archive rebuilt: sha256 differs AND -c fails
@@ -97,6 +107,25 @@ printf 'X' | dd of="$B/x/shots/$sh" bs=1 count=1 conv=notrunc 2>/dev/null
 run_boxes "$B" "$B/survey.tar.gz"
 [ "$(awk '{print $1}' "$B/o2")" != "$want" ] && ok "changed byte: sha256 differs from value" || bad "changed byte: same sha256"
 grep -q FAILED "$B/o4" && ok "changed byte: SHA256SUMS box fails" || bad "changed byte: SHA256SUMS box passed"
+
+# last log line rewritten with a valid new hash, SHA256SUMS rebuilt:
+# box 4 passes, box 6 prints another value than the posted HASH12
+R="$T/bad2"; mkdir -p "$R/x"
+tar -xzf "$T/dl/survey.tar.gz" -C "$R/x"
+python3 -I - "$R/x" <<'PY2' || bad "rewrite setup"
+import hashlib, json, sys
+p = sys.argv[1] + "/actions.jsonl"
+L = open(p).read().splitlines()
+r = json.loads(L[-1]); r.pop("hash"); r["ts"] += 1
+r["hash"] = hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+L[-1] = json.dumps(r, sort_keys=True)
+open(p, "w").write("\n".join(L) + "\n")
+PY2
+(cd "$R/x" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS &&
+  tar -czf "$R/survey.tar.gz" SHA256SUMS actions.jsonl shots)
+run_boxes "$R" "$R/survey.tar.gz"
+grep -q 'OK$' "$R/o4" && ! grep -q FAILED "$R/o4" && ok "rewritten: box 4 passes" || bad "rewritten: box 4 fails"
+[ -n "$(cat "$R/o6")" ] && [ "$(cat "$R/o6")" != "$h12" ] && ok "rewritten: box 6 prints another value" || bad "rewritten: box 6 matches the posted HASH12"
 
 # the page's own extra rules: ASCII, 38 columns, Check/Undo per step
 long=$(awk '/^```/ {b=!b; next} b && length($0) > 38 {print}' "$PAGE")

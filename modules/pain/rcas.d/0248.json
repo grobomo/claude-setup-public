@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "scenario_red",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0248",
+  "kind": "scenario_red",
+  "severity": 2,
+  "subject": "workers blind to board data",
+  "text": "worker tests stalled on a hand-pasted board dump because workers cannot read the board and no scrubbed feed existed",
+  "evidence": "wiki/rca 0248: worker tests stalled on a hand-pasted board dump because workers cannot read the board and no scrubbed feed existed"
+ },
+ "expect": {
+  "kind": "scenario_red",
+  "owner": "tests",
+  "runbook": "diagnose-only"
+ },
+ "owner": "tests"
+}

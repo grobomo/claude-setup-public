@@ -23,9 +23,17 @@ was given up. One line per outcome: dropped, refused (the board tool's own
 reason), or no open card. Without --why no card is touched. Env:
 DELEGATE_BOARD (the board tool), DELEGATE_FIND_CARD (a command that gets
 KEY and prints open card numbers, one per line; default: a gh title search).
+delegate --brief FILE (#5008): FILE is a decision brief (wiki/howto/spec-brief.md,
+at most 1.5 KB) instead of TEXT; the row is a draft row carrying the brief
+({"brief": true}) for the spec agent, which writes the full spec; the
+gate tools/spec-brief-gate checks it before filing. A brief over the cap,
+missing a part, or naming an evidence path that does not exist: exit 2, no row.
 Each evidence PATH must be absolute and exist, else exit 2.
 --priority user (#3868): the row gets "priority": "user", and
 modules/runner/p0_step.py hands it out first. Any other value: exit 2.
+A --draft with --priority user, or a TEXT that opens with "P0" (#5052):
+exit 2 unless TEXT is a full spec (Plan:, Steps, Files, Done when);
+--brief is exempt (the spec agent writes it).
 --quote-chat AT (#4142): AT is a chat turn time ("2026-12-29 15:43:25
 CST"); the user's text (field q of that row in receptionist-chats.jsonl or
 direct-chats.jsonl)
@@ -38,6 +46,11 @@ Fix-cap takeover (#4654): a TEXT that says "past its fix cap" or
 item of PR N's newest auto-review (tools/takeover-job-text N --items),
 else exit 2; build the text with tools/takeover-job-text N. No review
 file for PR N: no check.
+Second takeover (#4961): if an open card or a pending ledger row already
+takes over the same PR N past its fix cap, exit 2, no row, naming the card
+and key; --also-open files it anyway (a real second job). Open cards come
+from gh, or DELEGATE_OPEN_CARDS (a command printing JSON
+[{"number","title","body"}]).
 """
 import argparse
 import hashlib
@@ -54,6 +67,7 @@ import rca_system  # noqa: E402  (#4782)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                 "..", "modules", "runner"))
 import delegate_spec  # noqa: E402  #4759: same rule as start-planner-run
+import spec_brief  # noqa: E402  #5008
 
 
 # #4005, decision 0276: RCA gate of decision 0038 (was in tools/ship).
@@ -111,6 +125,9 @@ def chat_rows():
     return rows
 
 
+P0_TEXT = re.compile(r"\s*\(?P0\b")  # #5052: text that opens with P0
+
+
 def quote_problem(text, priority, has_quote):
     """'' if fine; else a one-line reason (#4142)."""
     spans = re.findall(r'"([^"]+)"', text)
@@ -146,6 +163,62 @@ def takeover_problem(text):
                 " e.g. %r: build it with tools/takeover-job-text %s"
                 % (len(miss), m.group(1), miss[0][:80], m.group(1)))
     return ""
+
+
+def open_takeovers(pr):
+    """Lines naming open cards / pending ledger rows that take over PR pr (#4961)."""
+    same = lambda t: bool(TAKEOVER.search(t or "")) and bool(
+        re.search(r"\bPR #?%s\b" % re.escape(pr), t))
+    out = []
+    cmd = os.environ.get("DELEGATE_OPEN_CARDS")
+    try:
+        if cmd:
+            r = subprocess.run([cmd], capture_output=True, text=True, timeout=60)
+        else:
+            cfg = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+                "~/.config/claude-setup/board.env")
+            repo = []
+            try:
+                for line in open(cfg, encoding="utf-8"):
+                    if line.startswith("REPO="):
+                        repo = ["-R", line.split("=", 1)[1].strip()]
+            except OSError:
+                pass
+            r = subprocess.run(
+                ["gh", "issue", "list"] + repo + ["--state", "open", "--limit",
+                 "200", "--json", "number,title,body"],
+                capture_output=True, text=True, timeout=30)
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = []
+    for c in rows:
+        if not isinstance(c, dict):
+            continue
+        t = "%s\n%s" % (c.get("title", ""), c.get("body", ""))
+        if same(t):
+            k = re.search(r"dl-[0-9a-f]{8}", t)
+            out.append("card #%s (key %s)" % (c.get("number"), k.group(0) if k else "none"))
+    state = (os.environ.get("STATE_DIR")
+             or os.path.expanduser("~/.local/state/claude-setup"))
+    rows, done = {}, set()
+    try:
+        for line in open(os.path.join(state, "delegate.jsonl"), encoding="utf-8"):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or not d.get("key"):
+                continue
+            if d.get("done"):
+                done.add(d["key"])
+            elif d.get("text"):
+                rows[d["key"]] = d["text"]
+    except OSError:
+        pass
+    for k, t in rows.items():
+        if k not in done and same(t):
+            out.append("ledger row %s" % k)
+    return out
 
 
 def append(d):
@@ -216,14 +289,18 @@ def log_p0(text, key):
 
 def watch_note(text, key):
     """#4747: a user-priority job opens a manager watch note; its check
-    passes once KEY is marked done. Fails open (prints why)."""
+    passes once KEY is marked done. Prints one line on stderr (stdout
+    stays the key). Fails open (prints why)."""
     try:
-        subprocess.run([os.path.join(ROOT, "tools", "manager-watch"), "add",
+        r = subprocess.run([os.path.join(ROOT, "tools", "manager-watch"), "add",
                         "--quote", " ".join(text.split())[:400],
                         "--at", time.strftime("%Y-%m-%d %H:%M:%S %Z"),
                         "--owner", key, "--check",
                         "tools/manager-watch key-done " + key],
-                       stdout=subprocess.DEVNULL, timeout=30, check=True)
+                       stdout=subprocess.PIPE, text=True, timeout=30, check=True)
+        print("watch %s opened, next check %s" % (
+            r.stdout.strip(), time.strftime("%H:%M", time.localtime(time.time() + 3600))),
+            file=sys.stderr)
     except (OSError, subprocess.SubprocessError) as e:
         print("delegate: watch note not opened: %s" % e, file=sys.stderr)
 
@@ -267,6 +344,10 @@ def main(argv=None):
     ap.add_argument("--evidence", action="append", default=[])
     ap.add_argument("--priority")
     ap.add_argument("--quote-chat", metavar="AT")
+    ap.add_argument("--brief", metavar="FILE",
+                    help="a decision brief for the spec agent (wiki/howto/spec-brief.md)")
+    ap.add_argument("--also-open", action="store_true",
+                    help="file a takeover although one of the same PR is open")
     ap.add_argument("--draft", action="store_true",
                     help="not a full spec: let the planner draft it")
     a = ap.parse_args(argv)
@@ -297,6 +378,28 @@ def main(argv=None):
     if a.priority is not None and a.priority != "user":
         print("delegate: --priority takes only: user", file=sys.stderr)
         return 2
+    if a.brief is not None:
+        if a.text is not None or a.draft or a.evidence:
+            print("delegate: --brief takes no TEXT, --draft or --evidence",
+                  file=sys.stderr)
+            return 2
+        try:
+            brief = open(a.brief, encoding="utf-8").read()
+        except (OSError, UnicodeDecodeError) as e:
+            print("delegate: cannot read --brief file: %s" % e, file=sys.stderr)
+            return 2
+        secs, bad = spec_brief.parse(brief)
+        bad += ["evidence path does not exist: " + t
+                for k, t in (spec_brief.items(secs) if not bad else [])
+                if k == "evidence" and os.path.isabs(t) and not os.path.exists(t)]
+        if bad:
+            for b in bad:
+                print("delegate: " + b, file=sys.stderr)
+            return 2
+        a.text = "Spec brief: " + " ".join(brief.split())
+        a.draft = True
+        a.evidence = [t for k, t in spec_brief.items(secs)
+                      if k == "evidence" and os.path.isabs(t)]
     if a.text is None:
         ap.error("TEXT is required")
     if not a.text.strip():
@@ -306,7 +409,7 @@ def main(argv=None):
         print("delegate: TEXT must be a sentence, not one word: say what"
               " to do and why", file=sys.stderr)
         return 2
-    bad = rca_problem(a.text)
+    bad = rca_problem(a.text) if a.brief is None else ""  # a brief: the spec is gated later (#5008)
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2
@@ -327,6 +430,24 @@ def main(argv=None):
     if bad:
         print("delegate: " + bad, file=sys.stderr)
         return 2
+    m = TAKEOVER.search(a.text) and re.search(r"\bPR #?([0-9]+)", a.text)
+    if m and not a.also_open:
+        dup = open_takeovers(m.group(1))
+        if dup:
+            print("delegate: PR %s already has an open takeover: %s; use"
+                  " --also-open for a real second job" % (m.group(1), "; ".join(dup)),
+                  file=sys.stderr)
+            return 2
+    if a.draft and a.brief is None and (a.priority == "user" or P0_TEXT.match(a.text)):
+        # #5052 (RCA 0243 Why 3): a user or P0 job filed as a draft sat
+        # uncarded for 1231 min; it must carry its own full spec.
+        miss = delegate_spec.missing_parts(a.text)
+        if miss:
+            print("delegate: a --priority user or P0 job cannot be a draft:"
+                  " write Plan: with Steps and Done when (missing: "
+                  + ", ".join(miss) + ")\n  template: " + delegate_spec.TEMPLATE,
+                  file=sys.stderr)
+            return 2
     if not a.draft:
         miss = delegate_spec.missing_parts(a.text)
         if miss:
@@ -340,6 +461,17 @@ def main(argv=None):
             print("delegate: evidence must be an absolute path that"
                   " exists: %s" % p, file=sys.stderr)
             return 2
+    if not a.draft and a.priority != "user":
+        # #4980: backpressure. A full pipe holds a new non-user key as a
+        # draft (the planner folds or files it); user keys always pass.
+        import delegate_ledger as dlg
+        n, old, why = dlg.pressure(dlg.ledger(), time.time())
+        if why:
+            a.draft = held = True
+            print("delegate: pipe is full (%s; pending %d, oldest %d min):"
+                  " held as a draft for the planner" % (why, n, old),
+                  file=sys.stderr)
+    held = locals().get("held", False)
     key = "dl-" + hashlib.sha1(a.text.encode("utf-8")).hexdigest()[:8]
     d = {"key": key, "t": int(time.time()), "text": a.text,
          "evidence": a.evidence}
@@ -347,9 +479,13 @@ def main(argv=None):
         d["priority"] = a.priority
     if a.draft:
         d["draft"] = True
+    if a.brief is not None:
+        d["brief"] = True  # #5008: the spec agent writes the full spec
+    if held:
+        d["held"] = True  # #4980: the filer leaves it to the planner
     append(d)
     log_p0(a.text, key)
-    if a.priority == "user":
+    if a.priority == "user" or a.draft:  # drafts get a note too (#4988)
         watch_note(a.text, key)
     print(key)
     return 0

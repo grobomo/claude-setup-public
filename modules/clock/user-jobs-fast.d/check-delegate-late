@@ -19,6 +19,17 @@ if [ $? = 1 ]; then
       --evidence "delegate $k pending over 60 min: $s" && echo "$k" >> "$ST/delegate-late.alarmed"
   fi
 fi
+# #4980: funnel deadlines: one pain per key and stuck stage.
+CC=${BOARD_CARDS_CACHE:-$HOME/.local/state/claude-setup/gh-limit/cards-v2.json}
+[ -f "$CC" ] || CC=/dev/null
+$LEDGER --missed --now "$NOW" --cards-cache "$CC" | while read -r k st age lim; do
+  id="$k-$st"
+  grep -qx "$id" "$ST/delegate-late.alarmed" 2>/dev/null && continue
+  $RAISE --kind delegate_stage_late --source check-delegate-late --subject "$k" \
+    --severity 2 --key "delegate-stage-$id" \
+    --evidence "delegate $k stuck at $st: $age min, deadline $lim min" \
+    && echo "$id" >> "$ST/delegate-late.alarmed"
+done
 # 24 h measure: one summary line per day.
 last=$(cat "$ST/delegate-measure.t" 2>/dev/null || echo -86400)
 if [ $((NOW - last)) -ge 86400 ]; then

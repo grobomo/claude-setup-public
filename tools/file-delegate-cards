@@ -21,7 +21,7 @@ titles only): a key with a "KEY:" title there is carded with no lookup. A
 failed read is not fatal: each add still does its own lookup first.
 Bounds (#4864): --budget S stops the run after S s; --max-adds N stops
 after N adds; --max-age-h H leaves keys older than H hours to the
-planner (counted, never filed); newest first when any bound is set.
+planner (counted, never filed); user keys first, then supply keys, then the rest, newest first in a band, when any bound is set (#4945); a user key never counts against --max-adds.
 --clock = --budget 60 --max-adds 5 --max-age-h 24 (the 5 min job).
 A key named by a later "supersedes KEY" row is folded, not filed.
 Last line: "run: added A found F folded D old O capped C waits W".
@@ -41,6 +41,10 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import delegate_ledger as dl  # noqa: E402
 import filer_route_label as frl  # noqa: E402
+
+
+# #4980 (lesson 3604): a GraphQL/API limit is a skip, not a counted try
+LIMIT_RE = re.compile(r"rate limit|RATE_LIMITED|secondary rate|abuse detection", re.I)
 
 
 class LookupFailed(Exception):
@@ -111,7 +115,7 @@ def wait_s(tries):
     return min(cap, base * 2 ** (tries - 1))
 
 
-def add(key, text, labels_of=None):
+def add(key, text, labels_of=None, user=False):
     """(ok, card, reason, permanent)."""
     board = os.environ.get("DELEGATE_BOARD") or os.path.join(HERE, "board")
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
@@ -119,8 +123,12 @@ def add(key, text, labels_of=None):
         f.write(text + "\n\nFiled by tools/file-delegate-cards from delegate %s (#4834).\n" % key)
         body = f.name
     cmd = [board, "add", "Queued", dl.title_of(text), "-F", body, "--key", key]
-    lab = frl.route_label(text, labels_of)  # #4892: p0-of-N during a P0
-    if lab:
+    if user:  # #4960: a user key skips the P0 hold: P1 + p0-of-N
+        labs = frl.user_labels()
+    else:
+        lab = frl.route_label(text, labels_of)  # #4892: p0-of-N during a P0
+        labs = [lab] if lab else []
+    for lab in labs:
         cmd += ["--label", lab]
     try:
         r = subprocess.run(cmd, capture_output=True,
@@ -146,9 +154,17 @@ def main(argv=None):
     ap.add_argument("--budget", type=float)
     ap.add_argument("--max-adds", type=int)
     ap.add_argument("--max-age-h", type=float)
+    ap.add_argument("--sweep-left", action="store_true")  # #5002 live check
     a = ap.parse_args(argv)
     now = a.now or time.time()
     led = dl.ledger()
+    if a.sweep_left:  # done condition: 0 cards a sweep would still label
+        users = {k for k, e in led.items() if not e["band"]}
+        todo, _, _ = frl.sweep(board_cards(), lambda n, p0: None, users,
+                               cap=10 ** 6, budget=60,
+                               add=lambda n, lab: None)
+        print("sweep-left: %d %s" % (len(todo), todo))
+        return 1 if todo else 0
     if a.requeue:
         if a.requeue not in led:
             print("file-delegate-cards: no delegate %s" % a.requeue, file=sys.stderr)
@@ -160,14 +176,22 @@ def main(argv=None):
         a.budget = a.budget or 60
         a.max_adds = a.max_adds or 5
         a.max_age_h = a.max_age_h or 24
+    if not a.dry_run:  # #4980: a key that died of a limit comes back
+        for k, e in led.items():
+            if e["dead"] and LIMIT_RE.search(e["dead"]) and not e["card"]:
+                dl.log(k, "requeue", now)
+                print("%s re-queued (died of a limit)" % k)
+        led = dl.ledger()
     mx = int(os.environ.get("FILE_MAX_TRIES", "5"))
     start = time.monotonic()
-    cnt = dict(added=0, found=0, folded=0, old=0, capped=0, waits=0)
+    cnt = dict(added=0, found=0, folded=0, old=0, capped=0, waits=0, limited=0)
+    users = 0  # #4945: user-band adds, not counted against the cap
     todo = [(k, e) for k, e in led.items()
             if e["state"] == "pending" or e["state"].startswith("pending retry")]
     cnt["folded"] = sum(1 for e in led.values() if e["state"].startswith("folded by"))
     if a.budget or a.max_adds or a.max_age_h:
-        todo.sort(key=lambda x: -x[1]["t"])
+        # #4945: user band first, then supply, rest; newest first in a band
+        todo.sort(key=lambda x: (x[1]["band"], -x[1]["t"]))
     rows = board_cards()
     titles = board_titles(rows)
     labs = {int(c["number"]): c.get("labels") or [] for c in rows
@@ -181,7 +205,8 @@ def main(argv=None):
         if a.budget and time.monotonic() - start > a.budget:
             print("budget of %d s used up; the rest waits for the next run" % a.budget)
             break
-        if a.max_adds and cnt["added"] >= a.max_adds:
+        # #4945: a user key never counts against the cap
+        if a.max_adds and e["band"] and cnt["added"] - users >= a.max_adds:
             cnt["capped"] += 1
             continue
         if e["tries"]:
@@ -208,13 +233,19 @@ def main(argv=None):
             continue
         if a.dry_run:
             cnt["added"] += 1
+            users += 1 if not e["band"] else 0
             print("%s would add: %s" % (key, dl.title_of(e["text"])))
             continue
-        ok, card, why, perm = add(key, e["text"], labels_of)
+        ok, card, why, perm = add(key, e["text"], labels_of, user=not e["band"])
         if ok:
             cnt["added"] += 1
+            users += 1 if not e["band"] else 0
             dl.log(key, "carded", now, card=card)
             print("%s carded #%s" % (key, card))
+        elif LIMIT_RE.search(why):
+            cnt["limited"] += 1
+            print("%s skipped: API limit (%s); the next run retries" % (key, why))
+            break  # the block holds for every key: stop, no try counted
         elif perm:
             dl.log(key, "dead", now, reason="refused: " + why)
             print("%s dead refused: %s" % (key, why))
@@ -225,7 +256,34 @@ def main(argv=None):
             dl.log(key, "retry", now, reason=why)
             print("%s retry %d: %s" % (key, e["tries"] + 1, why))
     print("run: " + " ".join("%s %d" % kv for kv in cnt.items()))
+    if a.clock and not a.dry_run:
+        sweep_open(rows, led)  # #5002
     return rc
+
+
+def sweep_open(rows, led):
+    """#5002: label open cards the filers missed; one P0 log row per run."""
+    act = os.environ.get("ROUTE_ACT") or os.path.join(HERE, "route-act")
+
+    def adopt(n, p0):
+        subprocess.run([act, "adopt", str(n), str(p0)], check=True,
+                       capture_output=True, timeout=60)
+    def add(n, lab):  # #5107
+        subprocess.run([act, "label", str(n), lab], check=True,
+                       capture_output=True, timeout=60)
+    users = {k for k, e in led.items() if not e["band"]}
+    done, failed, left = frl.sweep(rows, adopt, users, add=add)
+    if not (done or failed or left):
+        return
+    msg = "labelled %s failed %s left %d" % (done, failed, len(left))
+    print("sweep: " + msg)
+    lg = os.environ.get("LOG_P0_ACTION") or os.path.join(HERE, "log-p0-action")
+    try:  # one summary row per run, never one per card
+        subprocess.run([lg, "open cards without a route label", "sweep " + msg,
+                        "filers label new cards only (#5002)", "#5002"],
+                       capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 if __name__ == "__main__":

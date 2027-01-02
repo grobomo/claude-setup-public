@@ -1,0 +1,5 @@
+{
+ "kind": "delegate_pending_late",
+ "owner": "ingest",
+ "runbook": "diagnose-only"
+}

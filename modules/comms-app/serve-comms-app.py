@@ -367,6 +367,7 @@ import edit_cancel  # noqa: E402  #4248
 import reminders  # noqa: E402  #4867
 import quote_target  # noqa: E402  #4524
 import chat_memory  # noqa: E402  #4868: one search over all saved chats
+import worker_status  # noqa: E402  #4989: idle reasons shared with the watchdog
 ROUTE = route_tags.ROUTE
 TITLE_LINE = re.compile(r"^\s*Title:", re.M | re.I)  # #3880
 # #3880: one follow-up turn when a ROUTE: new answer has no Title: line.
@@ -3595,25 +3596,12 @@ def idle_reasons(now=None):
     A row older than 10 min (router stopped): every worker gets
     "router quiet since HH:MM". Missing or bad file -> {}."""
     try:
-        with open(os.path.join(STATE, "router-history.jsonl"), "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - HIST_TAIL))
-            lines = f.read().decode("utf-8", "replace").splitlines()
-        row = None
-        for ln in reversed(lines):  # the first line may be cut: skip bad ones
-            try:
-                row = json.loads(ln)
-            except ValueError:
-                continue
-            # other row kinds (admission-shadow, memory-pressure) have no "workers"
-            if isinstance(row, dict) and isinstance(row.get("workers"), dict):
-                break
-            row = None
+        row = worker_status.last_workers_row(STATE)  # #4989: shared with the watchdog
         if not row:
             return {}
-        t, ws = float(row["time"]), row["workers"]
-        if (now or time.time()) - t > 600:
-            q = "router quiet since " + time.strftime("%H:%M", time.localtime(t))
+        ws = row["workers"]
+        q = worker_status.router_quiet(row, now)
+        if q:
             return {str(w)[:20]: q for w in ws}
         return {str(w)[:20]: (busy_text(v) if v["state"] == "host-busy" else IDLE_WHY[v["state"]])
                 for w, v in ws.items()

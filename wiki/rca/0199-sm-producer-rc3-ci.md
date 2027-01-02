@@ -23,3 +23,4 @@ A default-tool change in a producer must change the test's fake tree in the same
 ## System that prevents it
 Enforced by: tests/test_pain_producers_default_sources.sh (fails when a default tool is missing from the fake tree) and run-local-tests on the merged tree
 Proof signal: sm default-source test failures on main per week: 0
+Check: bash tests/test_pain_producers_default_sources.sh

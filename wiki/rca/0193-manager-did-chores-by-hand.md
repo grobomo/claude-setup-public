@@ -31,6 +31,7 @@ New part in every RCA page, "System that prevents it", with `Enforced by:` (repo
 ## System that prevents it
 Enforced by: tools/check-rca-system (pre-push hook and the delegate RCA gate in tools/delegate, dl-7646600c)
 Proof signal: wiki/rca pages from 0193 on without the part, lint count: 0 on main
+Check: manual no command measures this signal yet, a person reads it
 
 ## Prevention
 - Done: the lint, the gate, the hook step, the template and README text (this PR).

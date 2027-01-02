@@ -1,0 +1,8 @@
+{
+ "source": "rca.0235",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "review-self-change-pr: rule 2 ambiguous",
+ "text": "the self-change review refused a review-worker-pr PR because rubric rule 2 did not name which tool is the reviewer",
+ "evidence": "wiki/rca 0235: the self-change review refused a review-worker-pr PR because rubric rule 2 did not name which tool is the reviewer"
+}

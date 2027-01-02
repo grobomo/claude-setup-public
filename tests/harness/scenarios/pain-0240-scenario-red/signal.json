@@ -1,0 +1,8 @@
+{
+ "source": "rca.0240",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "open cards never got a route label",
+ "text": "open cards sat unrouted for 3 h because every filer fix labelled new cards only and no check swept open cards",
+ "evidence": "wiki/rca 0240: open cards sat unrouted for 3 h because every filer fix labelled new cards only and no check swept open cards"
+}

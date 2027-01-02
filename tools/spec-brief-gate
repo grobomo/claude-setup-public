@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""spec-brief-gate BRIEF SPEC (#5008, part of #4834): the gate before a
+spec agent's spec is filed. Exit 0: every quote, evidence path and
+done-when item of BRIEF is in SPEC verbatim, SPEC is a full spec
+(modules/runner/delegate_spec.py) and passes the RCA gate of tools/delegate.
+Exit 1: one line per miss on stdout (the list the manager gets).
+Exit 2: a file cannot be read.
+"""
+import importlib.machinery
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "runner"))
+import delegate_spec  # noqa: E402
+import spec_brief  # noqa: E402
+
+
+def rca_problem(text):
+    path = os.path.join(HERE, "delegate")
+    loader = importlib.machinery.SourceFileLoader("delegate_tool", path)
+    spec = importlib.util.spec_from_loader("delegate_tool", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod.rca_problem(text)
+
+
+def problems(brief, spec):
+    out = spec_brief.misses(brief, spec)
+    out += ["spec lacks: " + m for m in delegate_spec.missing_parts(spec)]
+    why = rca_problem(spec)
+    if why:
+        out.append("RCA gate: " + why)
+    return out
+
+
+def main(argv):
+    if len(argv) != 3:
+        print("usage: spec-brief-gate BRIEF SPEC", file=sys.stderr)
+        return 2
+    try:
+        brief = open(argv[1], encoding="utf-8").read()
+        spec = open(argv[2], encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError) as e:
+        print("spec-brief-gate: %s" % e, file=sys.stderr)
+        return 2
+    bad = problems(brief, spec)
+    for b in bad:
+        print(b)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -15,6 +15,7 @@ s
 ## System that prevents it
 Enforced by: tools/check-rca-system (dl-0123abcd)
 Proof signal: pages added without the part per week: 0
+Check: tools/check-rca-system
 
 ## Fix
 f'
@@ -29,7 +30,10 @@ for v in 'no-section:## Symptom' \
   'no-proof:Enforced by: tools/x' \
   'enforced-vague:Enforced by: be careful\nProof signal: repeats per week: 0' \
   'proof-no-number:Enforced by: tools/x\nProof signal: fewer repeats please' \
-  'proof-short:Enforced by: tools/x\nProof signal: zero' ; do
+  'proof-short:Enforced by: tools/x\nProof signal: zero' \
+  'no-check:Enforced by: tools/x\nProof signal: repeats per week: 0' \
+  'check-shell:Enforced by: tools/x\nProof signal: repeats per week: 0\nCheck: rm -rf x' \
+  'check-manual-bare:Enforced by: tools/x\nProof signal: repeats per week: 0\nCheck: manual' ; do
   n=${v%%:*}; body=${v#*:}
   P=$D/p-$n; mk "$P" 0201-bad.md "$(printf '# RCA\n\n## System that prevents it\n%b\n\n## Fix\nf' "$body")"
   [ "$n" = no-section ] && mk "$P" 0201-bad.md "# RCA
@@ -51,14 +55,15 @@ tools/check-rca-system "$P" >/dev/null; t "lines outside the section refused" [ 
 P=$D/p-dl; mk "$P" 0203-dl.md "# RCA
 ## System that prevents it
 Enforced by: dl-7646600c
-Proof signal: repeats per month: 0"
+Proof signal: repeats per month: 0
+Check: manual nothing measures it yet"
 tools/check-rca-system "$P" >/dev/null; t "dl- key accepted" [ $? = 0 ]
 # the real tree is clean
 tools/check-rca-system >"$D/o"; t "real wiki/rca clean" [ $? = 0 ]
 # delegate gate: a tree copy with fixture pages
 T=$D/tree; mkdir -p "$T/tools"
-cp tools/delegate tools/delegate_steps.py tools/rca_system.py "$T/tools/"
-mkdir -p "$T/modules/runner"; cp modules/runner/delegate_spec.py "$T/modules/runner/"
+cp tools/delegate tools/delegate_steps.py tools/delegate_ledger.py tools/rca_system.py "$T/tools/"
+mkdir -p "$T/modules/runner"; cp modules/runner/delegate_spec.py modules/runner/spec_brief.py "$T/modules/runner/"
 mk "$T" 0001-old-page.md "# old"
 mk "$T" 0300-bad.md "# RCA bad"
 mk "$T" 0301-good.md "$good"

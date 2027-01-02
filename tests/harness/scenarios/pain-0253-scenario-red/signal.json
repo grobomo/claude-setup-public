@@ -1,0 +1,8 @@
+{
+ "source": "rca.0253",
+ "kind": "scenario_red",
+ "severity": 2,
+ "subject": "guard refused the customer-deploy cards of 1199",
+ "text": "355 refusals in 24 h: the assign-of-1199 topic guard refused 1199's own customer-deploy cards",
+ "evidence": "wiki/rca 0253: 355 refusals in 24 h: the assign-of-1199 topic guard refused 1199's own customer-deploy cards"
+}

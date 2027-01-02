@@ -20,21 +20,23 @@ cat > "$BOARD_CARDS_CACHE" <<'EOS'
 {"v":2,"status":[],"t":1,"items":[{"number":5,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":["a"],"agent":null,"updated":"u","title":"t","iu":"z"},{"number":null,"status":"Now","title":"draft"}]}
 EOS
 C=$R/tools/cards-json-cached
-out=$(python3 -I "$C"); out2=$(python3 -I "$C"); export out out2
-ck "1 fresh copy: rows come from it, drafts and iu dropped" '[ "$out" = "$(python3 -c "import json;print(json.dumps([{\"number\":5,\"status\":\"Queued\",\"prio\":3,\"pin\":False,\"state\":\"OPEN\",\"labels\":[\"a\"],\"agent\":None,\"updated\":\"u\",\"title\":\"t\"}]))")" ]'
-ck "2 run twice: zero board (gh) calls" '[ ! -e "$T/calls" ] && [ "$out" = "$out2" ]'
-touch -d "10 minutes ago" "$BOARD_CARDS_CACHE"
-out=$(python3 -I "$C"); export out
-ck "3 copy older than 300 s: board read" '[ "$(cat "$T/calls")" = cards-json ] && case $out in *live*) true;; *) false;; esac'
-rm -f "$T/calls"; touch "$BOARD_CARDS_CACHE"; python3 -I -c "import os;os.utime('$BOARD_CARDS_CACHE',(0,0))"
-python3 -I "$C" >/dev/null
-ck "4 copy marked stale (mtime 0): board read" '[ "$(cat "$T/calls")" = cards-json ]'
-rm -f "$T/calls"; touch "$BOARD_CARDS_CACHE"; sleep 1; touch "$BOARD_CARDS_CACHE.wrote"
-python3 -I "$C" >/dev/null
-ck "5 board wrote after the copy: board read" '[ "$(cat "$T/calls")" = cards-json ]'
-rm -f "$T/calls" "$BOARD_CARDS_CACHE.wrote"; echo garbage > "$BOARD_CARDS_CACHE"
-python3 -I "$C" >/dev/null
-ck "6 bad copy: board read" '[ "$(cat "$T/calls")" = cards-json ]'
+out=$(python3 -I "$C")
+ck "1 cards-json-cached is a thin alias: runs board cards-json" '[ "$(cat "$T/calls")" = cards-json ] && case $out in *live*) true;; *) false;; esac'
+rm -f "$T/calls"
+# #4913: the copy-age rule lives in tools/board; gh must never run
+printf '#!/bin/sh\necho gh >> %s/gh-calls; exit 1\n' "$T" > "$T/gh"; chmod +x "$T/gh"
+printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
+bj() { GH=$T/gh GH_LIMIT_DIR=$T/gl BOARD_CONFIG=$T/board.env BOARD_SNAPSHOT=$T/snap BOARD_LOCK_WAIT=1 python3 -I "$R/tools/board" cards-json 2>/dev/null; }
+touch -d "200 seconds ago" "$BOARD_CARDS_CACHE"; out=$(bj); export out
+ck "2 board cards-json, copy 200 s old: rows from copy, zero gh calls" '[ ! -e "$T/gh-calls" ] && case $out in *'"'"'"number": 5'"'"'*) true;; *) false;; esac && case $out in *draft*) false;; *) true;; esac && case $out in *'"'"'"iu": "z"'"'"'*) true;; *) false;; esac'  # #5253: iu is a card_row key now
+touch -d "10 minutes ago" "$BOARD_CARDS_CACHE"; bj >/dev/null
+ck "3 copy older than 300 s: gh read" '[ -e "$T/gh-calls" ]'
+rm -f "$T/gh-calls"; touch -d "100 seconds ago" "$BOARD_CARDS_CACHE"; touch "$BOARD_CARDS_CACHE.wrote"; bj >/dev/null
+ck "4 board wrote after the copy: gh read" '[ -e "$T/gh-calls" ]'
+rm -f "$T/gh-calls" "$BOARD_CARDS_CACHE.wrote"; touch -d "100 seconds ago" "$BOARD_CARDS_CACHE"
+BOARD_CARDS_JSON_TTL=60 bj >/dev/null
+ck "5 BOARD_CARDS_JSON_TTL=60, copy 100 s: gh read" '[ -e "$T/gh-calls" ]'
+rm -f "$T/gh-calls"
 for f in tools/dispatch-queued-cards tools/check-queued-cards tools/assignments-board modules/pain/producers/state-mismatch; do
   ck "7 $f reads via cards-json-cached" 'grep -q cards-json-cached "$R/$f"'
 done
@@ -54,4 +56,19 @@ ck "11 last good run over 30 min old: runs" '[ "$(grep -c sync-now "$T/calls")" 
 mkdir -p "$T/gl"; echo $(( $(date +%s) + 600 )) > "$T/gl/blocked-until"; echo changed > "$STATE_DIR/P0"
 python3 -I "$G" "$T/board"
 ck "12 gh rate-limit blocked: skipped, no call" '[ "$(grep -c sync-now "$T/calls")" = 4 ]'
+# #5211: p0-support fallback read: twice in a row makes one board call
+PS=$R/modules/claude/continuous-work/p0-support.py
+cat > "$T/pyt.py" <<'EOS'
+import importlib.util, sys, time
+spec = importlib.util.spec_from_file_location("p0s", sys.argv[1]); m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+now = time.time()
+m.fresh_cards(now); m.fresh_cards(now + 5)
+EOS
+rm -f "$T/calls"; mkdir -p "$T/p0st"
+STATE_DIR=$T/p0st BOARD_CARDS_CACHE=$T/none.json P0_BOARD_CMD=$T/board python3 -I "$T/pyt.py" "$PS"
+ck "13 p0-support, no copy, failed read: 2nd run makes no board call" '[ "$(grep -c cards-json "$T/calls")" = 1 ]'
+# #5211: the detached refresh names itself, not systemd
+ck "14 board refresh sets GH_LIMIT_PARENT" 'grep -q "GH_LIMIT_PARENT=\"board-refresh\"" "$R/tools/board"'
+ck "15 parent_name honours GH_LIMIT_PARENT" '[ "$(GH_LIMIT_PARENT=board-refresh python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import gh_limit; print(gh_limit.parent_name())" "$R/tools")" = board-refresh ]'
 exit $fail

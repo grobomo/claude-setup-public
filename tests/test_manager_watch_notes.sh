@@ -44,7 +44,14 @@ check "key-done" '$W key-done dl-0000000a && ! $W key-done dl-0000000b'
 $W check "$a" >/dev/null 2>&1
 check "check false keeps a open" '$W list | grep -q "^$a "'
 mkdir -p "$STATE_DIR"; printf '{"at": "2026-12-31 22:06:37 CST", "q": "please watch the broken app for me"}\n' >"$STATE_DIR/direct-chats.jsonl"
-k=$(python3 -I "$R/tools/delegate" "Fix the app outage, RCA: none user asked watch only" --draft --priority user --quote-chat "2026-12-31 22:06:37 CST" 2>/dev/null)
+k=$(python3 -I "$R/tools/delegate" "Plan: do it. Step 1: write it. Files: a.py. Done when: the test passes. Fix the app outage, RCA: none user asked watch only" --draft --priority user --quote-chat "2026-12-31 22:06:37 CST" 2>/dev/null)
 check "delegate user opens a note" '[ -n "$k" ] && $W list | grep -q "\[$k\].*key-done $k"'
+# 5. merged card: done row written once; open card stays 1
+G=$T/g; mkdir -p "$G"; git -C "$G" init -q; git -C "$G" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "#77 merged work"; git -C "$G" update-ref refs/remotes/origin/main HEAD
+printf '{"key": "dl-0000000c", "state": "carded", "card": "77", "t": 1}\n{"key": "dl-0000000d", "state": "carded", "card": "78", "t": 1}\n' >"$STATE_DIR/delegate-cards.jsonl"
+check "merged card passes" 'WATCH_REPO=$G $W key-done dl-0000000c'
+check "open card exits 1" '! WATCH_REPO=$G $W key-done dl-0000000d'
+check "one done row by key-done" '[ $(grep -c "dl-0000000c" "$STATE_DIR/delegate.jsonl") = 1 ] && grep -q "\"by\": \"key-done\"" "$STATE_DIR/delegate.jsonl"'
+WATCH_REPO=$G $W key-done dl-0000000c; check "rerun adds no row" '[ $(grep -c "dl-0000000c" "$STATE_DIR/delegate.jsonl") = 1 ]'
 : "$out" "$sf" "$rc" "$ev" "$k"  # used in check strings (eval)
 [ $fail = 0 ] && echo "PASS test_manager_watch_notes" || { echo "FAIL test_manager_watch_notes"; exit 1; }

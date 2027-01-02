@@ -6,6 +6,9 @@ Reads `ansible-inventory --list` JSON (command override for tests: env
 ANSIBLE_INVENTORY_CMD, run as given, INVENTORY not appended).
 Exit 0: "customer inventory ok N hosts". Exit 2: one line per problem,
 naming the host and the setting.
+Two more rules (#5266): a host may not set vps_deploy_key_any_source at any
+value (a key with no from= is fleet CI only), and an inventory with no host
+at all is refused ("no host in the inventory: nothing checked"), never "ok 0".
 Every host must also set vps_deploy_pubkey (or a vps_deploy_pubkey_file other
 than the role default), so it never trusts the operator's own key. A host
 that sets vps_admin_user must set its own vps_admin_keys_file (not the default). Exit 3: the inventory could not be read.
@@ -18,7 +21,8 @@ import subprocess
 import sys
 
 FLEET_VARS = ("vps_remote_workers", "vps_worker_ctl_pubkey_file",
-              "vps_claude_ro_pubkey_file", "vps_heartbeat_repo")
+              "vps_claude_ro_pubkey_file", "vps_heartbeat_repo",
+              "vps_deploy_key_any_source")
 ADMIN_DEFAULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "roles", "vps_admin_user", "defaults", "main.yml")
 DEFAULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -116,6 +120,9 @@ def main(argv):
             problems.append("%s: in group %s (fleet-only)" % (h, grp))
     if problems:
         print("\n".join(problems))
+        return 2
+    if not hosts:
+        print("no host in the inventory: nothing checked")
         return 2
     print("customer inventory ok %d hosts" % len(hosts))
     return 0

@@ -357,6 +357,35 @@ def rca_problem(title, body, files):
     return f"RCA file {path} is not on main or in this PR"
 
 
+def protected_warning(files, body):
+    """#2973: a PR on a protected path is never self-merged (decision
+    0068); say so before the push, so the body starts with the line the
+    manager looks for and the card is not left waiting (PR 2557 waited
+    4.2 h for two manager reviews)."""
+    if not files or re.match(r"\s*Protected path:", body):
+        return ""
+    # the same test the review uses (guard_files in review-worker-pr):
+    # tier P alone does not wait; a checker error counts as a hit
+    here = os.path.dirname(os.path.realpath(__file__))
+    p = os.path.join(here, "review-worker-pr")
+    try:
+        import importlib.machinery
+        import importlib.util
+        spec = importlib.util.spec_from_loader(
+            "review_tool",
+            importlib.machinery.SourceFileLoader("review_tool", p))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        hit = m.guard_files(files)[:3]
+    except (Exception, SystemExit) as e:  # fail toward the warning, never crash
+        hit = ["checker error: " + type(e).__name__]
+    if not hit:
+        return ""
+    return ("warning: protected path (" + ", ".join(hit) + "): the manager "
+            "must merge it. Start the PR body with \"Protected path: "
+            "needs the manager's OK\" and keep the diff small (decision 0068)")
+
+
 def grade(diff, body, files, show=None, title=None):
     added, fence, wide, nonascii = 0, False, [], []
     blank, in_list, icode = False, False, False
@@ -448,6 +477,9 @@ def grade(diff, body, files, show=None, title=None):
              or re.match(r"(.*/)?(check|scan)-[^/]*$", f)]
     if guard:
         out.append("needs main review (CI or checks changed): " + ", ".join(guard[:5]))
+    pw = protected_warning(files, body)
+    if pw:
+        out.append(pw)
     must = [n for n, p, _ in checks if not p and n in MUST_PASS]
     return ok == len(checks), "\n".join(out), must
 

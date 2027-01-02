@@ -219,6 +219,68 @@ class Tick(unittest.TestCase):
         out3 = self.tick2(rows, body)  # the next key is taken, aaa is out
         self.assertNotIn("dl-aaa", out3.split("user lane:")[-1])
 
+    def tick3(self, rows, body, now_shift=0):
+        """tick2 with a 1 s lane budget (PLANNER_LANE_KEY_MIN_S)."""
+        os.environ["PLANNER_LANE_KEY_MIN_S"] = "1"
+        os.environ["PLANNER_LANE_DRAFT_S"] = "1"
+        self.addCleanup(os.environ.pop, "PLANNER_LANE_KEY_MIN_S", None)
+        self.addCleanup(os.environ.pop, "PLANNER_LANE_DRAFT_S", None)
+        return self.tick2(rows, body)
+
+    def ledger(self):
+        try:
+            with open(os.path.join(self.d, "gs", "delegate-cards.jsonl")) as f:
+                return [json.loads(x) for x in f]
+        except OSError:
+            return []
+
+    def fails(self):
+        with open(os.path.join(self.d, "st", "planner-lane-fails.json")) as f:
+            return json.load(f)
+
+    def test_timeout_requeues_itself_once_then_dead(self):
+        rows = [row("dl-5100a001", 5, True, spec=False)]
+        body = "sleep 5; echo '[]'"
+        self.tick3(rows, body)
+        out = self.tick3(rows, body)
+        self.assertIn("retry in", out)
+        self.assertEqual(self.ledger(), [])  # not dead: held for a delay
+        e = self.fails()["dl-5100a001"]
+        self.assertEqual((e["n"], e["auto"]), (0, 1))
+        e["hold"] = 1  # the delay has passed
+        with open(os.path.join(self.d, "st", "planner-lane-fails.json"),
+                  "w") as f:
+            json.dump({"dl-5100a001": e}, f)
+        self.tick3(rows, body)
+        out = self.tick3(rows, body)
+        self.assertIn("dl-5100a001 dead-lettered", out)
+        self.assertEqual([r["state"] for r in self.ledger()], ["dead"])
+
+    def test_requeue_resets_the_fail_count(self):
+        rows = [row("dl-aaaaaaa1", 5, True, spec=False)]
+        body = "exit 3"
+        self.tick3(rows, body)
+        self.assertEqual(self.fails()["dl-aaaaaaa1"]["n"], 1)
+        time.sleep(1.1)
+        os.makedirs(os.path.join(self.d, "gs"), exist_ok=True)
+        with open(os.path.join(self.d, "gs", "delegate-cards.jsonl"),
+                  "a") as f:
+            f.write(json.dumps({"key": "dl-aaaaaaa1", "t": int(time.time()),
+                                "state": "requeue"}) + "\n")
+        out = self.tick3(rows, body)
+        self.assertIn("dl-aaaaaaa1 (fail 1)", out)  # not fail 2
+        self.assertEqual(self.ledger()[-1]["state"], "requeue")
+
+    def test_full_spec_key_skips_the_draft(self):
+        self.tick([row("dl-user", 5, True)], supply=9)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "drafted")))
+
+    def test_lane_draft_uses_medium_effort(self):
+        m = load()
+        self.assertIn("--effort medium", m.default_draft(
+            1, "f", 1, effort=m.LANE_EFFORT))
+        self.assertIn("--effort max", m.default_draft(1, "f", 1))
+
     def test_zero_cards_three_runs_is_a_pain(self):
         body = "echo '[]'"
         rows = [row("dl-ccc", 5, True, spec=False)]

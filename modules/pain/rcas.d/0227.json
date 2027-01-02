@@ -1,0 +1,20 @@
+{
+ "catalog": {
+  "kind": "idle_with_work",
+  "fixes_cause": "y"
+ },
+ "signal": {
+  "source": "rca.0227",
+  "kind": "idle_with_work",
+  "severity": 2,
+  "subject": "after gate holds cards on PRs that wait on them",
+  "text": "2 queued cards stayed blocked for hours on After: PRs that could only clear after the cards, so free workers had no startable cards",
+  "evidence": "wiki/rca 0227: 2 queued cards stayed blocked for hours on After: PRs that could only clear after the cards, so free workers had no startable cards"
+ },
+ "expect": {
+  "kind": "idle_with_work",
+  "owner": "limiter",
+  "runbook": "route-now"
+ },
+ "owner": "limiter"
+}

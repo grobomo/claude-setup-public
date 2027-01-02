@@ -38,8 +38,10 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `audit-board-writers`: static audit that each board field has one writer
 - `audit-manager-day`: daily read-only audit of the manager's work
 - `audit-manager-role`: weekly self-audit of the manager role
+- `blocker_prio.py`: a card naming P0 PRs stuck over 4 h ranks as prio 1 in the router (#4927)
 - `block_refs.py`: the blocker references unblock-cards can read
 - `board`: the glanceable todo board (add, move and read cards)
+- `board-snapshot`: write scrubbed board data workers can fetch
 - `board-card-title`: print the title of card N (board or public repo)
 - `board_card_repo.py`: which repo tools/board files cards in
 - `board_repo.py`: the board repo OWNER/NAME for secretary say
@@ -55,6 +57,8 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `card-repo-audit-modules.allowlist`: modules/ files that fail check-card-repo-audit
 - `carry-pr-ok`: carry the manager's OK of a PR across clean main-merges
 - `check-assignment-consistency`: report-only compare of board Now with routes.db
+- `chore-agent`: run one recurring manager chore (kind refused-done) with a lock, run and daily caps, a result file and a SESSION FACTS health line (#4833)
+- `chore-kinds/`: one script per chore-agent kind; `deep-github-review` is the deep GitHub review: read-only agent, gated comment posting, ends ok / failed / needs manager (#4839)
 - `check-card-repo-audit`: find tools that read cards without board_repo
 - `check-move-references`: check a file-move plan for references left to the old paths (#3973)
 - `check-decision-amends`: check each "Amends: NNNN" decision has an "amended by" back-link in the older record (#4703)
@@ -81,7 +85,9 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-added-pin-words`: fails a diff that adds a worker-sense "pin" word; we say "assign" (#4338)
 - `check-queued-cards`: watch the Queued column
 - `check-remote-worker-status`: is every remote worker's status set
+- `check-rca-proof`: run each landed RCA's Check: line an hour after it merged; one alert per failing RCA (#4882)
 - `check-rca-system`: every RCA page from 0193 on needs a "System that prevents it" section with Enforced by and Proof signal (#4782)
+- `check-self-change-wait`: fail while an open non-draft PR touching the reviewer paths is over 2 h old (RCA 0206, #4882)
 - `check-steps-pins`: pinned python files may import only pinned repo modules
 - `check-test-env-leaks`: find tests whose result depends on inherited env
 - `check-test-tool-copies`: a test that copies a tool must copy what it imports
@@ -113,7 +119,8 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `delegate-ledger`: one state per delegate key (pending, carded, folded, dead) and the SESSION FACTS summary line (#4834)
 - `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346); --quote-chat AT adds the user's exact chat words, needed with --priority user (#4142)
 - `file-delegate-cards`: turn full-spec delegates into cards; lookup before add, fail closed, dead list, backoff (#4834); --clock: one board read, 5 adds, 60 s, keys under 24 h, run every 5 min by the fast clock lane (#4864)
-- `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880)
+- `drain-delegate-backlog`: owner of the delegate keys the filer skips (drafts, keys over 24 h): per run the 5 oldest go dead (closed card, superseded) or become a full spec; writes delegate-backlog.jsonl for the facts alarm (#4880, decision 0345)
+- `part_of.py`: the one "(part of #N)" parser; accepts ; and , after N (#4962)
 - `filer_route_label.py`: the one route label both card filers use (#4892)
 - `delegate_steps.py`: numbered Plan steps of a delegate: `--checklist`, `--check`, `--backfill`; `delegate --done KEY --steps BODYFILE` refuses while a step has no mark (#4774)
 - `delegate_ledger.py`: ledger logic behind `delegate-ledger` (states per key, SESSION FACTS line) (#4834)
@@ -184,7 +191,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `pin_word.py`: the one pin word rule, shared by secretary and the merge sweep (#4763)
 - `post-p0-card-events`: one note on a P0 card per child event (#3685)
 - `assignments-board`: the one list of worker-to-card assignments; the only P0 override (#4454)
-- `cards-json-cached`: `board cards-json` that reads the shared copy (under 300 s old) first and makes no gh call on a hit (#4746, RCA 0178)
+- `cards-json-cached`: thin alias for `board cards-json`, which itself reuses the shared copy (under 300 s old, no board write since) with no gh call (#4746, #4913, RCA 0178)
 - `assign-worker`: assign one worker to one card on the user's word (#3384, #3950)
 - `migrate-assign-names`: one-time move of the old worker-pin state and labels to assign (#3950)
 - `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
@@ -246,6 +253,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed
 - `read-card`: print a card like a person reads it, with reactions
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
+- `rca_proof.py`: the code behind check-rca-proof: parse and run Check: lines, track alert state (#4882)
 - `rca_system.py`: the lint behind check-rca-system and the delegate gate: does an RCA page have its system section (#4782)
 - `reap-worker-orphans`: stop worker processes that lost their parent
 - `record-consent-acceptance`: log a customer's consent acceptance (#3603)
@@ -339,6 +347,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
 - `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
 - `split-pain-rcas`: one-shot: split the old pain RCA maps into one file each in modules/pain/rcas.d (#4480)
+- `spec-brief-gate`: `BRIEF SPEC`: checks a spec keeps every quote, evidence path and done-when item of its decision brief verbatim (#5008)
 - `split_followups.py`: a merged PR's split list -> delegate, once
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server

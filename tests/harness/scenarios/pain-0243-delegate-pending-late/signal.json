@@ -1,0 +1,8 @@
+{
+ "source": "rca.0243",
+ "kind": "delegate_pending_late",
+ "severity": 2,
+ "subject": "planner never plans drafts",
+ "text": "user-priority drafts sat pending planner 1231 min",
+ "evidence": "wiki/rca 0243: user-priority drafts sat pending planner 1231 min"
+}

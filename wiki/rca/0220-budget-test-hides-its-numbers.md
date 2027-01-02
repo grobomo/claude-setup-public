@@ -24,3 +24,4 @@ The runner does not keep every failing test's stdout (long logs, leaks noise). I
 ## System that prevents it
 Enforced by: tests/clock/test_user_jobs_budget.py
 Proof signal: fix runs on the budget test needing more than 1 try: 0
+Check: manual no command measures this signal yet, a person reads it

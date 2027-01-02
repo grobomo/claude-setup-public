@@ -171,7 +171,7 @@ reset; unset ROUTE_REMOTE; cards "$(card 5 Queued)"; r
 chk "A2 ROUTE_REMOTE off: roster ignored, ROUTE_WORKERS used" '[[ $OUT == *"claude2: gets #5"* ]] && [ ! -s "$T/ssh.log" ]'
 export ROUTE_REMOTE=1
 reset; printf '# c\nvps2 claude5 1\nbad line\nvps2 claude6 x\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 Queued)"; r
-chk "A3 bad and duplicate roster lines skipped" '[[ $OUT == *"roster: line skipped"* ]] && [ "$(grep -c skipped <<<"$OUT")" = 3 ]'
+chk "A3 bad and duplicate roster lines skipped" '[[ $OUT == *"roster: line skipped"* ]] && [ "$(grep -c "roster: line skipped" <<<"$OUT")" = 3 ]'
 
 # B: remote start
 reset; cards "$(card 5 Queued)"; r

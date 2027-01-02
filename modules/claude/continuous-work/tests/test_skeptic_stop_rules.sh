@@ -56,6 +56,14 @@ chk "both lines: pass" '! stop "$R
 Checked: docs confirm it.
 Dissent: r/x says B is faster; not taken, slower here.
 WAITING: x" | grep -q "RESEARCH WITHOUT"'
+# shellcheck disable=SC2034
+RF=$D/../research/tests/fixtures
+chk "#5051 passing research file: pass" '! stop "$R
+Research file: $RF/good.md
+WAITING: x" | grep -q "RESEARCH WITHOUT"'
+chk "#5051 failing research file (3 threads): blocked" 'stop "$R
+Research file: $RF/three-threads.md
+WAITING: x" | grep -q "RESEARCH WITHOUT"'
 chk "no recommendation: pass" '! stop "Reddit says A.
 WAITING: x" | grep -q "RESEARCH WITHOUT"'
 chk "hook log shows a blocked turn" 'grep -q "block: skeptic" "$T/.cache/claude-setup/work-hooks.log"'
