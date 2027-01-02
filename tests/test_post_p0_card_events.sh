@@ -8,7 +8,8 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export STATE_DIR=$T/st BOARD_CMD=$T/board GH_CMD=$T/gh POST_CMD=$T/post
 printf '#!/bin/sh\n[ -f %s/boardfail ] && { echo boom >&2; exit 1; }\ncat %s/cards\n' "$T" "$T" > "$T/board"
-printf '#!/bin/sh\necho "[{\\"number\\":901,\\"title\\":\\"#31 First title (part of #20)\\"}]"\n' > "$T/gh"
+# #5213: the fake answers only a search by card number (not the last 100)
+printf '#!/bin/sh\ncase "$*" in *"--search #31 in:title"*) ;; *) echo "[]"; exit 0;; esac\necho "[{\\"number\\":901,\\"title\\":\\"#31 First title (part of #20)\\"}]"\n' > "$T/gh"
 # #4456: postrc holds the exit code to fake (2 = gate refusal, 1 = locked DB)
 printf '#!/bin/sh\n[ -f %s/postfail ] && exit 1\nif [ -f %s/postrc ]; then echo "refused: try $(cat %s/postrc)" >&2; exit $(cat %s/postrc); fi\n[ "$2 $3 $4" = "--no-ask --as L4 service" ] || { echo "no voice: $*" >&2; exit 9; }\necho "$5|$6" >> %s/posts\n' "$T" "$T" "$T" "$T" "$T" > "$T/post"
 chmod +x "$T/board" "$T/gh" "$T/post"
