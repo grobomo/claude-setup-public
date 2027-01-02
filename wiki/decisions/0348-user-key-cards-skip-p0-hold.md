@@ -1,5 +1,6 @@
 # 0348: user key cards skip the P0 hold
 <!-- Index: Decision 0348: user key cards skip the P0 hold || P1 plus p0-of-N, #4960 -->
+Topics: workers
 
 Status: accepted (#4960, RCA user-key-card-held-behind-p0)
 
