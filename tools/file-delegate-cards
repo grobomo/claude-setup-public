@@ -111,7 +111,7 @@ def wait_s(tries):
     return min(cap, base * 2 ** (tries - 1))
 
 
-def add(key, text, labels_of=None):
+def add(key, text, labels_of=None, user=False):
     """(ok, card, reason, permanent)."""
     board = os.environ.get("DELEGATE_BOARD") or os.path.join(HERE, "board")
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
@@ -119,8 +119,12 @@ def add(key, text, labels_of=None):
         f.write(text + "\n\nFiled by tools/file-delegate-cards from delegate %s (#4834).\n" % key)
         body = f.name
     cmd = [board, "add", "Queued", dl.title_of(text), "-F", body, "--key", key]
-    lab = frl.route_label(text, labels_of)  # #4892: p0-of-N during a P0
-    if lab:
+    if user:  # #4960: a user key skips the P0 hold: P1 + p0-of-N
+        labs = frl.user_labels()
+    else:
+        lab = frl.route_label(text, labels_of)  # #4892: p0-of-N during a P0
+        labs = [lab] if lab else []
+    for lab in labs:
         cmd += ["--label", lab]
     try:
         r = subprocess.run(cmd, capture_output=True,
@@ -214,7 +218,7 @@ def main(argv=None):
             users += 1 if not e["band"] else 0
             print("%s would add: %s" % (key, dl.title_of(e["text"])))
             continue
-        ok, card, why, perm = add(key, e["text"], labels_of)
+        ok, card, why, perm = add(key, e["text"], labels_of, user=not e["band"])
         if ok:
             cnt["added"] += 1
             users += 1 if not e["band"] else 0
