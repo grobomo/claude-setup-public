@@ -72,8 +72,27 @@ chk "CC1 good cards-json writes the cache" '[ -s "$STATE_DIR/cards-json-cache.js
 reset; cards "$(card 5 Queued 3 "$W")"; r  # seeds the cache
 SAVE=$ROUTE_CARDS_CMD; export ROUTE_CARDS_CMD=$T/bin/cards-slow
 reset_keep() { rm -rf "$T/proc"/*; : >"$T/log"; rm -f "$T/routes.db"; }
-reset_keep; ROUTE_CMD_TIMEOUT=1 r
+# #4981: a stale list makes start re-check the card over REST: fake gh says open
+printf '#!/bin/bash\necho %s\n' "'{\"state\":\"open\",\"labels\":[]}'" >"$T/bin/gh-open"
+chmod +x "$T/bin/gh-open"; echo "REPO=OWNER/BOARD" >"$T/board-cc2.env"
+reset_keep; ROUTE_GH_CMD=$T/bin/gh-open BOARD_CONFIG=$T/board-cc2.env ROUTE_CMD_TIMEOUT=1 r
 chk "CC2 timeout + fresh cache: rc 0, stale cards, routed" '[ $RC = 0 ] && [[ $OUT == *"stale cards"* ]] && [[ $OUT != *Traceback* ]] && [[ $LOG == *"start claude2 5"* ]]'
+# #4981 tick level: the board read fails with a rate limit, the cache is 40 min
+# old. Card 6 (better priority) was closed since the cache, card 5 is open:
+# the tick starts 5 and never 6 (real start path; only the worker run is faked).
+printf '#!/bin/bash\necho "GraphQL: API rate limit already exceeded" >&2; exit 1\n' >"$T/bin/cards-limit"
+cat >"$T/bin/gh-mixed" <<'GEOF'
+#!/bin/bash
+case "$2" in
+*/issues/6) echo '{"state":"closed","labels":[{"name":"worker-ok"}]}';;
+*) echo '{"state":"open","labels":[{"name":"worker-ok"}]}';;
+esac
+GEOF
+chmod +x "$T/bin/cards-limit" "$T/bin/gh-mixed"
+reset; cards "$(card 6 Queued 1 "$W")" "$(card 5 Queued 3 "$W")"; ROUTE_CARDS_CMD=$SAVE r  # seeds the cache
+reset_keep; touch -d "-40 min" "$STATE_DIR/cards-json-cache.json"
+ROUTE_CARDS_CMD=$T/bin/cards-limit ROUTE_GH_CMD=$T/bin/gh-mixed BOARD_CONFIG=$T/board-cc2.env r
+chk "CC2b rate limit + 40 min cache: open card 5 started, closed card 6 not" '[ $RC = 0 ] && [[ $OUT == *"stale cards"* ]] && [[ $OUT == *"#6: not started: closed since"* ]] && [[ $LOG == *"start claude2 5"* ]] && [[ $LOG != *"start claude2 6"* ]]'
 reset_keep; touch -d "-11 min" "$STATE_DIR/cards-json-cache.json"; ROUTE_CMD_TIMEOUT=1 r
 chk "CC3 timeout + old cache: one-line skip, rc 0" '[ $RC = 0 ] && [[ $OUT == *"tick skipped"* ]] && [[ $OUT != *Traceback* ]] && [ -z "$LOG" ]'
 reset; ROUTE_CMD_TIMEOUT=1 r

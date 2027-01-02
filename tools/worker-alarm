@@ -7,7 +7,8 @@ what already exists and prints one actionable line per problem:
 
   ROUTER DEAD  router heartbeat missing or older than DEAD_MIN
   ROUTER ERRORS  heartbeat lists failed steps for 3 ticks (#365)
-  ALL IDLE     no worker running, startable cards Queued (any
+  ALL IDLE     (#4981: names why the router skips its ticks, when it does)
+               no worker running, startable cards Queued (any
                reason, also usage limits; #614)
   NO CARDS     worker free and the router lists a startable
                card (#1426; old heartbeat: any no-cards)
@@ -1426,6 +1427,25 @@ def disk_alarms(now, a):
                                      f"(limit {lim}%); free space there")
 
 
+def router_skip(now, dead):
+    """#4981 step 3: why the router skips its ticks. The newest tick-log
+    rows, within `dead` seconds, are all "error" rows whose why starts
+    "cards-json:" (log_skip, #1630: the board read failed, e.g. a GitHub
+    rate limit, and no usable cached list). Returns that why, else ""."""
+    rows = tick_log(now, 1)
+    if not rows:
+        return ""
+    last = int(rows[-1]["t"])
+    if now - last > dead:
+        return ""
+    new = [r for r in rows if int(r["t"]) == last]
+    whys = {str(r.get("why", "")) for r in new}
+    if all(r.get("state") == "error" for r in new) and len(whys) == 1 \
+            and next(iter(whys)).startswith("cards-json:"):
+        return next(iter(whys))[len("cards-json:"):].strip() or "no reason logged"
+    return ""
+
+
 def active(now, seen=None, mode="check"):
     """{key: (threshold_s, line)} for every problem seen now. seen: the
     first-seen map of worker-alarm.json (HOST-BUSY names its age, #1403).
@@ -1451,6 +1471,9 @@ def active(now, seen=None, mode="check"):
     except (KeyError, TypeError, ValueError):
         age = None
     dead = mins("ALARM_DEAD_MIN", 6)
+    skip = router_skip(now, dead)  # #4981: alive, but skipping its ticks
+    if skip and (age is None or age > dead):
+        age = 0  # the heartbeat stays the last full tick's; the router runs
     if age is None or age > dead:
         why = "no heartbeat" if age is None else f"last run {age // 60} min ago"
         a["router:dead"] = (0, f"router ROUTER DEAD: {why}; check claude-wake.timer "
@@ -1476,7 +1499,13 @@ def active(now, seen=None, mode="check"):
             not in ("busy", "p0-standby", "no-cards", *BLOCKED) for w in workers):
         a["router:allidle"] = (mins("ALARM_ALLIDLE_MIN", 10),
                                f"ALL IDLE: {len(qok)} startable cards Queued, "
-                               "no worker running; check the router verdicts")
+                               "no worker running; "
+                               + (f"router skips its ticks: {skip[:100]}" if skip
+                                  else "check the router verdicts"))
+    if skip and "router:allidle" not in a:  # #4981: no cards wait, still say it
+        a["router:skip"] = (mins("ALARM_ERRORS_MIN", 4),
+                            f"router ROUTER SKIPPING: no cards list ({skip[:100]}); "
+                            "the tick does nothing")
     if any(isinstance(v, dict) and v.get("state") == "limits" for v in vs.values()):
         return a  # limits high: no starts on purpose (ALL IDLE still shown)
     other = mins("ALARM_MIN", 15)

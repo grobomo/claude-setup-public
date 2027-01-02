@@ -525,6 +525,35 @@ def warn_text(e, n=160):
 
 CARDS_CACHE_NAME = "cards-json-cache.json"
 CARDS_CACHE_MAX_S = 600  # #1586: a stale cards list older than this is not used
+# #4981: a GitHub GraphQL limit lasts up to 1 h; while it blocks the board read
+# the last good list stays usable until the block ends (+ grace), and each card
+# is re-checked over REST before it starts (recheck_card). STALE_CARDS holds the
+# age of the list the tick runs on (None = a fresh list).
+CARDS_BLOCK_GRACE_S = 300
+CARDS_LIMIT_MAX_S = 3700  # a rate-limit error without a block file: one window + slack
+STALE_CARDS = None
+
+
+def graphql_block_end():
+    """#4981: epoch a GraphQL block ends (gh-limit blocked-graphql file), 0 if none."""
+    d = env("GH_LIMIT_DIR", os.path.expanduser("~/.local/state/claude-setup/gh-limit"))
+    try:
+        return float(open(os.path.join(d, "blocked-graphql")).read().strip())
+    except (OSError, ValueError):
+        return 0.0
+
+
+def cards_cache_cap(why, mtime, now):
+    """#4981: seconds of age a stale list may have. 600 normally; while a
+    GraphQL block is on, until its end + grace (measured from the cache time);
+    a bare rate-limit error without a block file: CARDS_LIMIT_MAX_S."""
+    cap = CARDS_CACHE_MAX_S
+    end = graphql_block_end()
+    if end > now - CARDS_BLOCK_GRACE_S:
+        cap = max(cap, end + CARDS_BLOCK_GRACE_S - mtime)
+    elif re.search(r"rate limit", why, re.I):
+        cap = max(cap, CARDS_LIMIT_MAX_S)
+    return cap
 
 
 def load_cards(cmd, fallback=True):
@@ -532,6 +561,7 @@ def load_cards(cmd, fallback=True):
     limit) falls back to the last good copy in STATE_DIR if it is at most
     10 min old ("stale cards" line). Else raise CardsUnavailable: one
     line, no traceback, tick skipped."""
+    global STALE_CARDS
     cp = os.path.join(env("STATE_DIR", STATE), CARDS_CACHE_NAME)
     try:
         out = run(cmd)
@@ -540,15 +570,18 @@ def load_cards(cmd, fallback=True):
         if not fallback:  # #3729: the caller keeps its own list
             raise CardsUnavailable(why)
         try:
-            age = time.time() - os.path.getmtime(cp)
+            mt = os.path.getmtime(cp)
+            age = time.time() - mt
             with open(cp) as f:
                 cached = json.load(f)
         except (OSError, ValueError):
             raise CardsUnavailable(f"cards-json failed, no cache: {why}")
-        if age > CARDS_CACHE_MAX_S:
+        if age > cards_cache_cap(why, mt, time.time()):
             raise CardsUnavailable(f"cards-json failed, cache {int(age)}s old: {why}")
+        STALE_CARDS = age
         print(f"stale cards: using cache {int(age)}s old ({why})")
         return cached
+    STALE_CARDS = None
     cards = json.loads(out)  # unreadable output stays a failed step
     try:
         tmp = cp + f".{os.getpid()}"
@@ -567,6 +600,24 @@ NO_ALL = ("not searched: this reader cannot search r/all; add a new line"
 
 class CardsUnavailable(Exception):
     pass
+
+
+def recheck_card(n):
+    """#4981: on a stale cards list, ask REST (core counter, not GraphQL) if
+    card n is still open and startable. None = ok, else the reason to skip."""
+    repo = board_env("REPO")
+    if not repo:
+        return "no REPO in board.env to re-check it"
+    try:
+        d = json.loads(run(env("ROUTE_GH_CMD", "gh"), "api", f"repos/{repo}/issues/{n}"))
+    except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+        return f"re-check failed: {warn_text(e, 80)}"
+    if d.get("state") != "open":
+        return "closed since the cards list"
+    names = [l.get("name", "") if isinstance(l, dict) else str(l) for l in d.get("labels", [])]
+    if not for_workers({"labels": names}):
+        return "held back since the cards list"
+    return None
 
 
 def reload_cards(cards, n):
@@ -7070,6 +7121,11 @@ class Router:
             repeat_flag_item(n, hit, self.dry)
             self.adopted.add(n)  # not a failed start
             return False
+        if STALE_CARDS is not None:  # #4981: the list is old: ask REST first
+            why = recheck_card(n)
+            if why:
+                print(f"#{n}: not started: {why} (cards list {int(STALE_CARDS)}s old)")
+                return False
         decide(f"{w}: gets #{n}", n, w)
         # #257: a card whose route row was lost (cleared by hand,
         # db reset) may already have an open worker PR. Adopt it
