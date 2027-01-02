@@ -20,3 +20,7 @@ Card #4989 (delegate dl-18450967, part of #4834).
 
 ## Still open (later parts of #4989)
 ALL IDLE WITH WORK, WORKER ERROR streak, REMOTE STALE, a pain card after 30 min open, and rule 7 research on thresholds (asked via the broker).
+
+## System that prevents it
+Enforced by: tests/test_watchdog_router_quiet.py (the app and the watchdog must give the same text for the same row; removing the rule from the tick fails it) and dl-18450967 for the other symptoms
+Proof signal: router gaps over 10 min the user reports before the watchdog: 0 per week
