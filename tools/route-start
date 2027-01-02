@@ -119,6 +119,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from tail_error import error_tail  # noqa: E402  (#2221)
+from browser_pointer import POINTER as BROWSER_POINTER  # noqa: E402  #4849
 import worker_card  # noqa: E402  shared deny check (#264, 0048)
 import card_images  # noqa: E402  #627: screenshots
 import plan_files  # noqa: E402  #877: paths in a Plan
@@ -840,7 +841,7 @@ def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
     host = THIS_HOST_NOTE if "this-host" in [x.get("name") for x in issue.get("labels", [])] else ""
     return (RULES.format(worker=worker, n=n, tag=tag, plan_note=note, body_note=body,
                          branch_note=bn)
-            + host + proc + f"\n{tag} begin\n{data}{tag} end\n" + images_note(images, readable))
+            + host + BROWSER_POINTER + proc + f"\n{tag} begin\n{data}{tag} end\n" + images_note(images, readable))
 
 
 def own_pr(worker, n, url, flag="--fix"):
@@ -953,7 +954,7 @@ def fix_prompt(worker, n, url, proc="", answer=None):
         die(f"--fix: PR {pr} needs no fix now")
     if owner != worker and (fix != "conflict" or me.get("changes")):
         die(f"--fix: PR {pr} of {owner} needs more than a rebase; not lent to {worker}")
-    text = FIX_RULES.format(worker=worker, n=n, pr=pr, branch=head, why=why) + proc + answer_block(answer)
+    text = FIX_RULES.format(worker=worker, n=n, pr=pr, branch=head, why=why) + BROWSER_POINTER + proc + answer_block(answer)
     if owner != worker:
         text += (f"\nLent run (#4241): this PR is {owner}'s; {owner} is busy. Do only the"
                  " conflict rebase and the diff stat update, push with --force-with-lease,"
