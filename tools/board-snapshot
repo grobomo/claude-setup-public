@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""board-snapshot export|fetch (#4934, RCA 0247): workers cannot read
+the board repo, so a test that needs real board data stalled until the
+manager pasted a scrubbed dump. The manager host runs `export` on a
+timer; a worker clone runs `fetch` and reads the files.
+
+  board-snapshot export OUTDIR [--publish REMOTE]
+      copy each state log in FILES, drop every row that the private-data
+      scanner flags (secrets, emails, IPs, deny-list), write MANIFEST
+      (sha256, rows kept, rows dropped). --publish force-pushes OUTDIR
+      to branch board-snapshot of REMOTE (a URL or remote name).
+  board-snapshot fetch OUTDIR [--remote origin]
+      fetch branch board-snapshot, unpack into OUTDIR, verify every
+      sha256 in MANIFEST. Exit 1 on a mismatch. Prints OUTDIR/MANIFEST.
+
+Rows are dropped, never redacted: a half-scrubbed row is still data.
+Env STATE_DIR picks the state dir, PII_DENYLIST the deny-list.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+FILES = ("delegate.jsonl", "delegate-cards.jsonl", "delegate-backlog.jsonl")
+BRANCH = "board-snapshot"
+
+
+def scanner():
+    spec = importlib.util.spec_from_file_location(
+        "scan_private", os.path.join(HERE, "scan-for-private-data.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def state_dir():
+    return (os.environ.get("STATE_DIR")
+            or os.path.expanduser("~/.local/state/claude-setup"))
+
+
+def export(outdir, publish=None):
+    sp = scanner()
+    words = sp.denylist()
+    if words is None:
+        # no deny-list: refuse, a snapshot must pass the wiki's check
+        print("board-snapshot: no deny-list (PII_DENYLIST or "
+              "~/.config/claude-setup/pii-denylist.txt)", file=sys.stderr)
+        return 2
+    deny, allow = sp.deny_patterns(words), set()
+    os.makedirs(outdir, exist_ok=True)
+    man = {"made": int(time.time()), "files": {}}
+    for name in FILES:
+        kept, dropped = [], 0
+        try:
+            lines = open(os.path.join(state_dir(), name), encoding="utf-8",
+                         errors="replace").read().splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                json.loads(line)
+            except ValueError:
+                dropped += 1
+                continue
+            if sp.scan_line(line, deny, allow, doc=True):
+                dropped += 1
+            else:
+                kept.append(line)
+        data = "".join(k + "\n" for k in kept).encode()
+        with open(os.path.join(outdir, name), "wb") as f:  # plain-write: one-shot output, rebuilt each run
+            f.write(data)
+        man["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(),
+                              "rows": len(kept), "dropped": dropped}
+    with open(os.path.join(outdir, "MANIFEST"), "w") as f:  # plain-write: one-shot output, rebuilt each run
+        json.dump(man, f, indent=1, sort_keys=True)
+        f.write("\n")
+    if publish:
+        g = ["git", "-C", outdir]
+        for cmd in (["init", "-q"], ["add", "-A"],
+                    ["-c", "user.name=board-snapshot",
+                     "-c", "user.email=noreply@example.com",
+                     "commit", "-q", "-m", "board snapshot"],
+                    ["push", "-q", "--force", publish,
+                     "HEAD:refs/heads/" + BRANCH]):
+            if subprocess.run(g + cmd).returncode:
+                return 1
+    return 0
+
+
+def fetch(outdir, remote="origin"):
+    with tempfile.TemporaryDirectory() as t:
+        if subprocess.run(["git", "fetch", "-q", "--depth=1", remote,
+                           BRANCH]).returncode:
+            print("board-snapshot: no branch " + BRANCH, file=sys.stderr)
+            return 1
+        tar = subprocess.run(["git", "archive", "FETCH_HEAD"],
+                             capture_output=True)
+        if tar.returncode:
+            return 1
+        os.makedirs(outdir, exist_ok=True)
+        subprocess.run(["tar", "-x", "-C", outdir], input=tar.stdout,
+                       check=True)
+    man = json.load(open(os.path.join(outdir, "MANIFEST")))
+    for name, m in man["files"].items():
+        got = hashlib.sha256(
+            open(os.path.join(outdir, name), "rb").read()).hexdigest()
+        if got != m["sha256"]:
+            print("board-snapshot: sha256 mismatch " + name,
+                  file=sys.stderr)
+            return 1
+    print(os.path.join(outdir, "MANIFEST"))
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[0] == "export":
+        pub = argv[argv.index("--publish") + 1] if "--publish" in argv else None
+        return export(argv[1], pub)
+    if len(argv) >= 2 and argv[0] == "fetch":
+        r = argv[argv.index("--remote") + 1] if "--remote" in argv else "origin"
+        return fetch(argv[1], r)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
