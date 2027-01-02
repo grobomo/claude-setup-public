@@ -1,8 +1,8 @@
 {
- "source": "rca.0237",
+ "source": "rca.0238",
  "kind": "scenario_red",
  "severity": 2,
  "subject": "watch list unseen",
  "text": "the manager never saw its watch list: the session facts preview cut it off and notes never checked themselves",
- "evidence": "wiki/rca 0237: the manager never saw its watch list: the session facts preview cut it off and notes never checked themselves"
+ "evidence": "wiki/rca 0238: the manager never saw its watch list: the session facts preview cut it off and notes never checked themselves"
 }

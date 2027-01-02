@@ -2,7 +2,7 @@
 """watch-midturn.py - Claude Code PostToolUse hook (#4988, part of #4747).
 
 The manager saw due watch notes only at a stop or at session start, so a
-long turn never showed them (RCA 0237). After any tool call this hook adds
+long turn never showed them (RCA 0238). After any tool call this hook adds
 one line to the context when a watch note is due:
   WATCH: N due: ID OWNER QUOTE(60); ...
 At most once per WATCH_MIDTURN_EVERY_MIN (10). Manager only: a headless

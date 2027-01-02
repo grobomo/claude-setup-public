@@ -40,7 +40,7 @@ SNAP=${SNAPSHOT_LOG:-$HOME/.cache/claude-setup/config-snapshot.log}
 
 echo "SESSION FACTS ($(date '+%Y-%m-%d %H:%M %Z'))"
 echo "- Mode: assume the user is away; keep working until interrupted."
-# #4988 (RCA 0237): the watch list comes right after the mode line, inside
+# #4988 (RCA 0238): the watch list comes right after the mode line, inside
 # the first 1.5 KB (the harness shows a 2 KB preview): due first, 8 lines max.
 WL=$(timeout 5 python3 -I "$P/tools/manager-watch" list --short 2>/dev/null | cut -c1-140)
 if [ -n "$WL" ]; then

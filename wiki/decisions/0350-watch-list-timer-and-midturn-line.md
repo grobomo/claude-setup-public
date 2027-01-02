@@ -1,11 +1,11 @@
 # 0350: the watch list is shown first, checked by a 5-min timer, and named mid-turn
-<!-- Index: Decision 0350: watch list first, timer, mid-turn line || #4988, RCA 0237 -->
+<!-- Index: Decision 0350: watch list first, timer, mid-turn line || #4988, RCA 0238 -->
 Topics: deploy-and-services workers
 
-Status: accepted (#4988, RCA 0237)
+Status: accepted (#4988, RCA 0238)
 
 ## Context
-The manager never saw its watch notes (RCA 0237): the 2 KB preview cut them off, checks ran only in the Stop hook, and merged cards never closed their notes.
+The manager never saw its watch notes (RCA 0238): the 2 KB preview cut them off, checks ran only in the Stop hook, and merged cards never closed their notes.
 
 ## Options
 1. Only move the list up in SESSION FACTS. Fixes the start, not a long turn, and notes still never close by themselves.

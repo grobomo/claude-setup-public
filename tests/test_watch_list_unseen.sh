@@ -1,6 +1,6 @@
 #!/bin/bash
 . "$(dirname "$0")/lib/hermetic-header.sh"
-# Test for #4988 (RCA 0237): the watch list is seen (first 1.5 KB of session
+# Test for #4988 (RCA 0238): the watch list is seen (first 1.5 KB of session
 # facts, mid-turn line, rate limit), notes dedupe, auto-close, started stage.
 cd "$(dirname "$0")/.." || exit 1
 R=$PWD
