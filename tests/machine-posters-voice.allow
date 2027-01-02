@@ -1,0 +1,7 @@
+# tools run by clock jobs that call secretary say in the default
+# voice on purpose (read by tests/test_machine_posters_voice.sh, #5213)
+# format: PATH REASON
+tools/log-p0-action posts the manager's own P0 log lines (manager claims)
+tools/dry-run-reminder known gap: FAIL notes are fixed text in the default voice, follow-up needed
+tools/secretary the poster itself
+tools/board passes text through for its callers
