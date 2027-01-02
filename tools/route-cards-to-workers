@@ -2223,14 +2223,18 @@ def merged_at(p):
         return 0
 
 
-def host_busy():
+def host_busy(floor=False):
     """Why the host is too loaded to start more work (#373), or None.
     The 2 GB server stalled for 1h45 (load 30, OOM kills) when runs
     piled up. MemAvailable (proc_meminfo(5)) and the 1-minute load
     (proc_loadavg(5)) are read; a missing or unreadable file is "fine"
     (fail open, the same as limits_high). #797: this is THIS server's
     load, so it gates local workers only (Router.limits), never a
-    remote worker, which has its own room() check."""
+    remote worker, which has its own room() check.
+    #4848: floor=True means no local run is going, so the load comes
+    from background jobs (pollers, planner), not from a worker; holding
+    the last worker back lowers nothing (RCA 0259). Then only low
+    memory blocks."""
     try:
         with open(env("ROUTE_MEMINFO", "/proc/meminfo")) as f:
             m = re.search(r"^MemAvailable:\s+(\d+) kB", f.read(), re.M)
@@ -2241,7 +2245,7 @@ def host_busy():
     mb = int(m.group(1)) // 1024 if m else None
     if mb is not None and mb < int(env("ROUTE_MIN_MEM_MB", "350")):
         return f"local busy: low on memory ({mb} MB available)"
-    if load > float(env("ROUTE_MAX_LOAD", str(4 * (os.cpu_count() or 1)))):
+    if not floor and load > float(env("ROUTE_MAX_LOAD", str(4 * (os.cpu_count() or 1)))):
         return f"local busy: load high ({load:.1f})"
     return None
 
@@ -3023,6 +3027,11 @@ class Router:
         """#797: why worker may not start a run now, or None. Account
         limits hit every worker; this server's load only local ones."""
         return usage_high(now) or (None if self.where(worker) else host_busy())
+
+    def local_running(self):
+        """#4848: number of running routes on local workers."""
+        rows = self.c.execute("SELECT worker FROM routes WHERE state='running'").fetchall()
+        return sum(1 for (w,) in rows if not self.where(w))
 
     def where(self, worker):
         h = self.host.get(worker, "local")
@@ -6909,7 +6918,7 @@ class Router:
                 print(f"{w}: stopped (STOP-ONE), no new card")
                 v["state"] = "stopped"
                 continue
-            busy_why = None if self.where(w) else host_busy()
+            busy_why = None if self.where(w) else host_busy(floor=not self.local_running())
             if busy_why:  # #797: local load stops local workers only
                 print(f"{w}: {busy_why}; no new card")
                 v["state"] = "host-busy"
