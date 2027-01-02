@@ -1,0 +1,10 @@
+# Box-only log socket (#5427, wiki/plans/console-audit-retention.md).
+# A line sent here goes to the log host and nowhere else: this
+# ruleset has no file action and nothing calls it from the local
+# flow, so the host journal and /var/log/messages never see it.
+# to_log_host is the forward output ruleset the logging role writes
+# (same target, TLS, permitted server and disk queue).
+ruleset(name="console_box") {
+    call to_log_host
+}
+input(type="imuxsock" Socket="{{ vps_log_box_socket }}" ruleset="console_box")

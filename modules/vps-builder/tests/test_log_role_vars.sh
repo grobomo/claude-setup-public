@@ -28,6 +28,11 @@ cat > "$L/main.yml" <<'Y'
     fail_msg: "PKI-EMPTY {{ logging_pki_files }}"
 - ansible.builtin.shell: "echo '{{ logging_inputs | map(attribute='type') | join(',') }}' >> {{ calls }}"
   when: calls is defined
+# what the sender call carries for the box socket (#5427)
+- ansible.builtin.copy:
+    content: "{{ logging_custom_templates | d([]) | join('\n') }}"
+    dest: "{{ calls }}.tpl.{{ logging_inputs | map(attribute='type') | join('-') }}"
+  when: calls is defined
 Y
 printf 'namespace: redhat\nname: rhel_system_roles\nversion: 0.0.1\n' > "$T/ac/ansible_collections/redhat/rhel_system_roles/galaxy.yml"
 pass=0; fail=0
@@ -65,5 +70,11 @@ out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR
 last=$(tail -n 1 "$T/calls" 2>/dev/null); echo "calls: $(tr "\n" " " < "$T/calls" 2>/dev/null)"
 check "3 host in both groups: last config still receives" \
   '[ $rc -eq 0 ] && [ "$last" = "basics,remote" ]'
+# 4: the box socket is in the sender call: a socket input bound to
+# a ruleset whose only action is the forward output, no file output
+# (#5427). Read from the files the stub wrote for every call.
+tpl=$(cat "$T"/calls.tpl.* 2>/dev/null)
+check "4 sender call carries the box socket, forward only" \
+  'echo "$tpl" | grep -q "Socket=\"/run/console-runner/log.sock\"" && echo "$tpl" | grep -q "ruleset=\"console_box\"" && echo "$tpl" | grep -q "call to_log_host" && ! echo "$tpl" | grep -qE "local_files|omfile"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

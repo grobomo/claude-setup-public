@@ -27,6 +27,24 @@
   changed_when: true
   when: ansible_check_mode and not vps_log_rsyslog.stat.exists
 
+# rsyslog makes the socket but not its directory at mode 0755 (its
+# own dir mode is 0700, so a box could not reach the socket), and
+# /run is gone at boot: make it now and at every boot.
+- name: Box socket directory
+  when: vps_log_box_socket | length > 0 and not ansible_check_mode
+  block:
+    - name: Box socket directory exists at boot (tmpfiles.d)
+      ansible.builtin.copy:
+        dest: /etc/tmpfiles.d/vps-log-box-socket.conf
+        content: "d {{ vps_log_box_socket | dirname }} 0755 root root -\n"
+        mode: "0644"
+      register: vps_log_box_tmpfiles
+    - name: Box socket directory exists now
+      ansible.builtin.file:
+        path: "{{ vps_log_box_socket | dirname }}"
+        state: directory
+        mode: "0755"
+
 - name: Forward logs over TLS (rhel-system-roles logging)
   when: not (ansible_check_mode and not vps_log_rsyslog.stat.exists)
   ansible.builtin.include_role:
@@ -40,6 +58,10 @@
     # On a host that is also the receiver, the receiving parts
     # (facts from vps_log_receiver) go into this same call.
     logging_inputs: "{{ [{'name': 'local', 'type': 'basics'}] + vps_log_rx_inputs | d([]) }}"
+    # Raw rsyslog text goes into the role's own generated 20-templates
+    # file: the role's purge keeps it (a logging_custom_config_files
+    # copy is purged and re-copied, so every rerun would change).
+    logging_custom_templates: "{{ [lookup('ansible.builtin.template', 'console-box-socket.conf.j2')] if vps_log_box_socket | length > 0 else [] }}"
     logging_outputs: "{{ vps_log_tx_outputs + vps_log_rx_outputs | d([]) }}"
     logging_flows: "{{ vps_log_tx_flows + vps_log_rx_flows | d([]) }}"
     vps_log_tx_outputs:
