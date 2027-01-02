@@ -15,5 +15,7 @@ PR 3941 (#4379) at head 74be06a had leaks/scan, lint, tests and wiki green. The 
 ci_lines() puts the newest run per check (ci_state.newest_runs, #1781) into the data for every review; the rubric says a CI finding clears on a green line. Test: tests/test_review_worker_pr_ci_wait.sh.
 
 ## System that prevents it
+Enforced by: tests/test_review_worker_pr_ci_wait.sh
+Proof signal: CI findings kept open with green CI: 0
 That test: a red older run plus a green newer one shows green to the model (mutation: dropping newest_runs fails it).
-Check: the review data now holds the CI list (tests/test_review_worker_pr_ci_wait.sh).
+Check: bash tests/test_review_worker_pr_ci_wait.sh
